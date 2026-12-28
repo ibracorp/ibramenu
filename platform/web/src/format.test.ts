@@ -15,6 +15,7 @@ test("writes use", () => {
   expect(formatPart(0.004)).toBe("under 1%");
   expect(formatPart(0.125)).toBe("13%");
   expect(formatUse(5 * 2 ** 30, 8 * 2 ** 30)).toBe("5.0 GiB of 8.0 GiB (63%)");
+  expect(formatUse(4.04 * 2 ** 30, 4 * 2 ** 30)).toBe("4.0 GiB of 4.0 GiB (100%)");
   expect(formatUse(0, 0)).toBe("");
 });
 

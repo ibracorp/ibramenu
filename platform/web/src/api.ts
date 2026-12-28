@@ -96,6 +96,19 @@ export interface Guest {
   memory: number;
   maxMemory: number;
   uptime: number;
+  /** True if no backup job covers the guest. */
+  noBackup: boolean;
+}
+
+export interface BackupJob {
+  id: string;
+  enabled: boolean;
+  schedule: string;
+  storage: string;
+  /** Which guests it backs up, in words. */
+  covers: string;
+  /** Unix time, or 0 if Proxmox does not say. */
+  nextRun: number;
 }
 
 export interface Storage {
@@ -112,6 +125,9 @@ export interface Inventory {
   nodes: Node[];
   guests: Guest[];
   storage: Storage[];
+  backupJobs: BackupJob[];
+  /** Why the backup jobs could not be read. Then noBackup says nothing. */
+  backupProblem?: string;
 }
 
 export const getInventory = (id: number, signal?: AbortSignal) =>

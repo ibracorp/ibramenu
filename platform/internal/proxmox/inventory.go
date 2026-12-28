@@ -14,6 +14,22 @@ type Inventory struct {
 	Nodes   []Node    `json:"nodes"`
 	Guests  []Guest   `json:"guests"`
 	Storage []Storage `json:"storage"`
+	// BackupJobs are the scheduled backups. BackupProblem says why they could
+	// not be read, and then nothing is known about which guests have a backup.
+	BackupJobs    []BackupJob `json:"backupJobs"`
+	BackupProblem string      `json:"backupProblem,omitempty"`
+}
+
+// BackupJob is a scheduled backup of guests.
+type BackupJob struct {
+	ID       string `json:"id"`
+	Enabled  bool   `json:"enabled"`
+	Schedule string `json:"schedule"`
+	Storage  string `json:"storage"`
+	// Covers says which guests it backs up, in words.
+	Covers string `json:"covers"`
+	// NextRun is a Unix time, or 0 if Proxmox does not say.
+	NextRun int64 `json:"nextRun"`
 }
 
 // Node is a machine that runs Proxmox VE.
@@ -43,6 +59,8 @@ type Guest struct {
 	Memory    int64   `json:"memory"`
 	MaxMemory int64   `json:"maxMemory"`
 	Uptime    int64   `json:"uptime"`
+	// NoBackup is true if no backup job covers the guest.
+	NoBackup bool `json:"noBackup"`
 }
 
 // Storage is a place for disks, backups and images.
@@ -82,7 +100,7 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 		return Inventory{}, err
 	}
 	// Empty lists, not null, so the web interface can count on them.
-	inventory := Inventory{Nodes: []Node{}, Guests: []Guest{}, Storage: []Storage{}}
+	inventory := Inventory{Nodes: []Node{}, Guests: []Guest{}, Storage: []Storage{}, BackupJobs: []BackupJob{}}
 	shared := map[string]bool{}
 	for _, r := range resources {
 		switch r.Type {
@@ -121,5 +139,54 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 	slices.SortFunc(inventory.Storage, func(a, b Storage) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Node, b.Node))
 	})
+	if err := c.backups(ctx, &inventory); err != nil {
+		// The rest of the inventory is still worth showing.
+		inventory.BackupProblem = "The backup jobs could not be read. " + err.Error()
+	}
 	return inventory, nil
+}
+
+// backups adds the backup jobs, and marks the guests that none of them covers.
+func (c *Client) backups(ctx context.Context, inventory *Inventory) error {
+	var jobs []struct {
+		ID, Schedule, Storage, VMID, Exclude, Pool string
+		All                                        number
+		Enabled                                    *number // left out means enabled
+		NextRun                                    number  `json:"next-run"`
+	}
+	if err := c.get(ctx, "/cluster/backup", &jobs); err != nil {
+		return err
+	}
+	// Proxmox works this out itself, including pools and excluded guests.
+	var uncovered []struct{ VMID number }
+	if err := c.get(ctx, "/cluster/backup-info/not-backed-up", &uncovered); err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		list := func(ids string) string {
+			return strings.Join(strings.FieldsFunc(ids, func(r rune) bool { return r == ',' || r == ' ' }), ", ")
+		}
+		covers := "Nothing"
+		switch {
+		case job.All != 0 && job.Exclude != "":
+			covers = "All guests except " + list(job.Exclude)
+		case job.All != 0:
+			covers = "All guests"
+		case job.Pool != "":
+			covers = "Pool " + job.Pool
+		case job.VMID != "":
+			covers = "Guests " + list(job.VMID)
+		}
+		inventory.BackupJobs = append(inventory.BackupJobs, BackupJob{
+			ID: job.ID, Enabled: job.Enabled == nil || *job.Enabled != 0, Schedule: job.Schedule,
+			Storage: job.Storage, Covers: covers, NextRun: int64(job.NextRun),
+		})
+	}
+	slices.SortFunc(inventory.BackupJobs, func(a, b BackupJob) int { return cmp.Compare(a.ID, b.ID) })
+	for _, guest := range uncovered {
+		if i, found := slices.BinarySearchFunc(inventory.Guests, int(guest.VMID), func(g Guest, id int) int { return cmp.Compare(g.ID, id) }); found {
+			inventory.Guests[i].NoBackup = true
+		}
+	}
+	return nil
 }

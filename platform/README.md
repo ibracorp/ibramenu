@@ -2,7 +2,7 @@
 
 The web platform that will follow the Bash menu. **This is an early development version.** You can
 create an account, sign in, connect Proxmox VE servers and see their nodes, virtual machines,
-containers and storage. It only reads: it cannot change anything on your servers.
+containers, storage and backup jobs, and what needs attention. It only reads: it cannot change anything on your servers.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs. There is no release to download yet, so both ways to install
@@ -114,6 +114,29 @@ sudo systemctl start ibramenu
 
 The backup contains the key, so keep it as safe as a password.
 
+**Restore** a backup into an empty data folder while IBRAMENU is stopped. Use the same version of
+IBRAMENU that made the backup, or a newer one.
+
+```bash
+# Docker
+docker compose down
+docker volume rm platform_ibramenu-data
+docker compose create
+docker run --rm -v platform_ibramenu-data:/data -v "$PWD":/backup alpine sh -c "tar xzf /backup/ibramenu-backup.tar.gz -C /data && chown -R 65532:65532 /data"
+docker compose start
+
+# Without Docker
+sudo systemctl stop ibramenu
+sudo find /var/lib/ibramenu -mindepth 1 -delete
+sudo tar xzf ibramenu-backup.tar.gz -C /var/lib/ibramenu
+sudo chown -R ibramenu:ibramenu /var/lib/ibramenu
+sudo systemctl start ibramenu
+```
+
+Your account, the Proxmox connections and the audit log come back. If you have no backup, a fresh
+install only costs you the setup and adding the connections again, because IBRAMENU keeps nothing
+else.
+
 **Update** by getting the new code and building again. The database is updated at the next start.
 Make a backup first: an older version refuses to open a database from a newer one.
 
@@ -149,7 +172,8 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - No page for the audit log, and no history or charts.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too.
-- It has been tested against a fake Proxmox server, not yet against real Proxmox VE 8 and 9.
+- It has been tried on one real server with Proxmox VE 9. Proxmox VE 8, clusters and a node that is
+  off have only been tested against a fake Proxmox server.
 
 Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
 problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
@@ -170,8 +194,11 @@ instead.
 - Proxmox makes its own certificate. You confirm its fingerprint once, and from then on IBRAMENU only
   talks to a server with exactly that certificate. The token is never sent before that check.
 - The secret of a token is encrypted with the key file, and never shown again.
-- The overview comes from one request to Proxmox (`/cluster/resources`) for each server, repeated
-  every 30 seconds while the page is visible. Nothing from it is saved.
+- The overview comes from three read-only requests to Proxmox for each server (`/cluster/resources`,
+  `/cluster/backup` and `/cluster/backup-info/not-backed-up`), repeated every 30 seconds while the
+  page is visible. Nothing from it is saved.
+- "Needs attention" lists nodes that are offline, storage that is not available or at least 90% full,
+  and guests that no backup job covers. Templates are not counted.
 - The `audit_log` table records who signed in, and who connected or removed a server.
 
 ## Work on it

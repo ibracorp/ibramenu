@@ -84,12 +84,20 @@ const inventory = {
     { name: "pve2", online: false, cpu: 0, cpus: 0, memory: 0, maxMemory: 0, uptime: 0 },
   ],
   guests: [
-    { id: 100, name: "docker", kind: "vm", node: "pve1", status: "running", template: false, cpu: 0.125, cpus: 4, memory: 5 * gib, maxMemory: 8 * gib, uptime: 3600 },
-    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0 },
-    { id: 201, name: "pihole", kind: "container", node: "pve1", status: "running", template: false, cpu: 0.004, cpus: 1, memory: 96 * 2 ** 20, maxMemory: 512 * 2 ** 20, uptime: 60 },
-    { id: 9000, name: "debian", kind: "vm", node: "pve1", status: "stopped", template: true, cpu: 0, cpus: 2, memory: 0, maxMemory: 2 * gib, uptime: 0 },
+    { id: 100, name: "docker", kind: "vm", node: "pve1", status: "running", template: false, cpu: 0.125, cpus: 4, memory: 5 * gib, maxMemory: 8 * gib, uptime: 3600, noBackup: false },
+    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0, noBackup: true },
+    { id: 201, name: "pihole", kind: "container", node: "pve1", status: "running", template: false, cpu: 0.004, cpus: 1, memory: 96 * 2 ** 20, maxMemory: 512 * 2 ** 20, uptime: 60, noBackup: false },
+    { id: 9000, name: "debian", kind: "vm", node: "pve1", status: "stopped", template: true, cpu: 0, cpus: 2, memory: 0, maxMemory: 2 * gib, uptime: 0, noBackup: true },
   ],
-  storage: [{ name: "backups", node: "", kind: "nfs", active: true, used: 700 * gib, total: 2000 * gib }],
+  storage: [
+    { name: "backups", node: "", kind: "nfs", active: true, used: 700 * gib, total: 2000 * gib },
+    { name: "local", node: "pve1", kind: "dir", active: true, used: 93 * gib, total: 100 * gib },
+    { name: "local", node: "pve2", kind: "dir", active: false, used: 0, total: 0 },
+  ],
+  backupJobs: [
+    { id: "a", enabled: true, schedule: "02:30", storage: "backups", covers: "All guests except 101", nextRun: 0 },
+    { id: "b", enabled: false, schedule: "sun 04:00", storage: "backups", covers: "Guests 101", nextRun: 0 },
+  ],
 };
 
 const cells = (name: string) =>
@@ -108,10 +116,21 @@ test("shows what a Proxmox server holds", async () => {
 
   expect(cells("pve1")).toEqual(["pve1", "Online", "7% of 8 CPUs", "12.0 GiB of 32.0 GiB (38%)", "40 days"]);
   expect(cells("pve2")).toEqual(["pve2", "Offline", "", "", ""]);
-  expect(cells("docker")).toEqual(["100", "docker", "Virtual machine", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)"]);
-  expect(cells("windows-test")).toEqual(["101", "windows-test", "Virtual machine", "pve1", "Stopped", "", ""]);
-  expect(cells("pihole")).toEqual(["201", "pihole", "Container", "pve1", "Running", "under 1% of 1 CPU", "96 MiB of 512 MiB (19%)"]);
+  expect(cells("docker")).toEqual(["100", "docker", "Virtual machine", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)", "In a backup job"]);
+  expect(cells("windows-test")).toEqual(["101", "windows-test", "Virtual machine", "pve1", "Stopped", "", "", "No backup job"]);
+  expect(cells("pihole")).toEqual(["201", "pihole", "Container", "pve1", "Running", "under 1% of 1 CPU", "96 MiB of 512 MiB (19%)", "In a backup job"]);
   expect(cells("debian")[4]).toBe("Template");
+  expect(cells("All guests except 101")).toEqual(["All guests except 101", "02:30", "backups", "On", ""]);
+  expect(cells("Guests 101")[3]).toBe("Turned off");
+
+  // The template has no backup job either, but it is not worth a warning.
+  const attention = Array.from(document.querySelectorAll(".attention li")).map((line) => line.textContent);
+  expect(attention).toEqual([
+    "Node pve2 is offline.",
+    "Storage local on pve1 is 93% full.",
+    "Storage local on pve2 is not available.",
+    "No backup job covers windows-test (101).",
+  ]);
   expect(cells("backups")).toEqual(["backups", "All nodes", "nfs", "Available", "700 GiB of 2.0 TiB (35%)"]);
 });
 
@@ -124,7 +143,7 @@ test("says so when a server holds nothing, or cannot be read", async () => {
       const answers: Record<string, [number, object]> = {
         "/api/v1/session": [200, signedIn],
         "/api/v1/proxmox": [200, { connections: [one, two] }],
-        "/api/v1/proxmox/1/inventory": [200, { nodes: [], guests: [], storage: [] }],
+        "/api/v1/proxmox/1/inventory": [200, { nodes: [], guests: [], storage: [], backupJobs: [] }],
         "/api/v1/proxmox/2/inventory": [422, { error: "Proxmox does not let the token read this." }],
       };
       const [code, body] = answers[path] ?? [404, {}];
@@ -133,6 +152,8 @@ test("says so when a server holds nothing, or cannot be read", async () => {
   );
   render(<App />);
   expect(await screen.findByText("There are no virtual machines or containers.")).toBeTruthy();
+  expect(screen.getByText("Nothing needs attention.")).toBeTruthy();
+  expect(screen.getByText("There are no backup jobs.")).toBeTruthy();
   expect(await screen.findByText("Proxmox does not let the token read this.")).toBeTruthy();
 });
 
@@ -191,4 +212,19 @@ test("shows a server that does not answer, and removes it", async () => {
   expect(await screen.findByText("No Proxmox server is connected yet.")).toBeTruthy();
   expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/proxmox/7");
   expect(fetch.mock.calls[2]?.[1]?.method).toBe("DELETE");
+});
+
+test("says so when the token may not read the backup jobs", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", version: "8.4.1" };
+  const guest = { ...inventory.guests[0], noBackup: false };
+  serverAnswers(
+    [200, signedIn],
+    [200, { connections: [connection] }],
+    [200, { nodes: [], guests: [guest], storage: [], backupJobs: [], backupProblem: "The backup jobs could not be read." }],
+  );
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "docker" });
+  expect(screen.getByText("The backup jobs could not be read.")).toBeTruthy();
+  expect(cells("docker")[7]).toBe("");
+  expect(screen.queryByText("Backup jobs")).toBeNull();
 });
