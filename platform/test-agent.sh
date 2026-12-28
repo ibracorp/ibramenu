@@ -463,7 +463,7 @@ serve "$work/silent" "$work/silent.sig"
 out="$(update_agent)"
 if [ "$(jq -r .state <<<"$out")" = ok ] && grep -q "will roll back to 3.0.0 if the new version can't reach IBRAMENU" <<<"$out"; then
     pass "the agent accepts a signed newer release and tries it"; else fail "trying a signed release" "$out"; fi
-if wait_for "$debian" '.connected and (.agentNote // "" | test("update to version 3.0.2 .* was undone: the new version did not reach IBRAMENU within 8s"))' 60; then
+if wait_for "$debian" '.connected and (.agentNote // "" | test("update to version 3.0.2 .* was rolled back: the new version couldn't reach IBRAMENU within 8s"))' 60; then
     pass "a new version that stays silent is undone by the watchdog, and the server says so"; else fail "the watchdog undoes a silent version" "$(host "$debian") $(docker exec "$debian" tail -5 /var/log/agent.log)"; fi
 status="$(link_status "$debian")"
 if [ "$(agent_version)" = 3.0.0 ] && docker exec "$debian" cmp -s $agent /agents-first && ! docker exec "$debian" test -e $agent.new &&
@@ -475,7 +475,7 @@ printf '#!/bin/sh\n[ "$1" = version ] && echo 3.0.3 && exit 0\nexit 1\n' >"$work
 sign "$work/release.key" 3.0.3 "$work/crashing" "$work/crashing.sig"
 serve "$work/crashing" "$work/crashing.sig"
 update_agent >/dev/null
-if wait_for "$debian" '.connected and (.agentNote // "" | test("3.0.3 .* was undone: the new version stopped right after it was started"))' 60; then
+if wait_for "$debian" '.connected and (.agentNote // "" | test("3.0.3 .* was rolled back: the new version stopped right after it was started"))' 60; then
     pass "a new version that stops at once is undone too"; else fail "the watchdog undoes a version that stops" "$(host "$debian")"; fi
 
 # The real thing.
