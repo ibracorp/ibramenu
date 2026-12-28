@@ -189,7 +189,7 @@ func TestApproveAndInstallUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	failed := st.finished(host.ID)
-	if failed.State != "failed" || !strings.Contains(failed.Detail, "could not be fetched") || !strings.Contains(failed.Output, "Err:1") {
+	if failed.State != "failed" || !strings.Contains(failed.Detail, "couldn't refresh the package lists") || !strings.Contains(failed.Output, "Err:1") {
 		t.Errorf("failed: %+v", failed)
 	}
 
