@@ -121,7 +121,9 @@ test("creates a virtual machine after a review", async () => {
   type("Console password (optional)", "correct-horse-battery");
   // The form says where the key comes from, for the name that was typed.
   press("Where do I get this key?");
-  expect(screen.getByText("cat ~/.ssh/id_ed25519.pub")).toBeTruthy();
+  // One command for whichever kind of key the computer has: a Proxmox server often has only an RSA one.
+  expect(screen.getByText(/cat ~\/\.ssh\/id_\*\.pub$/).textContent).toContain("|| ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519;");
+  expect(document.body.textContent).not.toContain("cat ~/.ssh/id_ed25519.pub");
   expect(screen.getByText("ssh ada@its-address")).toBeTruthy();
   expect(screen.getByText(/you won't be able to log in at the Proxmox console/)).toBeTruthy();
   type("Your public SSH key", "ssh-ed25519 AAAA ada@laptop");

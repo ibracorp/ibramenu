@@ -42,7 +42,7 @@ const (
 	ErrAddressForm  = CreateProblem("Choose DHCP, or enter a static address in CIDR form, such as 192.0.2.50/24.")
 	ErrGateway      = CreateProblem("Enter the gateway address, such as 192.0.2.1. It must be on the same network as the guest's address.")
 	ErrDNS          = CreateProblem("Enter a single DNS server address, such as 192.0.2.1, or leave it empty.")
-	ErrSSHKey       = CreateProblem("That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub.")
+	ErrSSHKey       = CreateProblem("That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub or id_rsa.pub.")
 	ErrKeyNeeded    = CreateProblem("A virtual machine needs your public SSH key, because that's the only way to sign in to it.")
 	ErrPassword     = CreateProblem("A console password must be 12 to 64 characters, with no line breaks. Leave it empty if you don't want one.")
 	ErrLoginName    = CreateProblem("The username can be up to 32 lowercase letters, digits, dashes and underscores, must start with a letter, and can't be root.")

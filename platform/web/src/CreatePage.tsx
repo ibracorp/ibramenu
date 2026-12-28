@@ -766,19 +766,23 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
             Proxmox server itself if you work in its shell. Only ever share the public half, the file ending in .pub.
           </p>
           <p>
+            <strong>On a Mac, on Linux, or in the shell of the Proxmox server</strong>, run this. It shows the key
+            the computer has, whichever kind it is, and makes one first if there is none:
+          </p>
+          <pre className="wrap">{"ls ~/.ssh/id_*.pub >/dev/null 2>&1 || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519; cat ~/.ssh/id_*.pub"}</pre>
+          <p>
             <strong>On Windows</strong>, in PowerShell, show the key you have:
           </p>
-          <pre className="wrap">type $env:USERPROFILE\.ssh\id_ed25519.pub</pre>
-          <p>
-            <strong>On a Mac, on Linux, or in the shell of the Proxmox server:</strong>
-          </p>
-          <pre className="wrap">cat ~/.ssh/id_ed25519.pub</pre>
-          <p>
-            If it says there's no such file, try id_rsa.pub in the same folder, which older setups and many Proxmox servers have. If neither exists, generate a key, press Enter at each prompt, then show it again:
-          </p>
+          <pre className="wrap">type $env:USERPROFILE\.ssh\id_*.pub</pre>
+          <p>If PowerShell says it can't find one, make a key and run the line above again:</p>
           <pre className="wrap">ssh-keygen -t ed25519</pre>
           <p>
-            Copy the whole line into the field above. Once the new server is running, sign in from that same computer with{" "}
+            When a key is made, press Enter at each prompt, or type a passphrase to protect it. A key is one long line
+            that starts with ssh-ed25519 or ssh-rsa. A Proxmox server usually has an ssh-rsa one, which works just as
+            well. If several lines appear, the computer has several keys: copy any one of them.
+          </p>
+          <p>
+            Paste that one line into the field above. Once the new server is running, sign in from that same computer with{" "}
             <code>ssh {typed.kind === "vm" ? typed.login.trim() || "your-name" : "root"}@its-address</code>.
           </p>
         </div>

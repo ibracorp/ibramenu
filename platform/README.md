@@ -191,10 +191,11 @@ that needs it fails and names the right and the path.
   Proxmox once, keeps it encrypted only until then, and never shows or logs it. Use one that you
   use nowhere else, keep SSH on keys only, and change it with `passwd` if it was ever shared.
 - **The public SSH key** is the key of the computer you will sign in from: your own computer, or
-  the Proxmox server if you work in its shell. Show it with `cat ~/.ssh/id_ed25519.pub` (on Windows:
-  `type $env:USERPROFILE\.ssh\id_ed25519.pub`), or `id_rsa.pub` on older setups. If there is none,
-  `ssh-keygen -t ed25519` makes one. Paste the whole line. Because no password is set, the console
-  in Proxmox does not let you sign in to a new virtual machine; use `ssh name@address` from that
+  the Proxmox server if you work in its shell. Show it with `cat ~/.ssh/id_*.pub` (on Windows:
+  `type $env:USERPROFILE\.ssh\id_*.pub`), which finds the key whichever kind it is: a Proxmox
+  server usually has `id_rsa.pub` and no `id_ed25519.pub`. If there is none, `ssh-keygen -t ed25519`
+  makes one. Paste one whole line. Unless you set a console password, the console in Proxmox does
+  not let you sign in to a new virtual machine; use `ssh name@address` from that
   computer. The form explains this under "Where do I get this key?".
 - You review everything before anything is sent. Then each step is shown as it happens: create or
   copy, set size and network, grow the disk, start.
