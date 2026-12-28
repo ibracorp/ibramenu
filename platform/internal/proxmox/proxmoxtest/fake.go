@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // The token that the fake server accepts.
@@ -16,6 +19,26 @@ const (
 	TokenID = "ibramenu@pve!ibramenu"
 	Secret  = "12345678-90ab-cdef-1234-567890abcdef"
 )
+
+// The second token that the fake server accepts. It may start and stop guests.
+const (
+	ActionTokenID = "ibramenu-actions@pve!actions"
+	ActionSecret  = "abcdef12-3456-7890-abcd-ef1234567890"
+)
+
+// PowerOnly is what a role with only VM.PowerMgmt on /vms gives a token.
+func PowerOnly() map[string]map[string]int {
+	return map[string]map[string]int{"/vms": {"VM.PowerMgmt": 1}}
+}
+
+// Task is something the fake server was asked to do.
+type Task struct {
+	UPID, Node, Kind, Action string
+	GuestID                  int
+	// Exit is empty while the task runs. "OK" means that it worked.
+	Exit    string
+	started time.Time
+}
 
 // Server is a fake Proxmox server with a certificate that no system trusts,
 // like a new installation of Proxmox.
@@ -31,6 +54,15 @@ type Server struct {
 	// that the token may not read them.
 	BackupJobs, NotBackedUp any
 	NoBackupRights          bool
+	// ActionRights is what /access/permissions answers to the action token.
+	ActionRights any
+	// DeclineActions makes the server answer every action with this reason.
+	DeclineActions string
+	// TaskTime is how long a task runs before it ends with "OK" by itself.
+	// With 0, a task runs until Finish is called.
+	TaskTime time.Duration
+	mu       sync.Mutex
+	tasks    []*Task
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }
@@ -93,31 +125,148 @@ func NotBackedUp() []map[string]any {
 
 // New starts a fake server. Stop it with Close.
 func New() *Server {
-	s := &Server{Rights: ReadOnly(), Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
+	s := &Server{Rights: ReadOnly(), ActionRights: PowerOnly(), Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
 	mux := http.NewServeMux()
-	answer := func(path string, data func() any) {
+	// token says which of the two tokens a request carries: "read", "action" or "".
+	token := func(w http.ResponseWriter, r *http.Request) string {
+		switch r.Header.Get("Authorization") {
+		case "PVEAPIToken=" + TokenID + "=" + Secret:
+			s.Requests.Add(1)
+			return "read"
+		case "PVEAPIToken=" + ActionTokenID + "=" + ActionSecret:
+			return "action"
+		}
+		http.Error(w, "authentication failure", http.StatusUnauthorized)
+		return ""
+	}
+	send := func(w http.ResponseWriter, data any) { json.NewEncoder(w).Encode(map[string]any{"data": data}) }
+	answer := func(path string, data func(token string) any) {
 		mux.HandleFunc("GET /api2/json"+path, func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "PVEAPIToken="+TokenID+"="+Secret {
-				http.Error(w, "authentication failure", http.StatusUnauthorized)
+			who := token(w, r)
+			if who == "" {
 				return
 			}
-			if s.NoBackupRights && strings.HasPrefix(path, "/cluster/backup") {
+			// The action token has no right to read the inventory.
+			if who == "action" && strings.HasPrefix(path, "/cluster") || s.NoBackupRights && strings.HasPrefix(path, "/cluster/backup") {
 				http.Error(w, "Permission check failed (/, Sys.Audit)", http.StatusForbidden)
 				return
 			}
-			s.Requests.Add(1)
-			json.NewEncoder(w).Encode(map[string]any{"data": data()})
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			send(w, data(who))
 		})
 	}
-	answer("/version", func() any {
+	answer("/version", func(string) any {
 		return map[string]string{"version": "8.4.1", "release": "8.4", "repoid": "2a5fa54a8503f96d"}
 	})
-	answer("/access/permissions", func() any { return s.Rights })
-	answer("/cluster/resources", func() any { return s.Resources })
-	answer("/cluster/backup", func() any { return s.BackupJobs })
-	answer("/cluster/backup-info/not-backed-up", func() any { return s.NotBackedUp })
+	answer("/access/permissions", func(who string) any {
+		if who == "action" {
+			return s.ActionRights
+		}
+		return s.Rights
+	})
+	answer("/cluster/resources", func(string) any { return s.Resources })
+	answer("/cluster/backup", func(string) any { return s.BackupJobs })
+	answer("/cluster/backup-info/not-backed-up", func(string) any { return s.NotBackedUp })
+
+	mux.HandleFunc("POST /api2/json/nodes/{node}/{kind}/{id}/status/{action}", func(w http.ResponseWriter, r *http.Request) {
+		who := token(w, r)
+		if who == "" {
+			return
+		}
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if who != "action" || err != nil {
+			http.Error(w, "Permission check failed (/vms/"+r.PathValue("id")+", VM.PowerMgmt)", http.StatusForbidden)
+			return
+		}
+		if s.DeclineActions != "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": s.DeclineActions + "\n"})
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		task := &Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: r.PathValue("action"), GuestID: id, started: time.Now()}
+		// The form of the names that Proxmox gives its tasks.
+		task.UPID = fmt.Sprintf("UPID:%s:%08X:%08X:%08X:%s:%d:%s:", task.Node, 4000+len(s.tasks), 123456, task.started.Unix(),
+			map[string]string{"qemu": "qm", "lxc": "vz"}[task.Kind]+task.Action, id, ActionTokenID)
+		s.tasks = append(s.tasks, task)
+		send(w, task.UPID)
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/tasks/{upid}/status", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, task := range s.tasks {
+			if task.UPID != r.PathValue("upid") || task.Node != r.PathValue("node") {
+				continue
+			}
+			if task.Exit == "" && s.TaskTime > 0 && time.Since(task.started) >= s.TaskTime {
+				s.finish(task, "OK")
+			}
+			if task.Exit == "" {
+				send(w, map[string]any{"upid": task.UPID, "status": "running"})
+			} else {
+				send(w, map[string]any{"upid": task.UPID, "status": "stopped", "exitstatus": task.Exit})
+			}
+			return
+		}
+		http.Error(w, "no such task", http.StatusInternalServerError)
+	})
 	s.Server = httptest.NewTLSServer(mux)
 	return s
+}
+
+// Tasks returns a copy of everything the server was asked to do, oldest first.
+func (s *Server) Tasks() []Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tasks := make([]Task, len(s.tasks))
+	for i, task := range s.tasks {
+		tasks[i] = *task
+	}
+	return tasks
+}
+
+// Finish ends the oldest task that still runs, with "OK" or with the reason
+// why it failed.
+func (s *Server) Finish(exit string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, task := range s.tasks {
+		if task.Exit == "" {
+			s.finish(task, exit)
+			return
+		}
+	}
+}
+
+// finish ends a task. One that worked changes the status of its guest, if
+// Resources is still the list that Cluster made.
+func (s *Server) finish(task *Task, exit string) {
+	task.Exit = exit
+	resources, ok := s.Resources.([]map[string]any)
+	if exit != "OK" || !ok {
+		return
+	}
+	for i, resource := range resources {
+		if resource["vmid"] != task.GuestID {
+			continue
+		}
+		// A new map, because another request may be reading the old one.
+		changed := map[string]any{}
+		for name, value := range resource {
+			changed[name] = value
+		}
+		if task.Action == "stop" || task.Action == "shutdown" {
+			changed["status"], changed["cpu"], changed["mem"], changed["uptime"] = "stopped", 0, 0, 0
+		} else {
+			changed["status"], changed["uptime"] = "running", 1
+		}
+		resources[i] = changed
+	}
 }
 
 // Address is what a person would type to reach the server.

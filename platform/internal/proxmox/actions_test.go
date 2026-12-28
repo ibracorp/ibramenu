@@ -1,0 +1,268 @@
+package proxmox_test
+
+import (
+	"errors"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
+)
+
+// connect adds the fake server, and its action token if actions is true.
+func (f fixture) connect(t *testing.T, actions bool) int64 {
+	t.Helper()
+	connection, err := f.service.Add(t.Context(), f.request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actions {
+		if _, err := f.service.SetActionToken(t.Context(), connection.ID, proxmoxtest.ActionTokenID, proxmoxtest.ActionSecret, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return connection.ID
+}
+
+// auditLog returns the audit log as lines of "user | action | target | result",
+// with the address of the fake server replaced by "pve".
+func (f fixture) auditLog(t *testing.T) []string {
+	t.Helper()
+	rows, err := f.db.Query("SELECT user || ' | ' || action || ' | ' || target || ' | ' || result FROM audit_log ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var log []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		log = append(log, strings.ReplaceAll(line, "https://"+f.fake.Address(), "pve"))
+	}
+	return log
+}
+
+func TestActionToken(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, false)
+	set := func(tokenID, secret string, allowMore bool) error {
+		_, err := f.service.SetActionToken(t.Context(), id, tokenID, secret, allowMore)
+		return err
+	}
+
+	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); !errors.Is(err, proxmox.ErrActionsOff) {
+		t.Errorf("without an action token: got %v, want ErrActionsOff", err)
+	}
+	if err := set("no", proxmoxtest.ActionSecret, false); !errors.Is(err, proxmox.ErrTokenID) {
+		t.Errorf("bad token ID: got %v", err)
+	}
+	if err := set(proxmoxtest.ActionTokenID, "wrong", false); !errors.Is(err, proxmox.ErrRefused) {
+		t.Errorf("wrong secret: got %v", err)
+	}
+	// The read-only token cannot start anything, so it is no action token.
+	if err := set(proxmoxtest.TokenID, proxmoxtest.Secret, true); !errors.Is(err, proxmox.ErrNoPower) {
+		t.Errorf("read-only token: got %v, want ErrNoPower", err)
+	}
+	f.fake.ActionRights = map[string]map[string]int{"/": {"VM.PowerMgmt": 1, "VM.Allocate": 1, "Sys.Modify": 1, "VM.Audit": 1}}
+	var more proxmox.MoreThanNeeded
+	if err := set(proxmoxtest.ActionTokenID, proxmoxtest.ActionSecret, false); !errors.As(err, &more) ||
+		!reflect.DeepEqual(more.Rights, []string{"Sys.Modify", "VM.Allocate"}) {
+		t.Errorf("token with more rights: got %v, want a warning about Sys.Modify and VM.Allocate", err)
+	}
+	if err := set(proxmoxtest.ActionTokenID, proxmoxtest.ActionSecret, true); err != nil {
+		t.Errorf("token with more rights, confirmed: %v", err)
+	}
+
+	connections, err := f.service.List(t.Context())
+	if err != nil || len(connections) != 1 || connections[0].ActionTokenID != proxmoxtest.ActionTokenID {
+		t.Errorf("got %+v, %v, want the action token in the list", connections, err)
+	}
+	// Neither secret is in the database as text.
+	var found bool
+	if err := f.db.QueryRow("SELECT instr(secret, ?) + instr(action_secret, ?) > 0 FROM proxmox_connections",
+		proxmoxtest.Secret, proxmoxtest.ActionSecret).Scan(&found); err != nil || found {
+		t.Errorf("a secret is readable in the database (%v)", err)
+	}
+
+	if _, err := f.service.RemoveActionToken(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); !errors.Is(err, proxmox.ErrActionsOff) {
+		t.Errorf("after removing the action token: got %v, want ErrActionsOff", err)
+	}
+	if len(f.fake.Tasks()) != 0 {
+		t.Error("Proxmox was asked to do something")
+	}
+}
+
+func TestActions(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, true)
+
+	for _, tt := range []struct {
+		name   string
+		guest  int
+		action string
+		want   error
+	}{
+		{"unknown action", 101, "destroy", proxmox.ErrAction},
+		{"action with a path in it", 101, "start/../../../x", proxmox.ErrAction},
+		{"guest that does not exist", 999, "start", proxmox.ErrNoGuest},
+		{"template", 9000, "start", proxmox.ErrTemplate},
+		{"guest on a node that is off", 202, "start", proxmox.ErrNodeOff},
+		{"start a running guest", 100, "start", proxmox.ErrRunning},
+		{"stop a stopped guest", 101, "stop", proxmox.ErrNotRunning},
+		{"connection that does not exist", 101, "start", proxmox.ErrNotFound},
+	} {
+		connection := id
+		if tt.want == proxmox.ErrNotFound {
+			connection = 99
+		}
+		if _, err := f.service.Act(t.Context(), connection, tt.guest, tt.action, "Ada"); !errors.Is(err, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	if len(f.fake.Tasks()) != 0 {
+		t.Fatal("Proxmox was asked to do something that should have been refused")
+	}
+
+	// A container is shut down. Node and kind come from Proxmox.
+	job, err := f.service.Act(t.Context(), id, 201, "shutdown", "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.State != "running" || job.GuestName != "pihole" || job.GuestKind != "container" {
+		t.Errorf("got %+v", job)
+	}
+	tasks := f.fake.Tasks()
+	if len(tasks) != 1 || tasks[0].Node != "pve1" || tasks[0].Kind != "lxc" || tasks[0].GuestID != 201 || tasks[0].Action != "shutdown" {
+		t.Fatalf("Proxmox got %+v", tasks)
+	}
+	if _, err := f.service.Act(t.Context(), id, 201, "stop", "Ada"); !errors.Is(err, proxmox.ErrBusy) {
+		t.Errorf("second action for the same guest: got %v, want ErrBusy", err)
+	}
+
+	// Meanwhile a virtual machine is started, and that fails in Proxmox.
+	if _, err := f.service.Act(t.Context(), id, 101, "start", "Grace"); err != nil {
+		t.Fatal(err)
+	}
+	f.service.CheckJobs(t.Context())
+	if jobs, _ := f.service.Jobs(t.Context(), id); len(jobs) != 2 || jobs[0].State != "running" || jobs[1].State != "running" {
+		t.Errorf("before Proxmox has finished: %+v", jobs)
+	}
+	f.fake.Finish("OK")
+	f.fake.Finish("storage 'local-lvm' is not online\n")
+	f.service.CheckJobs(t.Context())
+	f.service.CheckJobs(t.Context()) // a second look changes nothing
+	jobs, err := f.service.Jobs(t.Context(), id)
+	if err != nil || len(jobs) != 2 {
+		t.Fatalf("got %+v, %v", jobs, err)
+	}
+	if j := jobs[1]; j.State != "ok" || j.FinishedAt == 0 || j.User != "Ada" {
+		t.Errorf("the shutdown: %+v", j)
+	}
+	if j := jobs[0]; j.State != "failed" || j.Detail != "storage 'local-lvm' is not online" || j.User != "Grace" {
+		t.Errorf("the start: %+v", j)
+	}
+
+	// Proxmox declines at once.
+	f.fake.DeclineActions = "VM is locked (backup)"
+	_, err = f.service.Act(t.Context(), id, 101, "start", "Ada")
+	if want := "Proxmox did not accept the action: VM is locked (backup)"; err == nil || err.Error() != want || !proxmox.ForPerson(err) {
+		t.Errorf("got %v, want %q", err, want)
+	}
+
+	log := f.auditLog(t)
+	for _, line := range []string{
+		"Ada | start guest | pve guest 999 | refused: " + proxmox.ErrNoGuest.Error(),
+		"Ada | start guest | pve vm 9000 (debian-13-template) | refused: " + proxmox.ErrTemplate.Error(),
+		"Ada | shut down guest | pve container 201 (pihole) | requested",
+		"Ada | stop guest | pve container 201 (pihole) | refused: " + proxmox.ErrBusy.Error(),
+		"Grace | start guest | pve vm 101 (windows-test) | requested",
+		"Ada | shut down guest | pve container 201 (pihole) | ok",
+		"Grace | start guest | pve vm 101 (windows-test) | failed: storage 'local-lvm' is not online",
+		"Ada | start guest | pve vm 101 (windows-test) | failed: Proxmox did not accept the action: VM is locked (backup)",
+	} {
+		if n := strings.Count("\n"+strings.Join(log, "\n")+"\n", "\n"+line+"\n"); n != 1 {
+			t.Errorf("the audit log has this line %d times, want once: %s", n, line)
+		}
+	}
+	if strings.Contains(strings.Join(log, " "), proxmoxtest.ActionSecret) {
+		t.Error("the audit log has the secret")
+	}
+}
+
+// The read-only token is never used to change anything, even if Proxmox
+// would let it.
+func TestActionsUseOnlyTheActionToken(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, true)
+	before := f.fake.Requests.Load()
+	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	// One request with the read-only token: the look-up of the guest.
+	if got := f.fake.Requests.Load() - before; got != 1 {
+		t.Errorf("the read-only token was used %d times, want 1", got)
+	}
+}
+
+// What the milestone is measured by: a restart of IBRAMENU in the middle of a
+// job loses nothing.
+func TestRestartInTheMiddleOfAJob(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, true)
+	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	// A second job was saved, but IBRAMENU stopped before Proxmox answered.
+	if _, err := f.db.Exec(`INSERT INTO jobs (connection_id, address, user, action, guest_id, guest_name, guest_kind, node, state, started_at)
+		VALUES (?, 'https://pve', 'Ada', 'stop', 100, 'docker', 'vm', 'pve1', 'starting', 1)`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	// IBRAMENU starts again: a new service on the same database and key file.
+	box, err := secrets.Load(filepath.Join(f.dir, "secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := proxmox.NewService(f.db, box)
+	if err := restarted.Resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	restarted.CheckJobs(t.Context())
+	jobs, _ := restarted.Jobs(t.Context(), id)
+	if len(jobs) != 2 || jobs[1].State != "running" || jobs[0].State != "unknown" || !strings.Contains(jobs[0].Detail, "Check in Proxmox") {
+		t.Fatalf("after the restart: %+v", jobs)
+	}
+	// The guest of the job that was cut off is free for a new action.
+	if _, err := restarted.Act(t.Context(), id, 100, "reboot", "Ada"); err != nil {
+		t.Errorf("new action after a job that was cut off: %v", err)
+	}
+
+	f.fake.Finish("OK")
+	restarted.CheckJobs(t.Context())
+	jobs, _ = restarted.Jobs(t.Context(), id)
+	if jobs[2].State != "ok" || jobs[2].GuestID != 101 {
+		t.Errorf("the job from before the restart: %+v", jobs[2])
+	}
+	if log := strings.Join(f.auditLog(t), "\n"); !strings.Contains(log, "Ada | start guest | pve vm 101 (windows-test) | ok") ||
+		!strings.Contains(log, "Ada | stop guest | https://pve vm 100 (docker) | unknown: IBRAMENU stopped before Proxmox answered.") {
+		t.Errorf("audit log:\n%s", log)
+	}
+
+	// A job outlives its connection in the history, and ends as unknown.
+	if _, err := restarted.Remove(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	restarted.CheckJobs(t.Context())
+	jobs, _ = restarted.Jobs(t.Context(), id)
+	if jobs[0].State != "unknown" || !strings.Contains(jobs[0].Detail, "connection was removed") {
+		t.Errorf("after removing the connection: %+v", jobs[0])
+	}
+}

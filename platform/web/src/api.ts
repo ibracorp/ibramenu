@@ -42,6 +42,8 @@ export interface Connection {
   id: number;
   address: string;
   tokenId: string;
+  /** The second token, which may start and stop guests. Without it, IBRAMENU only reads. */
+  actionTokenId?: string;
   /** The certificate that was confirmed by hand, if any. */
   fingerprint?: string;
   /** Filled in when the server answers. Otherwise, problem says why not. */
@@ -132,3 +134,35 @@ export interface Inventory {
 
 export const getInventory = (id: number, signal?: AbortSignal) =>
   send<Inventory>("GET", `/proxmox/${id}/inventory`, undefined, signal);
+
+/** Either the action token is saved, or the person has to confirm its rights first. */
+export type ActionTokenAnswer =
+  | { state: "saved"; connection: Connection }
+  | { state: "confirm-rights"; rights: string[] };
+
+export const setActionToken = (id: number, tokenId: string, secret: string, allowMore?: boolean) =>
+  send<ActionTokenAnswer>("PUT", `/proxmox/${id}/action-token`, { tokenId, secret, allowMore });
+
+export const removeActionToken = (id: number) => send<object>("DELETE", `/proxmox/${id}/action-token`);
+
+export type Action = "start" | "shutdown" | "reboot" | "stop";
+
+/** An action that IBRAMENU asked a Proxmox server for. */
+export interface Job {
+  id: number;
+  user: string;
+  action: Action;
+  guestId: number;
+  guestName: string;
+  /** "unknown" means that IBRAMENU could not find out how it ended. */
+  state: "running" | "ok" | "failed" | "unknown";
+  detail?: string;
+  /** Unix time. */
+  startedAt: number;
+}
+
+export const actOnGuest = (id: number, guest: number, action: Action) =>
+  send<Job>("POST", `/proxmox/${id}/guests/${guest}/actions`, { action });
+
+export const getJobs = async (id: number, signal?: AbortSignal) =>
+  (await send<{ jobs: Job[] }>("GET", `/proxmox/${id}/jobs`, undefined, signal)).jobs;

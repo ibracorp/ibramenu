@@ -29,12 +29,14 @@ func (e CanChange) Error() string { return "This token can do more than read." }
 // is safe to show them.
 func ForPerson(err error) bool {
 	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrFingerprint, ErrRefused, ErrNoRights, ErrForbidden,
-		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed} {
+		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed, ErrActionForbidden, ErrNoPower, ErrActionsOff,
+		ErrAction, ErrNoGuest, ErrTemplate, ErrBusy, ErrNotRunning, ErrRunning, ErrNodeOff} {
 		if errors.Is(err, known) {
 			return true
 		}
 	}
-	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange))
+	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange)) ||
+		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded))
 }
 
 // Connection is a Proxmox server that IBRAMENU can read. It never includes the
@@ -43,6 +45,9 @@ type Connection struct {
 	ID      int64  `json:"id"`
 	Address string `json:"address"`
 	TokenID string `json:"tokenId"`
+	// ActionTokenID is the second token, which may change things. Without
+	// it, IBRAMENU can only read this server.
+	ActionTokenID string `json:"actionTokenId,omitempty"`
 	// Fingerprint is the certificate the administrator confirmed, if any.
 	Fingerprint string `json:"fingerprint,omitempty"`
 	// Version is filled in when the server answers, and Problem when it does not.
@@ -84,7 +89,7 @@ func (s *Service) Add(ctx context.Context, in Request) (Connection, error) {
 	if len(tokenID) > 200 || !tokenIDPattern.MatchString(tokenID) {
 		return Connection{}, ErrTokenID
 	}
-	if secret == "" || len(secret) > 200 || strings.ContainsFunc(secret, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if !validSecret(secret) {
 		return Connection{}, ErrSecret
 	}
 	fingerprint := strings.ToUpper(strings.TrimSpace(in.Fingerprint))
@@ -130,13 +135,17 @@ func (s *Service) Add(ctx context.Context, in Request) (Connection, error) {
 	return Connection{ID: id, Address: address, TokenID: tokenID, Fingerprint: fingerprint, Version: version}, err
 }
 
+func validSecret(secret string) bool {
+	return secret != "" && len(secret) <= 200 && !strings.ContainsFunc(secret, func(r rune) bool { return r <= ' ' || r > '~' })
+}
+
 // purpose ties an encrypted secret to its server, so it cannot be made to go
 // to another address by changing the database.
 func purpose(address string) string { return "proxmox:" + address }
 
 // List returns all connections, and asks each server whether it answers.
 func (s *Service) List(ctx context.Context) ([]Connection, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, fingerprint FROM proxmox_connections ORDER BY address")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, action_token_id, fingerprint FROM proxmox_connections ORDER BY address")
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +153,7 @@ func (s *Service) List(ctx context.Context) ([]Connection, error) {
 	connections := []Connection{}
 	for rows.Next() {
 		var c Connection
-		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &c.Fingerprint); err != nil {
+		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &c.ActionTokenID, &c.Fingerprint); err != nil {
 			return nil, err
 		}
 		connections = append(connections, c)

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite" // SQLite in plain Go, so no C compiler is needed
 )
@@ -100,4 +101,11 @@ func runMigration(ctx context.Context, db *sql.DB, migrations fs.FS, name string
 		return err
 	}
 	return tx.Commit()
+}
+
+// Record adds a line to the audit log: who did what, to which system, and the result.
+func Record(ctx context.Context, db *sql.DB, user, action, target, result string) error {
+	_, err := db.ExecContext(ctx, "INSERT INTO audit_log (at, user, action, target, result) VALUES (?, ?, ?, ?, ?)",
+		time.Now().Unix(), user, action, target, result)
+	return err
 }

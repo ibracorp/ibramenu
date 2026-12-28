@@ -249,3 +249,70 @@ func TestProxmoxConnections(t *testing.T) {
 		t.Error("the audit log has the secret")
 	}
 }
+
+func TestGuestActions(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.expect(s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn), 200,
+		`{"state":"connected","connection":{"id":1,"address":"https://`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+
+			`","fingerprint":"`+fake.Fingerprint()+`","version":"8.4.1"}}`)
+	token := `{"tokenId":"` + proxmoxtest.ActionTokenID + `","secret":"` + proxmoxtest.ActionSecret + `"`
+
+	// Nothing here works without signing in, or from another website.
+	for _, request := range [][3]string{
+		{"PUT", "/api/v1/proxmox/1/action-token", token + "}"},
+		{"DELETE", "/api/v1/proxmox/1/action-token", ""},
+		{"POST", "/api/v1/proxmox/1/guests/101/actions", `{"action":"start"}`},
+		{"GET", "/api/v1/proxmox/1/jobs", ""},
+	} {
+		s.expect(s.send(request[0], request[1], request[2]), 401, `{"error":"Sign in first."}`)
+		if request[0] == "GET" {
+			continue
+		}
+		w := s.send(request[0], request[1], request[2], signedIn, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") })
+		if w.Code != 403 {
+			t.Errorf("%s %s from another website: got %d, want 403", request[0], request[1], w.Code)
+		}
+	}
+
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/101/actions", `{"action":"start"}`, signedIn),
+		422, `{"error":"`+proxmox.ErrActionsOff.Error()+`"}`)
+	fake.ActionRights = map[string]map[string]int{"/": {"VM.PowerMgmt": 1, "VM.Allocate": 1}}
+	s.expect(s.send("PUT", "/api/v1/proxmox/1/action-token", token+"}", signedIn), 200, `{"state":"confirm-rights","rights":["VM.Allocate"]}`)
+	fake.ActionRights = proxmoxtest.PowerOnly()
+	saved := s.send("PUT", "/api/v1/proxmox/1/action-token", token+"}", signedIn)
+	if saved.Code != 200 || !strings.Contains(saved.Body.String(), `"state":"saved"`) ||
+		!strings.Contains(saved.Body.String(), `"actionTokenId":"`+proxmoxtest.ActionTokenID+`"`) {
+		t.Errorf("got %d %s", saved.Code, saved.Body)
+	}
+	s.expect(s.send("PUT", "/api/v1/proxmox/9/action-token", token+"}", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
+
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/101/actions", `{"action":"destroy"}`, signedIn), 422, `{"error":"`+proxmox.ErrAction.Error()+`"}`)
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/x/actions", `{"action":"start"}`, signedIn), 404, `{"error":"`+proxmox.ErrNoGuest.Error()+`"}`)
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/100/actions", `{"action":"start"}`, signedIn), 409, `{"error":"`+proxmox.ErrRunning.Error()+`"}`)
+	w := s.send("POST", "/api/v1/proxmox/1/guests/101/actions", `{"action":"start"}`, signedIn)
+	if w.Code != 202 || !strings.Contains(w.Body.String(), `"user":"Ada","action":"start","guestId":101,"guestName":"windows-test","guestKind":"vm","state":"running"`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/101/actions", `{"action":"start"}`, signedIn), 409, `{"error":"`+proxmox.ErrBusy.Error()+`"}`)
+	if tasks := fake.Tasks(); len(tasks) != 1 || tasks[0].GuestID != 101 || tasks[0].Action != "start" {
+		t.Errorf("Proxmox got %+v", tasks)
+	}
+	if jobs := s.send("GET", "/api/v1/proxmox/1/jobs", "", signedIn); jobs.Code != 200 || !strings.Contains(jobs.Body.String(), `"guestId":101`) {
+		t.Errorf("got %d %s", jobs.Code, jobs.Body)
+	}
+
+	s.expect(s.send("DELETE", "/api/v1/proxmox/1/action-token", "", signedIn), 200, `{}`)
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/100/actions", `{"action":"stop"}`, signedIn), 422, `{"error":"`+proxmox.ErrActionsOff.Error()+`"}`)
+	var log string
+	if err := s.db.QueryRow("SELECT group_concat(action || ': ' || result, '\n') FROM audit_log WHERE action LIKE 'turn o%'").Scan(&log); err != nil {
+		t.Fatal(err)
+	}
+	if log != "turn on actions: ok\nturn on actions: failed: "+proxmox.ErrNotFound.Error()+"\nturn off actions: ok" {
+		t.Errorf("audit log:\n%s", log)
+	}
+}

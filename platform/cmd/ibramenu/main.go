@@ -73,12 +73,18 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("open the key file: %w", err)
 	}
 
+	proxmoxService := proxmox.NewService(db, box)
+	if err := proxmoxService.Resume(ctx); err != nil {
+		return fmt.Errorf("pick up the jobs: %w", err)
+	}
+	go proxmoxService.Watch(ctx)
+
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           server.New(version, db, authService, proxmox.NewService(db, box), web.Files()),
+		Handler:           server.New(version, db, authService, proxmoxService, web.Files()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

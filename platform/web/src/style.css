@@ -191,7 +191,7 @@ details p {
 
 
 main.wide {
-  max-width: 64rem;
+  max-width: 76rem;
 }
 
 main.wide section {
@@ -242,7 +242,7 @@ table {
 
 th,
 td {
-  padding: 0.5rem 1rem 0.5rem 0;
+  padding: 0.5rem 0.625rem 0.5rem 0;
   text-align: left;
   white-space: nowrap;
   border-bottom: 1px solid var(--line);
@@ -269,4 +269,36 @@ tbody tr:last-child > * {
 
 .attention li {
   overflow-wrap: anywhere;
+}
+
+.grow {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.375rem;
+}
+
+td button {
+  padding: 0.125rem 0.625rem;
+  font-size: 0.875rem;
+}
+
+td.wrap {
+  min-width: 16rem;
+  white-space: normal;
+}
+
+.confirm {
+  margin: 1rem 0 0;
+  padding: 0.75rem 1rem;
+  background: var(--background);
+  border: 1px solid var(--field-line);
+  border-radius: 0.375rem;
+}
+
+.confirm p {
+  margin: 0 0 0.75rem;
 }

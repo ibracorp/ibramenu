@@ -228,3 +228,113 @@ test("says so when the token may not read the backup jobs", async () => {
   expect(cells("docker")[7]).toBe("");
   expect(screen.queryByText("Backup jobs")).toBeNull();
 });
+
+/** Lets the server answer by method and path. Returns the requests that were made. */
+function serverRoutes(routes: Record<string, () => [number, object]>) {
+  const requests: { route: string; body?: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, options?: RequestInit) => {
+      const route = `${options?.method} ${path.replace("/api/v1", "")}`;
+      requests.push({ route, body: options?.body ? JSON.parse(String(options.body)) : undefined });
+      const [code, body] = routes[route]?.() ?? [404, { error: `no answer for ${route}` }];
+      return new Response(JSON.stringify(body), { status: code });
+    }),
+  );
+  return requests;
+}
+
+test("turns actions on with a second token, after a warning about its rights", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", version: "8.4.1" };
+  let actionTokenId: string | undefined;
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [{ ...connection, actionTokenId }] }],
+    "GET /proxmox/3/inventory": () => [200, inventory],
+    "GET /proxmox/3/jobs": () => [200, { jobs: [] }],
+    "PUT /proxmox/3/action-token": () => {
+      const { allowMore } = (requests.at(-1)?.body ?? {}) as { allowMore?: boolean };
+      if (!allowMore) return [200, { state: "confirm-rights", rights: ["VM.Allocate"] }];
+      actionTokenId = "ops@pve!actions";
+      return [200, { state: "saved", connection: { ...connection, actionTokenId } }];
+    },
+    "DELETE /proxmox/3/action-token": () => {
+      actionTokenId = undefined;
+      return [200, {}];
+    },
+  });
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "docker" });
+  // Without the second token there is nothing to press, and nothing asks for jobs.
+  expect(screen.getByText("Actions are off: IBRAMENU can only read this server.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Start windows-test" })).toBeNull();
+  expect(requests.some((request) => request.route.endsWith("/jobs"))).toBe(false);
+
+  press("Turn on actions for pve.example.net:8006");
+  type("Action token ID", "ops@pve!actions");
+  type("Action token secret", "my-secret");
+  press("Turn on actions");
+  expect(await screen.findByText("VM.Allocate")).toBeTruthy();
+  press("Use it anyway");
+  expect(await screen.findByText("Actions are on, with token ops@pve!actions.")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Start windows-test" })).toBeTruthy();
+  expect(requests.filter((request) => request.route.startsWith("PUT")).map((request) => request.body)).toEqual([
+    { tokenId: "ops@pve!actions", secret: "my-secret" },
+    { tokenId: "ops@pve!actions", secret: "my-secret", allowMore: true },
+  ]);
+
+  press("Turn off actions for pve.example.net:8006");
+  expect(await screen.findByText("Actions are off: IBRAMENU can only read this server.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Start windows-test" })).toBeNull();
+});
+
+test("starts a guest at once, and asks before stopping one", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  const job = { id: 1, user: "Ada", guestId: 0, guestName: "", state: "running", startedAt: 1798511400 };
+  let jobs: object[] = [];
+  let answer: [number, object] = [202, {}];
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [connection] }],
+    "GET /proxmox/3/inventory": () => [200, inventory],
+    "GET /proxmox/3/jobs": () => [200, { jobs }],
+    "POST /proxmox/3/guests/101/actions": () => answer,
+    "POST /proxmox/3/guests/201/actions": () => answer,
+  });
+  const sent = () => requests.filter((request) => request.route.startsWith("POST"));
+  render(<App />);
+  await screen.findByRole("button", { name: "Start windows-test" });
+
+  // Each guest only offers what fits its state, and a template offers nothing.
+  const buttons = (name: string) => Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("button") ?? []).map((b) => b.textContent);
+  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop"]);
+  expect(buttons("windows-test")).toEqual(["Start"]);
+  expect(buttons("debian")).toEqual([]);
+
+  // Stopping asks first, and Cancel sends nothing.
+  press("Stop pihole");
+  expect(screen.getByText(/like pulling the power cord/)).toBeTruthy();
+  press("Cancel");
+  expect(screen.queryByText(/like pulling the power cord/)).toBeNull();
+  expect(sent()).toEqual([]);
+
+  press("Stop pihole");
+  jobs = [{ ...job, action: "stop", guestId: 201, guestName: "pihole" }];
+  answer = [202, jobs[0] as object];
+  press("Yes, stop pihole");
+  expect(await screen.findByText("Running…")).toBeTruthy();
+  expect(sent()).toEqual([{ route: "POST /proxmox/3/guests/201/actions", body: { action: "stop" } }]);
+  // While it runs, the guest offers no other action.
+  expect(buttons("pihole")).toEqual([]);
+
+  // Proxmox finishes it, and the next look shows the result.
+  jobs = [{ ...jobs[0], state: "failed", detail: "the container is locked" }];
+  expect(await screen.findByText("Failed: the container is locked", {}, { timeout: 4000 })).toBeTruthy();
+  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop"]);
+
+  // Starting needs no second click. A refusal of the server is shown.
+  answer = [409, { error: "Another action for this guest is still running." }];
+  press("Start windows-test");
+  expect((await screen.findByRole("alert")).textContent).toBe("Another action for this guest is still running.");
+  expect(sent().at(-1)).toEqual({ route: "POST /proxmox/3/guests/101/actions", body: { action: "start" } });
+});

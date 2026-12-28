@@ -93,6 +93,17 @@ type resource struct {
 	Uptime, Template, Shared                      number
 }
 
+func (r resource) guest() Guest {
+	kind := "vm"
+	if r.Type == "lxc" {
+		kind = "container"
+	}
+	return Guest{
+		ID: int(r.VMID), Name: r.Name, Kind: kind, Node: r.Node, Status: r.Status, Template: r.Template != 0,
+		CPU: float64(r.CPU), CPUs: int(r.MaxCPU), Memory: int64(r.Mem), MaxMemory: int64(r.MaxMem), Uptime: int64(r.Uptime),
+	}
+}
+
 // Inventory reads the nodes, guests and storage with one request.
 func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 	var resources []resource
@@ -110,14 +121,7 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 				Memory: int64(r.Mem), MaxMemory: int64(r.MaxMem), Uptime: int64(r.Uptime),
 			})
 		case "qemu", "lxc":
-			kind := "vm"
-			if r.Type == "lxc" {
-				kind = "container"
-			}
-			inventory.Guests = append(inventory.Guests, Guest{
-				ID: int(r.VMID), Name: r.Name, Kind: kind, Node: r.Node, Status: r.Status, Template: r.Template != 0,
-				CPU: float64(r.CPU), CPUs: int(r.MaxCPU), Memory: int64(r.Mem), MaxMemory: int64(r.MaxMem), Uptime: int64(r.Uptime),
-			})
+			inventory.Guests = append(inventory.Guests, r.guest())
 		case "storage":
 			node := r.Node
 			if r.Shared != 0 {

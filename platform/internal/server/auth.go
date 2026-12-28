@@ -11,6 +11,7 @@ import (
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
 
 const sessionCookie = "ibramenu_session"
@@ -104,9 +105,7 @@ func (s *server) record(r *http.Request, user, action, target, result string) {
 	// The request may be over before this is saved, so it gets time of its own.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO audit_log (at, user, action, target, result) VALUES (?, ?, ?, ?, ?)",
-		time.Now().Unix(), user, action, target, result)
-	if err != nil {
+	if err := store.Record(ctx, s.db, user, action, target, result); err != nil {
 		slog.Error("the audit log could not be written", "error", err)
 	}
 }
@@ -163,8 +162,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
 	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
-	case errors.Is(err, proxmox.ErrNotFound):
+	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
+	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	case proxmox.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, auth.ErrAlreadySetUp):
