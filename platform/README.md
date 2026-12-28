@@ -99,7 +99,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
   backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
   older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
-  which system, and the result, including what was refused.
+  which system, and the result, including what was refused. Under "Linux servers and Docker" it
+  lists every change on a Linux server: updates, services, the agent, and Docker containers.
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
@@ -178,6 +179,13 @@ server, set its `services` to `off`.
 `manage` allows changes: for `system`, installing updates that you approve, for `services`,
 restarting a service, and for `docker`, starting, stopping and updating containers. Afterwards only root on that server can change it, in
 `/etc/ibramenu-agent/policy.json`, and a change counts at once. `ibramenu-agent status` shows it.
+
+A Linux server that is a virtual machine or container of a connected Proxmox server says so: "This
+is VM 100 on Proxmox node pve1", and the guest's line on the Proxmox page links to its Linux server.
+IBRAMENU knows the two as one machine by the hardware address of a network interface, which the
+agent reports and Proxmox keeps in the guest's settings. Nothing is set up or saved for it. A guest
+is recognised up to a minute after its agent first called, and an agent from before this version
+must be updated first.
 
 ### Install updates and restart a service
 
@@ -285,6 +293,13 @@ and plan a new run for the rest. **Stop after this server** lets the current ser
 leaves the others alone. One patch run goes at a time, and it carries on after a restart of
 IBRAMENU. A server that keeps its services to itself (`"services": "off"`) is patched without the
 check of its services, and the run says so. Put a server that matters less first.
+
+For a server that is a guest of a connected Proxmox server, the plan says when the guest was last
+backed up, and points out a backup that is older than a day or missing. Before you start, you can
+tick **Take a snapshot … in Proxmox first**. IBRAMENU then takes a snapshot of each of those guests,
+named like `patch-20261228-1830`, and starts the run only when every snapshot succeeded. That needs
+actions turned on for the Proxmox server. The snapshots stay until you delete them on the Proxmox
+page, which is also where you roll a guest back.
 
 The agent calls IBRAMENU, so the Linux server opens no port. To take the agent off a server again,
 run `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there, and remove the server in the

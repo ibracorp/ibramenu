@@ -83,6 +83,9 @@ type Server struct {
 	// that the token may not read them.
 	BackupJobs, NotBackedUp any
 	NoBackupRights          bool
+	// Configs are the settings of each guest, by its ID, as far as a test
+	// needs them: the network lines.
+	Configs map[int]map[string]any
 	// ActionRights is what /access/permissions answers to the action token.
 	ActionRights any
 	// DeclineActions makes the server answer every action with this reason.
@@ -98,9 +101,6 @@ type Server struct {
 	Backups []Backup
 	// CreateRights is what /access/permissions answers to the create token.
 	CreateRights any
-	// Configs are the settings of guests, by their ID, as Proxmox answers
-	// them. Guests that the create token makes are added.
-	Configs map[int]map[string]any
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
@@ -174,7 +174,10 @@ func New() *Server {
 		{"backups", 100, 1798425000, 21 << 30, "docker"},
 		{"backups", 100, 1798338600, 20 << 30, "docker"},
 		{"backups", 201, 1798425000, 700 << 20, "pihole"},
-	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
+	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp(), Configs: map[int]map[string]any{
+		100: {"name": "docker", "net0": "virtio=BC:24:11:2E:C5:4A,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:2E:C5:4B,bridge=vmbr1"},
+		201: {"hostname": "pihole", "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:BB:01,ip=dhcp,type=veth"},
+	}}
 	mux := http.NewServeMux()
 	// token says which of the two tokens a request carries: "read", "action" or "".
 	token := func(w http.ResponseWriter, r *http.Request) string {
@@ -301,6 +304,20 @@ func New() *Server {
 			}
 		}
 		send(w, list)
+	})
+	mux.HandleFunc("GET "+guest+"/config", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		config, ok := s.Configs[id]
+		if !ok {
+			http.Error(w, "Configuration file does not exist", http.StatusInternalServerError)
+			return
+		}
+		send(w, config)
 	})
 	mux.HandleFunc("GET "+guest+"/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) != "read" {

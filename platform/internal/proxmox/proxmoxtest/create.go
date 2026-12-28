@@ -42,7 +42,7 @@ func (s *Server) createTokenMay(right string) bool {
 // with a Cloud-Init drive.
 func templateConfig() map[string]any {
 	return map[string]any{"name": "debian-13-template", "template": 1, "cores": 2, "sockets": 1, "memory": "2048",
-		"net0": "virtio=BC:24:11:00:90:00,bridge=vmbr0", "scsi0": "local:9000/base-9000-disk-0.qcow2,size=8G",
+		"net0": "virtio,bridge=vmbr0", "scsi0": "local:9000/base-9000-disk-0.qcow2,size=8G",
 		"ide2": "local:cloudinit,media=cdrom", "boot": "order=scsi0;ide2", "scsihw": "virtio-scsi-single"}
 }
 
@@ -134,20 +134,6 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 			list = append(list, map[string]any{"iface": bridge, "type": "bridge", "active": 1})
 		}
 		send(w, list)
-	})
-	mux.HandleFunc("GET /api2/json/nodes/{node}/{kind}/{id}/config", func(w http.ResponseWriter, r *http.Request) {
-		if token(w, r) != "read" {
-			return
-		}
-		id, _ := strconv.Atoi(r.PathValue("id"))
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		config, found := s.Configs[id]
-		if !found {
-			http.Error(w, "Configuration file does not exist", http.StatusInternalServerError)
-			return
-		}
-		send(w, config)
 	})
 	mux.HandleFunc("POST /api2/json/nodes/{node}/lxc", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.PostFormValue("vmid"))

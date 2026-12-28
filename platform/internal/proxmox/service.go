@@ -71,10 +71,12 @@ type Request struct {
 type Service struct {
 	db  *sql.DB
 	box *secrets.Box
+	// addresses remembers the hardware addresses of each connection's guests.
+	addresses guestAddresses
 }
 
 // NewService returns a Service. box encrypts the secrets of the tokens.
-func NewService(db *sql.DB, box *secrets.Box) *Service { return &Service{db, box} }
+func NewService(db *sql.DB, box *secrets.Box) *Service { return &Service{db: db, box: box} }
 
 var (
 	ErrFingerprint     = errors.New("The fingerprint of the certificate is not complete.")

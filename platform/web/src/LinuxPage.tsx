@@ -1,3 +1,4 @@
+import { PageLink } from "./PageLink";
 import { useCallback, useEffect, useState } from "react";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { DockerPanel } from "./DockerPanel";
@@ -164,6 +165,13 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
           <p>
             {[facts.os, facts.virtualization && kindOfMachine(facts.virtualization), facts.arch].filter(Boolean).join(", ")}
           </p>
+          {host.guest && (
+            <p>
+              This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
+              {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
+              <PageLink to="/">Show it in Proxmox</PageLink>
+            </p>
+          )}
           <dl className="tiles">
             <Tile name="Running for" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
             <Tile name="Memory" value={formatUse(facts.memoryUsed, facts.memoryTotal)} />
