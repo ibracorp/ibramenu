@@ -240,6 +240,13 @@ leaves the others alone. One patch run goes at a time, and it carries on after a
 IBRAMENU. A server that keeps its services to itself (`"services": "off"`) is patched without the
 check of its services, and the run says so. Put a server that matters less first.
 
+For a server that is a guest of a connected Proxmox server, the plan says when the guest was last
+backed up, and points out a backup that is older than a day or missing. Before you start, you can
+tick **Take a snapshot … in Proxmox first**. IBRAMENU then takes a snapshot of each of those guests,
+named like `patch-20261228-1830`, and starts the run only when every snapshot succeeded. That needs
+actions turned on for the Proxmox server. The snapshots stay until you delete them on the Proxmox
+page, which is also where you roll a guest back.
+
 The agent calls IBRAMENU, so the Linux server opens no port. To take the agent off a server again,
 run `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there, and remove the server in the
 list.

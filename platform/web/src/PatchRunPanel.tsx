@@ -1,5 +1,17 @@
-import { useState } from "react";
-import { getUpdates, startPatchRun, stopPatchRun, type Host, type PatchRun, type PatchStep, type UpdateList } from "./api";
+import { useRef, useState } from "react";
+import {
+  actOnGuest,
+  getBackups,
+  getJobs,
+  getUpdates,
+  startPatchRun,
+  stopPatchRun,
+  type GuestRef,
+  type Host,
+  type PatchRun,
+  type PatchStep,
+  type UpdateList,
+} from "./api";
 import { formatTime } from "./format";
 
 const runWords: Record<PatchRun["state"], string> = {
@@ -26,6 +38,38 @@ interface Plan {
   host: Host;
   list?: UpdateList;
   problem?: string;
+  /** For a server that is a Proxmox guest: when it was last backed up (0 for never), or why that is not known. */
+  backup?: { newest: number; problem?: string };
+}
+
+/** A backup older than this is pointed out before a patch run. */
+const freshBackup = 24 * 60 * 60;
+
+const guestWords = (guest: GuestRef) => `${guest.kind === "vm" ? "VM" : "container"} ${guest.id}`;
+
+/** A name that Proxmox takes for a snapshot, with the time in it: patch-20261228-1830. */
+export function snapshotName(now: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `patch-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`;
+}
+
+/** Takes a snapshot of a guest and waits until Proxmox is done with it. */
+async function takeSnapshot(guest: GuestRef, name: string, server: string) {
+  let job = await actOnGuest(guest.connectionId, guest.id, "snapshot", {
+    snapshot: name,
+    description: "Taken by IBRAMENU before a patch run",
+  });
+  for (let waited = 0; job.state === "running" && waited < 600; waited++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    job = (await getJobs(guest.connectionId)).find((other) => other.id === job.id) ?? job;
+  }
+  if (job.state !== "ok") {
+    throw new Error(
+      `The snapshot of ${server} ${job.state === "running" ? "is taking too long" : "did not succeed"}${
+        job.detail ? `: ${job.detail.replace(/\.?$/, ".")}` : "."
+      } The patch run was not started.`,
+    );
+  }
 }
 
 /**
@@ -39,6 +83,9 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
+  const [snapshots, setSnapshots] = useState(false);
+  const [progress, setProgress] = useState("");
+  const taken = useRef(new Set<number>());
 
   const able = hosts.filter((host) => host.connected && host.limits?.system === "manage");
   const busy = patchUnderWay(run);
@@ -48,16 +95,27 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
     setProblem("");
     setAsking(false);
     setSkipped(new Set());
+    taken.current.clear();
     setPlans([]);
     const answers: Plan[] = [];
     // One server after the other, so that the answers arrive in the order of the list.
     for (const [index, host] of able.entries()) {
       setAsked(index + 1);
+      const answer: Plan = { host };
       try {
-        answers.push({ host, list: await getUpdates(host.id) });
+        answer.list = await getUpdates(host.id);
       } catch (error) {
-        answers.push({ host, problem: (error as Error).message });
+        answer.problem = (error as Error).message;
       }
+      if (host.guest && answer.list && answer.list.updates.length > 0) {
+        try {
+          const backups = await getBackups(host.guest.connectionId, host.guest.id);
+          answer.backup = { newest: Math.max(0, ...backups.map((backup) => backup.time)) };
+        } catch (error) {
+          answer.backup = { newest: 0, problem: (error as Error).message };
+        }
+      }
+      answers.push(answer);
       setPlans([...answers]);
     }
     setAsked(0);
@@ -65,10 +123,23 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
 
   const chosen = (plans ?? []).filter((item) => item.list && item.list.updates.length > 0 && !skipped.has(item.host.id));
 
+  const guests = chosen.filter((item) => item.host.guest);
+
   async function start() {
     setSending(true);
     setProblem("");
     try {
+      if (snapshots) {
+        const name = snapshotName(new Date());
+        for (const { host } of guests) {
+          // After a failure, a second try does not repeat the snapshots that were taken.
+          if (taken.current.has(host.id)) continue;
+          setProgress(`Taking a snapshot of ${host.name}…`);
+          await takeSnapshot(host.guest!, name, host.name);
+          taken.current.add(host.id);
+        }
+      }
+      setProgress("");
       await startPatchRun(
         chosen.map((item) => ({
           hostId: item.host.id,
@@ -82,6 +153,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
       setProblem((error as Error).message);
     } finally {
       setSending(false);
+      setProgress("");
     }
   }
 
@@ -166,7 +238,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
             </p>
           )}
           <ol className="jobs">
-            {plans.map(({ host, list, problem: why }) => (
+            {plans.map(({ host, list, problem: why, backup }) => (
               <li key={host.id}>
                 <label>
                   <input
@@ -188,6 +260,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                             : ""
                         }`)}
                 </label>
+                {host.guest && backup && <BackupNote guest={host.guest} backup={backup} />}
               </li>
             ))}
           </ol>
@@ -219,6 +292,20 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                 server installs exactly the versions it listed just now. Services that an update touches may restart.
                 The run stops at the first server that fails a check.
               </p>
+              {guests.length > 0 && (
+                <>
+                  <label>
+                    <input type="checkbox" checked={snapshots} disabled={sending} onChange={() => setSnapshots(!snapshots)} /> Take
+                    a snapshot of {guests.map((item) => item.host.name).join(", ")} in Proxmox first
+                  </label>
+                  <p className="muted">
+                    A patch run undoes nothing by itself. With a snapshot you can roll the guest back on the Proxmox
+                    page, where you also delete the snapshot when all is well. If a snapshot cannot be taken, the
+                    patch run does not start.
+                  </p>
+                </>
+              )}
+              {progress && <p role="status">{progress}</p>}
               <div className="row">
                 <button type="button" aria-disabled={sending} onClick={() => !sending && void start()}>
                   Yes, start the patch run
@@ -237,5 +324,19 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
         </p>
       )}
     </section>
+  );
+}
+
+/** Says when the Proxmox guest behind a server was last backed up. */
+function BackupNote({ guest, backup }: { guest: GuestRef; backup: NonNullable<Plan["backup"]> }) {
+  const what = `Its guest in Proxmox, ${guestWords(guest)},`;
+  if (backup.problem) return <p className="muted">The backups of {guestWords(guest)} could not be read: {backup.problem}</p>;
+  if (backup.newest === 0) return <p className="bad">{what} has no backup.</p>;
+  const fresh = Date.now() / 1000 - backup.newest < freshBackup;
+  return (
+    <p className={fresh ? "muted" : "bad"}>
+      {what} was last backed up on {formatTime(backup.newest)}
+      {fresh ? "." : ", more than a day ago."}
+    </p>
   );
 }
