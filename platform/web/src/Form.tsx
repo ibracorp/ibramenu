@@ -5,9 +5,11 @@ interface FormProps {
   /** Sends the form. The message of an error is shown to the person. */
   onSend: (values: FormData) => Promise<void>;
   children: ReactNode;
+  /** Shown beside the button, such as a way to cancel. */
+  extra?: ReactNode;
 }
 
-export function Form({ button, onSend, children }: FormProps) {
+export function Form({ button, onSend, children, extra }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
@@ -34,9 +36,12 @@ export function Form({ button, onSend, children }: FormProps) {
           {problem}
         </p>
       )}
-      <button type="submit" className="main" aria-disabled={busy}>
-        {busy ? "One moment…" : button}
-      </button>
+      <div className="row">
+        <button type="submit" className="main" aria-disabled={busy}>
+          {busy ? "One moment…" : button}
+        </button>
+        {extra}
+      </div>
     </form>
   );
 }

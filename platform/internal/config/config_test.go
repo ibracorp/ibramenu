@@ -9,8 +9,9 @@ func TestLoad(t *testing.T) {
 		want    Config
 		wantErr bool
 	}{
-		{"only this computer can connect by default", nil, Config{"127.0.0.1:8090", "data"}, false},
-		{"settings are used", map[string]string{"IBRAMENU_LISTEN": ":9000", "IBRAMENU_DATA_DIR": "/srv/x"}, Config{":9000", "/srv/x"}, false},
+		{"only this computer can connect by default", nil, Config{"127.0.0.1:8090", "data", "data/secret.key"}, false},
+		{"settings are used", map[string]string{"IBRAMENU_LISTEN": ":9000", "IBRAMENU_DATA_DIR": "/srv/x"}, Config{":9000", "/srv/x", "/srv/x/secret.key"}, false},
+		{"the key can be kept elsewhere", map[string]string{"IBRAMENU_KEY_FILE": "/etc/ibramenu/key"}, Config{"127.0.0.1:8090", "data", "/etc/ibramenu/key"}, false},
 		{"an address without a port is refused", map[string]string{"IBRAMENU_LISTEN": "localhost"}, Config{}, true},
 	}
 	for _, tt := range tests {

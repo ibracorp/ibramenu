@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSession, signOut, type Session } from "./api";
+import { ProxmoxPage } from "./ProxmoxPage";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
 
@@ -84,9 +85,8 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
             {problem}
           </p>
         )}
-        <h1>Nothing to manage yet</h1>
-        <p>This is an early development version. Connecting a Proxmox server comes next.</p>
-        <p className="muted">Version {version}</p>
+        <ProxmoxPage />
+        <p className="muted">IBRAMENU {version}, an early development version.</p>
       </main>
     </>
   );

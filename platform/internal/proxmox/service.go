@@ -1,0 +1,191 @@
+package proxmox
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
+)
+
+var (
+	ErrExists   = errors.New("This Proxmox server is already connected.")
+	ErrNotFound = errors.New("This connection does not exist any more.")
+	ErrUnsealed = errors.New("The saved token cannot be read. Remove this connection and add it again.")
+)
+
+// CanChange says that a token has rights beyond reading, which IBRAMENU does
+// not need yet. The person can decide to use it anyway.
+type CanChange struct{ Rights []string }
+
+func (e CanChange) Error() string { return "This token can do more than read." }
+
+// ForPerson reports whether the text of an error is meant for the person, and
+// is safe to show them.
+func ForPerson(err error) bool {
+	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrFingerprint, ErrRefused, ErrNoRights,
+		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed} {
+		if errors.Is(err, known) {
+			return true
+		}
+	}
+	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange))
+}
+
+// Connection is a Proxmox server that IBRAMENU can read. It never includes the
+// secret of the token.
+type Connection struct {
+	ID      int64  `json:"id"`
+	Address string `json:"address"`
+	TokenID string `json:"tokenId"`
+	// Fingerprint is the certificate the administrator confirmed, if any.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// Version is filled in when the server answers, and Problem when it does not.
+	Version string `json:"version,omitempty"`
+	Problem string `json:"problem,omitempty"`
+}
+
+// Request is what a person enters to connect a server.
+type Request struct {
+	Address, TokenID, Secret string
+	// Fingerprint confirms a certificate that the system does not trust.
+	Fingerprint string
+	// AllowChanges accepts a token that can do more than read.
+	AllowChanges bool
+}
+
+// Service keeps the connections to Proxmox servers.
+type Service struct {
+	db  *sql.DB
+	box *secrets.Box
+}
+
+// NewService returns a Service. box encrypts the secrets of the tokens.
+func NewService(db *sql.DB, box *secrets.Box) *Service { return &Service{db, box} }
+
+var (
+	ErrFingerprint     = errors.New("The fingerprint of the certificate is not complete.")
+	fingerprintPattern = regexp.MustCompile(`^([0-9A-F]{2}:){31}[0-9A-F]{2}$`)
+)
+
+// Add checks a server and its token, and saves the connection. It returns
+// Untrusted or CanChange when the person has to confirm something first.
+func (s *Service) Add(ctx context.Context, in Request) (Connection, error) {
+	address, err := CleanAddress(in.Address)
+	if err != nil {
+		return Connection{}, err
+	}
+	tokenID, secret := strings.TrimSpace(in.TokenID), strings.TrimSpace(in.Secret)
+	if len(tokenID) > 200 || !tokenIDPattern.MatchString(tokenID) {
+		return Connection{}, ErrTokenID
+	}
+	if secret == "" || len(secret) > 200 || strings.ContainsFunc(secret, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return Connection{}, ErrSecret
+	}
+	fingerprint := strings.ToUpper(strings.TrimSpace(in.Fingerprint))
+	if fingerprint != "" && !fingerprintPattern.MatchString(fingerprint) {
+		return Connection{}, ErrFingerprint
+	}
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM proxmox_connections WHERE address = ?)", address).Scan(&exists); err != nil {
+		return Connection{}, err
+	} else if exists {
+		return Connection{}, ErrExists
+	}
+
+	client := NewClient(address, tokenID, secret, fingerprint)
+	defer client.Close()
+	version, err := client.Version(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
+	reading, changing, err := client.Rights(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
+	if len(reading)+len(changing) == 0 {
+		return Connection{}, ErrNoRights
+	}
+	if len(changing) > 0 && !in.AllowChanges {
+		return Connection{}, CanChange{changing}
+	}
+
+	result, err := s.db.ExecContext(ctx,
+		"INSERT INTO proxmox_connections (address, token_id, secret, fingerprint, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+		address, tokenID, s.box.Seal(secret, purpose(address)), fingerprint, time.Now().Unix())
+	if err != nil {
+		return Connection{}, err
+	}
+	if added, err := result.RowsAffected(); err != nil {
+		return Connection{}, err
+	} else if added == 0 {
+		return Connection{}, ErrExists
+	}
+	id, err := result.LastInsertId()
+	return Connection{ID: id, Address: address, TokenID: tokenID, Fingerprint: fingerprint, Version: version}, err
+}
+
+// purpose ties an encrypted secret to its server, so it cannot be made to go
+// to another address by changing the database.
+func purpose(address string) string { return "proxmox:" + address }
+
+// List returns all connections, and asks each server whether it answers.
+func (s *Service) List(ctx context.Context) ([]Connection, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, secret, fingerprint FROM proxmox_connections ORDER BY address")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	connections := []Connection{}
+	var sealed [][]byte
+	for rows.Next() {
+		var c Connection
+		var secret []byte
+		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &secret, &c.Fingerprint); err != nil {
+			return nil, err
+		}
+		connections = append(connections, c)
+		sealed = append(sealed, secret)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i := range connections {
+		wg.Go(func() {
+			c := &connections[i]
+			secret, err := s.box.Open(sealed[i], purpose(c.Address))
+			if err != nil {
+				c.Problem = ErrUnsealed.Error()
+				return
+			}
+			client := NewClient(c.Address, c.TokenID, secret, c.Fingerprint)
+			defer client.Close()
+			if c.Version, err = client.Version(ctx); errors.As(err, new(Untrusted)) {
+				// The server had a trusted certificate when it was connected.
+				c.Problem = ErrCertChanged.Error()
+			} else if err != nil {
+				c.Problem = err.Error()
+			}
+		})
+	}
+	wg.Wait()
+	return connections, nil
+}
+
+// Remove forgets a connection and its token, and returns its address.
+func (s *Service) Remove(ctx context.Context, id int64) (string, error) {
+	var address string
+	err := s.db.QueryRowContext(ctx, "DELETE FROM proxmox_connections WHERE id = ? RETURNING address", id).Scan(&address)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return address, err
+}

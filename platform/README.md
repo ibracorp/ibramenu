@@ -1,7 +1,8 @@
 # IBRAMENU 3.0
 
 The web platform that will follow the Bash menu. **It is an early start for developers.** You can
-create an account and sign in, but it cannot manage anything yet, and there is nothing to install. To use IBRAMENU today, see the
+create an account, sign in and connect a Proxmox VE server, but it does not show what is on the server
+yet, and there is nothing to install. To use IBRAMENU today, see the
 [main page](../README.md).
 
 3.0 is developed on the `v3` branch, so that nothing here can reach 2.x installs.
@@ -26,6 +27,7 @@ with HTTPS in front of it before you let other computers connect.
 |---|---|---|
 | `IBRAMENU_LISTEN` | `127.0.0.1:8090` | Address and port of the web interface |
 | `IBRAMENU_DATA_DIR` | `data` | Folder that holds the database |
+| `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
 
 Forgot your password? This shows a new one and signs you out everywhere. Use the same
 `IBRAMENU_DATA_DIR` as the server:
@@ -42,6 +44,17 @@ Forgot your password? This shows a new one and signs you out everywhere. Use the
 - The API is closed by default. New routes go in `private` in `internal/server/server.go`.
 - Two-factor codes come later.
 
+## How Proxmox connections work
+
+- IBRAMENU reads Proxmox through its API with an API token. It only reads for now, so the token needs
+  no more than the `PVEAuditor` role. The page shows the commands that create such a token.
+- A token that can do more than read is only accepted after a warning that lists what it can do.
+- Proxmox makes its own certificate. You confirm its fingerprint once, and from then on IBRAMENU only
+  talks to a server with exactly that certificate. The token is never sent before that check.
+- The secret of a token is encrypted with the key file, and never shown again. Back up the key file
+  together with the database: without it, connections have to be added again.
+- The `audit_log` table records who signed in, and who connected or removed a server.
+
 ## Work on it
 
 | Command | What it does |
@@ -56,6 +69,8 @@ Forgot your password? This shows a new one and signs you out everywhere. Use the
 | `cmd/ibramenu` | Starts and stops the server |
 | `internal/config` | Settings needed at start-up |
 | `internal/auth` | First setup, passwords and sessions |
+| `internal/secrets` | Encrypts API tokens with the key file |
+| `internal/proxmox` | Connections to Proxmox VE servers. `proxmoxtest` is a fake server for tests |
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |
 | `internal/server` | The API and the web interface |
 | `web` | The web interface, in React and TypeScript |

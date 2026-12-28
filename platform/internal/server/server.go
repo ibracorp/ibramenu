@@ -11,20 +11,25 @@ import (
 	"strings"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 )
 
 type server struct {
 	version string
 	db      *sql.DB
 	auth    *auth.Service
+	proxmox *proxmox.Service
 }
 
 // New returns the handler for the whole site. files is the built web interface.
-func New(version string, db *sql.DB, authService *auth.Service, files fs.FS) http.Handler {
-	s := &server{version: version, db: db, auth: authService}
+func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service, files fs.FS) http.Handler {
+	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService}
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
+	private.HandleFunc("GET /api/v1/proxmox", s.listProxmox)
+	private.HandleFunc("POST /api/v1/proxmox", s.addProxmox)
+	private.HandleFunc("DELETE /api/v1/proxmox/{id}", s.removeProxmox)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
 	})

@@ -36,3 +36,36 @@ export const signIn = (name: string, password: string) =>
   send<Session>("POST", "/session", { name, password });
 
 export const signOut = () => send<Session>("DELETE", "/session");
+
+/** A Proxmox server that IBRAMENU can read. */
+export interface Connection {
+  id: number;
+  address: string;
+  tokenId: string;
+  /** The certificate that was confirmed by hand, if any. */
+  fingerprint?: string;
+  /** Filled in when the server answers. Otherwise, problem says why not. */
+  version?: string;
+  problem?: string;
+}
+
+export interface ProxmoxRequest {
+  address: string;
+  tokenId: string;
+  secret: string;
+  fingerprint?: string;
+  allowChanges?: boolean;
+}
+
+/** Either the server is connected, or the person has to confirm something first. */
+export type ProxmoxAnswer =
+  | { state: "connected"; connection: Connection }
+  | { state: "confirm-certificate"; fingerprint: string }
+  | { state: "confirm-rights"; rights: string[] };
+
+export const listProxmox = async (signal?: AbortSignal) =>
+  (await send<{ connections: Connection[] }>("GET", "/proxmox", undefined, signal)).connections;
+
+export const addProxmox = (request: ProxmoxRequest) => send<ProxmoxAnswer>("POST", "/proxmox", request);
+
+export const removeProxmox = (id: number) => send<object>("DELETE", `/proxmox/${id}`);

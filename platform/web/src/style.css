@@ -20,7 +20,7 @@ body {
 }
 
 main {
-  max-width: 36rem;
+  max-width: 40rem;
   margin: 0 auto;
   padding: 4rem 1.25rem;
 }
@@ -119,3 +119,71 @@ button.main {
 code {
   white-space: nowrap;
 }
+
+code.wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 2.5rem 0 0;
+  font-size: 1.25rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.row strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row .main {
+  flex: 1;
+}
+
+.cards {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.cards p {
+  margin: 0;
+}
+
+summary {
+  cursor: pointer;
+}
+
+pre {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  overflow-x: auto;
+  font-size: 0.875rem;
+  background: var(--background);
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+}
+
+details p {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+
