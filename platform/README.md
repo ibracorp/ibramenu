@@ -12,9 +12,9 @@ on them, install apps from a catalogue, and run checks and updates on a schedule
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs.
 
-**Early preview:** a ready-made image is prepared and not published yet. When it is, you install
-and update without building anything: see [the preview notes](PREVIEW.md), which also say what to
-be careful with and how to report a problem. Until then, both ways to install start from the code.
+**Early preview:** there is a ready-made image, so you install and update without building
+anything. Read [the preview notes](PREVIEW.md) first: they say what to be careful with, how to
+update, and how to report a problem.
 
 ## Install
 
@@ -26,14 +26,29 @@ not have to run on a Proxmox node, and it is safer not to.
 ### With Docker
 
 ```bash
+mkdir ibramenu && cd ibramenu
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+docker compose up -d
+docker compose logs ibramenu    # shows the setup code
+```
+
+This runs the newest preview from the image `ghcr.io/ibracorp/ibramenu`, for Intel/AMD and ARM.
+The container runs without root, without any extra rights and with a read-only system. Its data is
+in the volume `ibramenu-data`. To update, run `docker compose pull` and `docker compose up -d`.
+
+### With Docker, from the code
+
+To try what is newer than the last preview, or your own changes, build the image yourself:
+
+```bash
 git clone --branch v3 https://github.com/ibracorp/ibramenu.git
 cd ibramenu/platform
 docker compose up -d --build
 docker compose logs ibramenu    # shows the setup code
 ```
 
-The container runs without root, without any extra rights and with a read-only system. Its data is
-in the volume `ibramenu-data`.
+Its data is in the volume `platform_ibramenu-data`. [The preview notes](PREVIEW.md) say how to
+move from this to the image and keep that data.
 
 ### Without Docker
 
@@ -583,7 +598,7 @@ and two-factor codes have to be turned off with `ibramenu reset-password` and se
 ```bash
 # Docker
 docker compose stop
-docker run --rm -v platform_ibramenu-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/ibramenu-backup.tar.gz -C /data .
+docker run --rm -v ibramenu-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/ibramenu-backup.tar.gz -C /data .
 docker compose start
 
 # Without Docker
@@ -591,6 +606,9 @@ sudo systemctl stop ibramenu
 sudo tar czf ibramenu-backup.tar.gz -C /var/lib/ibramenu .
 sudo systemctl start ibramenu
 ```
+
+The Docker commands here are for the image, whose volume is `ibramenu-data`. If you built from
+the code, the volume is `platform_ibramenu-data`: use that name instead.
 
 The backup contains the key, so keep it as safe as a password.
 
@@ -600,9 +618,9 @@ IBRAMENU that made the backup, or a newer one.
 ```bash
 # Docker
 docker compose down
-docker volume rm platform_ibramenu-data
+docker volume rm ibramenu-data
 docker compose create
-docker run --rm -v platform_ibramenu-data:/data -v "$PWD":/backup alpine sh -c "tar xzf /backup/ibramenu-backup.tar.gz -C /data && chown -R 65532:65532 /data"
+docker run --rm -v ibramenu-data:/data -v "$PWD":/backup alpine sh -c "tar xzf /backup/ibramenu-backup.tar.gz -C /data && chown -R 65532:65532 /data"
 docker compose start
 
 # Without Docker
@@ -617,17 +635,21 @@ Your account, the Proxmox connections and the audit log come back. If you have n
 install only costs you the setup and adding the connections again, because IBRAMENU keeps nothing
 else.
 
-**Update** by getting the new code and building again. (With the preview image it is
-`docker compose pull` and `docker compose up -d`: see [the preview notes](PREVIEW.md).) The database is updated at the next start.
+**Update** the image with `docker compose pull` and `docker compose up -d`. A build from the
+code is updated by getting the new code and building again. The database is updated at the next start.
 Make a backup first: an older version refuses to open a database from a newer one.
 
 ```bash
-git pull
+# Docker, from the image
+docker compose pull
+docker compose up -d
 
-# Docker
+# Docker, from the code
+git pull
 docker compose up -d --build
 
 # Without Docker
+git pull
 make build
 sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
 sudo systemctl restart ibramenu
@@ -669,8 +691,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   in later milestones.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter
-  first. Proxmox VE 8, clusters, a node that is off, ARM servers and the setup command for
-  Proxmox accounts have only run in the tests.
+  first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
 - When it creates a guest, it does not download container templates or make templates for virtual
   machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
   container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
@@ -678,8 +699,8 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service or restart a server, also not on a schedule.
   A patch window takes no snapshot in Proxmox before it starts. A patch run always follows the order of the list.
-- No signed releases of the agent exist yet, because the project's release key is not made yet.
-  Until then a newer agent means running the command again after `uninstall`.
+- An agent that was installed from a build of the code made before 28 December 2026 has no
+  release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - Going back after a failed update of an app has only run against a stand-in for Docker.
   Traefik, SWAG and Cloudflare Tunnel have not run with a real domain.
   An app whose record on the server was lost cannot be attached again from the web interface, and
