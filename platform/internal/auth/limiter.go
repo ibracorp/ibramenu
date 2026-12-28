@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -15,10 +16,11 @@ const (
 )
 
 // limiter slows down guessing. After five wrong attempts, an address has to wait
-// a minute, and twice as long after every further one, up to 15 minutes.
+// a minute, and twice as long after every further one, up to 15 minutes. The
+// same goes for wrong two-factor codes, which are counted for each account.
 type limiter struct {
 	mu       sync.Mutex
-	attempts map[netip.Prefix]*attempts
+	attempts map[string]*attempts
 }
 
 type attempts struct {
@@ -30,9 +32,20 @@ type attempts struct {
 // start counts an attempt before it is checked, so many attempts at the same
 // moment cannot slip through. It returns how long the address has to wait.
 func (l *limiter) start(address string, now time.Time) time.Duration {
+	return l.startKey(network(address).String(), now)
+}
+
+// startAccount is start for the two-factor codes of one account. Counting them
+// for the account means that more addresses do not give more guesses.
+func (l *limiter) startAccount(id int64, now time.Time) time.Duration {
+	return l.startKey(accountKey(id), now)
+}
+
+func accountKey(id int64) string { return "account " + strconv.FormatInt(id, 10) }
+
+func (l *limiter) startKey(key string, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	key := network(address)
 	a := l.attempts[key]
 	if a != nil && now.Sub(a.last) > forgetAfter {
 		a = nil
@@ -56,15 +69,17 @@ func (l *limiter) start(address string, now time.Time) time.Duration {
 }
 
 // succeeded clears the count of an address after a right answer.
-func (l *limiter) succeeded(address string) {
+func (l *limiter) succeeded(address string) { l.succeededKey(network(address).String()) }
+
+func (l *limiter) succeededKey(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.attempts, network(address))
+	delete(l.attempts, key)
 }
 
 // forgetOld keeps the list from growing without end.
 func (l *limiter) forgetOld(now time.Time) {
-	kept := map[netip.Prefix]*attempts{}
+	kept := map[string]*attempts{}
 	for key, a := range l.attempts {
 		if a.until.After(now) && len(kept) < maxAddresses/2 {
 			kept[key] = a

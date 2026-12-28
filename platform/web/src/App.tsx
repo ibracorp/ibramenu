@@ -1,4 +1,9 @@
+<<<<<<< HEAD
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
+=======
+import { useCallback, useEffect, useState } from "react";
+import { AccountPage } from "./AccountPage";
+>>>>>>> pr91
 import { ActivityPage } from "./ActivityPage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
@@ -66,7 +71,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
-  const page = path === "/activity" || path === "/linux" ? path : "/";
+  const page = path === "/activity" || path === "/linux" || path === "/account" ? path : "/";
 
   useEffect(() => {
     const moved = () => setPath(window.location.pathname);
@@ -110,6 +115,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           {link("/", "Proxmox", "proxmox")}
           {link("/linux", "Linux servers", "linux")}
           {link("/activity", "Activity", "activity")}
+          {link("/account", "Account", "account")}
         </nav>
         <span className="name">{name}</span>
         <button type="button" onClick={() => void leave()}>
@@ -122,7 +128,16 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
             {problem}
           </p>
         )}
-        {page === "/activity" ? <ActivityPage /> : page === "/linux" ? <LinuxPage /> : <ProxmoxPage />}
+        {page === "/activity" ? (
+          <ActivityPage />
+        ) : page === "/linux" ? (
+          <LinuxPage />
+        ) : page === "/account" ? (
+          <AccountPage />
+        ) : (
+          <ProxmoxPage />
+        )}
+        <p className="muted">IBRAMENU {version}, an early development version.</p>
       </main>
       <Footer version={version} />
     </>

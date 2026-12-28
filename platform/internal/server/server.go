@@ -34,6 +34,12 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
+	private.HandleFunc("GET /api/v1/account", s.account)
+	private.HandleFunc("POST /api/v1/account/password", s.changePassword)
+	private.HandleFunc("POST /api/v1/account/two-factor/setup", s.startTwoFactor)
+	private.HandleFunc("POST /api/v1/account/two-factor", s.turnOnTwoFactor)
+	private.HandleFunc("POST /api/v1/account/two-factor/off", s.turnOffTwoFactor)
+	private.HandleFunc("POST /api/v1/account/recovery-codes", s.newRecoveryCodes)
 	private.HandleFunc("GET /api/v1/proxmox", s.listProxmox)
 	private.HandleFunc("POST /api/v1/proxmox", s.addProxmox)
 	private.HandleFunc("DELETE /api/v1/proxmox/{id}", s.removeProxmox)

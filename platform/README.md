@@ -239,7 +239,8 @@ The container image and the service file set the first two for you. Started by h
 ## Look after it
 
 **Back up** the whole data folder while IBRAMENU is stopped. It holds the database and the key
-file, and you need both: without the key file, Proxmox connections have to be added again.
+file, and you need both: without the key file, Proxmox connections have to be added again,
+and two-factor codes have to be turned off with `ibramenu reset-password` and set up again.
 
 ```bash
 # Docker
@@ -293,7 +294,24 @@ sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
 sudo systemctl restart ibramenu
 ```
 
-**Forgot your password?** This shows a new one and signs you out everywhere:
+**Change your password** on the **Account** page. It asks for the current password, and signs you
+out on every other device.
+
+**Two-factor codes** are optional, and worth turning on now that IBRAMENU can change your servers.
+On the **Account** page, enter your password, scan the QR code with an authenticator app (Aegis,
+2FAS, Google Authenticator, or the one in your password manager) and enter the code it shows. From
+then on, signing in needs your password and a code.
+
+- You get **ten recovery codes**, shown once. Each signs you in one time without your phone. Keep
+  them away from your password, for example on paper.
+- Making new recovery codes and turning two-factor codes off ask for your password and a code. A
+  recovery code counts, so you can turn them off after losing the phone.
+- Codes depend on the time. If right codes are refused, check the clock of the server.
+- Rolling back or deleting a snapshot still asks for the password only.
+
+**Forgot your password, or lost your phone and the recovery codes?** This shows a new password,
+turns two-factor codes off and signs you out everywhere. It needs access to the server, and whoever
+has that can read IBRAMENU's data anyway:
 
 ```bash
 # Docker
@@ -320,7 +338,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
   container that does not matter first.
-- One administrator, no other roles, no two-factor codes, no single sign-on.
+- One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too.
@@ -335,6 +353,18 @@ instead.
 
 - Passwords are saved as Argon2id hashes, and sessions as SHA-256 hashes. A session lasts seven days.
 - After five wrong attempts, an address waits a minute, and then longer each time, up to 15 minutes.
+- A new password is only accepted together with the current one, with the same limit on wrong
+  attempts. It ends every other session, so a device that was signed in with the old password is
+  not any more.
+- Two-factor codes follow RFC 6238 (SHA-1, six digits, 30 seconds), which every authenticator app
+  supports. The code before and after the current one is accepted too, and each code works once.
+  The shared secret is encrypted with the key file, and recovery codes are saved as SHA-256 hashes,
+  so a copy of the database alone gives neither.
+- Wrong codes are counted for the account, not the address, with the same waits as wrong passwords.
+  They are only checked after the right password, so a stranger cannot make you wait.
+- Turning two-factor codes on ends every other session, because those only needed the password.
+- `ibramenu reset-password` also turns two-factor codes off. It is the last way in, and it only
+  works for someone who can already read the database and the key file.
 - Changes that another website asks for in your browser are refused.
 - The API is closed by default. New routes go in `private` in `internal/server/server.go`.
 
@@ -447,8 +477,8 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 |---|---|
 | `cmd/ibramenu` | Starts and stops the server. Also `reset-password` and `healthcheck` |
 | `internal/config` | Settings needed at start-up |
-| `internal/auth` | First setup, passwords and sessions |
-| `internal/secrets` | Encrypts API tokens with the key file |
+| `internal/auth` | First setup, passwords, two-factor codes and sessions |
+| `internal/secrets` | Encrypts API tokens and two-factor secrets with the key file |
 | `internal/proxmox` | Connections to Proxmox VE servers. `proxmoxtest` is a fake server for tests |
 | `cmd/ibramenu-agent` | The agent for Linux servers |
 | `cmd/ibramenu-release` | Makes the release key and signs agent programs. Not part of an installed IBRAMENU |
