@@ -257,6 +257,46 @@ agent and IBRAMENU recognise each other by their keys. A proxy in between would 
 The key of this port is in IBRAMENU's database, encrypted with the key file. If you lose either, every
 agent has to be installed again, so back up both.
 
+## Scheduled checks
+
+The **Maintenance** page runs checks at the times you choose, and lists what needs attention. A
+check only looks. It asks your servers nothing that they would not answer at their read-only level,
+and it cannot change one.
+
+To add one, give it a name and choose:
+
+- **What it looks at**
+  - Health: the agent is connected, the disk is under 90% full, no service has failed, no restart
+    is waiting.
+  - Updates: how many package updates are waiting, and how many of them are security updates. It
+    does not fetch the package lists, so it says when a server's lists are more than a week old.
+  - Docker: containers that are unhealthy or keep restarting, and images with a newer version. This
+    asks the registries and downloads nothing.
+  - Proxmox: nodes that are offline, storage that is unavailable or 90% full, and guests that no
+    backup job covers.
+- **Which Linux servers**: every one, also the ones you add later, or only the ones you tick.
+- **Days, time of day and time zone.** The time is meant in the zone you name, whatever the clock of
+  the computer that runs IBRAMENU shows. The page shows the next run in your own time.
+
+**Run now** runs a check at once, whether it is on or off. **Turn off** keeps the schedule and
+stops it from running by itself.
+
+Each run is listed under **Latest results** with its report: first what needs attention, then
+everything that was checked, server by server. A server that keeps an area to itself in its policy
+file is not asked about that area, and the report says so. The latest 500 results are kept.
+
+What happens in the awkward cases:
+
+- IBRAMENU was not running at the planned time: the check runs once when it is back, however many
+  times were missed, and its result says that it ran late.
+- The run before is still under way: the new one is listed as "Skipped".
+- IBRAMENU restarts during a check: the check starts again from the beginning.
+- The clocks go forward and the time of day does not exist that night: it runs that much later. The
+  clocks go back and it comes twice: it runs once.
+- A check that is not done after 15 minutes is given up, with what it had found.
+
+IBRAMENU does not send the report anywhere yet: you read it on the page.
+
 ## Who can open it
 
 After installing, every computer on your network can open IBRAMENU on port 8090, like most apps of
@@ -391,12 +431,13 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   them on a guest that does not matter first.
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service, restart a server, or run a patch run at a set
-  time. A patch run always follows the order of the list.
+  time. Schedules only look so far. A patch run always follows the order of the list.
 - No signed releases of the agent exist yet, because the project's release key is not made yet.
   Until then a newer agent means running the command again after `uninstall`.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
   container that does not matter first.
+- A scheduled check's report is not sent by email or to a chat. It is on the Maintenance page.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
