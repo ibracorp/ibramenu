@@ -55,7 +55,7 @@ func TestActionToken(t *testing.T) {
 		return err
 	}
 
-	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); !errors.Is(err, proxmox.ErrActionsOff) {
+	if _, err := f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Ada"); !errors.Is(err, proxmox.ErrActionsOff) {
 		t.Errorf("without an action token: got %v, want ErrActionsOff", err)
 	}
 	if err := set("no", proxmoxtest.ActionSecret, false); !errors.Is(err, proxmox.ErrTokenID) {
@@ -92,7 +92,7 @@ func TestActionToken(t *testing.T) {
 	if _, err := f.service.RemoveActionToken(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); !errors.Is(err, proxmox.ErrActionsOff) {
+	if _, err := f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Ada"); !errors.Is(err, proxmox.ErrActionsOff) {
 		t.Errorf("after removing the action token: got %v, want ErrActionsOff", err)
 	}
 	if len(f.fake.Tasks()) != 0 {
@@ -123,7 +123,7 @@ func TestActions(t *testing.T) {
 		if tt.want == proxmox.ErrNotFound {
 			connection = 99
 		}
-		if _, err := f.service.Act(t.Context(), connection, tt.guest, tt.action, "Ada"); !errors.Is(err, tt.want) {
+		if _, err := f.service.Act(t.Context(), connection, tt.guest, proxmox.Order{Action: tt.action}, "Ada"); !errors.Is(err, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
 		}
 	}
@@ -132,7 +132,7 @@ func TestActions(t *testing.T) {
 	}
 
 	// A container is shut down. Node and kind come from Proxmox.
-	job, err := f.service.Act(t.Context(), id, 201, "shutdown", "Ada")
+	job, err := f.service.Act(t.Context(), id, 201, proxmox.Order{Action: "shutdown"}, "Ada")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,12 +143,12 @@ func TestActions(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].Node != "pve1" || tasks[0].Kind != "lxc" || tasks[0].GuestID != 201 || tasks[0].Action != "shutdown" {
 		t.Fatalf("Proxmox got %+v", tasks)
 	}
-	if _, err := f.service.Act(t.Context(), id, 201, "stop", "Ada"); !errors.Is(err, proxmox.ErrBusy) {
+	if _, err := f.service.Act(t.Context(), id, 201, proxmox.Order{Action: "stop"}, "Ada"); !errors.Is(err, proxmox.ErrBusy) {
 		t.Errorf("second action for the same guest: got %v, want ErrBusy", err)
 	}
 
 	// Meanwhile a virtual machine is started, and that fails in Proxmox.
-	if _, err := f.service.Act(t.Context(), id, 101, "start", "Grace"); err != nil {
+	if _, err := f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Grace"); err != nil {
 		t.Fatal(err)
 	}
 	f.service.CheckJobs(t.Context())
@@ -172,7 +172,7 @@ func TestActions(t *testing.T) {
 
 	// Proxmox declines at once.
 	f.fake.DeclineActions = "VM is locked (backup)"
-	_, err = f.service.Act(t.Context(), id, 101, "start", "Ada")
+	_, err = f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Ada")
 	if want := "Proxmox did not accept the action: VM is locked (backup)"; err == nil || err.Error() != want || !proxmox.ForPerson(err) {
 		t.Errorf("got %v, want %q", err, want)
 	}
@@ -203,7 +203,7 @@ func TestActionsUseOnlyTheActionToken(t *testing.T) {
 	f := newFixture(t)
 	id := f.connect(t, true)
 	before := f.fake.Requests.Load()
-	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); err != nil {
+	if _, err := f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Ada"); err != nil {
 		t.Fatal(err)
 	}
 	// One request with the read-only token: the look-up of the guest.
@@ -217,7 +217,7 @@ func TestActionsUseOnlyTheActionToken(t *testing.T) {
 func TestRestartInTheMiddleOfAJob(t *testing.T) {
 	f := newFixture(t)
 	id := f.connect(t, true)
-	if _, err := f.service.Act(t.Context(), id, 101, "start", "Ada"); err != nil {
+	if _, err := f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Ada"); err != nil {
 		t.Fatal(err)
 	}
 	// A second job was saved, but IBRAMENU stopped before Proxmox answered.
@@ -241,7 +241,7 @@ func TestRestartInTheMiddleOfAJob(t *testing.T) {
 		t.Fatalf("after the restart: %+v", jobs)
 	}
 	// The guest of the job that was cut off is free for a new action.
-	if _, err := restarted.Act(t.Context(), id, 100, "reboot", "Ada"); err != nil {
+	if _, err := restarted.Act(t.Context(), id, 100, proxmox.Order{Action: "reboot"}, "Ada"); err != nil {
 		t.Errorf("new action after a job that was cut off: %v", err)
 	}
 
@@ -264,5 +264,122 @@ func TestRestartInTheMiddleOfAJob(t *testing.T) {
 	jobs, _ = restarted.Jobs(t.Context(), id)
 	if jobs[0].State != "unknown" || !strings.Contains(jobs[0].Detail, "connection was removed") {
 		t.Errorf("after removing the connection: %+v", jobs[0])
+	}
+}
+
+func TestSnapshots(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, true)
+	act := func(guest int, order proxmox.Order) error {
+		_, err := f.service.Act(t.Context(), id, guest, order, "Ada")
+		return err
+	}
+	names := func(guest int) string {
+		snapshots, err := f.service.Snapshots(t.Context(), id, guest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []string
+		for _, s := range snapshots {
+			list = append(list, s.Name)
+		}
+		return strings.Join(list, " ")
+	}
+
+	// Oldest first, and without the entry "current" that Proxmox adds.
+	if got := names(100); got != "clean-install before-upgrade" {
+		t.Errorf("snapshots of 100: %q", got)
+	}
+	if got := names(201); got != "" {
+		t.Errorf("snapshots of 201: %q", got)
+	}
+	if _, err := f.service.Snapshots(t.Context(), id, 999); !errors.Is(err, proxmox.ErrNoGuest) {
+		t.Errorf("snapshots of a guest that does not exist: %v", err)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		guest int
+		order proxmox.Order
+		want  error
+	}{
+		{"no name", 100, proxmox.Order{Action: "snapshot"}, proxmox.ErrSnapshotName},
+		{"name with a path", 100, proxmox.Order{Action: "snapshot", Snapshot: "a/../../x"}, proxmox.ErrSnapshotName},
+		{"name with a space", 100, proxmox.Order{Action: "snapshot", Snapshot: "my snapshot"}, proxmox.ErrSnapshotName},
+		{"the name Proxmox keeps for itself", 100, proxmox.Order{Action: "snapshot", Snapshot: "current"}, proxmox.ErrSnapshotName},
+		{"description on two lines", 100, proxmox.Order{Action: "snapshot", Snapshot: "ok", Description: "a\nb"}, proxmox.ErrDescription},
+		{"name that is taken", 100, proxmox.Order{Action: "snapshot", Snapshot: "clean-install"}, proxmox.ErrSnapshotExists},
+		{"template", 9000, proxmox.Order{Action: "snapshot", Snapshot: "one"}, proxmox.ErrTemplate},
+		{"roll back to a snapshot that does not exist", 100, proxmox.Order{Action: "rollback", Snapshot: "gone", Confirm: "docker"}, proxmox.ErrNoSnapshot},
+		{"roll back without the name of the guest", 100, proxmox.Order{Action: "rollback", Snapshot: "clean-install"}, proxmox.ErrConfirm},
+		{"roll back with the name of another guest", 100, proxmox.Order{Action: "rollback", Snapshot: "clean-install", Confirm: "pihole"}, proxmox.ErrConfirm},
+		{"delete without the name of the guest", 100, proxmox.Order{Action: "delete-snapshot", Snapshot: "clean-install", Confirm: "Docker"}, proxmox.ErrConfirm},
+	} {
+		if err := act(tt.guest, tt.order); !errors.Is(err, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	if len(f.fake.Tasks()) != 0 {
+		t.Fatal("Proxmox was asked to do something that should have been refused")
+	}
+
+	// A snapshot of a running container, with a description.
+	if err := act(201, proxmox.Order{Action: "snapshot", Snapshot: "before-update", Description: " Before the update "}); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.fake.Tasks()[0]; task.Action != "snapshot" || task.Kind != "lxc" || task.GuestID != 201 ||
+		task.Snapshot != "before-update" || task.Description != "Before the update" {
+		t.Errorf("Proxmox got %+v", task)
+	}
+	f.fake.Finish("OK")
+	f.service.CheckJobs(t.Context())
+	if got := names(201); got != "before-update" {
+		t.Errorf("after taking a snapshot: %q", got)
+	}
+	if jobs, _ := f.service.Jobs(t.Context(), id); jobs[0].State != "ok" || jobs[0].Subject != "before-update" || jobs[0].Action != "snapshot" {
+		t.Errorf("the job: %+v", jobs[0])
+	}
+
+	// Rolling back and deleting need the name of the guest.
+	if err := act(100, proxmox.Order{Action: "rollback", Snapshot: "clean-install", Confirm: "docker"}); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.Finish("OK")
+	f.service.CheckJobs(t.Context())
+	if err := act(100, proxmox.Order{Action: "delete-snapshot", Snapshot: "before-upgrade", Confirm: "docker"}); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.Finish("OK")
+	f.service.CheckJobs(t.Context())
+	if got := names(100); got != "clean-install" {
+		t.Errorf("after deleting a snapshot: %q", got)
+	}
+	tasks := f.fake.Tasks()
+	if len(tasks) != 3 || tasks[1].Action != "rollback" || tasks[1].Snapshot != "clean-install" || tasks[1].Kind != "qemu" ||
+		tasks[2].Action != "delete-snapshot" || tasks[2].Snapshot != "before-upgrade" {
+		t.Errorf("Proxmox got %+v", tasks)
+	}
+
+	// A token that may only start and stop is told which right is missing.
+	f.fake.ActionRights = proxmoxtest.PowerOnly()
+	err := act(100, proxmox.Order{Action: "rollback", Snapshot: "clean-install", Confirm: "docker"})
+	var missing proxmox.MissingRight
+	if !errors.As(err, &missing) || missing.Right != "VM.Snapshot.Rollback" || !proxmox.ForPerson(err) {
+		t.Errorf("without the right: got %v", err)
+	}
+
+	log := "\n" + strings.Join(f.auditLog(t), "\n") + "\n"
+	for _, line := range []string{
+		"Ada | take snapshot | pve vm 100 (docker) snapshot clean-install | refused: " + proxmox.ErrSnapshotExists.Error(),
+		"Ada | roll back to snapshot | pve vm 100 (docker) snapshot clean-install | refused: " + proxmox.ErrConfirm.Error(),
+		"Ada | take snapshot | pve container 201 (pihole) snapshot before-update | requested",
+		"Ada | take snapshot | pve container 201 (pihole) snapshot before-update | ok",
+		"Ada | roll back to snapshot | pve vm 100 (docker) snapshot clean-install | ok",
+		"Ada | delete snapshot | pve vm 100 (docker) snapshot before-upgrade | ok",
+		"Ada | roll back to snapshot | pve vm 100 (docker) snapshot clean-install | failed: " + missing.Error(),
+	} {
+		if n := strings.Count(log, "\n"+line+"\n"); n != 1 {
+			t.Errorf("the audit log has this line %d times, want once: %s", n, line)
+		}
 	}
 }

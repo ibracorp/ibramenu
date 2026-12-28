@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { actOnGuest, getInventory, getJobs, type Action, type Guest, type Inventory, type Job } from "./api";
+import {
+  actOnGuest,
+  getInventory,
+  getJobs,
+  type Action,
+  type ActionDetails,
+  type Guest,
+  type Inventory,
+  type Job,
+} from "./api";
+import { SnapshotsPanel } from "./SnapshotsPanel";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 30_000; // milliseconds
@@ -20,6 +30,9 @@ const actionWords: Record<Action, { button: string; done: string; warning?: stri
     warning:
       "This is like pulling the power cord: work that it has not saved can be lost. Try Shut down first, and use Stop when that does not work.",
   },
+  snapshot: { button: "Take snapshot", done: "Take snapshot" },
+  rollback: { button: "Roll back", done: "Roll back to" },
+  "delete-snapshot": { button: "Delete", done: "Delete snapshot" },
 };
 
 interface InventoryProps {
@@ -34,6 +47,8 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [asking, setAsking] = useState<{ guest: Guest; action: Action }>();
+  // The ID of the guest whose snapshots are shown.
+  const [snapshotsOf, setSnapshotsOf] = useState<number>();
   const [actionProblem, setActionProblem] = useState("");
   // Counts up to read the inventory again, after an action has finished.
   const [round, setRound] = useState(0);
@@ -64,12 +79,17 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
     };
   }, [id, canAct, working]);
 
+  /** Asks for an action. The message of an error is meant for the person. */
+  async function order(guest: Guest, action: Action, details?: ActionDetails) {
+    const job = await actOnGuest(id, guest.id, action, details);
+    setJobs((before) => [job, ...before].slice(0, 10));
+  }
+
   async function act(guest: Guest, action: Action) {
     setAsking(undefined);
     setActionProblem("");
     try {
-      const job = await actOnGuest(id, guest.id, action);
-      setJobs((before) => [job, ...before].slice(0, 10));
+      await order(guest, action);
     } catch (error) {
       setActionProblem((error as Error).message);
     }
@@ -103,6 +123,8 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
   }
 
   const { nodes, guests, storage, backupJobs, backupProblem } = inventory;
+  const busy = (guest: Guest) => jobs.some((job) => job.state === "running" && job.guestId === guest.id);
+  const shown = canAct ? guests.find((guest) => guest.id === snapshotsOf) : undefined;
   const attention = needsAttention(inventory);
   const real = guests.filter((guest) => !guest.template);
   const count = (kind: Guest["kind"]) => {
@@ -166,6 +188,16 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
           {actionProblem}
         </p>
       )}
+      {shown && (
+        <SnapshotsPanel
+          key={shown.id}
+          id={id}
+          guest={shown}
+          busy={busy(shown)}
+          onOrder={(action, details) => order(shown, action, details)}
+          onClose={() => setSnapshotsOf(undefined)}
+        />
+      )}
 
       <Table
         title="Virtual machines and containers"
@@ -178,7 +210,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
             <tr key={guest.id}>
               <td>{guest.id}</td>
               <th scope="row">{guest.name}</th>
-              <td>{guest.kind === "vm" ? "Virtual machine" : "Container"}</td>
+              <td>{guest.kind === "vm" ? "VM" : "Container"}</td>
               <td>{guest.node}</td>
               <td className={running ? "good" : guest.template ? "" : "muted"}>
                 {guest.template ? "Template" : capital(guest.status)}
@@ -190,7 +222,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
               </td>
               {canAct && (
                 <td>
-                  {jobs.some((job) => job.state === "running" && job.guestId === guest.id) ? (
+                  {busy(guest) ? (
                     <span role="status">Working…</span>
                   ) : (
                     <span className="actions">
@@ -205,6 +237,16 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
                           {actionWords[action].button}
                         </button>
                       ))}
+                      {!guest.template && guest.status !== "unknown" && (
+                        <button
+                          type="button"
+                          aria-label={`Snapshots of ${guest.name || guest.id}`}
+                          aria-expanded={snapshotsOf === guest.id}
+                          onClick={() => setSnapshotsOf(snapshotsOf === guest.id ? undefined : guest.id)}
+                        >
+                          Snapshots
+                        </button>
+                      )}
                     </span>
                   )}
                 </td>
@@ -219,7 +261,10 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
           {jobs.map((job) => (
             <tr key={job.id}>
               <td>{formatTime(job.startedAt)}</td>
-              <td>{actionWords[job.action]?.done ?? job.action}</td>
+              <td>
+                {actionWords[job.action]?.done ?? job.action}
+                {job.subject && ` ${job.subject}`}
+              </td>
               <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId}</th>
               <td>{job.user}</td>
               <td className={job.state === "ok" ? "good" : job.state === "running" ? "" : "bad wrap"}>{result(job)}</td>
@@ -292,7 +337,7 @@ function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): s
 const label = (guest: Guest) => (guest.name ? `${guest.name} (${guest.id})` : String(guest.id));
 
 /** The actions that make sense for a guest in its current state. */
-function possible(guest: Guest): Action[] {
+function possible(guest: Guest): ("start" | "shutdown" | "reboot" | "stop")[] {
   if (guest.template) return [];
   if (guest.status === "running") return ["shutdown", "reboot", "stop"];
   return guest.status === "stopped" ? ["start"] : [];

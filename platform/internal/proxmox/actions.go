@@ -1,13 +1,17 @@
 package proxmox
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,20 +19,29 @@ import (
 )
 
 var (
-	ErrNoPower    = errors.New("The token works, but it cannot start or stop guests. Give it the right VM.PowerMgmt.")
-	ErrActionsOff = errors.New("Actions are turned off for this server. Add an action token first.")
-	ErrAction     = errors.New("IBRAMENU does not know this action.")
-	ErrNoGuest    = errors.New("Proxmox has no virtual machine or container with this ID any more.")
-	ErrTemplate   = errors.New("This is a template, so it cannot be started or stopped.")
-	ErrBusy       = errors.New("Another action for this guest is still running. Wait until it has finished.")
-	ErrNotRunning = errors.New("This guest is not running.")
-	ErrRunning    = errors.New("This guest is already running.")
-	ErrNodeOff    = errors.New("The node of this guest does not answer, so nothing can be done with it now.")
+	ErrNoPower        = errors.New("The token works, but it has none of the rights IBRAMENU uses for actions. Give it the right VM.PowerMgmt.")
+	ErrActionsOff     = errors.New("Actions are turned off for this server. Add an action token first.")
+	ErrAction         = errors.New("IBRAMENU does not know this action.")
+	ErrNoGuest        = errors.New("Proxmox has no virtual machine or container with this ID any more.")
+	ErrTemplate       = errors.New("This is a template, so it cannot be started or stopped.")
+	ErrBusy           = errors.New("Another action for this guest is still running. Wait until it has finished.")
+	ErrNotRunning     = errors.New("This guest is not running.")
+	ErrRunning        = errors.New("This guest is already running.")
+	ErrSnapshotName   = errors.New("The name of a snapshot starts with a letter, and has 2 to 40 letters, digits, dashes and underscores.")
+	ErrDescription    = errors.New("The description can have up to 200 characters, on one line.")
+	ErrNoSnapshot     = errors.New("This guest has no snapshot with this name any more.")
+	ErrSnapshotExists = errors.New("This guest already has a snapshot with this name.")
+	ErrConfirm        = errors.New("To confirm, type the name of the guest exactly as it is shown.")
+	ErrNodeOff        = errors.New("The node of this guest does not answer, so nothing can be done with it now.")
 )
 
-// actionRights is everything the action token needs. More rights than these
-// are only accepted after a warning.
-var actionRights = []string{"VM.PowerMgmt"}
+// MissingRight says that Proxmox refused an action, and which right the
+// action token needs for it.
+type MissingRight struct{ Right string }
+
+func (e MissingRight) Error() string {
+	return "Proxmox does not let the action token do this. Give it the right " + e.Right + " on this guest, or on the path /vms."
+}
 
 // MoreThanNeeded says that an action token has rights IBRAMENU does not use.
 // The person can decide to use it anyway.
@@ -36,16 +49,48 @@ type MoreThanNeeded struct{ Rights []string }
 
 func (e MoreThanNeeded) Error() string { return "This token can do more than IBRAMENU needs." }
 
-// actions are what can be done with a guest: the name Proxmox gives it, what
-// the audit log calls it, and whether the guest has to be running for it.
-var actions = map[string]struct {
-	audit   string
-	running bool
-}{
-	"start":    {"start guest", false},
-	"shutdown": {"shut down guest", true},
-	"reboot":   {"restart guest", true},
-	"stop":     {"stop guest", true},
+// action is something that can be done with a guest.
+type action struct {
+	// audit is what the audit log calls it.
+	audit string
+	// right is what the action token needs for it in Proxmox.
+	right string
+	// state is the state the guest has to be in, if that matters.
+	state string
+	// snapshot says that the action is about a snapshot, and exists says that
+	// the snapshot must exist already.
+	snapshot, exists bool
+	// risky actions cannot be undone. The person types the name of the guest,
+	// and the server asks for their password again.
+	risky bool
+}
+
+var actions = map[string]action{
+	"start":           {audit: "start guest", right: "VM.PowerMgmt", state: "stopped"},
+	"shutdown":        {audit: "shut down guest", right: "VM.PowerMgmt", state: "running"},
+	"reboot":          {audit: "restart guest", right: "VM.PowerMgmt", state: "running"},
+	"stop":            {audit: "stop guest", right: "VM.PowerMgmt", state: "running"},
+	"snapshot":        {audit: "take snapshot", right: "VM.Snapshot", snapshot: true},
+	"rollback":        {audit: "roll back to snapshot", right: "VM.Snapshot.Rollback", snapshot: true, exists: true, risky: true},
+	"delete-snapshot": {audit: "delete snapshot", right: "VM.Snapshot", snapshot: true, exists: true, risky: true},
+}
+
+// Risky reports whether an action cannot be undone.
+func Risky(name string) bool { return actions[name].risky }
+
+// actionRights is everything the action token can need. More rights than
+// these are only accepted after a warning.
+var actionRights = []string{"VM.PowerMgmt", "VM.Snapshot", "VM.Snapshot.Rollback"}
+
+// Order is what a person asks for.
+type Order struct {
+	// Action is "start", "shutdown", "reboot", "stop", "snapshot", "rollback"
+	// or "delete-snapshot".
+	Action string
+	// Snapshot and Description are for the actions about snapshots.
+	Snapshot, Description string
+	// Confirm is the name of the guest as the person typed it, for risky actions.
+	Confirm string
 }
 
 // Job is an action that IBRAMENU asked a Proxmox server for.
@@ -53,8 +98,9 @@ type Job struct {
 	ID           int64  `json:"id"`
 	ConnectionID int64  `json:"connectionId"`
 	User         string `json:"user"`
-	// Action is "start", "shutdown", "reboot" or "stop".
+	// Action is one of the actions of Order. Subject is the snapshot, if any.
 	Action    string `json:"action"`
+	Subject   string `json:"subject,omitempty"`
 	GuestID   int    `json:"guestId"`
 	GuestName string `json:"guestName"`
 	GuestKind string `json:"guestKind"`
@@ -163,20 +209,30 @@ func (s *Service) actionClient(ctx context.Context, id int64) (*Client, error) {
 	return NewClient(address, tokenID, secret, fingerprint), nil
 }
 
-// Act asks a server to start, shut down, restart or stop a guest, for user.
-// It returns as soon as Proxmox has accepted the task. The job is followed
-// from then on by Watch, also after a restart of IBRAMENU.
-func (s *Service) Act(ctx context.Context, id int64, guestID int, action, user string) (Job, error) {
-	kind, known := actions[action]
+// Act asks a server to do something with a guest, for user. It returns as
+// soon as Proxmox has accepted the task. The job is followed from then on by
+// Watch, also after a restart of IBRAMENU.
+func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, user string) (Job, error) {
+	kind, known := actions[order.Action]
 	if !known {
 		return Job{}, ErrAction
+	}
+	snapshot := ""
+	if kind.snapshot {
+		snapshot = order.Snapshot
+		if !snapshotPattern.MatchString(snapshot) || snapshot == "current" {
+			return Job{}, ErrSnapshotName
+		}
+	}
+	description := strings.TrimSpace(order.Description)
+	if len(description) > 200 || description != clean(description) {
+		return Job{}, ErrDescription
 	}
 	c, err := s.connection(ctx, id)
 	if err != nil {
 		return Job{}, err
 	}
-	// Told apart in the audit log from what a person may have typed.
-	target := fmt.Sprintf("%s guest %d", c.Address, guestID)
+	target := target(c.Address, "guest", guestID, "", snapshot)
 	refuse := func(err error) (Job, error) {
 		s.audit(ctx, user, kind.audit, target, "refused: "+forLog(err))
 		return Job{}, err
@@ -200,28 +256,46 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, action, user s
 	if err != nil {
 		return refuse(saved(err))
 	}
-	target = fmt.Sprintf("%s %s %d (%s)", c.Address, guest.Kind, guest.ID, guest.Name)
+	target = targetOf(c.Address, guest, snapshot)
 	switch {
 	case guest.Template:
 		return refuse(ErrTemplate)
 	case guest.Node == "" || guest.Status == "unknown":
 		return refuse(ErrNodeOff)
-	case kind.running && guest.Status != "running":
+	case kind.state == "running" && guest.Status != "running":
 		return refuse(ErrNotRunning)
-	case !kind.running && guest.Status == "running":
+	case kind.state == "stopped" && guest.Status == "running":
 		return refuse(ErrRunning)
+	case kind.risky && order.Confirm != confirmName(guest):
+		return refuse(ErrConfirm)
+	}
+	api := "/nodes/" + url.PathEscape(guest.Node) + "/qemu/" + strconv.Itoa(guest.ID)
+	if guest.Kind == "container" {
+		api = "/nodes/" + url.PathEscape(guest.Node) + "/lxc/" + strconv.Itoa(guest.ID)
+	}
+	if kind.snapshot {
+		snapshots, err := reading.snapshots(ctx, api)
+		if err != nil {
+			return refuse(saved(err))
+		}
+		found := slices.ContainsFunc(snapshots, func(s Snapshot) bool { return s.Name == snapshot })
+		if kind.exists && !found {
+			return refuse(ErrNoSnapshot)
+		} else if !kind.exists && found {
+			return refuse(ErrSnapshotExists)
+		}
 	}
 
 	// From here on the job is finished even if the person's browser goes away.
 	ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	job := Job{ConnectionID: id, User: user, Action: action, GuestID: guest.ID, GuestName: guest.Name, GuestKind: guest.Kind,
-		State: "running", StartedAt: time.Now().Unix()}
+	job := Job{ConnectionID: id, User: user, Action: order.Action, Subject: snapshot, GuestID: guest.ID, GuestName: guest.Name,
+		GuestKind: guest.Kind, State: "running", StartedAt: time.Now().Unix()}
 	// Saved before Proxmox is asked, and only if the guest has no other job.
-	result, err := s.db.ExecContext(ctx, `INSERT INTO jobs (connection_id, address, user, action, guest_id, guest_name, guest_kind, node, state, started_at)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?
+	result, err := s.db.ExecContext(ctx, `INSERT INTO jobs (connection_id, address, user, action, subject, guest_id, guest_name, guest_kind, node, state, started_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?
 		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE connection_id = ? AND guest_id = ? AND state IN ('starting', 'running'))`,
-		id, c.Address, user, action, guest.ID, guest.Name, guest.Kind, guest.Node, job.StartedAt, id, guest.ID)
+		id, c.Address, user, order.Action, snapshot, guest.ID, guest.Name, guest.Kind, guest.Node, job.StartedAt, id, guest.ID)
 	if err != nil {
 		return Job{}, err
 	}
@@ -234,14 +308,26 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, action, user s
 		return Job{}, err
 	}
 
-	api := "qemu"
-	if guest.Kind == "container" {
-		api = "lxc"
-	}
 	var upid string
-	err = acting.post(ctx, fmt.Sprintf("/nodes/%s/%s/%d/status/%s", url.PathEscape(guest.Node), api, guest.ID, action), &upid)
+	switch order.Action {
+	case "snapshot":
+		parameters := url.Values{"snapname": {snapshot}}
+		if description != "" {
+			parameters.Set("description", description)
+		}
+		err = acting.change(ctx, http.MethodPost, api+"/snapshot", parameters, &upid)
+	case "rollback":
+		err = acting.change(ctx, http.MethodPost, api+"/snapshot/"+snapshot+"/rollback", nil, &upid)
+	case "delete-snapshot":
+		err = acting.change(ctx, http.MethodDelete, api+"/snapshot/"+snapshot, nil, &upid)
+	default:
+		err = acting.change(ctx, http.MethodPost, api+"/status/"+order.Action, nil, &upid)
+	}
 	if err == nil && !strings.HasPrefix(upid, "UPID:") {
 		err = ErrNotProxmox
+	}
+	if errors.Is(err, ErrActionForbidden) {
+		err = MissingRight{kind.right}
 	}
 	if err != nil {
 		err = saved(err)
@@ -258,6 +344,88 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, action, user s
 	}
 	s.audit(ctx, user, kind.audit, target, "requested")
 	return job, nil
+}
+
+// snapshotPattern is what Proxmox accepts as the name of a snapshot. A name
+// of this form is also safe inside an address of the API.
+var snapshotPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{1,39}$`)
+
+// confirmName is what a person types to confirm a risky action on a guest.
+func confirmName(guest Guest) string {
+	if guest.Name == "" {
+		return strconv.Itoa(guest.ID)
+	}
+	return guest.Name
+}
+
+// target is how the audit log names what an action was about.
+func target(address, kind string, id int, name, snapshot string) string {
+	text := fmt.Sprintf("%s %s %d", address, kind, id)
+	if kind != "guest" {
+		text += " (" + name + ")"
+	}
+	if snapshot != "" {
+		text += " snapshot " + snapshot
+	}
+	return text
+}
+
+func targetOf(address string, guest Guest, snapshot string) string {
+	return target(address, guest.Kind, guest.ID, guest.Name, snapshot)
+}
+
+// Snapshot is a saved state of a guest that it can be rolled back to.
+type Snapshot struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Time is the Unix time at which it was taken.
+	Time int64 `json:"time"`
+	// Memory is true if it holds the memory of a running virtual machine.
+	Memory bool `json:"memory"`
+}
+
+// Snapshots lists the snapshots of a guest, oldest first. It only reads.
+func (s *Service) Snapshots(ctx context.Context, id int64, guestID int) ([]Snapshot, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	guest, err := client.guest(ctx, guestID)
+	if err != nil {
+		return nil, saved(err)
+	}
+	if guest.Node == "" || guest.Status == "unknown" {
+		return nil, ErrNodeOff
+	}
+	api := "/qemu/"
+	if guest.Kind == "container" {
+		api = "/lxc/"
+	}
+	snapshots, err := client.snapshots(ctx, "/nodes/"+url.PathEscape(guest.Node)+api+strconv.Itoa(guest.ID))
+	return snapshots, saved(err)
+}
+
+// snapshots reads the snapshots of the guest at an address of the API.
+func (c *Client) snapshots(ctx context.Context, api string) ([]Snapshot, error) {
+	var list []struct {
+		Name, Description string
+		SnapTime, VMState number
+	}
+	if err := c.get(ctx, api+"/snapshot", &list); err != nil {
+		return nil, err
+	}
+	snapshots := []Snapshot{}
+	for _, entry := range list {
+		// Proxmox adds "current" for the state of the guest now.
+		if entry.Name != "current" {
+			snapshots = append(snapshots, Snapshot{entry.Name, clean(entry.Description), int64(entry.SnapTime), entry.VMState != 0})
+		}
+	}
+	slices.SortStableFunc(snapshots, func(a, b Snapshot) int { return cmp.Compare(a.Time, b.Time) })
+	return snapshots, nil
 }
 
 // guest finds one virtual machine or container by its ID.
@@ -294,7 +462,7 @@ func (s *Service) audit(ctx context.Context, user, action, target, result string
 
 // Jobs returns the latest actions on a server, newest first.
 func (s *Service) Jobs(ctx context.Context, id int64) ([]Job, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, connection_id, user, action, guest_id, guest_name, guest_kind,
+	rows, err := s.db.QueryContext(ctx, `SELECT id, connection_id, user, action, subject, guest_id, guest_name, guest_kind,
 		CASE state WHEN 'starting' THEN 'running' ELSE state END, detail, started_at, finished_at
 		FROM jobs WHERE connection_id = ? ORDER BY id DESC LIMIT 10`, id)
 	if err != nil {
@@ -304,7 +472,7 @@ func (s *Service) Jobs(ctx context.Context, id int64) ([]Job, error) {
 	jobs := []Job{}
 	for rows.Next() {
 		var j Job
-		if err := rows.Scan(&j.ID, &j.ConnectionID, &j.User, &j.Action, &j.GuestID, &j.GuestName, &j.GuestKind,
+		if err := rows.Scan(&j.ID, &j.ConnectionID, &j.User, &j.Action, &j.Subject, &j.GuestID, &j.GuestName, &j.GuestKind,
 			&j.State, &j.Detail, &j.StartedAt, &j.FinishedAt); err != nil {
 			return nil, err
 		}
@@ -438,11 +606,11 @@ func (s *Service) CheckJobs(ctx context.Context) {
 func (s *Service) finish(ctx context.Context, id int64, from, state, detail string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	var user, action, address, kind, name string
+	var user, action, address, kind, name, subject string
 	var guest int
 	err := s.db.QueryRowContext(ctx, `UPDATE jobs SET state = ?, detail = ?, finished_at = ? WHERE id = ? AND state = ?
-		RETURNING user, action, address, guest_kind, guest_id, guest_name`, state, detail, time.Now().Unix(), id, from).
-		Scan(&user, &action, &address, &kind, &guest, &name)
+		RETURNING user, action, address, guest_kind, guest_id, guest_name, subject`, state, detail, time.Now().Unix(), id, from).
+		Scan(&user, &action, &address, &kind, &guest, &name, &subject)
 	if errors.Is(err, sql.ErrNoRows) {
 		return // already finished
 	} else if err != nil {
@@ -453,5 +621,5 @@ func (s *Service) finish(ctx context.Context, id int64, from, state, detail stri
 	if detail != "" {
 		result += ": " + detail
 	}
-	s.audit(ctx, user, actions[action].audit, fmt.Sprintf("%s %s %d (%s)", address, kind, guest, name), result)
+	s.audit(ctx, user, actions[action].audit, target(address, kind, guest, name, subject), result)
 }

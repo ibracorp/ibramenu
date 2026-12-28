@@ -157,14 +157,15 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &wait):
 		slog.Warn("too many wrong attempts", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusTooManyRequests, problem{err.Error()})
-	case errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongPassword):
-		slog.Warn("someone failed to sign in", "address", r.RemoteAddr)
+	case errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrNotConfirmed):
+		slog.Warn("someone gave a wrong password or code", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
 	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
-	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest):
+	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
-	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning):
+	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning),
+		errors.Is(err, proxmox.ErrSnapshotExists):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	case proxmox.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})

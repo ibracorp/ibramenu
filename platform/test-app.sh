@@ -94,6 +94,24 @@ for _ in $(seq 100); do
 done
 expect "the job after a restart" '"guestName":"windows-test","guestKind":"vm","state":"ok"' "$jobs"
 expect "the guest after the job" '"name":"windows-test","kind":"vm","node":"pve1","status":"running"' "$(get_any /api/v1/proxmox/1/inventory -b "$work/cookies")"
+
+# Snapshots: taking one needs no password, rolling back does.
+wait_for_job() { # wait_for_job TEXT: until the latest job has TEXT
+    for _ in $(seq 100); do
+        jobs="$(get_any /api/v1/proxmox/1/jobs -b "$work/cookies")"
+        grep -q "^{\"jobs\":\[{[^}]*$1" <<<"$jobs" && return
+        sleep 0.1
+    done
+    echo "FAIL  no job with $1: $jobs"
+    exit 1
+}
+expect "take a snapshot" '"subject":"before-test"' "$(send POST proxmox/1/guests/101/actions '{"action":"snapshot","snapshot":"before-test"}')"
+wait_for_job '"action":"snapshot","subject":"before-test"[^}]*"state":"ok"'
+expect "the new snapshot" '"name":"before-test"' "$(get_any /api/v1/proxmox/1/guests/101/snapshots -b "$work/cookies")"
+rollback='{"action":"rollback","snapshot":"before-test","confirm":"windows-test","password":'
+expect "roll back with a wrong password" 'The password is not right' "$(send POST proxmox/1/guests/101/actions "$rollback\"wrong\"}")"
+expect "roll back" '"action":"rollback"' "$(send POST proxmox/1/guests/101/actions "$rollback\"$new_password\"}")"
+wait_for_job '"action":"rollback","subject":"before-test"[^}]*"state":"ok"'
 ! grep -qF -e "$(fake secret)" -e "$(fake action_secret)" "$work/log" || { echo "FAIL  the log has a token"; exit 1; }
 ! grep -aqF -e "$(fake secret)" -e "$(fake action_secret)" "$work/data/ibramenu.db"* || { echo "FAIL  the database has a token as text"; exit 1; }
 stop

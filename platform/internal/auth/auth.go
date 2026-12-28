@@ -29,6 +29,7 @@ const (
 var (
 	ErrWrongCode     = errors.New("That setup code is not right. Use the newest one in the server's log.")
 	ErrWrongPassword = errors.New("The name or password is not right.")
+	ErrNotConfirmed  = errors.New("The password is not right.")
 	ErrAlreadySetUp  = errors.New("IBRAMENU is already set up. Sign in instead.")
 	ErrName          = fmt.Errorf("Choose a name of 1 to %d characters.", maxName)
 	ErrPassword      = fmt.Errorf("Choose a password of %d to %d characters.", minPassword, maxPassword)
@@ -160,6 +161,28 @@ func (s *Service) SignIn(ctx context.Context, address, name, password string) (U
 	s.limiter.succeeded(address)
 	token, err := s.startSession(ctx, user)
 	return user, token, err
+}
+
+// Confirm checks the password of a signed-in user once more, before an action
+// that cannot be undone. Wrong attempts are slowed down like wrong sign-ins.
+func (s *Service) Confirm(ctx context.Context, address string, user User, password string) error {
+	if wait := s.limiter.start(address, s.now()); wait > 0 {
+		return TooManyAttempts{wait}
+	}
+	var hash string
+	err := s.db.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id = ?", user.ID).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) || utf8.RuneCountInString(password) > maxPassword {
+		return ErrNotConfirmed
+	} else if err != nil {
+		return err
+	}
+	if matches, err := passwordMatches(password, hash); err != nil {
+		return err
+	} else if !matches {
+		return ErrNotConfirmed
+	}
+	s.limiter.succeeded(address)
+	return nil
 }
 
 // Session returns the user a token belongs to, or false if it is not valid.
