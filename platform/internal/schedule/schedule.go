@@ -1,0 +1,457 @@
+// Package schedule runs maintenance at planned times: checks that only look
+// and write a report of what needs attention.
+package schedule
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/store"
+)
+
+// Kinds of schedule.
+const (
+	// Check only looks, and writes a report.
+	Check = "check"
+)
+
+// What a check can look at.
+const (
+	Health  = "health"  // connection, disk, failed services, a restart that is needed
+	Updates = "updates" // package updates that are waiting
+	Docker  = "docker"  // containers in trouble and newer images
+	Proxmox = "proxmox" // nodes, storage and guests that no backup job covers
+)
+
+// AllChecks lists what a check can look at, in the order of a report.
+var AllChecks = []string{Health, Updates, Docker, Proxmox}
+
+const (
+	// MaxSchedules is the most schedules that can be saved.
+	MaxSchedules = 50
+	maxName      = 60 // characters
+	// keepRuns is how many runs stay in the history.
+	keepRuns = 500
+	// lateAfter is how much later than planned a run may start before its
+	// result says so.
+	lateAfter = 5 * time.Minute
+	// checkTime is the longest that one check may take.
+	checkTime = 15 * time.Minute
+	// tickEvery is how often the schedules are looked at.
+	tickEvery = 15 * time.Second
+)
+
+// These errors are written for the person.
+var (
+	ErrNotFound = errors.New("This schedule does not exist any more.")
+	ErrNoRun    = errors.New("This result does not exist any more.")
+	ErrRunning  = errors.New("This schedule is running right now. Wait until it has finished.")
+	ErrTooMany  = fmt.Errorf("There can be at most %d schedules. Remove one first.", MaxSchedules)
+)
+
+// Invalid says what is wrong with a schedule that a person entered.
+type Invalid struct{ Text string }
+
+func (e Invalid) Error() string { return e.Text }
+
+// ForPerson reports whether the text of an error is meant for the person.
+func ForPerson(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrNoRun) || errors.Is(err, ErrRunning) || errors.Is(err, ErrTooMany) ||
+		errors.As(err, new(Invalid))
+}
+
+// Schedule is maintenance that runs on chosen days of the week at one time.
+type Schedule struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Kind is "check".
+	Kind    string `json:"kind"`
+	Enabled bool   `json:"enabled"`
+	// Days are the days of the week it runs on: 0 is Sunday, 6 Saturday.
+	Days []int `json:"days"`
+	// Time is the time of day as "HH:MM", in the time zone Zone, such as
+	// "Australia/Sydney".
+	Time string `json:"time"`
+	Zone string `json:"zone"`
+	// Checks is what a check looks at: "health", "updates", "docker", "proxmox".
+	Checks []string `json:"checks"`
+	// AllServers means every Linux server, also the ones added later.
+	// Otherwise Servers lists the numbers of the chosen ones.
+	AllServers bool    `json:"allServers"`
+	Servers    []int64 `json:"servers"`
+	// NextDue is the Unix time of the next run. 0 while it is off.
+	NextDue int64 `json:"nextDue,omitempty"`
+	// LastRun is how it went the last time.
+	LastRun *Run `json:"lastRun,omitempty"`
+}
+
+// Run is one time that a schedule ran, or should have run and did not.
+type Run struct {
+	ID           int64  `json:"id"`
+	ScheduleID   int64  `json:"scheduleId"`
+	ScheduleName string `json:"scheduleName"`
+	Kind         string `json:"kind"`
+	// StartedBy is "schedule", or the name of the person who asked for it now.
+	StartedBy string `json:"startedBy"`
+	// Unix times. DueAt is when it was planned.
+	DueAt      int64 `json:"dueAt"`
+	StartedAt  int64 `json:"startedAt"`
+	FinishedAt int64 `json:"finishedAt,omitempty"`
+	// State is "running", "ok", "attention" (it found something a person
+	// should look at), "failed", "missed" or "skipped". The last two never ran.
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+	// Attention is how many things need attention.
+	Attention int `json:"attention"`
+	// Report is what was found. Lists of runs leave it out.
+	Report *Report `json:"report,omitempty"`
+}
+
+// Hosts is what a schedule needs from the Linux servers.
+type Hosts interface {
+	List(ctx context.Context) ([]hosts.Host, error)
+	Services(ctx context.Context, id int64) ([]ops.Service, error)
+	Updates(ctx context.Context, id int64) (ops.UpdateList, error)
+	Docker(ctx context.Context, id int64) (hosts.DockerView, error)
+	DockerImageCheck(ctx context.Context, id int64) (ops.ImageCheck, error)
+}
+
+// Servers is what a schedule needs from the Proxmox connections.
+type Servers interface {
+	List(ctx context.Context) ([]proxmox.Connection, error)
+	Inventory(ctx context.Context, id int64) (proxmox.Inventory, error)
+}
+
+// Service keeps the schedules and runs them.
+type Service struct {
+	db      *sql.DB
+	hosts   Hosts
+	proxmox Servers
+	now     func() time.Time
+
+	mu sync.Mutex
+	// active holds the runs that are being worked on.
+	active map[int64]bool
+	// working counts them, so that a test can wait for them.
+	working sync.WaitGroup
+	// stop ends when IBRAMENU stops. Nil until Watch runs.
+	stop context.Context
+}
+
+// New returns a Service.
+func New(db *sql.DB, linux Hosts, servers Servers) *Service {
+	return &Service{db: db, hosts: linux, proxmox: servers, now: time.Now, active: map[int64]bool{}}
+}
+
+func (s *Service) audit(ctx context.Context, user, action, target, result string) {
+	slog.Info("audit", "user", user, "action", action, "target", target, "result", result)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := store.Record(ctx, s.db, user, action, target, result); err != nil {
+		slog.Error("the audit log could not be written", "error", err)
+	}
+}
+
+// cleanName makes a name that a person typed safe to save and show.
+func cleanName(name string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, name)), " ")
+}
+
+// minuteOf reads "HH:MM".
+func minuteOf(text string) (int, bool) {
+	t, err := time.Parse("15:04", text)
+	if err != nil || len(text) != 5 {
+		return 0, false
+	}
+	return t.Hour()*60 + t.Minute(), true
+}
+
+func timeOf(minute int) string { return fmt.Sprintf("%02d:%02d", minute/60, minute%60) }
+
+func bitsOf(days []int) int {
+	bits := 0
+	for _, day := range days {
+		bits |= 1 << day
+	}
+	return bits
+}
+
+func daysOf(bits int) []int {
+	days := []int{}
+	for day := range 7 {
+		if bits&(1<<day) != 0 {
+			days = append(days, day)
+		}
+	}
+	return days
+}
+
+// location is a schedule's time zone. A zone that this computer does not
+// know any more counts as UTC, so that the schedule still runs.
+func location(zone string) *time.Location {
+	if loc, err := time.LoadLocation(zone); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// nextAfter is the first time after a given one that a schedule is due.
+//
+// Where the clocks go forward and the time of day does not exist, it runs
+// that much later. Where they go back and it exists twice, it runs once.
+func nextAfter(days []int, minute int, loc *time.Location, after time.Time) time.Time {
+	local := after.In(loc)
+	for add := range 9 {
+		due := time.Date(local.Year(), local.Month(), local.Day()+add, minute/60, minute%60, 0, 0, loc)
+		// The day is asked for as planned: a time that moved past midnight
+		// still belongs to its day.
+		day := time.Date(local.Year(), local.Month(), local.Day()+add, 12, 0, 0, 0, loc).Weekday()
+		if due.After(after) && slices.Contains(days, int(day)) {
+			return due
+		}
+	}
+	return time.Time{} // no day was chosen
+}
+
+// check reads a schedule that a person entered, and says what is wrong with it.
+func (s *Schedule) check() error {
+	s.Name = cleanName(s.Name)
+	if s.Name == "" || len([]rune(s.Name)) > maxName {
+		return Invalid{fmt.Sprintf("Give the schedule a name of at most %d characters.", maxName)}
+	}
+	if s.Kind != Check {
+		return Invalid{"That is not a kind of schedule."}
+	}
+	slices.Sort(s.Days)
+	s.Days = slices.Compact(s.Days)
+	if len(s.Days) == 0 || s.Days[0] < 0 || s.Days[len(s.Days)-1] > 6 {
+		return Invalid{"Choose at least one day of the week."}
+	}
+	if _, ok := minuteOf(s.Time); !ok {
+		return Invalid{"Give the time of day as hours and minutes, such as 03:30."}
+	}
+	// "Local" would mean this computer's zone, which is often not the person's.
+	if _, err := time.LoadLocation(s.Zone); err != nil || s.Zone == "" || s.Zone == "Local" || len(s.Zone) > 64 {
+		return Invalid{"That is not the name of a time zone. An example is Australia/Sydney."}
+	}
+	chosen := []string{}
+	for _, name := range AllChecks {
+		if slices.Contains(s.Checks, name) {
+			chosen = append(chosen, name)
+		}
+	}
+	if len(chosen) == 0 || len(chosen) != len(slices.Compact(slices.Sorted(slices.Values(s.Checks)))) {
+		return Invalid{"Choose at least one thing to check."}
+	}
+	s.Checks = chosen
+	if s.Servers == nil || s.AllServers {
+		s.Servers = []int64{}
+	}
+	seen := map[int64]bool{}
+	for _, id := range s.Servers {
+		if seen[id] || id <= 0 {
+			return Invalid{"Choose each server once."}
+		}
+		seen[id] = true
+	}
+	if len(s.Servers) > hosts.MaxPatchServers {
+		return Invalid{fmt.Sprintf("Choose at most %d servers.", hosts.MaxPatchServers)}
+	}
+	// A check of Proxmox alone needs no Linux server.
+	if !s.AllServers && len(s.Servers) == 0 && !slices.Equal(s.Checks, []string{Proxmox}) {
+		return Invalid{"Choose at least one server, or all of them."}
+	}
+	return nil
+}
+
+const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due"
+
+func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
+	var sch Schedule
+	var days, minute int
+	var checks, servers string
+	if err := row.Scan(&sch.ID, &sch.Name, &sch.Kind, &sch.Enabled, &days, &minute, &sch.Zone, &checks, &sch.AllServers, &servers, &sch.NextDue); err != nil {
+		return Schedule{}, err
+	}
+	sch.Days, sch.Time = daysOf(days), timeOf(minute)
+	sch.Checks = []string{}
+	if checks != "" {
+		sch.Checks = strings.Split(checks, ",")
+	}
+	sch.Servers = []int64{}
+	json.Unmarshal([]byte(servers), &sch.Servers)
+	return sch, nil
+}
+
+func (s *Service) schedule(ctx context.Context, id int64) (Schedule, error) {
+	sch, err := scanSchedule(s.db.QueryRowContext(ctx, "SELECT "+scheduleColumns+" FROM schedules WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Schedule{}, ErrNotFound
+	}
+	return sch, err
+}
+
+// List returns every schedule by name, each with its last run.
+func (s *Service) List(ctx context.Context) ([]Schedule, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+scheduleColumns+" FROM schedules ORDER BY name COLLATE NOCASE, id")
+	if err != nil {
+		return nil, err
+	}
+	list := []Schedule{}
+	for rows.Next() {
+		sch, err := scanSchedule(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, sch)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		run, err := scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM schedule_runs WHERE schedule_id = ? ORDER BY id DESC LIMIT 1", list[i].ID))
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		list[i].LastRun = &run
+	}
+	return list, nil
+}
+
+// due is when a schedule runs next, as a Unix time, or 0 if it is off.
+func (s *Service) due(sch Schedule) int64 {
+	if !sch.Enabled {
+		return 0
+	}
+	minute, _ := minuteOf(sch.Time)
+	return nextAfter(sch.Days, minute, location(sch.Zone), s.now()).Unix()
+}
+
+// Save adds a schedule, or changes the one with the same number.
+func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule, error) {
+	if err := in.check(); err != nil {
+		return Schedule{}, err
+	}
+	minute, _ := minuteOf(in.Time)
+	servers, err := json.Marshal(in.Servers)
+	if err != nil {
+		return Schedule{}, err
+	}
+	in.NextDue = s.due(in)
+	values := []any{in.Name, in.Kind, in.Enabled, bitsOf(in.Days), minute, in.Zone, strings.Join(in.Checks, ","), in.AllServers, string(servers), in.NextDue}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Schedule{}, err
+	}
+	defer tx.Rollback()
+	action := "change schedule"
+	if in.ID == 0 {
+		action = "add schedule"
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM schedules").Scan(&count); err != nil {
+			return Schedule{}, err
+		}
+		if count >= MaxSchedules {
+			return Schedule{}, ErrTooMany
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO schedules (name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due,
+			created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(values, user, s.now().Unix())...)
+		if err != nil {
+			return Schedule{}, err
+		}
+		if in.ID, err = result.LastInsertId(); err != nil {
+			return Schedule{}, err
+		}
+	} else {
+		// The kind stays: what a schedule may do never changes under its name.
+		result, err := tx.ExecContext(ctx, `UPDATE schedules SET name = ?, enabled = ?, days = ?, minute = ?, zone = ?, checks = ?, all_servers = ?,
+			servers = ?, next_due = ? WHERE id = ? AND kind = ?`, append(append(values[:1:1], values[2:]...), in.ID, in.Kind)...)
+		if err != nil {
+			return Schedule{}, err
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			return Schedule{}, ErrNotFound
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Schedule{}, err
+	}
+	s.audit(ctx, user, action, in.Name, "ok: "+describe(in))
+	return in, nil
+}
+
+var dayNames = [...]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+
+// describe says in a few words when a schedule runs, for the audit log.
+func describe(sch Schedule) string {
+	days := "every day"
+	if len(sch.Days) < 7 {
+		names := []string{}
+		for _, day := range sch.Days {
+			names = append(names, dayNames[day])
+		}
+		days = strings.Join(names, " ")
+	}
+	state := "on"
+	if !sch.Enabled {
+		state = "off"
+	}
+	return fmt.Sprintf("%s, %s at %s %s, %s", sch.Kind, days, sch.Time, sch.Zone, state)
+}
+
+// SetEnabled turns a schedule on or off. Off, it never runs by itself.
+func (s *Service) SetEnabled(ctx context.Context, id int64, user string, on bool) (Schedule, error) {
+	sch, err := s.schedule(ctx, id)
+	if err != nil {
+		return Schedule{}, err
+	}
+	sch.Enabled = on
+	sch.NextDue = s.due(sch)
+	if _, err := s.db.ExecContext(ctx, "UPDATE schedules SET enabled = ?, next_due = ? WHERE id = ?", on, sch.NextDue, id); err != nil {
+		return Schedule{}, err
+	}
+	action := "turn off schedule"
+	if on {
+		action = "turn on schedule"
+	}
+	s.audit(ctx, user, action, sch.Name, "ok")
+	return sch, nil
+}
+
+// Remove forgets a schedule. Its results stay in the history. It returns
+// the schedule's name.
+func (s *Service) Remove(ctx context.Context, id int64, user string) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, "DELETE FROM schedules WHERE id = ? RETURNING name", id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	s.audit(ctx, user, "remove schedule", name, "ok")
+	return name, nil
+}

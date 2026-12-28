@@ -749,3 +749,80 @@ export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-r
 /** Deletes the guest that a failed run created. Needs its name and the password. */
 export const removeCreateRun = (id: number, confirm: string, password: string) =>
   send<CreateRun>("POST", `/create-runs/${id}/remove`, { confirm, password });
+
+/** What a check can look at. */
+export type CheckName = "health" | "updates" | "docker" | "proxmox";
+
+/** What a person enters for a schedule. */
+export interface ScheduleRequest {
+  name: string;
+  kind: "check";
+  enabled: boolean;
+  /** Days of the week: 0 is Sunday, 6 Saturday. */
+  days: number[];
+  /** The time of day as "HH:MM", in the time zone `zone`. */
+  time: string;
+  zone: string;
+  checks: CheckName[];
+  /** Every Linux server, also the ones added later. Otherwise `servers` lists the chosen ones. */
+  allServers: boolean;
+  servers: number[];
+}
+
+export interface Schedule extends ScheduleRequest {
+  id: number;
+  /** Unix time of the next run. Left out while the schedule is off. */
+  nextDue?: number;
+  lastRun?: ScheduleRun;
+}
+
+export interface Finding {
+  level: "attention" | "info" | "ok";
+  check: CheckName;
+  text: string;
+}
+
+/** What a check found. Nothing in it was changed by the check. */
+export interface Report {
+  systems: { kind: "linux" | "proxmox"; name: string; findings: Finding[] }[];
+}
+
+/** One time that a schedule ran, or should have run and did not. */
+export interface ScheduleRun {
+  id: number;
+  scheduleId: number;
+  scheduleName: string;
+  kind: "check";
+  /** "schedule", or the name of the person who asked for it now. */
+  startedBy: string;
+  /** Unix times. */
+  dueAt: number;
+  startedAt: number;
+  finishedAt?: number;
+  /** "missed" and "skipped" never ran. */
+  state: "running" | "ok" | "attention" | "failed" | "missed" | "skipped";
+  detail?: string;
+  attention: number;
+  /** Only when one run is asked for. */
+  report?: Report;
+}
+
+export interface Maintenance {
+  schedules: Schedule[];
+  runs: ScheduleRun[];
+  /** The Linux servers that a schedule can name. */
+  servers: { id: number; name: string }[];
+}
+
+export const listSchedules = (signal?: AbortSignal) => send<Maintenance>("GET", "/schedules", undefined, signal);
+
+export const saveSchedule = (request: ScheduleRequest, id?: number) =>
+  id ? send<Schedule>("PUT", `/schedules/${id}`, request) : send<Schedule>("POST", "/schedules", request);
+
+export const switchSchedule = (id: number, enabled: boolean) => send<Schedule>("POST", `/schedules/${id}/enabled`, { enabled });
+
+export const removeSchedule = (id: number) => send<object>("DELETE", `/schedules/${id}`);
+
+export const runSchedule = (id: number) => send<ScheduleRun>("POST", `/schedules/${id}/run`, {});
+
+export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);

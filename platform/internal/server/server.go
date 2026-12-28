@@ -14,6 +14,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 )
 
 type server struct {
@@ -23,6 +24,8 @@ type server struct {
 	proxmox *proxmox.Service
 	hosts   *hosts.Service
 	create  *provision.Service
+	// schedules runs maintenance at planned times.
+	schedules *schedule.Service
 	// agentPort is the port number that agents call. Empty: turned off.
 	agentPort string
 	// guests remembers the guests of all Proxmox servers, to say which
@@ -34,16 +37,16 @@ type server struct {
 // agentPort is the port number that the agents of Linux servers call, or
 // empty if that port is turned off.
 func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
-	hostService *hosts.Service, createService *provision.Service, agentPort string, files fs.FS) http.Handler {
-	_, handler := build(version, db, authService, proxmoxService, hostService, createService, agentPort, files)
+	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, agentPort string, files fs.FS) http.Handler {
+	_, handler := build(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, files)
 	return handler
 }
 
 // build is New, and also returns the server behind the handler, for tests.
 func build(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
-	hostService *hosts.Service, createService *provision.Service, agentPort string, files fs.FS) (*server, http.Handler) {
+	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, agentPort string, files fs.FS) (*server, http.Handler) {
 	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, create: createService,
-		agentPort: agentPort}
+		schedules: schedules, agentPort: agentPort}
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
@@ -97,6 +100,13 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("GET /api/v1/patch-runs", s.patchRuns)
 	private.HandleFunc("POST /api/v1/patch-runs", s.startPatchRun)
 	private.HandleFunc("POST /api/v1/patch-runs/{id}/stop", s.stopPatchRun)
+	private.HandleFunc("GET /api/v1/schedules", s.listSchedules)
+	private.HandleFunc("POST /api/v1/schedules", s.saveSchedule)
+	private.HandleFunc("PUT /api/v1/schedules/{id}", s.saveSchedule)
+	private.HandleFunc("DELETE /api/v1/schedules/{id}", s.removeSchedule)
+	private.HandleFunc("POST /api/v1/schedules/{id}/enabled", s.switchSchedule)
+	private.HandleFunc("POST /api/v1/schedules/{id}/run", s.runSchedule)
+	private.HandleFunc("GET /api/v1/schedule-runs/{id}", s.scheduleRun)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
 	})

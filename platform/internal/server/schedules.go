@@ -1,0 +1,165 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/ibracorp/ibramenu/platform/internal/schedule"
+)
+
+// latestRuns is how many results the Maintenance page lists.
+const latestRuns = 30
+
+// serverChoice is a Linux server that a schedule can name.
+type serverChoice struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// listSchedules answers with everything the Maintenance page shows: the
+// schedules, their latest results and the servers that one can name.
+func (s *server) listSchedules(w http.ResponseWriter, r *http.Request) {
+	list, err := s.schedules.List(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	runs, err := s.schedules.Runs(r.Context(), latestRuns)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	linux, err := s.hosts.List(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	servers := []serverChoice{}
+	for _, host := range linux {
+		servers = append(servers, serverChoice{host.ID, host.Name})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "runs": runs, "servers": servers})
+}
+
+// scheduleID reads the schedule's number from the address.
+func scheduleID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, schedule.ErrNotFound
+	}
+	return id, nil
+}
+
+// saveSchedule adds a schedule, or changes the one that the address names.
+func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
+	var id int64
+	if r.PathValue("id") != "" {
+		var err error
+		if id, err = scheduleID(r); err != nil {
+			writeError(w, r, err)
+			return
+		}
+	}
+	var in struct {
+		Name       string   `json:"name"`
+		Kind       string   `json:"kind"`
+		Enabled    bool     `json:"enabled"`
+		Days       []int    `json:"days"`
+		Time       string   `json:"time"`
+		Zone       string   `json:"zone"`
+		Checks     []string `json:"checks"`
+		AllServers bool     `json:"allServers"`
+		Servers    []int64  `json:"servers"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	saved, err := s.schedules.Save(r.Context(), signedInUser(r).Name, schedule.Schedule{ID: id, Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
+		Days: in.Days, Time: in.Time, Zone: in.Zone, Checks: in.Checks, AllServers: in.AllServers, Servers: in.Servers})
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// switchSchedule turns a schedule on or off.
+func (s *server) switchSchedule(w http.ResponseWriter, r *http.Request) {
+	id, err := scheduleID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	saved, err := s.schedules.SetEnabled(r.Context(), id, signedInUser(r).Name, in.Enabled)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *server) removeSchedule(w http.ResponseWriter, r *http.Request) {
+	id, err := scheduleID(r)
+	if err == nil {
+		_, err = s.schedules.Remove(r.Context(), id, signedInUser(r).Name)
+	}
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+// runSchedule runs a check now, without waiting for its time.
+func (s *server) runSchedule(w http.ResponseWriter, r *http.Request) {
+	id, err := scheduleID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	run, err := s.schedules.RunNow(r.Context(), id, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+// scheduleRun answers with one result and its report.
+func (s *server) scheduleRun(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		err = schedule.ErrNoRun
+	}
+	if err == nil {
+		var run schedule.Run
+		if run, err = s.schedules.Run(r.Context(), id); err == nil {
+			writeJSON(w, http.StatusOK, run)
+			return
+		}
+	}
+	writeError(w, r, err)
+}
+
+// scheduleProblem answers a request that the schedules refused. It reports
+// false for an error that is not theirs.
+func scheduleProblem(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, schedule.ErrNotFound), errors.Is(err, schedule.ErrNoRun):
+		writeJSON(w, http.StatusNotFound, problem{err.Error()})
+	case errors.Is(err, schedule.ErrRunning), errors.Is(err, schedule.ErrTooMany):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case schedule.ForPerson(err):
+		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
+	default:
+		return false
+	}
+	return true
+}
