@@ -30,8 +30,8 @@ Next, one web interface for your whole homelab.
 > nothing to install yet. This page always says which one it is talking about.
 
 > [!WARNING]
-> **Did you install Traefik or Dockerproxy with version 2.4 or earlier?** Both have a security problem that updating
-> alone does not fix. [See what to do](#security).
+> **Did you install Code Server, Traefik or Dockerproxy with version 2.4 or earlier?** Each has a security problem that
+> updating alone does not fix. [See what to do](#security), starting with Code Server.
 
 ## What is IBRAMENU?
 
