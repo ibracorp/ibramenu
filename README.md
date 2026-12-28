@@ -173,7 +173,7 @@ Each step should be useful on its own, and the next one starts when the last one
 
 | Step | What you will be able to do | Status |
 |---|---|---|
-| 2.5 | Install and update 2.x with security and reliability problems fixed | **In progress** |
+| 2.5 | Install and update 2.x with security and reliability problems fixed | [**Released**](docs/release-notes-2.5.md) |
 | 1 | See your Proxmox nodes, guests, storage and health | Planned |
 | 2 | Start, stop, snapshot and back up guests | Planned |
 | 3 | Manage Linux servers: services, logs and approved updates | Planned |
