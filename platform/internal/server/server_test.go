@@ -214,7 +214,9 @@ func TestProxmoxConnections(t *testing.T) {
 	s.expect(s.send("GET", "/api/v1/proxmox/1/inventory", ""), 401, `{"error":"Sign in first."}`)
 	fake.Resources = []map[string]any{{"type": "node", "node": "pve1", "status": "online", "maxcpu": 8}}
 	s.expect(s.send("GET", "/api/v1/proxmox/1/inventory", "", signedIn), 200,
-		`{"nodes":[{"name":"pve1","online":true,"cpu":0,"cpus":8,"memory":0,"maxMemory":0,"uptime":0}],"guests":[],"storage":[]}`)
+		`{"nodes":[{"name":"pve1","online":true,"cpu":0,"cpus":8,"memory":0,"maxMemory":0,"uptime":0}],"guests":[],"storage":[],"backupJobs":[`+
+			`{"id":"backup-0a1f3c2d-77e4","enabled":true,"schedule":"02:30","storage":"backups","covers":"All guests except 101, 202","nextRun":1798511400},`+
+			`{"id":"backup-2b5e1c7a-91d0","enabled":false,"schedule":"sun 04:00","storage":"backups","covers":"Guests 101, 9000","nextRun":0}]}`)
 	s.expect(s.send("GET", "/api/v1/proxmox/2/inventory", "", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
 	s.expect(s.send("GET", "/api/v1/proxmox/x/inventory", "", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
 

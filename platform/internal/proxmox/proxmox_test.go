@@ -266,15 +266,19 @@ func TestInventory(t *testing.T) {
 		},
 		Guests: []proxmox.Guest{
 			{ID: 100, Name: "docker", Kind: "vm", Node: "pve1", Status: "running", CPU: 0.125, CPUs: 4, Memory: 5 * gib, MaxMemory: 8 * gib, Uptime: 3600 * 30},
-			{ID: 101, Name: "windows-test", Kind: "vm", Node: "pve1", Status: "stopped", CPUs: 2, MaxMemory: 4 * gib},
+			{ID: 101, Name: "windows-test", Kind: "vm", Node: "pve1", Status: "stopped", CPUs: 2, MaxMemory: 4 * gib, NoBackup: true},
 			{ID: 201, Name: "pihole", Kind: "container", Node: "pve1", Status: "running", CPU: 0.004, CPUs: 1, Memory: 96 << 20, MaxMemory: 512 << 20, Uptime: 86400 * 12},
-			{ID: 202, Kind: "container", Node: "pve2", Status: "unknown"},
+			{ID: 202, Kind: "container", Node: "pve2", Status: "unknown", NoBackup: true},
 			{ID: 9000, Name: "debian-13-template", Kind: "vm", Node: "pve1", Status: "stopped", Template: true, CPUs: 2, MaxMemory: 2 * gib},
 		},
 		Storage: []proxmox.Storage{
 			{Name: "backups", Kind: "nfs", Active: true, Used: 700 * gib, Total: 2000 * gib},
 			{Name: "local", Node: "pve1", Kind: "dir", Active: true, Used: 9 * gib, Total: 94 * gib},
 			{Name: "local", Node: "pve2", Kind: "dir"},
+		},
+		BackupJobs: []proxmox.BackupJob{
+			{ID: "backup-0a1f3c2d-77e4", Enabled: true, Schedule: "02:30", Storage: "backups", Covers: "All guests except 101, 202", NextRun: 1798511400},
+			{ID: "backup-2b5e1c7a-91d0", Schedule: "sun 04:00", Storage: "backups", Covers: "Guests 101, 9000"},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -287,9 +291,27 @@ func TestInventory(t *testing.T) {
 	if want := (proxmox.Guest{ID: 105, Kind: "vm", Node: "pve1", Status: "running", Template: true}); err != nil || len(got.Guests) != 1 || got.Guests[0] != want {
 		t.Errorf("odd numbers gave %+v, %v", got.Guests, err)
 	}
-	f.fake.Resources = []any{}
+	// Jobs for a pool, for everything and for nothing, and a guest that is gone.
+	f.fake.BackupJobs = []map[string]any{{"id": "a", "pool": "prod", "enabled": "1"}, {"id": "b", "all": 1}, {"id": "c"}}
+	f.fake.NotBackedUp = []map[string]any{{"vmid": 999}}
 	got, err = f.service.Inventory(t.Context(), added.ID)
-	if err != nil || got.Nodes == nil || got.Guests == nil || got.Storage == nil || len(got.Nodes)+len(got.Guests)+len(got.Storage) != 0 {
+	wantJobs := []proxmox.BackupJob{{ID: "a", Enabled: true, Covers: "Pool prod"}, {ID: "b", Enabled: true, Covers: "All guests"}, {ID: "c", Enabled: true, Covers: "Nothing"}}
+	if err != nil || !reflect.DeepEqual(got.BackupJobs, wantJobs) || got.Guests[0].NoBackup {
+		t.Errorf("other jobs gave %+v, %+v, %v", got.BackupJobs, got.Guests, err)
+	}
+
+	// A token that may not read the backup jobs still shows the rest.
+	f.fake.NoBackupRights = true
+	got, err = f.service.Inventory(t.Context(), added.ID)
+	if err != nil || len(got.Guests) != 1 || len(got.BackupJobs) != 0 || got.BackupProblem != "The backup jobs could not be read. "+proxmox.ErrForbidden.Error() {
+		t.Errorf("without the right to read backups: %+v, %v", got, err)
+	}
+	f.fake.NoBackupRights = false
+
+	f.fake.Resources, f.fake.BackupJobs, f.fake.NotBackedUp = []any{}, []any{}, []any{}
+	got, err = f.service.Inventory(t.Context(), added.ID)
+	if err != nil || got.Nodes == nil || got.Guests == nil || got.Storage == nil || got.BackupJobs == nil || got.BackupProblem != "" ||
+		len(got.Nodes)+len(got.Guests)+len(got.Storage)+len(got.BackupJobs) != 0 {
 		t.Errorf("an empty cluster gave %+v, %v", got, err)
 	}
 

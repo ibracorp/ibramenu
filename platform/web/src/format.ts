@@ -20,7 +20,9 @@ export function formatPart(part: number): string {
 /** Writes how much of something is in use, such as "5.0 of 8.0 GiB (63%)". */
 export function formatUse(used: number, total: number): string {
   if (total <= 0) return "";
-  return `${formatBytes(used)} of ${formatBytes(total)} (${formatPart(used / total)})`;
+  // Proxmox can report a little more than the total, for example for a
+  // virtual machine that uses all of its memory.
+  return `${formatBytes(used)} of ${formatBytes(total)} (${formatPart(Math.min(used / total, 1))})`;
 }
 
 /** Writes seconds as the largest whole unit, such as "12 days". */
@@ -30,4 +32,9 @@ export function formatUptime(seconds: number): string {
     if (count >= 1) return `${count} ${name}${count === 1 ? "" : "s"}`;
   }
   return seconds > 0 ? "under a minute" : "";
+}
+
+/** Writes a Unix time in the person's own language and time zone. */
+export function formatTime(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getInventory, type Guest, type Inventory } from "./api";
-import { formatPart, formatUptime, formatUse } from "./format";
+import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 30_000; // milliseconds
 
@@ -36,7 +36,8 @@ export function InventoryView({ id }: { id: number }) {
     return problem ? <p className="bad">{problem}</p> : <p role="status">Reading the inventory…</p>;
   }
 
-  const { nodes, guests, storage } = inventory;
+  const { nodes, guests, storage, backupJobs, backupProblem } = inventory;
+  const attention = needsAttention(inventory);
   const real = guests.filter((guest) => !guest.template);
   const count = (kind: Guest["kind"]) => {
     const all = real.filter((guest) => guest.kind === kind);
@@ -53,6 +54,17 @@ export function InventoryView({ id }: { id: number }) {
         <Tile name="Containers running" value={count("container")} />
       </dl>
 
+      <h3>Needs attention</h3>
+      {attention.length === 0 ? (
+        <p className="muted">Nothing needs attention.</p>
+      ) : (
+        <ul className="attention">
+          {attention.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+
       <Table title="Nodes" columns={["Node", "Status", "Processor", "Memory", "Running for"]} empty="Proxmox reports no nodes.">
         {nodes.map((node) => (
           <tr key={node.name}>
@@ -67,7 +79,7 @@ export function InventoryView({ id }: { id: number }) {
 
       <Table
         title="Virtual machines and containers"
-        columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory"]}
+        columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory", "Backup"]}
         empty="There are no virtual machines or containers."
       >
         {guests.map((guest) => {
@@ -83,6 +95,9 @@ export function InventoryView({ id }: { id: number }) {
               </td>
               <td>{running && `${formatPart(guest.cpu)} of ${cpus(guest.cpus)}`}</td>
               <td>{running && formatUse(guest.memory, guest.maxMemory)}</td>
+              <td className={guest.noBackup && !guest.template ? "bad" : ""}>
+                {!backupProblem && (guest.noBackup ? "No backup job" : "In a backup job")}
+              </td>
             </tr>
           );
         })}
@@ -99,8 +114,54 @@ export function InventoryView({ id }: { id: number }) {
           </tr>
         ))}
       </Table>
+
+      {!backupProblem && (
+        <Table
+          title="Backup jobs"
+          columns={["Guests", "Schedule", "Storage", "Status", "Next run"]}
+          empty="There are no backup jobs."
+        >
+          {backupJobs.map((job) => (
+            <tr key={job.id}>
+              <th scope="row">{job.covers}</th>
+              <td>{job.schedule}</td>
+              <td>{job.storage}</td>
+              <td className={job.enabled ? "" : "muted"}>{job.enabled ? "On" : "Turned off"}</td>
+              <td>{job.enabled && job.nextRun > 0 && formatTime(job.nextRun)}</td>
+            </tr>
+          ))}
+        </Table>
+      )}
     </>
   );
+}
+
+const fullFrom = 0.9; // the part of a storage in use from which it is called nearly full
+
+/** Lists what the person should look at, most serious first. */
+function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): string[] {
+  const lines: string[] = [];
+  for (const node of nodes) {
+    if (!node.online) lines.push(`Node ${node.name} is offline.`);
+  }
+  for (const place of storage) {
+    const where = place.node ? ` on ${place.node}` : "";
+    if (!place.active) {
+      lines.push(`Storage ${place.name}${where} is not available.`);
+    } else if (place.total > 0 && place.used / place.total >= fullFrom) {
+      lines.push(`Storage ${place.name}${where} is ${formatPart(Math.min(place.used / place.total, 1))} full.`);
+    }
+  }
+  if (backupProblem) {
+    lines.push(backupProblem);
+  } else {
+    // A template can be made again, so it is not counted.
+    const bare = guests.filter((guest) => guest.noBackup && !guest.template);
+    const names = bare.map((guest) => (guest.name ? `${guest.name} (${guest.id})` : String(guest.id))).join(", ");
+    if (bare.length === 1) lines.push(`No backup job covers ${names}.`);
+    if (bare.length > 1) lines.push(`No backup job covers these ${bare.length} guests: ${names}.`);
+  }
+  return lines;
 }
 
 const cpus = (count: number) => (count === 1 ? "1 CPU" : `${count} CPUs`);

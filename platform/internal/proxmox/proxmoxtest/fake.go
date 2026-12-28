@@ -26,6 +26,11 @@ type Server struct {
 	Rights any
 	// Resources is the answer of /cluster/resources.
 	Resources any
+	// BackupJobs and NotBackedUp are the answers of /cluster/backup and
+	// /cluster/backup-info/not-backed-up. NoBackupRights makes both answer
+	// that the token may not read them.
+	BackupJobs, NotBackedUp any
+	NoBackupRights          bool
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }
@@ -67,14 +72,37 @@ func Cluster() []map[string]any {
 	}
 }
 
+// BackupJobs are two jobs for the guests of Cluster: a nightly one, and one
+// that is turned off. Proxmox leaves "enabled" out when a job is on.
+func BackupJobs() []map[string]any {
+	return []map[string]any{
+		{"id": "backup-2b5e1c7a-91d0", "type": "vzdump", "schedule": "sun 04:00", "storage": "backups", "mode": "snapshot",
+			"vmid": "101,9000", "enabled": 0},
+		{"id": "backup-0a1f3c2d-77e4", "type": "vzdump", "schedule": "02:30", "storage": "backups", "mode": "snapshot",
+			"all": 1, "exclude": "101,202", "next-run": 1798511400, "notes-template": "{{guestname}}"},
+	}
+}
+
+// NotBackedUp are the guests of Cluster that no job covers, as Proxmox lists them.
+func NotBackedUp() []map[string]any {
+	return []map[string]any{
+		{"vmid": 101, "name": "windows-test", "type": "qemu"},
+		{"vmid": 202, "type": "lxc"},
+	}
+}
+
 // New starts a fake server. Stop it with Close.
 func New() *Server {
-	s := &Server{Rights: ReadOnly(), Resources: Cluster()}
+	s := &Server{Rights: ReadOnly(), Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
 	mux := http.NewServeMux()
 	answer := func(path string, data func() any) {
 		mux.HandleFunc("GET /api2/json"+path, func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "PVEAPIToken="+TokenID+"="+Secret {
 				http.Error(w, "authentication failure", http.StatusUnauthorized)
+				return
+			}
+			if s.NoBackupRights && strings.HasPrefix(path, "/cluster/backup") {
+				http.Error(w, "Permission check failed (/, Sys.Audit)", http.StatusForbidden)
 				return
 			}
 			s.Requests.Add(1)
@@ -86,6 +114,8 @@ func New() *Server {
 	})
 	answer("/access/permissions", func() any { return s.Rights })
 	answer("/cluster/resources", func() any { return s.Resources })
+	answer("/cluster/backup", func() any { return s.BackupJobs })
+	answer("/cluster/backup-info/not-backed-up", func() any { return s.NotBackedUp })
 	s.Server = httptest.NewTLSServer(mux)
 	return s
 }
