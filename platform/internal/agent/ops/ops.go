@@ -227,6 +227,9 @@ type UpdateList struct {
 	// ListsAt is when the host last fetched its package lists, as Unix time.
 	// 0 if that cannot be told.
 	ListsAt int64 `json:"listsAt"`
+	// Busy is true while another program on the host uses the package
+	// manager, so that updates cannot be installed right now.
+	Busy bool `json:"busy,omitempty"`
 }
 
 // Package is one package at one exact version.

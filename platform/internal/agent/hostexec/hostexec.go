@@ -347,12 +347,30 @@ func (e *Executor) rebootRequired() bool {
 	return err == nil
 }
 
+// packagesBusy reports whether another program holds the package manager's
+// lock. It only looks, and never takes the lock itself.
+func (e *Executor) packagesBusy() bool {
+	for _, name := range []string{"/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"} {
+		f, err := os.OpenFile(filepath.Join(e.Root, name), os.O_RDWR, 0)
+		if err != nil {
+			continue
+		}
+		lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: 0}
+		err = syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock)
+		f.Close()
+		if err == nil && lock.Type != syscall.F_UNLCK {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Executor) updatesList(ctx context.Context) ops.Result {
 	updates, err := e.simulate(ctx)
 	if err != nil {
 		return failed(err)
 	}
-	list := ops.UpdateList{Updates: updates, RebootRequired: e.rebootRequired()}
+	list := ops.UpdateList{Updates: updates, RebootRequired: e.rebootRequired(), Busy: e.packagesBusy()}
 	// The newest file among the package lists says when they were fetched.
 	dir := filepath.Join(e.Root, "/var/lib/apt/lists")
 	if entries, err := os.ReadDir(dir); err == nil {

@@ -254,6 +254,7 @@ if grep -q "Choose at least one update" <<<"$out"; then pass "an option hidden i
 install '[{"name":"ibramenu-demo","version":"2.0"}]' >/dev/null
 for _ in $(seq 40); do [ "$(api GET "hosts/$id/jobs" | jq -r '.jobs[0].state')" = running ] && break; sleep 0.25; done
 check "the change is saved and marked as running once the agent has it" [ "$(api GET "hosts/$id/jobs" | jq -r '.jobs[0].state')" = running ]
+check "meanwhile the server says that its package manager is in use" [ "$(api GET "hosts/$id/updates" | jq .busy)" = true ]
 refuse "a second change on the same server has to wait" sh -c "curl -sf --noproxy 127.0.0.1 -b '$work/cookies' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:$web_port/api/v1/hosts/$id/updates/fetch"
 docker restart -t 10 "$server" >/dev/null
 web_port="$(docker port "$server" 8090 | head -1 | sed 's/.*://')"
@@ -264,8 +265,8 @@ if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(version ibramenu-demo)" = 2.0 ] 
     pass "the approved update is installed, and IBRAMENU learns how it ended despite its restart"; else fail "installing an approved update" "$out"; fi
 check "what was not approved is left alone" [ "$(version ibramenu-other)" = 1.0 ]
 check "the update was installed once" [ "$(docker exec "$debian" grep -c 'status installed ibramenu-demo:all 2.0' /var/log/dpkg.log)" = 1 ]
-check "the list now offers only the other update" \
-    [ "$(api GET "hosts/$id/updates" | jq -c '[.updates[].name]')" = '["ibramenu-other"]' ]
+check "the list now offers only the other update, and the package manager is free again" \
+    [ "$(api GET "hosts/$id/updates" | jq -c '[[.updates[].name], .busy // false]')" = '[["ibramenu-other"],false]' ]
 
 api POST "hosts/$id/updates/fetch" '{}' >/dev/null
 out="$(job_ends)"

@@ -368,6 +368,8 @@ export interface UpdateList {
   rebootRequired?: boolean;
   /** Unix time at which the server last fetched its package lists, or 0. */
   listsAt?: number;
+  /** True while another program on the server uses the package manager. */
+  busy?: boolean;
 }
 
 /** Asks the server's agent now. Nothing changes on the server. */

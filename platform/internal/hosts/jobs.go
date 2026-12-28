@@ -337,7 +337,7 @@ func (s *Service) Updates(ctx context.Context, id int64) (ops.UpdateList, error)
 	if err := s.askFor(ctx, id, ops.UpdatesList, nil, &answer); err != nil {
 		return ops.UpdateList{}, err
 	}
-	list := ops.UpdateList{Updates: []ops.Update{}, RebootRequired: answer.RebootRequired, ListsAt: answer.ListsAt}
+	list := ops.UpdateList{Updates: []ops.Update{}, RebootRequired: answer.RebootRequired, ListsAt: answer.ListsAt, Busy: answer.Busy}
 	for _, update := range answer.Updates {
 		// Only what could be sent back for installing is listed.
 		check := ops.InstallRequest{Packages: []ops.Package{{Name: update.Name, Version: update.New}}}

@@ -175,8 +175,9 @@ Under **Patch several servers**, **Plan a patch run** asks every connected serve
 `manage` for its system which updates wait. Untick the servers you want to leave out and start the
 run. It then goes through the servers in the order of the list, one at a time:
 
-1. Before the updates it checks that the agent answers and that at least 500 MB are free on the
-   disk, and notes which services have already failed.
+1. Before the updates it checks that the agent answers, that at least 500 MB are free on the
+   disk and that no other program is using the package manager, and notes which services have
+   already failed.
 2. It installs exactly the versions that the server listed when you planned the run.
 3. Fifteen seconds later it checks the server's health: the agent answers, and no service has
    failed that had not failed before. A server gets two minutes to answer.
