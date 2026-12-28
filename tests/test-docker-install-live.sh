@@ -39,6 +39,9 @@ fi
 docker --version || { tail -30 /tmp/log; exit 1; }
 docker compose version
 apt-get update 2>&1 | tee /tmp/update
-! grep -E '^(E|W):' /tmp/update
+if grep -qE '^(E|W):' /tmp/update; then
+    echo "FAIL  apt update reports a problem"
+    exit 1
+fi
 echo "ok    $PRETTY_NAME, $INSTALLER installer"
 INSIDE

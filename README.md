@@ -84,7 +84,6 @@ Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
 
 ### Known problems in 2.4
 
-- **Traefik** does not start with its current version, because of an outdated setting.
 - **Linkwarden** cannot reach its database.
 
 These are on the list for 2.5, the repair release that comes before 3.0.
