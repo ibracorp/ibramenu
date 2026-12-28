@@ -371,6 +371,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [typed, setTyped] = useState<Typed>();
   const [review, setReview] = useState<Review>();
   const [sending, setSending] = useState(false);
+  const [keyHelp, setKeyHelp] = useState(false);
   const field = (name: string) => `create-${name}-${connection.id}`;
 
   useEffect(() => {
@@ -567,7 +568,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
             : `IBRAMENU makes the container from ${spec.template.split("/").pop()} and starts it. It is never a privileged container.` +
               (spec.sshKey
                 ? " You sign in as root with your SSH key."
-                : " Without a key, you sign in through its console in Proxmox.")}
+                : " It has no password and no key, so the only way in is the node's shell, with the command pct enter and its ID.")}
         </p>
         {setup ? (
           <>
@@ -689,7 +690,11 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       )}
       {typed.network === "fixed" && (
         <>
-          {input("address", "Address with network size", "For example 192.0.2.50/24.")}
+          {input(
+            "address",
+            "Address with network size",
+            "A free address on the network chosen above, such as 192.0.2.50/24. To set the server up, this IBRAMENU must be able to reach it there.",
+          )}
           {input("gateway", "Gateway", "Usually the address of your router, such as 192.0.2.1.")}
         </>
       )}
@@ -701,9 +706,38 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         "sshKey",
         "Your public SSH key",
         typed.kind === "vm"
-          ? "One line from a file such as id_ed25519.pub. It is the only way to sign in to the new machine."
-          : "One line from a file such as id_ed25519.pub. Leave empty to sign in through the console in Proxmox only.",
+          ? "One line that starts with ssh-ed25519 or ssh-rsa. No password is set, so this key is the only way to sign in: the console in Proxmox will not let you in."
+          : "One line that starts with ssh-ed25519 or ssh-rsa. No password is set. Without a key, the only way in is the node's shell, with the command pct enter and the ID.",
         { required: typed.kind === "vm" },
+      )}
+      <button type="button" className="quiet" aria-expanded={keyHelp} onClick={() => setKeyHelp(!keyHelp)}>
+        Where do I get this key?
+      </button>
+      {keyHelp && (
+        <div className="confirm">
+          <p>
+            The key belongs to the computer you will sign in <em>from</em>. That can be your own computer, or the
+            Proxmox server itself if you work in its shell. Only ever give out the public half, the file that ends in
+            .pub.
+          </p>
+          <p>
+            <strong>On Windows</strong>, in PowerShell, show the key you have:
+          </p>
+          <pre className="wrap">type $env:USERPROFILE\.ssh\id_ed25519.pub</pre>
+          <p>
+            <strong>On a Mac, on Linux, or in the shell of the Proxmox server:</strong>
+          </p>
+          <pre className="wrap">cat ~/.ssh/id_ed25519.pub</pre>
+          <p>
+            If it says there is no such file, try id_rsa.pub in the same folder, which older setups and many Proxmox
+            servers have. If there is neither, make a key, press Enter at each question, and show it again:
+          </p>
+          <pre className="wrap">ssh-keygen -t ed25519</pre>
+          <p>
+            Copy the whole line into the field above. When the new server runs, sign in from that same computer with{" "}
+            <code>ssh {typed.kind === "vm" ? typed.login.trim() || "your-name" : "root"}@its-address</code>.
+          </p>
+        </div>
       )}
       <label>
         <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start

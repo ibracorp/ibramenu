@@ -112,6 +112,11 @@ test("creates a virtual machine after a review", async () => {
   type("Name", "docker-2");
   type("Disk in GB", "40");
   type("Name to sign in with", "ada");
+  // The form says where the key comes from, for the name that was typed.
+  press("Where do I get this key?");
+  expect(screen.getByText("cat ~/.ssh/id_ed25519.pub")).toBeTruthy();
+  expect(screen.getByText("ssh ada@its-address")).toBeTruthy();
+  expect(screen.getByText(/the console in Proxmox will not let you in/)).toBeTruthy();
   type("Your public SSH key", "ssh-ed25519 AAAA ada@laptop");
   press("Review");
   expect(await screen.findByText("Create the virtual machine docker-2 with ID 105 on pve1?")).toBeTruthy();

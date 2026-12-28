@@ -132,7 +132,7 @@ that needs it fails and names the right and the path.
 
 - A **container** is made from a container template that you downloaded in Proxmox (a storage, CT
   Templates, Templates). It is never a privileged container. Give it your public SSH key to sign in
-  as root, or leave the key out and use its console in Proxmox.
+  as root. No password is set, so without a key the only way in is `pct enter ID` in the node's shell.
 - A **virtual machine** is a full copy of a template that has a Cloud-Init drive, which is how
   Proxmox gives the copy its name, address, sign-in name and SSH key. IBRAMENU does not make the
   template. One way to make one from a Debian cloud image, on the Proxmox node:
@@ -145,6 +145,12 @@ that needs it fails and names the right and the path.
   qm template 9000
   ```
 
+- **The public SSH key** is the key of the computer you will sign in from: your own computer, or
+  the Proxmox server if you work in its shell. Show it with `cat ~/.ssh/id_ed25519.pub` (on Windows:
+  `type $env:USERPROFILE\.ssh\id_ed25519.pub`), or `id_rsa.pub` on older setups. If there is none,
+  `ssh-keygen -t ed25519` makes one. Paste the whole line. Because no password is set, the console
+  in Proxmox does not let you sign in to a new virtual machine; use `ssh name@address` from that
+  computer. The form explains this under "Where do I get this key?".
 - You review everything before anything is sent. Then each step is shown as it happens: create or
   copy, set size and network, grow the disk, start.
 - **If a step fails, the run stops there.** The steps before it stay done, and nothing is removed.
@@ -593,7 +599,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - Creating a container or a virtual machine has only been tested against a fake Proxmox server. A
   new guest is not yet set up further: the agent, Docker and apps are added by hand, on the Linux
   servers and Apps pages. It does not download container templates or make templates for virtual
-  machines, sets no password (SSH key or console only), one network card, IPv4 only, and no pools.
+  machines, sets no password (SSH key only; `pct enter` for a container), one network card, IPv4 only, and no pools.
   Create runs are not on the Activity page yet, but they are in the audit log.
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
