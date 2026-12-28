@@ -92,6 +92,7 @@ func run(ctx context.Context, args []string) error {
 
 	// Creates new guests step by step, and picks up where it was.
 	createService := provision.NewService(db, proxmoxService)
+	createService.Protect(box)
 	if err := createService.Resume(ctx); err != nil {
 		return fmt.Errorf("pick up the create runs: %w", err)
 	}

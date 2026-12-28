@@ -146,6 +146,10 @@ that needs it fails and names the right and the path.
   qm template 9000
   ```
 
+- **A console password** is optional, for virtual machines only. It is a way in through the
+  machine's console in Proxmox when the network or your key does not work. IBRAMENU passes it to
+  Proxmox once, keeps it encrypted only until then, and never shows or logs it. Use one that you
+  use nowhere else, keep SSH on keys only, and change it with `passwd` if it was ever shared.
 - **The public SSH key** is the key of the computer you will sign in from: your own computer, or
   the Proxmox server if you work in its shell. Show it with `cat ~/.ssh/id_ed25519.pub` (on Windows:
   `type $env:USERPROFILE\.ssh\id_ed25519.pub`), or `id_rsa.pub` on older setups. If there is none,

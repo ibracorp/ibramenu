@@ -71,7 +71,13 @@ var (
 	codePattern   = regexp.MustCompile(`^[A-Z0-9]{20,40}$`)
 )
 
-const keyPurpose = "create run key"
+const (
+	keyPurpose      = "create run key"
+	passwordPurpose = "create run console password"
+)
+
+// Protect gives the service the key that it encrypts secrets of runs with.
+func (s *Service) Protect(box *secrets.Box) { s.box = box }
 
 // checkSetup checks what was asked for, and makes the temporary key. It
 // returns the private half, encrypted.
@@ -473,7 +479,7 @@ func (s *Service) Keep(ctx context.Context, id int64, user string) (Run, error) 
 			return Run{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = 'kept', setup_key = NULL, finished_at = ? WHERE id = ?", s.now().Unix(), run.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = 'kept', setup_key = NULL, console_password = NULL, finished_at = ? WHERE id = ?", s.now().Unix(), run.ID); err != nil {
 		return Run{}, err
 	}
 	if err := tx.Commit(); err != nil {
