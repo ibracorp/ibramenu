@@ -1,0 +1,48 @@
+recipe: 1
+id: emby
+name: Emby
+summary: Streams your films, series and music to your devices.
+category: media
+website: https://emby.media
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8097
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your media and downloads.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings, users and library data
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Emby, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/emby
+  storage:
+    CONFIG_DIR: . # version 2 kept this in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: Version 2 used port 8096, the same as Jellyfin. An install that is taken over keeps its port. The theme.park skin of version 2 is not carried over.

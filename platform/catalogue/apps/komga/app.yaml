@@ -1,0 +1,48 @@
+recipe: 1
+id: komga
+name: Komga
+summary: A server for your comics, manga and e-books, with a reader in the browser.
+category: media
+website: https://komga.org
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 1024
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8085
+  MEDIA_PATH:
+    type: path
+    label: Library folder
+    help: The folder on the server that holds your comics and books.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings and database
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Komga, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/Komga
+  storage:
+    CONFIG_DIR: . # version 2 kept this in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: Version 2 gave Komga no library folder. The container is now named komga instead of Komga.

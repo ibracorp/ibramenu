@@ -1,0 +1,23 @@
+name: emby
+
+services:
+  emby:
+    image: linuxserver/emby:4.10.3
+    container_name: emby
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+      - "${MEDIA_PATH}:/media"
+    ports:
+      - "${WEB_PORT}:8096"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

@@ -1,0 +1,22 @@
+name: freshrss
+
+services:
+  freshrss:
+    image: linuxserver/freshrss:1.31.1
+    container_name: freshrss
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+    ports:
+      - "${WEB_PORT}:80"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

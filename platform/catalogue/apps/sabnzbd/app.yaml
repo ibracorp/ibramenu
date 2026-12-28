@@ -1,0 +1,48 @@
+recipe: 1
+id: sabnzbd
+name: SABnzbd
+summary: Downloads from Usenet, then checks, repairs and unpacks the files.
+category: downloads
+website: https://sabnzbd.org
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8081
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your media and downloads.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings and download history
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed SABnzbd, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/sabnzbd
+  storage:
+    CONFIG_DIR: . # version 2 kept this in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: The theme.park skin of version 2 is not carried over.

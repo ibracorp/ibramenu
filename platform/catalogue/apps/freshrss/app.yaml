@@ -1,0 +1,43 @@
+recipe: 1
+id: freshrss
+name: FreshRSS
+summary: Collects news feeds from the sites you follow in one place.
+category: productivity
+website: https://freshrss.org
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8040
+
+storage:
+  CONFIG_DIR:
+    label: Settings, feeds and articles
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed FreshRSS, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/FreshRSS
+  storage:
+    CONFIG_DIR: . # version 2 kept this in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: The container is now named freshrss instead of FreshRSS. The theme.park skin of version 2 is not carried over.

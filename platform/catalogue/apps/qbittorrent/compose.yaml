@@ -1,0 +1,23 @@
+name: qbittorrent
+
+services:
+  qbittorrent:
+    image: ghcr.io/hotio/qbittorrent:release-5.3.2
+    container_name: qbittorrent
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+      - "${MEDIA_PATH}:/media"
+    ports:
+      - "${WEB_PORT}:8080"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

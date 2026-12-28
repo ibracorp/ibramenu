@@ -1,0 +1,47 @@
+recipe: 1
+id: portainer
+name: Portainer
+summary: Manages Docker containers, images, networks and volumes in the browser.
+category: infrastructure
+website: https://www.portainer.io
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 9001
+
+storage:
+  DATA_DIR:
+    label: Settings and users
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 60
+
+# Shown to the person before they install the app.
+access:
+  - type: docker-socket
+    reason: Portainer manages the containers on this server through Docker.
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Portainer, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/portainer
+  storage:
+    DATA_DIR: ./portainer-data
+  values:
+    WEB_PORT: { env: PORTE }
