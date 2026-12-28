@@ -94,7 +94,7 @@ export function DockerResources({
         {button("networks", "Networks")}
         {button("volumes", "Volumes")}
       </div>
-      {loading && <p role="status">{loading === "updates" ? "The server is asking the registries…" : "Asking the server…"}</p>}
+      {loading && <p role="status">{loading === "updates" ? "Checking the registries…" : "Loading…"}</p>}
       {problem && (
         <p role="alert" className="bad">
           {problem}
@@ -105,11 +105,11 @@ export function DockerResources({
           <h4>Image updates on {name}</h4>
           <p className={updates.length > 0 ? "bad" : "muted"}>
             {shown.images.length === 0
-              ? "This server has no containers, so there is nothing to compare."
+              ? "This server has no containers, so there's nothing to check."
               : updates.length === 0
-                ? "No registry has a newer image for a container on this server."
+                ? "All container images on this server are up to date."
                 : `${updates.length === 1 ? "One image has" : `${updates.length} images have`} an update.`}{" "}
-            The server asked the registries just now. Nothing was downloaded or changed.
+            Checked against the registries just now. Nothing was downloaded or changed.
           </p>
           {shown.images.length > 0 && (
             <div className="scroll">
@@ -129,10 +129,10 @@ export function DockerResources({
                       </th>
                       <td className={image.state === "update" ? "bad wrap" : image.state === "current" ? "good" : "wrap"}>
                         {image.state === "update"
-                          ? "The registry has a newer image"
+                          ? "Update available"
                           : image.state === "current"
                             ? "Up to date"
-                            : `Not known. ${image.detail ?? ""}`}
+                            : `Unknown. ${image.detail ?? ""}`}
                       </td>
                       <td className="wrap">{usedBy(image.containers)}</td>
                     </tr>
@@ -144,8 +144,7 @@ export function DockerResources({
           {updates.length > 0 && !canUpdate && whyNot && <p className="muted">{whyNot}</p>}
           {updates.some((image) => image.projects.length === 0) && (
             <p className="muted">
-              A container without a Compose project is not updated from here, because only its project's file says how
-              to make it again.
+              Containers without a Compose project can't be updated from here, because only a Compose file says how to recreate them.
             </p>
           )}
           {canUpdate && projects.length > 0 && (
@@ -167,17 +166,14 @@ export function DockerResources({
             <>
               <p>
                 Update {forProject(asking).map((image) => image.image).join(", ")} in the Compose project {asking} on {name}?
-                The server downloads exactly the images that the registries have now, and Compose makes the containers
-                again that use them. They are away for a moment. Their volumes and folders are kept. If you changed the
-                project's Compose file since those containers were made, those changes take effect too. If a registry has
-                something else by then, nothing is changed.
+                The server pulls exactly the images the registries have now, and Compose recreates the containers that use them. They'll be briefly unavailable. Their volumes and folders are kept. If you've changed the project's Compose file since those containers were created, those changes take effect too. If a registry has something different by then, nothing is changed.
               </p>
               <div className="row">
                 <button type="button" onClick={() => void update(asking, forProject(asking))}>
                   Yes, update
                 </button>
                 <button type="button" onClick={() => setAsking("")}>
-                  Not now
+                  Cancel
                 </button>
               </div>
             </>
@@ -188,8 +184,7 @@ export function DockerResources({
         <>
           <h4>Images on {name}</h4>
           <p className="muted">
-            {shown.images.length} images, {formatBytes(shown.images.reduce((sum, image) => sum + image.size, 0))} together
-            before shared parts are counted once. The largest come first.
+            {shown.images.length} images, {formatBytes(shown.images.reduce((sum, image) => sum + image.size, 0))} in total, before shared layers are counted once. Largest first.
           </p>
           <div className="scroll">
             <table aria-label="Images">
@@ -225,7 +220,7 @@ export function DockerResources({
               <thead>
                 <tr>
                   <th scope="col">Network</th>
-                  <th scope="col">Kind</th>
+                  <th scope="col">Type</th>
                   <th scope="col">Addresses</th>
                   <th scope="col">Used by</th>
                 </tr>
@@ -236,7 +231,7 @@ export function DockerResources({
                     <th scope="row">{network.name}</th>
                     <td>
                       {network.driver}
-                      {network.internal ? ", no way out" : ""}
+                      {network.internal ? ", internal only" : ""}
                     </td>
                     <td className="wrap">{network.subnets?.join(", ")}</td>
                     <td className={network.usedBy && network.usedBy.length > 0 ? "wrap" : "muted"}>{usedBy(network.usedBy)}</td>
@@ -257,7 +252,7 @@ export function DockerResources({
                 <thead>
                   <tr>
                     <th scope="col">Volume</th>
-                    <th scope="col">Where on the server</th>
+                    <th scope="col">Path on the server</th>
                     <th scope="col">Used by</th>
                   </tr>
                 </thead>
@@ -280,7 +275,7 @@ export function DockerResources({
       {shown && (
         <div className="row">
           <button type="button" onClick={() => setShown(undefined)}>
-            Close this list
+            Close
           </button>
         </div>
       )}

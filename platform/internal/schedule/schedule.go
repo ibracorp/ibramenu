@@ -62,11 +62,11 @@ const (
 
 // These errors are written for the person.
 var (
-	ErrNotFound = errors.New("This schedule does not exist any more.")
-	ErrNoRun    = errors.New("This result does not exist any more.")
-	ErrRunning  = errors.New("This schedule is running right now. Wait until it has finished.")
-	ErrTooMany  = fmt.Errorf("There can be at most %d schedules. Remove one first.", MaxSchedules)
-	ErrWindow   = errors.New("Updates are only installed inside the schedule's window, so this cannot be run now. To patch now, use the patch run on the Linux servers page.")
+	ErrNotFound = errors.New("That schedule no longer exists.")
+	ErrNoRun    = errors.New("That result no longer exists.")
+	ErrRunning  = errors.New("This schedule is running right now. Wait for it to finish.")
+	ErrTooMany  = fmt.Errorf("You can have up to %d schedules. Remove one first.", MaxSchedules)
+	ErrWindow   = errors.New("Updates are only installed inside the schedule's window, so this can't be run now. To patch now, use a patch run on the Linux servers page.")
 )
 
 // Invalid says what is wrong with a schedule that a person entered.
@@ -267,10 +267,10 @@ func nextAfter(days []int, minute int, loc *time.Location, after time.Time) time
 func (s *Schedule) check() error {
 	s.Name = cleanName(s.Name)
 	if s.Name == "" || len([]rune(s.Name)) > maxName {
-		return Invalid{fmt.Sprintf("Give the schedule a name of at most %d characters.", maxName)}
+		return Invalid{fmt.Sprintf("Give the schedule a name of up to %d characters.", maxName)}
 	}
 	if s.Kind != Check && s.Kind != Patch {
-		return Invalid{"That is not a kind of schedule."}
+		return Invalid{"Unknown schedule type."}
 	}
 	slices.Sort(s.Days)
 	s.Days = slices.Compact(s.Days)
@@ -278,11 +278,11 @@ func (s *Schedule) check() error {
 		return Invalid{"Choose at least one day of the week."}
 	}
 	if _, ok := minuteOf(s.Time); !ok {
-		return Invalid{"Give the time of day as hours and minutes, such as 03:30."}
+		return Invalid{"Enter the time as hours and minutes, such as 03:30."}
 	}
 	// "Local" would mean this computer's zone, which is often not the person's.
 	if _, err := time.LoadLocation(s.Zone); err != nil || s.Zone == "" || s.Zone == "Local" || len(s.Zone) > 64 {
-		return Invalid{"That is not the name of a time zone. An example is Australia/Sydney."}
+		return Invalid{"That isn't a valid time zone. For example: Australia/Sydney."}
 	}
 	if s.Kind == Check {
 		chosen := []string{}
@@ -299,7 +299,7 @@ func (s *Schedule) check() error {
 	} else {
 		s.Checks = []string{}
 		if s.WindowMinutes < MinWindow || s.WindowMinutes > MaxWindow {
-			return Invalid{fmt.Sprintf("The window can be %d minutes to %d hours long.", MinWindow, MaxWindow/60)}
+			return Invalid{fmt.Sprintf("The window must be between %d minutes and %d hours.", MinWindow, MaxWindow/60)}
 		}
 	}
 	if s.Servers == nil || s.AllServers {
@@ -308,7 +308,7 @@ func (s *Schedule) check() error {
 	seen := map[int64]bool{}
 	for _, id := range s.Servers {
 		if seen[id] || id <= 0 {
-			return Invalid{"Choose each server once."}
+			return Invalid{"Choose each server only once."}
 		}
 		seen[id] = true
 	}

@@ -96,7 +96,7 @@ func updateNote(exe string) func() string {
 		if json.Unmarshal(raw, &n) != nil || n.OK {
 			return ""
 		}
-		return fmt.Sprintf("The update to version %s on %s was undone: %s. Version %s runs again.",
+		return fmt.Sprintf("The update to version %s on %s was rolled back: %s. Version %s is running again.",
 			n.Version, time.Unix(n.At, 0).UTC().Format("2 January 2006, 15:04 UTC"), n.Reason, version)
 	}
 }
@@ -114,7 +114,7 @@ func switchTo(exe string, manifest release.Manifest) {
 			log.Printf("helper: the old program could not be kept: %v", err)
 		}
 		if err := os.Rename(staged, exe); err != nil {
-			n.OK, n.Reason = false, "the new program could not be put in place"
+			n.OK, n.Reason = false, "couldn't install the new binary"
 		}
 	}
 	if n.OK {
@@ -139,7 +139,7 @@ func tryRelease(staged string, manifest release.Manifest) string {
 	out, err := exec.CommandContext(ctx, staged, "version").Output()
 	cancel()
 	if err != nil {
-		return "the new program does not start"
+		return "the new binary won't start"
 	}
 	if says := strings.TrimSpace(string(out)); says != manifest.Version {
 		return "the new program says that it is another version than the one that was signed"
@@ -152,7 +152,7 @@ func tryRelease(staged string, manifest release.Manifest) string {
 	// Its own group, so that it can be stopped together with its network half.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	if err := cmd.Start(); err != nil {
-		return "the new program does not start"
+		return "the new binary won't start"
 	}
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
@@ -171,7 +171,7 @@ func tryRelease(staged string, manifest release.Manifest) string {
 			return "the new version stopped right after it was started"
 		case <-deadline:
 			end()
-			return fmt.Sprintf("the new version did not reach IBRAMENU within %s", wait)
+			return fmt.Sprintf("the new version couldn't reach IBRAMENU within %s", wait)
 		case <-tick.C:
 			if _, err := os.Stat(trialOKPath); err == nil {
 				end()

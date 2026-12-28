@@ -78,9 +78,9 @@ test("explains the create token and saves it", async () => {
     [200, { runs: [] }],
   );
   await screen.findByRole("heading", { name: "Create a server" });
-  expect(await screen.findByText("Creating is off: IBRAMENU cannot make new guests on this server.")).toBeTruthy();
+  expect(await screen.findByText("Creating is off: IBRAMENU can't create new guests on this server.")).toBeTruthy();
   press("Turn on creating for pve.example.net:8006");
-  expect(screen.getByText(/A token that can create can therefore also delete/)).toBeTruthy();
+  expect(screen.getByText(/a token that can create can also delete/)).toBeTruthy();
   expect(screen.getByText(/pveum role add IbramenuCreate/).textContent).toContain("VM.Allocate VM.Clone");
   type("Create token ID", "ibramenu-create@pve!create");
   type("Create token secret", "secret-1");
@@ -102,28 +102,28 @@ test("creates a virtual machine after a review", async () => {
     [202, run],
   );
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
-  await screen.findByLabelText("Kind");
+  await screen.findByLabelText("Type");
   expect((screen.getByLabelText("ID") as HTMLInputElement).value).toBe("105");
-  fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "vm" } });
+  fireEvent.change(screen.getByLabelText("Type"), { target: { value: "vm" } });
   // The template without a Cloud-Init drive cannot be chosen.
-  const template = screen.getByLabelText("Template to copy") as HTMLSelectElement;
+  const template = screen.getByLabelText("Template to clone") as HTMLSelectElement;
   expect(template.value).toBe("9000");
   expect((within(template).getByText("old-template (9001), no Cloud-Init drive") as HTMLOptionElement).disabled).toBe(true);
   type("Name", "docker-2");
-  type("Disk in GB", "40");
-  type("Name to sign in with", "ada");
+  type("Disk size (GB)", "40");
+  type("Username", "ada");
   // How to make a template is at hand, with this node's storage and network.
   expect(screen.queryByText(/qm template 9000/)).toBeNull();
-  press("How do I make a template?");
+  press("How do I create a template?");
   expect(screen.getByText(/qm template 9000/).textContent).toContain("qm set 9000 --scsi0 local-lvm:0,import-from=");
   expect(screen.getByText(/qm template 9000/).textContent).toContain("--net0 virtio,bridge=vmbr0 ");
-  press("How do I make a template?");
+  press("How do I create a template?");
   type("Console password (optional)", "correct-horse-battery");
   // The form says where the key comes from, for the name that was typed.
   press("Where do I get this key?");
   expect(screen.getByText("cat ~/.ssh/id_ed25519.pub")).toBeTruthy();
   expect(screen.getByText("ssh ada@its-address")).toBeTruthy();
-  expect(screen.getByText(/the console in Proxmox will not let you in/)).toBeTruthy();
+  expect(screen.getByText(/you won't be able to log in at the Proxmox console/)).toBeTruthy();
   type("Your public SSH key", "ssh-ed25519 AAAA ada@laptop");
   press("Review");
   expect(await screen.findByText("Create the virtual machine docker-2 with ID 105 on pve1?")).toBeTruthy();
@@ -163,9 +163,9 @@ test("shows where a run failed, and removes the new guest only after the name an
   const fetch = open([200, { connections: [withToken] }], [200, { runs: [run] }], [200, { ...run, state: "failed" }], [202, removing]);
   const steps = within(await screen.findByRole("list", { name: "Steps for docker-2" })).getAllByRole("listitem");
   expect(steps.map((step) => step.textContent)).toEqual([
-    "Copy the template into a new virtual machine: Done",
-    "Set its size, network and sign-in: Done",
-    "Grow its disk: FailedProxmox said: storage is full",
+    "Clone the template into a new virtual machine: Done",
+    "Set its size, network and login: Done",
+    "Resize its disk: FailedProxmox said: storage is full",
     "Start it: Not started",
   ]);
   expect(screen.getByText(/the new guest exists in Proxmox, and nothing was removed/)).toBeTruthy();
@@ -175,11 +175,11 @@ test("shows where a run failed, and removes the new guest only after the name an
   expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/retry");
 
   press("Remove docker-2");
-  expect(screen.getByText(/That cannot be undone/)).toBeTruthy();
+  expect(screen.getByText(/This can't be undone/)).toBeTruthy();
   type("Type docker-2 to confirm", "docker-2");
   type("Your password", "correct horse battery");
   press("Yes, delete it");
-  expect(await screen.findByText("Removed again")).toBeTruthy();
+  expect(await screen.findByText("Removed")).toBeTruthy();
   const [path, sent] = fetch.mock.calls[4] ?? [];
   expect(path).toBe("/api/v1/create-runs/7/remove");
   expect(JSON.parse(String(sent?.body))).toEqual({ confirm: "docker-2", password: "correct horse battery" });
@@ -193,19 +193,19 @@ test("sets up the new server when the agent port is open", async () => {
     [202, { ...run, state: "running" }],
   );
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
-  await screen.findByLabelText("Kind");
+  await screen.findByLabelText("Type");
   expect((screen.getByLabelText("Set it up") as HTMLSelectElement).value).toBe("manage");
   type("Name", "media-1");
   fireEvent.click(screen.getByLabelText("Install Docker, ready for apps"));
-  expect(screen.getByText(/Docker in a container is the advanced way/)).toBeTruthy();
+  expect(screen.getByText(/Docker in a container is the advanced option/)).toBeTruthy();
   type("Address of this IBRAMENU", "ibramenu.lan/path");
   press("Review");
   expect((await screen.findByRole("alert")).textContent).toContain("Enter the address of this IBRAMENU");
   type("Address of this IBRAMENU", "ibramenu.lan");
   press("Review");
   expect(await screen.findByText("Create the container media-1 with ID 105 on pve1?")).toBeTruthy();
-  expect(screen.getByText(/The agent calls https:\/\/ibramenu.lan:8443\./)).toBeTruthy();
-  expect(screen.getByText("Docker in a container needs one setting that only root on the node may change.")).toBeTruthy();
+  expect(screen.getByText(/The agent connects to https:\/\/ibramenu.lan:8443\./)).toBeTruthy();
+  expect(screen.getByText("Docker in a container needs one setting that only root on the node can change.")).toBeTruthy();
   press("Yes, create this container");
   await screen.findByText("docker-2 (virtual machine 105)");
   expect(JSON.parse(String(fetch.mock.calls[4]?.[1]?.body)).setup).toEqual({
@@ -236,16 +236,16 @@ test("a virtual machine with an address from the network is asked for it later",
     [202, { ...paused, state: "running", hostAddress: "192.0.2.88", steps: paused.steps.map((s) => ({ ...s, state: "ok" })) }],
   );
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
-  fireEvent.change(await screen.findByLabelText("Kind"), { target: { value: "vm" } });
+  fireEvent.change(await screen.findByLabelText("Type"), { target: { value: "vm" } });
   type("Name", "docker-2");
-  type("Name to sign in with", "ada");
+  type("Username", "ada");
   type("Your public SSH key", "ssh-ed25519 AAAA ada@laptop");
   press("Review");
   expect(await screen.findByText("You may be asked for the machine's address.")).toBeTruthy();
   press("Yes, create this virtual machine");
   type(await screen.findByLabelText("Address of docker-2").then((f) => f.getAttribute("aria-label") ?? "Address of docker-2"), "192.0.2.88");
-  press("Go on");
-  await screen.findByText("Under way");
+  press("Continue");
+  await screen.findByText("In progress");
   expect(fetch.mock.calls[5]?.[0]).toBe("/api/v1/create-runs/7/address");
   expect(JSON.parse(String(fetch.mock.calls[5]?.[1]?.body))).toEqual({ address: "192.0.2.88" });
 });
@@ -253,12 +253,12 @@ test("a virtual machine with an address from the network is asked for it later",
 test("only creating needs no address of IBRAMENU", async () => {
   open([200, { connections: [withToken] }], [200, { runs: [], setupPort: "8443" }], [200, options]);
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
-  await screen.findByLabelText("Kind");
+  await screen.findByLabelText("Type");
   type("Name", "media-1");
   fireEvent.change(screen.getByLabelText("Set it up"), { target: { value: "none" } });
   expect(screen.queryByLabelText("Address of this IBRAMENU")).toBeNull();
   press("Review");
-  expect(await screen.findByText("IBRAMENU only creates it. Nothing is installed on it.")).toBeTruthy();
+  expect(await screen.findByText("IBRAMENU just creates it. Nothing is installed on it.")).toBeTruthy();
 });
 
 test("a paused run shows the command and goes on when asked", async () => {
@@ -291,12 +291,12 @@ test("a paused run shows the command and goes on when asked", async () => {
   };
   const fetch = open([200, { connections: [withToken] }], [200, { runs: [paused] }], [202, done]);
   expect(await screen.findByText("pct set 105 --features nesting=1,keyctl=1")).toBeTruthy();
-  expect(screen.getByText("One step is yours.")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Keep media-1 as it is" })).toBeTruthy();
-  press("Go on with media-1");
+  expect(screen.getByText("This step needs you.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Keep media-1 as is" })).toBeTruthy();
+  press("Continue with media-1");
   expect(await screen.findByText(/The new server is ready at 192.0.2.77\./)).toBeTruthy();
   expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/retry");
-  expect(screen.getByText("Look at this").className).toBe("bad");
+  expect(screen.getByText("Needs attention").className).toBe("bad");
   expect(screen.getByRole("link", { name: "install one on the Apps page" }).getAttribute("href")).toBe("/apps");
   expect(screen.getByText("No backup job covers it yet.")).toBeTruthy();
   expect(screen.getAllByRole("link", { name: "Linux servers" }).some((a) => a.closest("li.cards li, ul.cards li") && a.getAttribute("href") === "/linux")).toBe(true);
@@ -305,8 +305,8 @@ test("a paused run shows the command and goes on when asked", async () => {
 test("keeps a guest as it is after a failed step", async () => {
   const kept = { ...run, state: "kept", steps: run.steps.map((s) => (s.state === "ok" ? s : { ...s, state: "skipped" })) };
   const fetch = open([200, { connections: [withToken] }], [200, { runs: [run] }], [200, kept]);
-  press(await screen.findByRole("button", { name: "Keep docker-2 as it is" }).then((b) => b.getAttribute("aria-label")!));
-  expect(await screen.findByText("Kept as it is")).toBeTruthy();
+  press(await screen.findByRole("button", { name: "Keep docker-2 as is" }).then((b) => b.getAttribute("aria-label")!));
+  expect(await screen.findByText("Kept as is")).toBeTruthy();
   expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/keep");
   expect(screen.queryByRole("button", { name: "Remove docker-2" })).toBeNull();
 });
@@ -315,8 +315,8 @@ test("a node without a template shows how to make one", async () => {
   const bare = { ...options, nodes: [{ ...options.nodes[0], vmTemplates: [options.nodes[0]!.vmTemplates[1]] }] };
   open([200, { connections: [withToken] }], [200, { runs: [] }], [200, bare]);
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
-  fireEvent.change(await screen.findByLabelText("Kind"), { target: { value: "vm" } });
-  expect(screen.getByText(/This node has no template that IBRAMENU can copy yet/)).toBeTruthy();
+  fireEvent.change(await screen.findByLabelText("Type"), { target: { value: "vm" } });
+  expect(screen.getByText(/This node doesn't have a template IBRAMENU can clone yet/)).toBeTruthy();
   expect(screen.getByText(/qm template 9000/)).toBeTruthy();
 });
 

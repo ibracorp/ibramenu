@@ -11,9 +11,9 @@ func TestDockerOnLinuxServers(t *testing.T) {
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
 	const (
 		id      = "aaaaaaaaaaaa"
-		gone    = `{"error":"This Linux server is not in the list any more."}`
-		notID   = `{"error":"That is not the ID of a container."}`
-		unread  = `{"error":"The request could not be read."}`
+		gone    = `{"error":"That Linux server has been removed."}`
+		notID   = `{"error":"That isn't a valid container ID."}`
+		unread  = `{"error":"Couldn't read the request."}`
 		digest  = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 		approve = `{"images":[{"image":"nginx:1.27","digest":"` + digest + `"}]}`
 	)
@@ -36,8 +36,8 @@ func TestDockerOnLinuxServers(t *testing.T) {
 		`{"error":"Choose start, stop or restart."}`)
 	s.expect(s.send("POST", "/api/v1/hosts/7/docker/containers/"+id+"/actions", `{"action":"stop","force":true}`, signedIn), 400, unread)
 	s.expect(s.send("POST", "/api/v1/hosts/7/docker/projects/--all/actions", `{"action":"stop"}`, signedIn), 422,
-		`{"error":"That is not the name of a Compose project."}`)
+		`{"error":"That isn't a valid Compose project name."}`)
 	s.expect(s.send("POST", "/api/v1/hosts/7/docker/projects/demo/update", `{"images":[{"image":"nginx:1.27","digest":"latest"}]}`, signedIn), 422,
-		`{"error":"Choose at least one image, as the check for updates listed it."}`)
+		`{"error":"Choose at least one image from the update check."}`)
 	s.expect(s.send("POST", "/api/v1/hosts/7/docker/projects/demo/update", `{"images":[],"pull":"always"}`, signedIn), 400, unread)
 }

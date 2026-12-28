@@ -86,8 +86,7 @@ export function CreatePage() {
     <>
       <h1>Create a server</h1>
       <p>
-        Make a new container or virtual machine on a Proxmox server. IBRAMENU takes one step at a time and shows each
-        one. If a step fails it stops there, and nothing is removed unless you say so.
+        Create a new container or virtual machine on a Proxmox server. IBRAMENU works through it step by step and shows you each one. If a step fails it stops there, and nothing is removed unless you say so.
       </p>
       {problem && (
         <p role="alert" className="bad">
@@ -98,8 +97,8 @@ export function CreatePage() {
       {connections && connected.length === 0 && (
         <p className="empty">
           {connections.length === 0
-            ? "No Proxmox server is connected yet. Connect one on the Proxmox page first."
-            : "No connected Proxmox server answers at the moment. The Proxmox page says why."}
+            ? "No Proxmox servers connected yet. Connect one on the Proxmox page first."
+            : "None of your Proxmox servers are responding right now. The Proxmox page shows why."}
         </p>
       )}
       {connected.length > 0 && (
@@ -170,7 +169,7 @@ function ConnectionCard({ connection, setupPort, onChanged, onStarted }: CardPro
         <p className="muted grow">
           {connection.createTokenId
             ? `Creating is on, with token ${connection.createTokenId}.`
-            : "Creating is off: IBRAMENU cannot make new guests on this server."}
+            : "Creating is off: IBRAMENU can't create new guests on this server."}
         </p>
         {connection.createTokenId ? (
           <button type="button" className="quiet" aria-label={`Turn off creating for ${name}`} onClick={() => void turnOff()}>
@@ -249,8 +248,7 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
     return (
       <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
         <p>
-          <strong>This token can do more than IBRAMENU needs.</strong> A token with less is safer if it ever gets into
-          the wrong hands. Beyond what creating needs, it has these rights:
+          <strong>This token can do more than IBRAMENU needs.</strong> A more limited token is safer if it ever falls into the wrong hands. Beyond what creating needs, it has these privileges:
         </p>
         <p>
           <code className="wrap">{more.join(", ")}</code>
@@ -266,13 +264,10 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
       extra={cancel}
     >
       <p>
-        Creating a guest needs more rights in Proxmox than starting and stopping one, so it has a token of its own. You
-        can leave it out: everything else in IBRAMENU works without it.
+        Creating a guest needs more privileges in Proxmox than starting and stopping one, so it uses its own token. It's optional: everything else in IBRAMENU works without it.
       </p>
       <p>
-        <strong>What this token can do.</strong> Proxmox has one right, VM.Allocate, for both creating and deleting a
-        guest. A token that can create can therefore also delete, on the paths you give it. IBRAMENU itself only ever
-        deletes a guest that one of its own runs created, when you ask for that and confirm with your password.
+        <strong>What this token can do.</strong> Proxmox uses a single privilege, VM.Allocate, for both creating and deleting guests. So a token that can create can also delete, on the paths you give it. IBRAMENU itself only ever deletes a guest that one of its own runs created, and only when you ask it to and confirm with your password.
       </p>
       <Field
         name={`createTokenId-${id}`}
@@ -292,8 +287,7 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
       <details>
         <summary>How do I create this token?</summary>
         <p>
-          Run these commands on the Proxmox server, as root. They make a role with the rights for creating, and a user
-          with a token that has that role. The last one shows the secret.
+          Run these commands on the Proxmox server, as root. They create a role with the privileges needed for creating, and a user with a token that has that role. The last one prints the secret.
         </p>
         <pre>
           {`pveum role add IbramenuCreate --privs "${rights}"\n` +
@@ -304,10 +298,10 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
             "pveum user token add ibramenu-create@pve create --privsep 0"}
         </pre>
         <p>
-          <code>/vms</code> lets it create guests, and copy your templates. <code>/storage</code> lets it use space
+          <code>/vms</code> lets it create guests and clone your templates. <code>/storage</code> lets it use space
           for their disks, and <code>/sdn/zones</code> lets it attach them to your networks. To limit it, use narrower
           paths, such as <code>/storage/local-lvm</code> for one storage or <code>/sdn/zones/localnetwork/vmbr0</code>{" "}
-          for one network. If a right is missing, the step that needs it fails and names it.
+          for one network. If a privilege is missing, the step that needs it fails and tells you which one.
         </p>
       </details>
     </Form>
@@ -435,8 +429,8 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       </p>
     );
   }
-  if (!options || !typed) return <p role="status">Asking Proxmox what a new server can be made from…</p>;
-  if (options.nodes.length === 0) return <p className="empty">No node of this server is online.</p>;
+  if (!options || !typed) return <p role="status">Loading templates and storage from Proxmox…</p>;
+  if (options.nodes.length === 0) return <p className="empty">None of this server's nodes are online.</p>;
 
   const node = options.nodes.find((n) => n.name === typed.node);
   const { templates, storage } = choices(node, typed.kind);
@@ -520,18 +514,18 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
     if (!spec.template) {
       throw new Error(
         spec.kind === "vm"
-          ? "This node has no template for virtual machines. Make one first: the steps are under \"How do I make a template?\"."
+          ? "This node has no virtual machine template. Create one first: the steps are under \"How do I create a template?\"."
           : "This node has no container template. Download one in Proxmox first: open a storage, CT Templates, Templates.",
       );
     }
-    if (!spec.storage) throw new Error("No storage on this node can hold the disk of this kind of guest.");
+    if (!spec.storage) throw new Error("No storage on this node can hold disks for this type of guest.");
     if (!spec.bridge) throw new Error("This node has no network to attach the guest to.");
     let setup: CreateSetup | undefined;
     if (setupPort && typed!.setup !== "none") {
       const server = agentAddress(typed!.server, setupPort);
       if (!server) {
         throw new Error(
-          "Enter the address of this IBRAMENU as the new server reaches it: a name or an IP address, such as 192.0.2.10.",
+          "Enter the address of this IBRAMENU as seen from the new server: a hostname or IP address, such as 192.0.2.10.",
         );
       }
       setup = { level: typed!.setup, docker: typed!.setup === "manage" && typed!.docker, server };
@@ -558,7 +552,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         onSend={start}
         extra={
           <button type="button" onClick={() => setReview(undefined)}>
-            Change something
+            Back
           </button>
         }
       >
@@ -570,45 +564,41 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         <p>
           {spec.cores} {spec.cores === 1 ? "core" : "cores"}, {spec.memoryMb} MB of memory and a disk of{" "}
           {spec.diskGb} GB on {spec.storage}. Network {spec.bridge},{" "}
-          {spec.address === "dhcp" ? "address given by your network" : `address ${spec.address}`}.{" "}
-          {spec.onBoot ? "It starts with its node." : "It does not start with its node."}
+          {spec.address === "dhcp" ? "address from DHCP" : `address ${spec.address}`}.{" "}
+          {spec.onBoot ? "It starts when its node boots." : "It doesn't start when its node boots."}
         </p>
         <p>
           {spec.kind === "vm"
-            ? `IBRAMENU copies the template, sets its size, network and sign-in, grows its disk and starts it. You sign in as ${spec.login} with your SSH key${spec.password ? ", or with the console password on its console in Proxmox" : ""}.`
-            : `IBRAMENU makes the container from ${spec.template.split("/").pop()} and starts it. It is never a privileged container.` +
+            ? `IBRAMENU clones the template, sets its size, network and login, resizes its disk and starts it. You sign in as ${spec.login} with your SSH key${spec.password ? ", or with the console password on its console in Proxmox" : ""}.`
+            : `IBRAMENU creates the container from ${spec.template.split("/").pop()} and starts it. It's always an unprivileged container.` +
               (spec.sshKey
                 ? " You sign in as root with your SSH key."
-                : " It has no password and no key, so the only way in is the node's shell, with the command pct enter and its ID.")}
+                : " It has no password and no key, so the only way in is from the node's shell, with pct enter and its ID.")}
         </p>
         {setup ? (
           <>
             <p>
-              Then IBRAMENU signs in to the new server once, with a key it makes for this run alone, and installs its
-              agent{setup.level === "manage" ? " so that you can manage the server here" : " so that you can look at the server here"}
-              {setup.docker ? ", and Docker with Compose from Docker's own package source" : ""}. The agent calls{" "}
-              {setup.server}. At the end the key is removed from the server and destroyed, and IBRAMENU checks whether a
+              Then IBRAMENU signs in to the new server once, with a key it generates just for this run, and installs its agent{setup.level === "manage" ? " so you can manage the server from here" : " so you can monitor the server from here"}
+              {setup.docker ? ", and Docker with Compose from Docker's official repository" : ""}. The agent connects to {setup.server}. At the end the key is removed from the server and destroyed, and IBRAMENU checks whether a
               backup job covers the new server.
             </p>
             {spec.kind === "vm" && spec.address === "dhcp" && (
               <p>
-                <strong>You may be asked for the machine's address.</strong> Proxmox cannot tell IBRAMENU which address
-                your network gave a virtual machine, unless the template has the QEMU guest agent. Without it, the run
-                pauses after the start and asks you. Entering a fixed address under Network avoids that.
+                <strong>You may be asked for the machine's address.</strong> Proxmox can't tell IBRAMENU which address DHCP gave a virtual machine unless the template has the QEMU guest agent. Without it, the run pauses once the machine has started and asks you. Setting a static address under Network avoids that.
               </p>
             )}
             {setup.docker && spec.kind === "container" && (
               <p>
-                <strong>Docker in a container needs one setting that only root on the node may change.</strong> The run
-                pauses before the container starts and shows you the one command to run on the node.
+                <strong>Docker in a container needs one setting that only root on the node can change.</strong> The run
+                pauses before the container starts and shows you the command to run on the node.
               </p>
             )}
           </>
         ) : (
-          <p>IBRAMENU only creates it. Nothing is installed on it.</p>
+          <p>IBRAMENU just creates it. Nothing is installed on it.</p>
         )}
         <p className="muted">
-          If a step fails, IBRAMENU stops and shows which one. What was made until then stays, until you decide.
+          If a step fails, IBRAMENU stops and shows which one. Whatever was created up to that point stays until you decide what to do with it.
         </p>
       </Form>
     );
@@ -627,14 +617,14 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       <h3>What to create</h3>
       {select(
         "kind",
-        "Kind",
+        "Type",
         <>
           <option value="container">Container (LXC)</option>
           <option value="vm">Virtual machine</option>
         </>,
         typed.kind === "vm"
-          ? "A virtual machine is a whole computer of its own. It is the recommended home for Docker."
-          : "A container shares the node's system, so it is light and starts fast. Docker in a container is possible, but it can break with updates: use a virtual machine for Docker unless you know why not.",
+          ? "A virtual machine is a complete computer of its own. It's the recommended home for Docker."
+          : "A container shares the node's kernel, so it's lightweight and starts fast. Docker in a container works, but updates can break it: use a virtual machine for Docker unless you have a reason not to.",
       )}
       {options.nodes.length > 1 &&
         select(
@@ -645,7 +635,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       {node?.problem && <p className="bad">{node.problem}</p>}
       {select(
         "template",
-        typed.kind === "vm" ? "Template to copy" : "Template",
+        typed.kind === "vm" ? "Template to clone" : "Template",
         templates.length === 0 ? (
           <option value="">None on this node</option>
         ) : (
@@ -656,69 +646,65 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           ))
         ),
         typed.kind === "vm"
-          ? "A template is a virtual machine that was prepared once and is copied from then on. It needs a Cloud-Init drive, which is how Proxmox gives the copy its name, address and key."
-          : "Templates are downloaded in Proxmox: open a storage, CT Templates, Templates.",
+          ? "A template is a virtual machine that's prepared once and cloned from then on. It needs a Cloud-Init drive, which is how Proxmox gives each clone its name, address and key."
+          : "Download templates in Proxmox: open a storage, CT Templates, Templates.",
       )}
       {typed.kind === "vm" && (
         <>
           <button type="button" className="quiet" aria-expanded={templateHelp || !usable} onClick={() => setTemplateHelp(!templateHelp)}>
-            How do I make a template?
+            How do I create a template?
           </button>
           {(templateHelp || !usable) && (
             <div className="confirm">
               <p>
                 {usable
-                  ? "You make a template once, in Proxmox, and IBRAMENU copies it for every new virtual machine."
-                  : "This node has no template that IBRAMENU can copy yet. You make one once, in Proxmox, and IBRAMENU copies it for every new virtual machine."}{" "}
-                Open the shell of node {typed.node} in Proxmox and run these five commands. They download Debian 13 as
-                its makers publish it for this purpose, and turn it into a template with a Cloud-Init drive.
+                  ? "You create a template once, in Proxmox, and IBRAMENU clones it for every new virtual machine."
+                  : "This node doesn't have a template IBRAMENU can clone yet. You create one once, in Proxmox, and IBRAMENU clones it for every new virtual machine."}{" "}
+                Open the shell of node {typed.node} in Proxmox and run these five commands. They download the official Debian 13 cloud image and turn it into a template with a Cloud-Init drive.
               </p>
               <pre className="wrap">{templateCommands(typed.storage || "local-lvm", typed.bridge || "vmbr0")}</pre>
-              <p>Three things may differ on your server:</p>
+              <p>Three things may be different on your server:</p>
               <ul>
                 <li>
-                  <strong>9000</strong> is the template's ID, five times. Use any ID that is free. A high number keeps
-                  templates apart from your servers.
+                  <strong>9000</strong> is the template's ID, and appears five times. Use any free ID. A high number keeps templates separate from your servers.
                 </li>
                 <li>
-                  <strong>{typed.storage || "local-lvm"}</strong> is the storage for its disk, twice. It is the one
-                  chosen under "Storage for the disk" below, so choose another there to change it here.
+                  <strong>{typed.storage || "local-lvm"}</strong> is the storage for its disk, and appears twice. It's the one selected under "Disk storage" below, so pick another there to change it here.
                 </li>
                 <li>
-                  <strong>{typed.bridge || "vmbr0"}</strong> is the network of the node, as chosen under Network below.
+                  <strong>{typed.bridge || "vmbr0"}</strong> is the node's bridge, as selected under Network below.
                 </li>
               </ul>
               <p>
                 For Ubuntu, download a file that ends in -cloudimg-amd64.img from cloud-images.ubuntu.com instead, and
-                use its name in the third command. Then close this form and open it again: the template is in the
-                list.
+                use its name in the third command. Then close this form and open it again, and the template will be in the list.
               </p>
             </div>
           )}
         </>
       )}
-      {input("name", "Name", "Also its name on the network. Small letters, digits and dashes, such as media-1.", {
+      {input("name", "Name", "Also used as its hostname. Lowercase letters, digits and dashes, such as media-1.", {
         maxLength: 63,
       })}
-      {input("id", "ID", "Proxmox suggests the next free number.", number)}
+      {input("id", "ID", "Proxmox suggests the next free ID.", number)}
 
       <h3>Size</h3>
-      {input("cores", "Processor cores", node ? `This node has ${node.cpus}.` : undefined, number)}
+      {input("cores", "CPU cores", node ? `This node has ${node.cpus}.` : undefined, number)}
       {input(
         "memory",
-        "Memory in MB",
-        node ? `This node has ${node.maxMemoryMb} MB in all. 2048 MB is 2 GB.` : undefined,
+        "Memory (MB)",
+        node ? `This node has ${node.maxMemoryMb} MB in total. 2048 MB is 2 GB.` : undefined,
         number,
       )}
       {input(
         "disk",
-        "Disk in GB",
-        vmTemplate ? `The template's disk has ${vmTemplate.diskGb} GB, so not less than that.` : undefined,
+        "Disk size (GB)",
+        vmTemplate ? `The template's disk is ${vmTemplate.diskGb} GB, so it can't be smaller than that.` : undefined,
         number,
       )}
       {select(
         "storage",
-        "Storage for the disk",
+        "Disk storage",
         storage.length === 0 ? (
           <option value="">None on this node</option>
         ) : (
@@ -733,37 +719,37 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       <h3>Network</h3>
       {select(
         "bridge",
-        "Network of the node",
+        "Bridge",
         (node?.bridges ?? []).map((bridge) => <option key={bridge}>{bridge}</option>),
       )}
       {select(
         "network",
         "Address",
         <>
-          <option value="dhcp">Given by my network (DHCP)</option>
-          <option value="fixed">I enter one</option>
+          <option value="dhcp">Automatic (DHCP)</option>
+          <option value="fixed">Static</option>
         </>,
       )}
       {typed.network === "fixed" && (
         <>
           {input(
             "address",
-            "Address with network size",
-            "A free address on the network chosen above, such as 192.0.2.50/24. To set the server up, this IBRAMENU must be able to reach it there.",
+            "IP address (CIDR)",
+            "An unused address on the network selected above, such as 192.0.2.50/24. IBRAMENU must be able to reach it there to set the server up.",
           )}
-          {input("gateway", "Gateway", "Usually the address of your router, such as 192.0.2.1.")}
+          {input("gateway", "Gateway", "Usually your router's address, such as 192.0.2.1.")}
         </>
       )}
-      {input("dns", "DNS server", "Leave empty to use the one of the node.", { required: false })}
+      {input("dns", "DNS server", "Leave empty to use the node's.", { required: false })}
 
       <h3>Signing in</h3>
-      {typed.kind === "vm" && input("login", "Name to sign in with", "For example your first name in small letters. Not root.")}
+      {typed.kind === "vm" && input("login", "Username", "For example your first name in lowercase. Not root.")}
       {input(
         "sshKey",
         "Your public SSH key",
         typed.kind === "vm"
-          ? "One line that starts with ssh-ed25519 or ssh-rsa. No password is set, so this key is the only way to sign in: the console in Proxmox will not let you in."
-          : "One line that starts with ssh-ed25519 or ssh-rsa. No password is set. Without a key, the only way in is the node's shell, with the command pct enter and the ID.",
+          ? "One line that starts with ssh-ed25519 or ssh-rsa. No password is set, so this key is the only way to sign in: you won't be able to log in at the Proxmox console."
+          : "One line that starts with ssh-ed25519 or ssh-rsa. No password is set. Without a key, the only way in is from the node's shell, with pct enter and the ID.",
         { required: typed.kind === "vm" },
       )}
       <button type="button" className="quiet" aria-expanded={keyHelp} onClick={() => setKeyHelp(!keyHelp)}>
@@ -773,8 +759,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         <div className="confirm">
           <p>
             The key belongs to the computer you will sign in <em>from</em>. That can be your own computer, or the
-            Proxmox server itself if you work in its shell. Only ever give out the public half, the file that ends in
-            .pub.
+            Proxmox server itself if you work in its shell. Only ever share the public half, the file ending in .pub.
           </p>
           <p>
             <strong>On Windows</strong>, in PowerShell, show the key you have:
@@ -785,12 +770,11 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           </p>
           <pre className="wrap">cat ~/.ssh/id_ed25519.pub</pre>
           <p>
-            If it says there is no such file, try id_rsa.pub in the same folder, which older setups and many Proxmox
-            servers have. If there is neither, make a key, press Enter at each question, and show it again:
+            If it says there's no such file, try id_rsa.pub in the same folder, which older setups and many Proxmox servers have. If neither exists, generate a key, press Enter at each prompt, then show it again:
           </p>
           <pre className="wrap">ssh-keygen -t ed25519</pre>
           <p>
-            Copy the whole line into the field above. When the new server runs, sign in from that same computer with{" "}
+            Copy the whole line into the field above. Once the new server is running, sign in from that same computer with{" "}
             <code>ssh {typed.kind === "vm" ? typed.login.trim() || "your-name" : "root"}@its-address</code>.
           </p>
         </div>
@@ -799,34 +783,33 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         input(
           "password",
           "Console password (optional)",
-          "A way in through the machine's console in Proxmox when the network or your key does not work. 12 to 64 characters. Use one that you use nowhere else and keep it in a password manager. IBRAMENU passes it to Proxmox once and does not keep it.",
+          "A way in through the machine's console in Proxmox when the network or your key isn't working. 12 to 64 characters. Use one you don't use anywhere else, and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it.",
           { required: false, type: "password", autoComplete: "new-password", minLength: 12, maxLength: 64 },
         )}
       <label>
-        <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start
-        it when its node starts
+        <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start at boot
       </label>
 
-      <h3>After it is created</h3>
+      <h3>After it's created</h3>
       {setupPort ? (
         <>
           {select(
             "setup",
             "Set it up",
             <>
-              <option value="manage">Install the agent, to manage it here</option>
-              <option value="read-only">Install the agent, to look only</option>
-              <option value="none">Only create it</option>
+              <option value="manage">Install the agent and manage it here</option>
+              <option value="read-only">Install the agent, read-only</option>
+              <option value="none">Just create it</option>
             </>,
             typed.setup === "none"
               ? "You can still add it on the Linux servers page later."
-              : "IBRAMENU signs in to the new server once over SSH, with a key that it makes for this run and destroys afterwards. It then appears under Linux servers.",
+              : "IBRAMENU signs in to the new server once over SSH, with a key it generates for this run and destroys afterwards. The server then appears under Linux servers.",
           )}
           {typed.setup !== "none" &&
             input(
               "server",
               "Address of this IBRAMENU",
-              `As the new server reaches it: a name or an IP address. Its agent calls it on port ${setupPort}.`,
+              `As seen from the new server: a hostname or IP address. Its agent connects on port ${setupPort}.`,
             )}
           {typed.setup === "manage" && (
             <>
@@ -836,9 +819,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
               </label>
               {typed.docker && typed.kind === "container" && (
                 <p className="muted">
-                  Docker in a container is the advanced way. It needs a setting that only root on the node may change, so
-                  the run pauses and shows you one command to run there. For most people a virtual machine is the better
-                  home for Docker.
+                  Docker in a container is the advanced option. It needs a setting that only root on the node can change, so the run pauses and shows you a command to run there. For most people a virtual machine is the better home for Docker.
                 </p>
               )}
             </>
@@ -846,7 +827,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         </>
       ) : (
         <p className="muted">
-          IBRAMENU only creates it, because its port for agents is turned off or it has no agent programs to hand out.
+          IBRAMENU will only create it, because the agent port is turned off or there are no agent binaries to serve.
           You can add the new server on the Linux servers page afterwards.
         </p>
       )}
@@ -856,39 +837,39 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
 
 const stepWords: Record<CreateStep["name"], string> = {
   create: "Create the container from its template",
-  clone: "Copy the template into a new virtual machine",
-  configure: "Set its size, network and sign-in",
-  resize: "Grow its disk",
+  clone: "Clone the template into a new virtual machine",
+  configure: "Set its size, network and login",
+  resize: "Resize its disk",
   keyctl: "Allow Docker in the container",
   start: "Start it",
   address: "Find it on the network",
   agent: "Install the IBRAMENU agent",
   docker: "Install Docker",
   key: "Remove the temporary key",
-  backup: "Check that it is backed up",
+  backup: "Check that it's backed up",
   stop: "Stop it",
   delete: "Delete it, with its disks",
 };
 
 const stepStates: Record<CreateStep["state"], string> = {
   waiting: "Not started",
-  running: "Under way",
+  running: "In progress",
   ok: "Done",
   skipped: "Not needed",
   failed: "Failed",
   unknown: "Outcome unknown",
   asking: "Waiting for you",
-  attention: "Look at this",
+  attention: "Needs attention",
 };
 
 const runStates: Record<CreateRun["state"], string> = {
-  running: "Under way",
+  running: "In progress",
   failed: "Stopped at a failed step",
   paused: "Waiting for you",
   ok: "Created and running",
-  kept: "Kept as it is",
+  kept: "Kept as is",
   removing: "Being removed",
-  removed: "Removed again",
+  removed: "Removed",
 };
 
 /** One run, with every step and what can be done after a failure. */
@@ -976,8 +957,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       </ul>
       {run.state === "ok" && !run.setup && (
         <p>
-          It is listed on the Proxmox page, where you can stop it, take snapshots and back it up. To see its system
-          and its updates here, add it on the <PageLink to="/linux">Linux servers</PageLink> page.
+          You'll find it on the Proxmox page, where you can stop it, take snapshots and back it up. To see its system and updates here, add it on the <PageLink to="/linux">Linux servers</PageLink> page.
         </p>
       )}
       {(run.state === "ok" || run.state === "kept") && run.consolePassword && (
@@ -1009,39 +989,37 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           {run.setup.docker && (
             <p>
               Docker is installed, so the server is ready for apps: <PageLink to="/apps">install one on the Apps page</PageLink>.
-              Its containers are shown with the server under Linux servers.
+              Its containers show up with the server under Linux servers.
             </p>
           )}
         </>
       )}
       {run.state === "kept" && (
         <p>
-          The run ended early and the guest stays as it is. It is listed on the Proxmox page. Steps marked Not needed
-          were not taken.
+          The run ended early and the guest was left as is. You'll find it on the Proxmox page. Steps marked Not needed were skipped.
         </p>
       )}
       {run.state === "paused" && question?.name === "address" && !asking && (
         <div className="confirm ask">
           <p>
-            <strong>One step is yours.</strong> The machine is running and got its address from your network. Proxmox
-            cannot tell IBRAMENU which one, so enter it here and the run goes on.
+            <strong>This step needs you.</strong> The machine is running and got its address from DHCP. Proxmox can't tell IBRAMENU what it is, so enter it here and the run will continue.
           </p>
           <Form
-            button={"Go on"}
+            button={"Continue"}
             onSend={async (values) => onChanged(await addressCreateRun(run.id, String(values.get(`address-${run.id}`))))}
           >
             <Field
               name={`address-${run.id}`}
               label={`Address of ${run.name}`}
-              hint="For example 192.0.2.50. Your router lists it among the devices it gave an address to, under the machine's name. The machine also prints it on its console in Proxmox while it starts."
+              hint="For example 192.0.2.50. Your router lists it with its DHCP clients, under the machine's name. The machine also prints it on its Proxmox console while it boots."
               inputMode="decimal"
               autoComplete="off"
               spellCheck={false}
             />
           </Form>
           <div className="row">
-            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
-              Keep it as it is
+            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as is`} onClick={() => void keep()}>
+              Keep it as is
             </button>
             <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
               Remove what was created
@@ -1052,20 +1030,18 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       {run.state === "paused" && question && question.name !== "address" && !asking && (
         <div className="confirm ask">
           <p>
-            <strong>One step is yours.</strong> Docker in a container needs a setting that Proxmox lets only root on
-            the node change. Open the shell of node {run.node} in Proxmox and run:
+            <strong>This step needs you.</strong> Docker in a container needs a setting that Proxmox only lets root on the node change. Open the shell of node {run.node} in Proxmox and run:
           </p>
           <pre className="wrap">{question.detail}</pre>
           <p className="muted">
-            It lets the container use the kernel's key store, which Docker needs there. The container has not been
-            started yet.
+            It lets the container use the kernel keyring, which Docker needs there. The container hasn't been started yet.
           </p>
           <div className="row">
-            <button type="button" className="main" aria-disabled={busy} aria-label={`Go on with ${run.name}`} onClick={() => void retry()}>
-              I have run it, go on
+            <button type="button" className="main" aria-disabled={busy} aria-label={`Continue with ${run.name}`} onClick={() => void retry()}>
+              I've run it, continue
             </button>
-            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
-              Keep it as it is
+            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as is`} onClick={() => void keep()}>
+              Keep it as is
             </button>
             <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
               Remove what was created
@@ -1077,18 +1053,18 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
         <div className="confirm">
           <p>
             {removal
-              ? "Removing stopped at the step marked Failed. Nothing else was touched."
+              ? "Removal stopped at the step marked Failed. Nothing else was touched."
               : made
-                ? "The steps marked Done stay as they are: the new guest exists in Proxmox, and nothing was removed. You can try the failed step again, keep the guest as it is and finish it yourself, or have IBRAMENU remove it."
-                : "Nothing was made in Proxmox. You can try again, for example after changing what the step complains about."}
+                ? "The steps marked Done are left in place: the new guest exists in Proxmox, and nothing was removed. You can retry the failed step, keep the guest as is and finish it yourself, or have IBRAMENU remove it."
+                : "Nothing was created in Proxmox. You can try again, for example after fixing what the step reported."}
           </p>
           <div className="row">
             <button type="button" aria-disabled={busy} aria-label={`Try again for ${run.name}`} onClick={() => void retry()}>
-              {removal ? "Try removing again" : "Try the failed step again"}
+              {removal ? "Retry removal" : "Retry the failed step"}
             </button>
             {!removal && made && (
-              <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
-                Keep it as it is
+              <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as is`} onClick={() => void keep()}>
+                Keep it as is
               </button>
             )}
             {!removal && made && (
@@ -1101,15 +1077,15 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       )}
       {run.state === "failed" && run.asksAddress && !removal && !asking && run.steps.some((s) => s.name === "agent" && s.state === "failed") && (
         <div className="confirm">
-          <p>If the address{run.hostAddress ? ` ${run.hostAddress}` : ""} was not the machine's, enter the right one to try again there.</p>
+          <p>If the address{run.hostAddress ? ` ${run.hostAddress}` : ""} isn't the machine's, enter the right one to try again.</p>
           <Form
-            button={"Try at this address"}
+            button={"Try this address"}
             onSend={async (values) => onChanged(await addressCreateRun(run.id, String(values.get(`address-${run.id}`))))}
           >
             <Field
               name={`address-${run.id}`}
               label={`Address of ${run.name}`}
-              hint="For example 192.0.2.50. Your router lists it among the devices it gave an address to, under the machine's name. The machine also prints it on its console in Proxmox while it starts."
+              hint="For example 192.0.2.50. Your router lists it with its DHCP clients, under the machine's name. The machine also prints it on its Proxmox console while it boots."
               inputMode="decimal"
               autoComplete="off"
               spellCheck={false}
@@ -1134,8 +1110,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
             }
           >
             <p>
-              <strong>Delete {title}?</strong> IBRAMENU stops it if it runs, and deletes it with its disks. That cannot
-              be undone. It only deletes the guest that this run created, and checks that first.
+              <strong>Delete {title}?</strong> IBRAMENU stops it if it's running, and deletes it along with its disks. This can't be undone. It only deletes the guest that this run created, and checks that first.
             </p>
             <Field
               name={`confirm-${run.id}`}

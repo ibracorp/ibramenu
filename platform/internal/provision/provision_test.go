@@ -409,8 +409,8 @@ func TestAMissingRightIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := f.expect(t, "failed: create=failed start=waiting backup=waiting")
-	want := "Proxmox does not let the create token do this. It said: Permission check failed (/sdn/zones/localnetwork/vmbr0, SDN.Use). " +
-		"Give the role of the token the right that is named, on that path or one above it."
+	want := "Proxmox won't let the create token do this. It said: Permission check failed (/sdn/zones/localnetwork/vmbr0, SDN.Use). " +
+		"Give the token's role the privilege it names, on that path or one above it."
 	if got := run.Steps[0].Detail; got != want {
 		t.Errorf("the failed step says\n%q, want\n%q", got, want)
 	}
@@ -465,7 +465,7 @@ func TestARestartInTheMiddleLosesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	run = f.expect(t, "running: create=ok start=waiting backup=waiting")
-	if run.Steps[0].Detail != "Proxmox had already made it." {
+	if run.Steps[0].Detail != "Proxmox had already created it." {
 		t.Errorf("the step says %q", run.Steps[0].Detail)
 	}
 	if tasks := f.fake.Tasks(); len(tasks) != 1 {

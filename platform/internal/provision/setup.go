@@ -22,14 +22,14 @@ import (
 )
 
 const (
-	ErrSetupOff    = Problem("This IBRAMENU cannot set up a new server, because the port that agents call is turned off. Create the guest without that, or turn the port on.")
-	ErrNoAgent     = Problem("This IBRAMENU has no agent program to hand out, so it cannot set up a new server. The guide says where the agent programs belong.")
-	ErrLevel       = Problem("Choose what IBRAMENU may do on the new server: only look, or look and change.")
-	ErrServer      = Problem("Enter the address at which the new server reaches this IBRAMENU, such as 192.0.2.20.")
-	ErrNoQuestion  = Problem("This run does not wait for an address.")
-	ErrAddress     = Problem("Enter the address that the new machine has on your network, such as 192.0.2.50.")
-	ErrDockerLevel = Problem("Docker is only installed on a server that IBRAMENU may look at and change.")
-	ErrNothingMade = Problem("This run did not make a guest, so there is nothing to keep. Try it again, or leave it.")
+	ErrSetupOff    = Problem("This IBRAMENU can't set up a new server, because the agent port is turned off. Create the guest without setup, or turn the port on.")
+	ErrNoAgent     = Problem("This IBRAMENU has no agent binaries to serve, so it can't set up a new server. The guide explains where to put them.")
+	ErrLevel       = Problem("Choose what IBRAMENU can do on the new server: read-only, or manage.")
+	ErrServer      = Problem("Enter the address of this IBRAMENU as seen from the new server, such as 192.0.2.20.")
+	ErrNoQuestion  = Problem("This run isn't waiting for an address.")
+	ErrAddress     = Problem("Enter the new machine's address on your network, such as 192.0.2.50.")
+	ErrDockerLevel = Problem("Docker can only be installed on a server that IBRAMENU manages.")
+	ErrNothingMade = Problem("This run didn't create a guest, so there's nothing to keep. Try again, or leave it.")
 )
 
 // Setup is what a run does on the new server once it runs.
@@ -166,7 +166,7 @@ func (s *Service) setUp(ctx context.Context, run Run, step Step) (note string, e
 				}
 			}
 			if address == "" {
-				return "", asking("The machine gets its address from your network, and Proxmox cannot tell IBRAMENU which one it got.")
+				return "", asking("The machine gets its address from DHCP, and Proxmox can't tell IBRAMENU what it is.")
 			}
 		} else if run.spec.Address != "dhcp" {
 			prefix, err := netip.ParsePrefix(run.spec.Address)
@@ -179,9 +179,9 @@ func (s *Service) setUp(ctx context.Context, run Run, step Step) (note string, e
 		}
 		if address == "" {
 			if s.now().Sub(time.Unix(step.StartedAt, 0)) > s.addressWait {
-				return "", Problem("The container did not get an address from your network. Check that the network gives out addresses (DHCP), then try again.")
+				return "", Problem("The container didn't get an address from your network. Check that DHCP is running on that network, then try again.")
 			}
-			return "Waiting for the container to get an address from your network.", errNotYet
+			return "Waiting for the container to get an address from DHCP.", errNotYet
 		}
 		_, err := s.db.ExecContext(ctx, "UPDATE create_runs SET host_address = ? WHERE id = ?", address, run.ID)
 		return "It is at " + address + ".", err
@@ -191,15 +191,15 @@ func (s *Service) setUp(ctx context.Context, run Run, step Step) (note string, e
 		case err != nil && !proxmox.ForPerson(err):
 			return "", err
 		case err != nil:
-			return "Whether a backup job covers it could not be read. " + err.Error(), nil
+			return "Couldn't check whether a backup job covers it. " + err.Error(), nil
 		case !covered:
-			return "No backup job covers this guest yet. Add it to a job in Proxmox, under Datacenter, Backup, or back it up by hand on the Proxmox page.", nil
+			return "No backup job covers this guest yet. Add it to a job in Proxmox, under Datacenter, Backup, or back it up manually on the Proxmox page.", nil
 		}
 		return "", nil
 	}
 	// The other steps sign in to the server, which takes a while.
 	if len(run.key) == 0 || run.HostAddress == "" {
-		return "", Problem("The temporary key of this run is gone, so IBRAMENU cannot sign in to the server any more. Add the server by hand on the Linux servers page.")
+		return "", Problem("This run's temporary key is gone, so IBRAMENU can no longer sign in to the server. Add the server manually on the Linux servers page.")
 	}
 	return "", errInBackground
 }
@@ -252,7 +252,7 @@ installer="$(mktemp)"
 trap 'rm -f "$installer"' EXIT
 curl -fsSk --proto '=https' --pinnedpubkey "$PIN" -o "$installer" "$SERVER/agent/v1/install.sh"
 sh "$installer" --server "$SERVER" --pin "$PIN" --code "$CODE" --system "$LEVEL" --services "$LEVEL" --docker "$LEVEL"
-[ -e /var/lib/ibramenu-agent/server.json ] || { echo "The agent was not installed." >&2; exit 1; }
+[ -e /var/lib/ibramenu-agent/server.json ] || { echo "The agent failed to install." >&2; exit 1; }
 `
 
 const dockerScript = `set -eu
@@ -265,7 +265,7 @@ fi
 case "${ID:-}" in
 debian | ubuntu) ;;
 *)
-    echo "IBRAMENU installs Docker on Debian and Ubuntu only, and this is ${ID:-unknown}." >&2
+    echo "IBRAMENU only installs Docker on Debian and Ubuntu, and this is ${ID:-unknown}." >&2
     exit 1
     ;;
 esac
@@ -327,12 +327,12 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 				}
 				continue
 			case errors.Is(err, errUnreachable):
-				return "", Problem("IBRAMENU could not sign in to the new server at " + target.Address +
-					" on port 22. Check that this IBRAMENU can reach that address, and that the server has started. Then try again, or add the server by hand on the Linux servers page.")
+				return "", Problem("IBRAMENU couldn't sign in to the new server at " + target.Address +
+					" on port 22. Check that this IBRAMENU can reach that address, and that the server has started. Then try again, or add the server manually on the Linux servers page.")
 			case errors.Is(err, errHostKey):
-				return "", Problem("The server at " + target.Address + " shows another key than a moment ago, so IBRAMENU stopped. Another machine may have that address.")
+				return "", Problem("The server at " + target.Address + " is showing a different key than a moment ago, so IBRAMENU stopped. Another machine may have that address.")
 			case err != nil:
-				return "", Problem("The step stopped on the server. Its last words: " + lastWords(output))
+				return "", Problem("The step failed on the server. Last output: " + lastWords(output))
 			}
 			return output, nil
 		}
@@ -355,7 +355,7 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 		s.audit(ctx, run.User, "install the agent on a new guest", run.target(), "ok")
 		// So that the new server is recognised as this guest at once.
 		s.proxmox.ForgetGuestNets(run.ConnectionID)
-		return "Its agent is installed, with the limit \"" + run.Setup.Level + "\". The server showed the key " + target.HostKey + ".", nil
+		return "The agent is installed, with access set to \"" + run.Setup.Level + "\". The server's key is " + target.HostKey + ".", nil
 	case "docker":
 		output, err := shell(dockerScript)
 		if err != nil {
@@ -382,10 +382,10 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 			}
 		}
 		if err != nil {
-			return "The line of the temporary key could not be removed from the server. Its private half is destroyed, so the line opens nothing. " +
+			return "Couldn't remove the temporary key's line from the server. Its private half has been destroyed, so the line is useless. " +
 				"You can delete the line that ends in " + keyName(run.mark) + " from authorized_keys.", nil
 		}
-		return "The temporary key is removed from the server and destroyed.", nil
+		return "The temporary key has been removed from the server and destroyed.", nil
 	}
 	return "", fmt.Errorf("unknown step %q", step.Name)
 }
@@ -477,9 +477,9 @@ func (s *Service) Keep(ctx context.Context, id int64, user string) (Run, error) 
 		if step.done() {
 			continue
 		}
-		detail := "Left out, because you kept the guest as it was."
+		detail := "Skipped, because you kept the guest as is."
 		if step.Name == "key" && run.HostAddress != "" {
-			detail = "The private half of the temporary key is destroyed, so its line opens nothing. You can delete the line that ends in " +
+			detail = "The temporary key's private half has been destroyed, so its line is useless. You can delete the line that ends in " +
 				keyName(run.mark) + " from authorized_keys on the server."
 		}
 		if step.Detail != "" {

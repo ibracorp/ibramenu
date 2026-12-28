@@ -72,7 +72,7 @@ test("says what state an app is in", () => {
   const state = (app: Partial<HostApp>) => appState({ id: "a", name: "A", folder: "/x", state: "installed", containers: 2, running: 2, ...app });
   expect(state({})).toEqual({ words: "Installed and running", tone: "good" });
   expect(state({ running: 1 }).tone).toBe("bad");
-  expect(state({ state: "removed" }).words).toBe("Removed, its data is kept");
+  expect(state({ state: "removed" }).words).toBe("Removed, data kept");
   expect(state({ state: "version-2", running: 0 }).words).toBe("Installed by IBRAMENU 2, stopped");
 });
 
@@ -83,15 +83,15 @@ test("finds an app, shows what it needs, checks it on the server and installs it
     "POST /hosts/4/apps/sonarr/apply": [202, { ...job, action: "app-install", subject: "Sonarr" }],
   });
   await openApps();
-  expect(screen.getByText("No app from the catalogue is on this server yet.")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Find an app"), { target: { value: "tv" } });
+  expect(screen.getByText("No catalogue apps are installed on this server yet.")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Search apps"), { target: { value: "tv" } });
   expect(screen.queryByText("Dozzle")).toBeNull();
 
   press("Install Sonarr");
   const panel = within(await screen.findByRole("group", { name: "Install Sonarr" }));
   expect(panel.getByText(/Nothing special. It runs as a normal container/)).toBeTruthy();
   // The form starts with what the server would use, and only a change is sent.
-  expect(((await panel.findByLabelText("Address people reach this server at")) as HTMLInputElement).value).toBe("192.0.2.10");
+  expect(((await panel.findByLabelText("Address people use to reach this server")) as HTMLInputElement).value).toBe("192.0.2.10");
   expect(panel.queryByRole("button", { name: "Install Sonarr on media" })).toBeNull(); // not before it is checked
   fireEvent.change(panel.getByLabelText("Web interface port"), { target: { value: "8990" } });
   press("Check on media");
@@ -114,7 +114,7 @@ test("a change of a setting needs a new check, and a check that stops offers no 
   await screen.findByDisplayValue("192.0.2.10");
   press("Check on media");
   await screen.findByText(/port 8989 is already in use/);
-  expect(screen.getByText("Nothing was changed. Put right what is in the way, then check again.")).toBeTruthy();
+  expect(screen.getByText("Nothing was changed. Fix the blocked items above, then check again.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Install Sonarr on media" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Web interface port"), { target: { value: "8991" } });
   expect(screen.queryByText(/port 8989 is already in use/)).toBeNull();
@@ -125,7 +125,7 @@ test("shows special access with its reason, and how the server would allow it", 
   await openApps();
   press("Install Dozzle");
   const panel = within(await screen.findByRole("group", { name: "Install Dozzle" }));
-  expect(panel.getByText(/Controls Docker on the server, which equals full control of the server/)).toBeTruthy();
+  expect(panel.getByText(/Controls Docker on the server, which amounts to full control of the server/)).toBeTruthy();
   expect(panel.getByText(/Dozzle reads the logs of the other containers/)).toBeTruthy();
   expect(panel.getByRole("note").textContent).toContain('"docker-socket"');
 });
@@ -137,7 +137,7 @@ test("a server that only lets IBRAMENU look offers no changes", async () => {
   expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe("http://192.0.2.10:8989/");
   expect(screen.queryByRole("button", { name: "Install Dozzle" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove Sonarr" })).toBeNull();
-  expect(screen.getByText(/This server only lets IBRAMENU look at Docker/)).toBeTruthy();
+  expect(screen.getByText(/Docker is read-only on this server/)).toBeTruthy();
 });
 
 test("removing keeps the data unless it is chosen, and deleting asks for the password", async () => {
@@ -149,10 +149,10 @@ test("removing keeps the data unless it is chosen, and deleting asks for the pas
   press("Remove Sonarr");
   const ask = within(await screen.findByRole("form", { name: "Remove Sonarr" }));
   expect(ask.getByRole("button", { name: "Remove Sonarr, keep its data" })).toBeTruthy();
-  expect(ask.queryByLabelText("Your password, to confirm")).toBeNull();
+  expect(ask.queryByLabelText("Confirm with your password")).toBeNull();
   fireEvent.click(ask.getByLabelText("Also delete its data"));
-  expect(ask.getByText(/for good/)).toBeTruthy();
-  fireEvent.change(ask.getByLabelText("Your password, to confirm"), { target: { value: "secret words" } });
+  expect(ask.getByText(/permanently/)).toBeTruthy();
+  fireEvent.change(ask.getByLabelText("Confirm with your password"), { target: { value: "secret words" } });
   fireEvent.click(ask.getByRole("button", { name: "Remove Sonarr and delete its data" }));
   await screen.findByText("Waiting for the server");
   expect(sent(fetch, "/hosts/4/apps/sonarr/remove")).toEqual([{ deleteData: true, password: "secret words" }]);
@@ -180,7 +180,7 @@ test("takes over an app of IBRAMENU 2 with the values it found", async () => {
   press("Check on media");
   await panel.findByText(/linuxserver\/sonarr:3 -> linuxserver\/sonarr:4.0.20/);
   expect(panel.getByText("/mnt/tv:/media")).toBeTruthy();
-  expect(panel.getByRole("row", { name: /API_KEY Not shown from IBRAMENU 2/ })).toBeTruthy();
+  expect(panel.getByRole("row", { name: /API_KEY Hidden from IBRAMENU 2/ })).toBeTruthy();
   fireEvent.click(panel.getByRole("button", { name: "Take over Sonarr on media" }));
   await screen.findByText("Waiting for the server");
   // The port that IBRAMENU 2 used is not sent as a choice: the server keeps it itself.
@@ -197,7 +197,7 @@ test("says plainly that a recipe was never started, and what it needs from outsi
   expect(screen.getByText(/not tested yet/)).toBeTruthy();
   press("Install Traefik");
   const panel = within(await screen.findByRole("group", { name: "Install Traefik" }));
-  expect(panel.getByRole("note").textContent).toContain("nobody has started it yet");
+  expect(panel.getByRole("note").textContent).toContain("nobody has run it yet");
   expect(panel.getByText("A domain name managed by Cloudflare")).toBeTruthy();
-  expect(panel.getByText(/cannot be on a server together with Nginx Proxy Manager or SWAG/)).toBeTruthy();
+  expect(panel.getByText(/can't run on the same server as Nginx Proxy Manager or SWAG/)).toBeTruthy();
 });

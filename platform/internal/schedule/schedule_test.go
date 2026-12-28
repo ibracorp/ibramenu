@@ -330,14 +330,14 @@ func TestACheckRunsWhenItIsDueAndReportsWhatNeedsAttention(t *testing.T) {
 		}
 	}
 	want := `alpha: ok: Its disk is 40% full.
-alpha: ok: No service has failed.
-alpha: ok: No update is waiting.
-alpha: attention: 1 container is in trouble: web (unhealthy).
-alpha: info: 1 image has a newer version: nginx:1.27.
+alpha: ok: No failed services.
+alpha: ok: No pending updates.
+alpha: attention: 1 container is unhealthy or restarting: web (unhealthy).
+alpha: info: 1 image has an update available: nginx:1.27.
 beta: attention: Its disk is 95% full, with 5.0 GB free.
-beta: attention: It needs a restart to finish earlier updates.
+beta: attention: It needs a reboot to finish earlier updates.
 beta: attention: 1 service has failed: nginx.service.
-beta: attention: 2 updates are waiting, 1 of them a security update.
+beta: attention: 2 updates are pending, 1 of them a security update.
 pve.example:8006: ok: 1 node is online.
 pve.example:8006: attention: Storage local on pve1 is 95% full.
 pve.example:8006: attention: No backup job covers 1 guest: web (100).`
@@ -383,10 +383,10 @@ func TestACheckRespectsWhatAServerLetsItSee(t *testing.T) {
 		t.Fatalf("run: %+v", run)
 	}
 	closed, gone := run.Report.Systems[0], run.Report.Systems[1]
-	if len(closed.Findings) != 3 || closed.Findings[0].Level != Info || !strings.Contains(closed.Findings[2].Text, "does not let IBRAMENU see") {
+	if len(closed.Findings) != 3 || closed.Findings[0].Level != Info || !strings.Contains(closed.Findings[2].Text, "system access is off") {
 		t.Errorf("a server that shows nothing: %+v", closed)
 	}
-	if want := "Its agent is not connected, so nothing could be checked. It last called on 26 December at 09:00."; len(gone.Findings) != 1 || gone.Findings[0].Text != want {
+	if want := "Its agent is offline, so nothing could be checked. It last connected on 26 December at 09:00."; len(gone.Findings) != 1 || gone.Findings[0].Text != want {
 		t.Errorf("a server that is gone: %+v", gone)
 	}
 }
@@ -412,11 +412,11 @@ func TestProblemsWhileCheckingAreReported(t *testing.T) {
 		}
 	}
 	all := strings.Join(text, "\n")
-	if !strings.Contains(all, "Its services could not be checked. The server's agent did not answer in time. Try again.") {
+	if !strings.Contains(all, "Couldn't check its services. The server's agent didn't respond in time. Try again.") {
 		t.Errorf("report:\n%s", all)
 	}
 	// What is not written for people stays in the log.
-	if strings.Contains(all, "10.1.2.3") || !strings.Contains(all, "It could not be reached, so nothing could be checked. Something went wrong in IBRAMENU.") {
+	if strings.Contains(all, "10.1.2.3") || !strings.Contains(all, "Couldn't reach it, so nothing could be checked. Something went wrong in IBRAMENU.") {
 		t.Errorf("report:\n%s", all)
 	}
 }
@@ -429,7 +429,7 @@ func TestTimesMissedWhileIbramenuWasOffRunOnce(t *testing.T) {
 	st.tick()
 	st.tick()
 	runs := st.runs()
-	if len(runs) != 1 || !strings.HasSuffix(runs[0].Detail, "It ran later than planned, because IBRAMENU was not running at that time.") {
+	if len(runs) != 1 || !strings.HasSuffix(runs[0].Detail, "It ran later than planned, because IBRAMENU wasn't running at that time.") {
 		t.Fatalf("runs: %+v", runs)
 	}
 	list, _ := st.s.List(t.Context())

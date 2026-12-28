@@ -3,21 +3,21 @@ import { applyApp, planApp, type AppMode, type AppPlan, type CatalogueApp, type 
 
 /** What each kind of special access means for the server, in plain words. */
 export const accessWords: Record<string, string> = {
-  "docker-socket": "Controls Docker on the server, which equals full control of the server",
-  "host-network": "Uses the server's network directly, instead of a network of its own",
-  privileged: "Runs with almost no separation from the server",
-  capability: "Gets an extra permission of the server's kernel",
-  device: "Uses a device of the server",
-  "host-path": "Reads or writes a fixed file or folder of the server",
+  "docker-socket": "Controls Docker on the server, which amounts to full control of the server",
+  "host-network": "Uses the server's network directly instead of its own",
+  privileged: "Runs privileged, with almost no isolation from the server",
+  capability: "Gets an extra kernel capability",
+  device: "Uses one of the server's devices",
+  "host-path": "Reads or writes a specific file or folder on the server",
 };
 
 /** Settings that every app has. They are filled in from the server itself. */
 const builtIns: CatalogueInput[] = [
-  { name: "HOST_ADDRESS", type: "text", label: "Address people reach this server at", advanced: true },
+  { name: "HOST_ADDRESS", type: "text", label: "Address people use to reach this server", advanced: true },
   { name: "TZ", type: "text", label: "Time zone", advanced: true },
-  { name: "PUID", type: "number", label: "User ID that owns the app's files", advanced: true },
-  { name: "PGID", type: "number", label: "Group ID that owns the app's files", advanced: true },
-  { name: "SHARED_NETWORK", type: "text", label: "Docker network shared with a reverse proxy", advanced: true },
+  { name: "PUID", type: "number", label: "User ID that owns the app's files (PUID)", advanced: true },
+  { name: "PGID", type: "number", label: "Group ID that owns the app's files (PGID)", advanced: true },
+  { name: "SHARED_NETWORK", type: "text", label: "Docker network shared with your reverse proxy", advanced: true },
 ];
 
 const modeWords: Record<AppMode, { title: string; button: string }> = {
@@ -26,14 +26,14 @@ const modeWords: Record<AppMode, { title: string; button: string }> = {
   adopt: { title: "Take over", button: "Take over" },
 };
 
-const checkWords = { ok: "Fine", warning: "Note", stop: "In the way" };
+const checkWords = { ok: "OK", warning: "Warning", stop: "Blocked" };
 
 const fromWords: Record<string, string> = {
   chosen: "your choice",
-  default: "the usual value",
-  kept: "as it is now",
+  default: "default",
+  kept: "current value",
   "version-2": "from IBRAMENU 2",
-  new: "will be created on the server",
+  new: "generated on the server",
 };
 
 interface Props {
@@ -174,7 +174,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
         {(input.help || kept) && (
           <p id={`${id}-hint`} className="muted">
             {input.help}
-            {kept && " Leave it empty to keep the one that is saved on the server."}
+            {kept && " Leave it empty to keep the one already saved on the server."}
           </p>
         )}
       </div>
@@ -200,13 +200,12 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
       </p>
       {app.untested && (
         <p role="note">
-          <strong>Not tested yet.</strong> The recipe of {app.name} has passed the checks of its format, but nobody has started it yet. Try
-          it on a server that does not matter first, and please report how it went.
+          <strong>Not tested yet.</strong> The {app.name} recipe passes its format checks, but nobody has run it yet. Try it on a server you don't mind breaking first, and please let us know how it went.
         </p>
       )}
       {(app.accounts ?? []).length > 0 && (
         <>
-          <p>Before you start, you need:</p>
+          <p>Before you start, you'll need:</p>
           <ul className="plain">
             {(app.accounts ?? []).map((account) => (
               <li key={account}>{account}</li>
@@ -214,23 +213,22 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           </ul>
         </>
       )}
-      {(app.conflicts ?? []).length > 0 && <p>It cannot be on a server together with {(app.conflicts ?? []).join(" or ")}.</p>}
+      {(app.conflicts ?? []).length > 0 && <p>It can't run on the same server as {(app.conflicts ?? []).join(" or ")}.</p>}
       {mode === "adopt" && (
         <p>
-          IBRAMENU 2 installed this app on {hostName}. Taking it over leaves its data where it is and replaces its Compose file with the
-          one of IBRAMENU 3. The files of IBRAMENU 2 are kept, and put back if the app does not start. {app.version2Notes}
+          IBRAMENU 2 installed this app on {hostName}. Taking it over leaves its data where it is and replaces its Compose file with the IBRAMENU 3 one. The IBRAMENU 2 files are kept, and restored if the app doesn't start. {app.version2Notes}
         </p>
       )}
       {mode === "update" && (app.backupFirst || app.upgradeNotes) && (
         <p>
-          {app.backupFirst && "Make a backup of the app's data first: a newer version may convert it, and that cannot be turned back. "}
+          {app.backupFirst && "Back up the app's data first: a newer version may migrate it, and that can't be undone. "}
           {app.upgradeNotes}
         </p>
       )}
 
-      <h4>What it reaches on the server</h4>
+      <h4>Access to the server</h4>
       {app.access.length === 0 ? (
-        <p>Nothing special. It runs as a normal container and sees only its own folders, listed below.</p>
+        <p>Nothing special. It runs as a normal container and only sees its own folders, listed below.</p>
       ) : (
         <ul className="plain" aria-label="Special access">
           {app.access.map((access) => (
@@ -246,20 +244,20 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
       )}
       {missing.length > 0 && (
         <p role="note">
-          {hostName} does not allow this to apps yet, so the check below will stop. To allow it, root on {hostName} adds{" "}
+          {hostName} doesn't allow apps this access yet, so the check below will be blocked. To allow it, add{" "}
           <code>{missing.map((access) => `"${access.type}${access.value ? `:${access.value}` : ""}"`).join(", ")}</code> to{" "}
-          <code>"app_access"</code> in <code>/etc/ibramenu-agent/policy.json</code>.
+          <code>"app_access"</code> in <code>/etc/ibramenu-agent/policy.json</code> on {hostName}, as root.
         </p>
       )}
-      <ul className="plain" aria-label="What it keeps and uses">
+      <ul className="plain" aria-label="Storage and resources">
         {app.storage.map((storage) => (
           <li key={storage.label}>
             {storage.label}: <code>{storage.where}</code>
-            {storage.backup ? ", worth backing up" : ", can be made again"}
+            {storage.backup ? ", worth backing up" : ", can be recreated"}
           </li>
         ))}
         {(app.secrets ?? []).map((secret) => (
-          <li key={secret}>{secret}: created on the server, and never sent to IBRAMENU</li>
+          <li key={secret}>{secret}: generated on the server and never sent to IBRAMENU</li>
         ))}
         <li>
           Images: <code className="wrap">{app.images.join(", ")}</code>
@@ -269,10 +267,10 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
 
       <form onSubmit={(event) => void check(event)}>
         <h4>Settings</h4>
-        {!usual && <p role="status">Asking {hostName} for its usual values…</p>}
+        {!usual && <p role="status">Loading defaults from {hostName}…</p>}
         {basic.map(field)}
         <details>
-          <summary>More settings</summary>
+          <summary>Advanced settings</summary>
           {advanced.map(field)}
         </details>
         <div className="row">
@@ -308,12 +306,12 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           )}
           {(plan.mounts ?? []).length > 0 && (
             <p>
-              IBRAMENU 2 gave the app these folders. Compare them with the settings above before you go on:{" "}
+              IBRAMENU 2 gave the app these folders. Compare them with the settings above before you continue:{" "}
               <code className="wrap">{plan.mounts?.join(", ")}</code>
             </p>
           )}
           <details>
-            <summary>The values that will be written</summary>
+            <summary>Values that will be written</summary>
             <div className="scroll">
               <table aria-label="Values that will be written">
                 <thead>
@@ -327,7 +325,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
                   {plan.values.map((value) => (
                     <tr key={value.name}>
                       <th scope="row">{value.name}</th>
-                      <td>{value.secret ? "Not shown" : value.value}</td>
+                      <td>{value.secret ? "Hidden" : value.value}</td>
                       <td>{fromWords[value.from] ?? value.from}</td>
                     </tr>
                   ))}
@@ -345,12 +343,12 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
               </ol>
               <div className="row">
                 <button type="button" className="main" aria-disabled={busy} onClick={() => void apply()}>
-                  {busy ? "One moment…" : `${words.button} ${app.name} on ${hostName}`}
+                  {busy ? "Working…" : `${words.button} ${app.name} on ${hostName}`}
                 </button>
               </div>
             </>
           ) : (
-            <p className="bad">Nothing was changed. Put right what is in the way, then check again.</p>
+            <p className="bad">Nothing was changed. Fix the blocked items above, then check again.</p>
           )}
         </div>
       )}

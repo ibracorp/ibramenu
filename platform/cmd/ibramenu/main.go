@@ -69,7 +69,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Printf("Name:         %s\nNew password: %s\n", name, password)
 		if twoFactorOff {
-			fmt.Println("Two-factor codes are now off, and the old recovery codes no longer work.\nTurn them on again on the Account page.")
+			fmt.Println("Two-factor codes are now off, and the old recovery codes no longer work.\nTurn them back on from the Account page.")
 		}
 		return nil
 	}

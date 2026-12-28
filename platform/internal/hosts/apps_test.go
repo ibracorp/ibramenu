@@ -143,7 +143,7 @@ func TestInstallAnApp(t *testing.T) {
 		t.Errorf("the request is saved as %q", saved)
 	}
 	done := st.finished(host.ID)
-	if done.State != "ok" || !strings.Contains(done.Output, "5. Wait until it works: done") || strings.Contains(done.Output, "\x1b") || strings.Contains(done.Output, "key-typed") {
+	if done.State != "ok" || !strings.Contains(done.Output, "5. Wait for it to come up: done") || strings.Contains(done.Output, "\x1b") || strings.Contains(done.Output, "key-typed") {
 		t.Fatalf("installed: %+v", done)
 	}
 	if err := st.s.db.QueryRowContext(ctx, "SELECT request FROM linux_jobs WHERE id = ?", job.ID).Scan(&saved); err != nil || saved != "" {

@@ -50,10 +50,10 @@ const (
 
 // These errors are written for the person.
 var (
-	ErrNotFound     = errors.New("This Linux server is not in the list any more.")
-	ErrNotConnected = errors.New("This server's agent is not connected, so it cannot be asked.")
-	ErrNoAnswer     = errors.New("The server's agent did not answer in time. Try again.")
-	ErrUnit         = errors.New("That is not the name of a service.")
+	ErrNotFound     = errors.New("That Linux server has been removed.")
+	ErrNotConnected = errors.New("This server's agent is offline, so it can't be reached.")
+	ErrNoAnswer     = errors.New("The server's agent didn't respond in time. Try again.")
+	ErrUnit         = errors.New("That isn't a valid service name.")
 
 	errCode     = errors.New("the code is wrong, used or expired")
 	errTooMany  = errors.New("too many wrong codes, wait a minute")
@@ -472,10 +472,10 @@ func (s *Service) askFor(ctx context.Context, id int64, op string, params, into 
 		if result.Code == ops.CodeRefused {
 			return Refused{"The server refused: " + text}
 		}
-		return Refused{"It did not work on the server: " + text}
+		return Refused{"It failed on the server: " + text}
 	}
 	if err := json.Unmarshal(result.Data, into); err != nil {
-		return Refused{"The agent's answer could not be read."}
+		return Refused{"Couldn't read the agent's response."}
 	}
 	return nil
 }

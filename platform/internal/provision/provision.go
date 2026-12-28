@@ -26,10 +26,10 @@ type Problem string
 func (e Problem) Error() string { return string(e) }
 
 const (
-	ErrNotFound  = Problem("This run is not in the list any more.")
-	ErrBusy      = Problem("Another run is already working on a guest with this ID on this server. Wait until it has ended.")
-	ErrNotFailed = Problem("This can only be done with a run that has stopped and waits for you.")
-	ErrConfirm   = Problem("To confirm, type the name of the new guest exactly as it is shown.")
+	ErrNotFound  = Problem("That run no longer exists.")
+	ErrBusy      = Problem("Another run is already working on a guest with this ID on this server. Wait for it to finish.")
+	ErrNotFailed = Problem("This is only possible for a run that has stopped and is waiting for you.")
+	ErrConfirm   = Problem("To confirm, type the new guest's name exactly as shown.")
 )
 
 // ForPerson reports whether the text of an error is meant for the person.
@@ -349,7 +349,7 @@ func (s *Service) Resume(ctx context.Context) error {
 			return err
 		}
 		if err := s.fail(ctx, run, run.Steps[slices.IndexFunc(run.Steps, func(s Step) bool { return s.position == c.position })], "unknown",
-			"IBRAMENU stopped before this step had ended. Try the step again: IBRAMENU first looks at what is there."); err != nil {
+			"IBRAMENU stopped before this step finished. Retry the step: IBRAMENU checks what already exists first."); err != nil {
 			return err
 		}
 	}
@@ -419,7 +419,7 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 			if s.isWorking(run.ID) {
 				return nil
 			}
-			return s.fail(ctx, run, step, "unknown", "IBRAMENU stopped before this step had ended. Try the step again.")
+			return s.fail(ctx, run, step, "unknown", "IBRAMENU stopped before this step finished. Retry the step.")
 		}
 		// A step that failed while the run still counted as under way.
 		return s.fail(ctx, run, step, step.State, step.Detail)
@@ -495,7 +495,7 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		case found.Busy:
 			return "", "", false, proxmox.ErrStillCreated
 		case found.Exists:
-			return "", "Proxmox had already made it.", false, nil
+			return "", "Proxmox had already created it.", false, nil
 		case step.Name == "create":
 			upid, err = s.proxmox.CreateContainer(ctx, id, spec, proxmox.Mark(run.mark), run.setupKey())
 		default:
@@ -509,7 +509,7 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		case !found.Ours:
 			return "", "", false, proxmox.ErrNotOurs
 		case step.Name == "stop" && !found.Running:
-			return "", "It was not running.", true, nil
+			return "", "It wasn't running.", true, nil
 		case step.Name == "stop":
 			upid, err = s.proxmox.Power(ctx, id, run.Node, run.Kind, run.GuestID, "stop")
 		default:
@@ -548,7 +548,7 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		var done bool
 		upid, done, err = s.proxmox.GrowDisk(ctx, id, spec)
 		if done {
-			return "", "The disk already has this size.", true, nil
+			return "", "The disk is already this size.", true, nil
 		}
 	case "start":
 		// Proxmox has the console password by now, so it is destroyed here.
@@ -572,7 +572,7 @@ func (s *Service) follow(ctx context.Context, run Run, step Step) error {
 	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, proxmox.ErrCreateOff):
 		return s.fail(ctx, run, step, "unknown", "The connection or its create token was removed before this ended. Check in Proxmox.")
 	case err != nil && s.now().Sub(time.Unix(step.StartedAt, 0)) > giveUpAfter:
-		return s.fail(ctx, run, step, "unknown", "Proxmox did not say how this ended. Check the task history in Proxmox.")
+		return s.fail(ctx, run, step, "unknown", "Proxmox didn't report how this ended. Check the task history in Proxmox.")
 	case err != nil:
 		slog.Warn("a step could not be checked", "run", run.ID, "step", step.Name, "error", err)
 		return nil

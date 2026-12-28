@@ -387,7 +387,7 @@ func TestTheAgentTakesASignedNewerRelease(t *testing.T) {
 	key, tried := updater(t, e)
 	leave(t, e, key, "1.3.0", []byte("new agent"))
 	res := do(t, e, ops.AgentUpdate, "")
-	if !res.OK || !strings.Contains(string(res.Data), "goes back to 1.2.3") {
+	if !res.OK || !strings.Contains(string(res.Data), "will roll back to 1.2.3") {
 		t.Fatalf("got %+v", res)
 	}
 	if m := <-tried; m.Version != "1.3.0" {

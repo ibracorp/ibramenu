@@ -31,7 +31,7 @@ function PasswordSection() {
   async function send(values: FormData) {
     const next = String(values.get("new-password"));
     if (next !== values.get("repeat-password")) {
-      throw new Problem("The two new passwords are not the same.");
+      throw new Problem("The two new passwords don't match.");
     }
     await changePassword(String(values.get("current-password")), next);
     setChanges((count) => count + 1);
@@ -40,7 +40,7 @@ function PasswordSection() {
   return (
     <section>
       <h2>Password</h2>
-      {changes > 0 && <p role="status">Your password is changed. You are signed out everywhere else.</p>}
+      {changes > 0 && <p role="status">Your password has been changed. You've been signed out everywhere else.</p>}
       <Form key={changes} button="Change password" onSend={send}>
         <Field name="current-password" label="Current password" type="password" autoComplete="current-password" />
         <Field
@@ -52,7 +52,7 @@ function PasswordSection() {
           minLength={12}
           maxLength={256}
         />
-        <Field name="repeat-password" label="New password again" type="password" autoComplete="new-password" />
+        <Field name="repeat-password" label="Confirm new password" type="password" autoComplete="new-password" />
       </Form>
     </section>
   );
@@ -101,11 +101,11 @@ function TwoFactorSection() {
       <>
         <p>
           Scan this with an authenticator app, such as Aegis, 2FAS, Google Authenticator or the one in your password
-          manager. Then enter the code that the app shows. Nothing changes until you do.
+          manager. Then enter the code the app shows. Nothing changes until you do.
         </p>
         <QRCode text={setup.uri} />
         <p>
-          Cannot scan it? Type this key into the app: <code className="wrap">{groups(setup.secret)}</code>
+          Can't scan it? Enter this key in the app instead: <code className="wrap">{groups(setup.secret)}</code>
         </p>
         <Form
           button="Turn on"
@@ -125,7 +125,7 @@ function TwoFactorSection() {
       <>
         <p>
           Two-factor codes are off. With them on, signing in needs your password and a code from an app on your
-          phone, so a stolen password is not enough.
+          phone, so a stolen password isn't enough on its own.
         </p>
         <Form
           button="Set up two-factor codes"
@@ -143,13 +143,13 @@ function TwoFactorSection() {
       <>
         <p>
           Two-factor codes are on. {left(account.recoveryCodesLeft)}
-          {account.recoveryCodesLeft <= 3 && " Make new ones before they run out."}
+          {account.recoveryCodesLeft <= 3 && " Generate new ones before they run out."}
         </p>
         <details>
-          <summary>Make new recovery codes</summary>
+          <summary>Generate new recovery codes</summary>
           <p>The old ones stop working.</p>
           <Form
-            button="Make new recovery codes"
+            button="Generate new recovery codes"
             onSend={async (values) =>
               show(await newRecoveryCodes(String(values.get("codes-password")), String(values.get("codes-code"))))
             }
@@ -190,11 +190,10 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
   return (
     <>
       <p role="status">
-        <strong>Two-factor codes are on. Save these recovery codes now.</strong> They are not shown again.
+        <strong>Two-factor codes are on. Save these recovery codes now.</strong> They won't be shown again.
       </p>
       <p>
-        Each one signs you in once without your phone. Keep them away from your password, for example on paper. You
-        are signed out everywhere else.
+        Each one signs you in once without your phone. Keep them somewhere separate from your password, for example on paper. You've been signed out everywhere else.
       </p>
       <pre aria-label="Recovery codes">{codes.join("\n")}</pre>
       <div className="row">

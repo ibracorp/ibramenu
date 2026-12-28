@@ -69,8 +69,14 @@ main {
   flex: 1;
 }
 
+/* Pages with tables use a wide screen, so that a table is not cut off beside empty space. */
 main.wide {
-  max-width: 80rem;
+  max-width: 120rem;
+}
+
+/* Running text stays at a width that is easy to read. */
+main.wide > p {
+  max-width: 60rem;
 }
 
 main.wide section {
@@ -725,6 +731,13 @@ thead th {
   background: var(--background);
 }
 
+/* A long name takes two lines before the table has to scroll sideways. */
+tbody th {
+  min-width: 6rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 tbody tr {
   transition: background var(--quick);
 }
@@ -757,6 +770,13 @@ td.wrap {
   gap: 0.375rem;
   /* Room for three buttons beside each other. */
   min-width: 13rem;
+}
+
+/* Where the screen has the room, the buttons of a row stay on one line, so the rows stay short. */
+@media (min-width: 100rem) {
+  .actions {
+    flex-wrap: nowrap;
+  }
 }
 
 

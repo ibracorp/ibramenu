@@ -26,28 +26,28 @@ func (e CreateProblem) Error() string { return string(e) }
 
 const (
 	ErrCreateOff    = CreateProblem("Creating is turned off for this server. Add a create token first.")
-	ErrNoCreate     = CreateProblem("The token works, but it cannot create a guest. Give it the right VM.Allocate.")
+	ErrNoCreate     = CreateProblem("The token works, but it can't create guests. Give it the VM.Allocate privilege.")
 	ErrKind         = CreateProblem("Choose what to create: a container or a virtual machine.")
 	ErrNode         = CreateProblem("Choose a node that is online.")
-	ErrGuestID      = CreateProblem("The ID is a number from 100 to 999999999.")
+	ErrGuestID      = CreateProblem("The ID must be a number from 100 to 999999999.")
 	ErrIDTaken      = CreateProblem("Proxmox already has a guest with this ID. Choose another ID.")
-	ErrGuestName    = CreateProblem("The name can have up to 63 small letters, digits and dashes, and starts and ends with a letter or a digit.")
-	ErrNoTemplate   = CreateProblem("This template is not on the node any more. Choose another one.")
-	ErrDiskStorage  = CreateProblem("This storage cannot hold the disk of this guest on this node. Choose another one.")
-	ErrBridge       = CreateProblem("This network is not on the node. Choose another one.")
-	ErrCores        = CreateProblem("The number of processor cores is from 1 to the number that the node has.")
-	ErrMemory       = CreateProblem("The memory is from 128 MB up to what the node has.")
-	ErrDisk         = CreateProblem("The disk is from 2 to 4096 GB.")
-	ErrDiskSmaller  = CreateProblem("The disk cannot be smaller than the disk of the template.")
-	ErrAddressForm  = CreateProblem("Choose an automatic address, or enter one with its network size, such as 192.0.2.50/24.")
-	ErrGateway      = CreateProblem("Enter the address of the gateway, such as 192.0.2.1, in the same network as the address of the guest.")
-	ErrDNS          = CreateProblem("Enter the address of one DNS server, such as 192.0.2.1, or leave it empty.")
-	ErrSSHKey       = CreateProblem("That is not a public SSH key. It is one line that starts with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub.")
-	ErrKeyNeeded    = CreateProblem("A virtual machine needs your public SSH key, because that is the only way to sign in to it.")
-	ErrPassword     = CreateProblem("A console password has 12 to 64 characters, without line breaks. Leave it empty to set none.")
-	ErrLoginName    = CreateProblem("The name to sign in with has up to 32 small letters, digits, dashes and underscores, starts with a letter, and is not root.")
-	ErrNoCloudInit  = CreateProblem("This template has no Cloud-Init drive, so Proxmox cannot give the new machine its name, address and key. Add one to the template in Proxmox, under Hardware.")
-	ErrNotOurs      = CreateProblem("This guest does not carry the mark of this run, so IBRAMENU leaves it alone.")
+	ErrGuestName    = CreateProblem("The name can be up to 63 lowercase letters, digits and dashes, and must start and end with a letter or digit.")
+	ErrNoTemplate   = CreateProblem("This template is no longer on the node. Choose another one.")
+	ErrDiskStorage  = CreateProblem("This storage can't hold this guest's disk on this node. Choose another one.")
+	ErrBridge       = CreateProblem("This bridge isn't on the node. Choose another one.")
+	ErrCores        = CreateProblem("CPU cores must be between 1 and the number the node has.")
+	ErrMemory       = CreateProblem("Memory must be between 128 MB and what the node has.")
+	ErrDisk         = CreateProblem("Disk size must be between 2 and 4096 GB.")
+	ErrDiskSmaller  = CreateProblem("The disk can't be smaller than the template's disk.")
+	ErrAddressForm  = CreateProblem("Choose DHCP, or enter a static address in CIDR form, such as 192.0.2.50/24.")
+	ErrGateway      = CreateProblem("Enter the gateway address, such as 192.0.2.1. It must be on the same network as the guest's address.")
+	ErrDNS          = CreateProblem("Enter a single DNS server address, such as 192.0.2.1, or leave it empty.")
+	ErrSSHKey       = CreateProblem("That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub.")
+	ErrKeyNeeded    = CreateProblem("A virtual machine needs your public SSH key, because that's the only way to sign in to it.")
+	ErrPassword     = CreateProblem("A console password must be 12 to 64 characters, with no line breaks. Leave it empty if you don't want one.")
+	ErrLoginName    = CreateProblem("The username can be up to 32 lowercase letters, digits, dashes and underscores, must start with a letter, and can't be root.")
+	ErrNoCloudInit  = CreateProblem("This template has no Cloud-Init drive, so Proxmox can't give the new machine its name, address and key. Add one to the template in Proxmox, under Hardware.")
+	ErrNotOurs      = CreateProblem("This guest wasn't created by this run, so IBRAMENU won't touch it.")
 	ErrStillCreated = CreateProblem("Proxmox is still working on this guest. Try again in a moment.")
 )
 
@@ -290,7 +290,7 @@ func (c *Client) createOptions(ctx context.Context) (CreateOptions, error) {
 			ContainerStorage: []StorageChoice{}, VMStorage: []StorageChoice{}, ContainerTemplates: []ContainerTemplate{}, VMTemplates: []VMTemplate{}}
 		problem := func(err error) {
 			if node.Problem == "" && err != nil {
-				node.Problem = "Not everything about this node could be read. " + forLog(err)
+				node.Problem = "Couldn't read everything about this node. " + forLog(err)
 			}
 		}
 		var networks []struct{ Iface, Type string }
@@ -557,11 +557,11 @@ func Mark(word string) string { return "Created by IBRAMENU (run " + word + ")" 
 func creating(err error) error {
 	var refused forbidden
 	if errors.As(err, &refused) {
-		text := "Proxmox does not let the create token do this."
+		text := "Proxmox won't let the create token do this."
 		if refused.reason != "" && refused.reason != "Forbidden" {
 			text += " It said: " + refused.reason + "."
 		}
-		return CreateProblem(text + " Give the role of the token the right that is named, on that path or one above it.")
+		return CreateProblem(text + " Give the token's role the privilege it names, on that path or one above it.")
 	}
 	return saved(err)
 }
@@ -676,7 +676,7 @@ func (s *Service) GrowDisk(ctx context.Context, id int64, spec Spec) (upid strin
 		return "", false, saved(err)
 	}
 	if now.disk != spec.Disk {
-		return "", false, CreateProblem("The new machine does not have the disk " + spec.Disk + " of its template.")
+		return "", false, CreateProblem("The new machine doesn't have the disk " + spec.Disk + " of its template.")
 	}
 	if now.DiskGB >= spec.DiskGB {
 		return "", true, nil
@@ -777,7 +777,7 @@ func (s *Service) Task(ctx context.Context, id int64, node, upid string) (TaskSt
 	case task.ExitStatus == "OK":
 		return TaskState{Done: true, OK: true}, nil
 	case strings.HasPrefix(task.ExitStatus, "WARNINGS"):
-		return TaskState{Done: true, OK: true, Detail: "Proxmox finished it with warnings. Its task history has the details."}, nil
+		return TaskState{Done: true, OK: true, Detail: "Proxmox finished with warnings. See its task history for details."}, nil
 	}
 	return TaskState{Done: true, Detail: fmt.Sprintf("Proxmox said: %s", clean(task.ExitStatus))}, nil
 }

@@ -159,7 +159,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
-		writeJSON(w, http.StatusBadRequest, problem{"The request could not be read."})
+		writeJSON(w, http.StatusBadRequest, problem{"Couldn't read the request."})
 		return false
 	}
 	return true

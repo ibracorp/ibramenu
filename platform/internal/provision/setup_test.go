@@ -112,7 +112,7 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 		t.Errorf("the address is %q, %q", run.HostAddress, run.Steps[4].Detail)
 	}
 	run = f.settle(t, "running: "+made+" address=ok agent=ok docker=waiting key=waiting backup=waiting")
-	if want := `Its agent is installed, with the limit "manage". The server showed the key SHA256:first.`; run.Steps[5].Detail != want {
+	if want := `The agent is installed, with access set to "manage". The server's key is SHA256:first.`; run.Steps[5].Detail != want {
 		t.Errorf("the agent step says %q", run.Steps[5].Detail)
 	}
 	run = f.settle(t, "running: "+made+" address=ok agent=ok docker=ok key=waiting backup=waiting")
@@ -189,7 +189,7 @@ func TestSetUpAContainerPausesForDocker(t *testing.T) {
 	f.settle(t, "running: "+made+" address=waiting agent=waiting docker=waiting key=waiting backup=waiting")
 	// The network has not given it an address yet.
 	run = f.settle(t, "running: "+made+" address=waiting agent=waiting docker=waiting key=waiting backup=waiting")
-	if run.Steps[3].Detail != "Waiting for the container to get an address from your network." {
+	if run.Steps[3].Detail != "Waiting for the container to get an address from DHCP." {
 		t.Errorf("the address step says %q", run.Steps[3].Detail)
 	}
 	f.fake.Addresses = map[int]string{120: "192.0.2.77"}
@@ -199,7 +199,7 @@ func TestSetUpAContainerPausesForDocker(t *testing.T) {
 	// Docker cannot be installed: the run stops, and trying again goes on from there.
 	shell.fail = "docker-ce"
 	run = f.settle(t, "failed: "+made+" address=ok agent=ok docker=failed key=waiting backup=waiting")
-	if want := "The step stopped on the server. Its last words: Reading package lists... E: Unable to locate package docker-ce"; run.Steps[5].Detail != want {
+	if want := "The step failed on the server. Last output: Reading package lists... E: Unable to locate package docker-ce"; run.Steps[5].Detail != want {
 		t.Errorf("the Docker step says %q", run.Steps[5].Detail)
 	}
 	if shell.calls[0] != "root@192.0.2.77: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage'" {
@@ -246,7 +246,7 @@ func TestSetUpStopsForAServerThatDoesNotAnswerOrChanged(t *testing.T) {
 	f.settle(t, "running: "+made+" address=ok agent=waiting key=waiting backup=waiting")
 	shell.unreachable = 1 << 20
 	run := f.settle(t, "failed: "+made+" address=ok agent=failed key=waiting backup=waiting")
-	if !strings.HasPrefix(run.Steps[3].Detail, "IBRAMENU could not sign in to the new server at 192.0.2.60 on port 22.") {
+	if !strings.HasPrefix(run.Steps[3].Detail, "IBRAMENU couldn't sign in to the new server at 192.0.2.60 on port 22.") {
 		t.Errorf("the agent step says %q", run.Steps[3].Detail)
 	}
 	shell.unreachable = 0
@@ -260,7 +260,7 @@ func TestSetUpStopsForAServerThatDoesNotAnswerOrChanged(t *testing.T) {
 	// Another machine answers at that address now.
 	shell.key = "SHA256:second"
 	run = f.settle(t, "running: "+made+" address=ok agent=ok key=ok backup=waiting")
-	if !strings.HasPrefix(run.Steps[4].Detail, "The line of the temporary key could not be removed from the server. Its private half is destroyed") {
+	if !strings.HasPrefix(run.Steps[4].Detail, "Couldn't remove the temporary key's line from the server. Its private half has been destroyed") {
 		t.Errorf("the key step says %q", run.Steps[4].Detail)
 	}
 	if len(shell.calls) != 1 {
@@ -327,7 +327,7 @@ func TestSetUpAVirtualMachineWithDHCPAsksForItsAddress(t *testing.T) {
 	const made = "clone=ok configure=ok resize=ok start=ok"
 	// The template has no guest agent, so only the person knows the address.
 	run := f.settle(t, "paused: "+made+" address=asking agent=waiting key=waiting backup=waiting")
-	if !run.AsksAddress || !strings.HasPrefix(run.Steps[4].Detail, "The machine gets its address from your network") {
+	if !run.AsksAddress || !strings.HasPrefix(run.Steps[4].Detail, "The machine gets its address from DHCP") {
 		t.Errorf("the run asks %v, %q", run.AsksAddress, run.Steps[4].Detail)
 	}
 	// Going on without an address asks again.

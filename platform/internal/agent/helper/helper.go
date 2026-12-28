@@ -89,7 +89,7 @@ func serve(conn *net.UnixConn, ex *hostexec.Executor, allowedUID uint32) {
 func Ask(socket string, req ops.Request) ops.Result {
 	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
-		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half is not running"}
+		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root helper isn't running"}
 	}
 	defer conn.Close()
 	// The root half may refuse and hang up before it has read anything. Its
@@ -98,9 +98,9 @@ func Ask(socket string, req ops.Request) ops.Result {
 	var res ops.Result
 	if err := json.NewDecoder(io.LimitReader(conn, 8<<20)).Decode(&res); err != nil {
 		if sendErr != nil {
-			return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half did not take the request"}
+			return ops.Result{Code: ops.CodeFailed, Error: "the agent's root helper didn't accept the request"}
 		}
-		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half gave no answer"}
+		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root helper didn't respond"}
 	}
 	return res
 }

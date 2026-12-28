@@ -115,7 +115,7 @@ func (f *fakePatcher) end(run *hosts.PatchRun, state string, done int) {
 	for i := range run.Steps {
 		step := &run.Steps[i]
 		if i < done {
-			step.State, step.Detail = "ok", "Updates installed. Its agent answers, and no service has failed since."
+			step.State, step.Detail = "ok", "Updates installed. The agent is responding, and no service has failed since."
 			step.RebootRequired = f.reboot[step.HostID]
 		} else {
 			step.State, step.Detail = "skipped", "Not touched, because the run was stopped."
@@ -257,16 +257,16 @@ func TestAPatchWindowInstallsWhatIsWaiting(t *testing.T) {
 		t.Errorf("done:\n%s\nwant:\n%s", got, want)
 	}
 	runs := st.runs()
-	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "Updates installed on 2 servers. 1 server needs a restart." {
+	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "Updates installed on 2 servers. 1 server needs a reboot." {
 		t.Fatalf("runs: %+v", runs)
 	}
-	wantReport := `alpha: info: 1 security update to install. 1 other update is not, because this schedule installs security updates only.
+	wantReport := `alpha: info: 1 security update to install. 1 other update skipped, because this schedule only installs security updates.
 beta: info: 1 update to install.
-gamma: info: Left out: this server does not allow changes to its system.
-delta: attention: Left out: its agent is not connected.
-server 1: ok: Updates installed. Its agent answers, and no service has failed since.
-server 2: ok: Updates installed. Its agent answers, and no service has failed since.
-server 2: attention: It needs a restart to finish these updates. IBRAMENU does not restart a server by itself.`
+gamma: info: Skipped: system access on this server is read-only.
+delta: attention: Skipped: its agent is offline.
+server 1: ok: Updates installed. The agent is responding, and no service has failed since.
+server 2: ok: Updates installed. The agent is responding, and no service has failed since.
+server 2: attention: It needs a reboot to finish these updates. IBRAMENU never reboots a server on its own.`
 	if got := st.report(runs[0].ID); got != wantReport {
 		t.Errorf("report:\n%s\nwant:\n%s", got, wantReport)
 	}
@@ -287,7 +287,7 @@ func TestChosenServersArePatchedInTheirOrder(t *testing.T) {
 	}
 	// A server that was chosen by name and does not allow changes needs a look.
 	runs := st.runs()
-	if runs[0].State != "attention" || !strings.Contains(st.report(runs[0].ID), "gamma: attention: Left out: this server does not allow changes to its system.") {
+	if runs[0].State != "attention" || !strings.Contains(st.report(runs[0].ID), "gamma: attention: Skipped: system access on this server is read-only.") {
 		t.Errorf("run: %+v\n%s", runs[0], st.report(runs[0].ID))
 	}
 }
@@ -300,13 +300,13 @@ func TestNothingWaitingMeansNothingIsStarted(t *testing.T) {
 	st.clock.set(monday.Add(time.Hour))
 	st.tick()
 	runs := st.runs()
-	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "Nothing was installed. 1 server was left out." ||
+	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "Nothing was installed. 1 server was skipped." ||
 		strings.Contains(st.patcher.done(), "patch run") {
 		t.Fatalf("runs: %+v, %s", runs, st.patcher.done())
 	}
-	want := `alpha: ok: No security update is waiting. 1 other update is not installed, because this schedule installs security updates only.
-beta: attention: Left out: another program is using the package manager on this server.
-gamma: info: Left out: this server does not allow changes to its system.`
+	want := `alpha: ok: No pending security updates. 1 other update not installed, because this schedule only installs security updates.
+beta: attention: Skipped: another process is using the package manager on this server.
+gamma: info: Skipped: system access on this server is read-only.`
 	if got := st.report(runs[0].ID); got != want {
 		t.Errorf("report:\n%s", got)
 	}
@@ -329,7 +329,7 @@ func TestTheWindowEndsAndNoFurtherServerIsBegun(t *testing.T) {
 		t.Errorf("done: %s", got)
 	}
 	runs := st.runs()
-	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "Updates installed on 1 server. Then the window ended, so 1 server was not touched." {
+	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "Updates installed on 1 server. Then the window ended, so 1 server was skipped." {
 		t.Fatalf("runs: %+v", runs)
 	}
 }
@@ -341,7 +341,7 @@ func TestAWindowThatPassedWhileIbramenuWasOffIsMissed(t *testing.T) {
 	st.clock.set(monday.Add(2 * time.Hour))
 	st.tick()
 	runs := st.runs()
-	if len(runs) != 1 || runs[0].State != "missed" || runs[0].Detail != "IBRAMENU was not running during this window, so nothing was installed." ||
+	if len(runs) != 1 || runs[0].State != "missed" || runs[0].Detail != "IBRAMENU wasn't running during this window, so nothing was installed." ||
 		st.patcher.done() != "" {
 		t.Fatalf("runs: %+v, %s", runs, st.patcher.done())
 	}
@@ -352,7 +352,7 @@ func TestAWindowThatPassedWhileIbramenuWasOffIsMissed(t *testing.T) {
 	}
 	st.clock.set(monday.Add(7*24*time.Hour + time.Hour + 40*time.Minute))
 	st.tick()
-	if runs = st.runs(); len(runs) != 2 || runs[0].State != "ok" || !strings.HasSuffix(runs[0].Detail, "It ran later than planned, because IBRAMENU was not running at that time.") {
+	if runs = st.runs(); len(runs) != 2 || runs[0].State != "ok" || !strings.HasSuffix(runs[0].Detail, "It ran later than planned, because IBRAMENU wasn't running at that time.") {
 		t.Fatalf("runs: %+v", runs)
 	}
 }
@@ -437,7 +437,7 @@ func TestTurningAPatchOffStopsIt(t *testing.T) {
 	st.s.working.Wait()
 	runs := st.runs()
 	if runs[0].State != "attention" ||
-		runs[0].Detail != "Updates installed on 1 server. Then the schedule was turned off or removed, so 1 server was not touched." {
+		runs[0].Detail != "Updates installed on 1 server. Then the schedule was turned off or removed, so 1 server was skipped." {
 		t.Fatalf("runs: %+v", runs)
 	}
 }
@@ -451,16 +451,16 @@ func TestAFailedPatchRunIsReported(t *testing.T) {
 	until(t, "the patch run starts", func() bool { return strings.Contains(st.patcher.done(), "patch run 1") })
 	st.patcher.mu.Lock()
 	run := st.patcher.runs[1]
-	run.State, run.Detail = "failed", "Stopped at server 1. Health check after the updates: these services have failed since: nginx.service."
-	run.Steps[0].State, run.Steps[0].Detail = "failed", "Health check after the updates: these services have failed since: nginx.service."
+	run.State, run.Detail = "failed", "Stopped at server 1. Post-update health check: these services have failed since: nginx.service."
+	run.Steps[0].State, run.Steps[0].Detail = "failed", "Post-update health check: these services have failed since: nginx.service."
 	run.Steps[1].State, run.Steps[1].Detail = "skipped", "Not touched, because the run stopped at server 1."
 	st.patcher.mu.Unlock()
 	st.s.working.Wait()
 	runs := st.runs()
-	if runs[0].State != "failed" || !strings.HasPrefix(runs[0].Detail, "Stopped at server 1. Health check after the updates") {
+	if runs[0].State != "failed" || !strings.HasPrefix(runs[0].Detail, "Stopped at server 1. Post-update health check") {
 		t.Fatalf("runs: %+v", runs)
 	}
-	if got := st.report(runs[0].ID); !strings.Contains(got, "server 1: attention: Failed. Health check after the updates") ||
+	if got := st.report(runs[0].ID); !strings.Contains(got, "server 1: attention: Failed. Post-update health check") ||
 		!strings.Contains(got, "server 2: attention: Not touched, because the run stopped at server 1.") {
 		t.Errorf("report:\n%s", got)
 	}
