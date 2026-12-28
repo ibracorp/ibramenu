@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityPage } from "./ActivityPage";
 import { getSession, signOut, type Session } from "./api";
+import { LinuxPage } from "./LinuxPage";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
@@ -64,7 +65,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
-  const page = path === "/activity" ? "/activity" : "/";
+  const page = path === "/activity" || path === "/linux" ? path : "/";
 
   useEffect(() => {
     const moved = () => setPath(window.location.pathname);
@@ -100,6 +101,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
         <strong>IBRAMENU</strong>
         <nav aria-label="Pages">
           {link("/", "Proxmox")}
+          {link("/linux", "Linux servers")}
           {link("/activity", "Activity")}
         </nav>
         <span className="name">{name}</span>
@@ -113,7 +115,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
             {problem}
           </p>
         )}
-        {page === "/activity" ? <ActivityPage /> : <ProxmoxPage />}
+        {page === "/activity" ? <ActivityPage /> : page === "/linux" ? <LinuxPage /> : <ProxmoxPage />}
         <p className="muted">IBRAMENU {version}, an early development version.</p>
       </main>
     </>

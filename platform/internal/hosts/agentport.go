@@ -1,0 +1,244 @@
+package hosts
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
+	"github.com/ibracorp/ibramenu/platform/internal/store"
+)
+
+//go:embed install.sh
+var installScript []byte
+
+// AgentHandler answers the agent port. It must be served with TLSConfig,
+// and directly: a reverse proxy in front of it would end the encryption
+// early, and neither side could check the other's key any more.
+func (s *Service) AgentHandler() http.Handler {
+	mux := http.NewServeMux()
+	// Open to anyone who can reach the port: what an installer needs before
+	// its server has a key. Neither holds a secret.
+	mux.HandleFunc("GET /agent/v1/install.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(installScript)
+	})
+	mux.HandleFunc("GET /agent/v1/agent/{arch}", s.download)
+	mux.HandleFunc("POST /agent/v1/enrol", s.handleEnrol)
+	mux.HandleFunc("POST /agent/v1/poll", s.known(s.poll))
+	mux.HandleFunc("POST /agent/v1/result", s.known(s.result))
+	return mux
+}
+
+func answer(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+func refuse(w http.ResponseWriter, code int, err error) {
+	answer(w, code, map[string]string{"error": err.Error()})
+}
+
+func read(w http.ResponseWriter, r *http.Request, into any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(into); err != nil {
+		refuse(w, http.StatusBadRequest, errors.New("the request could not be read"))
+		return false
+	}
+	return true
+}
+
+// callerPin returns the fingerprint of the key that the caller proved it
+// holds while the connection was set up. It is empty if it showed no key.
+func callerPin(r *http.Request) string {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return ""
+	}
+	return trust.PinOfCert(r.TLS.PeerCertificates[0])
+}
+
+func (s *Service) download(w http.ResponseWriter, r *http.Request) {
+	arch := r.PathValue("arch")
+	if !slices.Contains(Architectures, arch) {
+		http.Error(w, "IBRAMENU has no agent for this kind of processor.", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, s.agentFile(arch))
+}
+
+func (s *Service) handleEnrol(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Code, Name string }
+	if !read(w, r, &in) {
+		return
+	}
+	pin := callerPin(r)
+	if pin == "" {
+		refuse(w, http.StatusUnauthorized, errors.New("no key was presented"))
+		return
+	}
+	host, user, err := s.enrol(r.Context(), pin, in.Code, in.Name)
+	switch {
+	case errors.Is(err, errTooMany):
+		refuse(w, http.StatusTooManyRequests, err)
+	case errors.Is(err, errEnrolled):
+		refuse(w, http.StatusConflict, err)
+	case errors.Is(err, errCode):
+		slog.Warn("a Linux server presented a wrong code", "address", r.RemoteAddr)
+		refuse(w, http.StatusForbidden, err)
+	case err != nil:
+		slog.Error("a Linux server could not be added", "error", err)
+		refuse(w, http.StatusInternalServerError, errors.New("the server could not save this host"))
+	default:
+		slog.Info("audit", "user", user, "action", "add Linux server", "target", host.Name, "result", "ok", "address", r.RemoteAddr)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		if err := store.Record(ctx, s.db, user, "add Linux server", host.Name, "ok"); err != nil {
+			slog.Error("the audit log could not be written", "error", err)
+		}
+		answer(w, http.StatusOK, map[string]int64{"id": host.ID})
+	}
+}
+
+// known wraps what only an agent with an enrolled key may call.
+func (s *Service) known(next func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var id int64
+		pin := callerPin(r)
+		err := errUnknown
+		if pin != "" {
+			err = s.db.QueryRowContext(r.Context(), "SELECT id FROM linux_hosts WHERE key_pin = ?", pin).Scan(&id)
+		}
+		switch {
+		case errors.Is(err, sql.ErrNoRows), errors.Is(err, errUnknown):
+			refuse(w, http.StatusUnauthorized, errUnknown)
+		case err != nil:
+			slog.Error("an agent could not be looked up", "error", err)
+			refuse(w, http.StatusInternalServerError, errors.New("the server could not look up this host"))
+		default:
+			next(w, r, id)
+		}
+	}
+}
+
+// poll is the call an agent makes for work. It also says that the agent is
+// alive, which version it is, and what its server allows.
+func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
+	var in struct {
+		Version string
+		Limits  ops.Limits
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	// What an agent says about itself is kept in a fixed form.
+	for _, level := range []*string{&in.Limits.System, &in.Limits.Services, &in.Limits.Docker} {
+		parsed, _ := ops.ParseLevel(*level)
+		*level = parsed.String()
+	}
+	limits, _ := json.Marshal(in.Limits)
+	if in.Version != "" {
+		in.Version = cleanName(in.Version)
+	}
+	now := s.now()
+	var factsAt int64
+	err := s.db.QueryRowContext(r.Context(),
+		"UPDATE linux_hosts SET last_seen = ?, agent_version = ?, limits = ? WHERE id = ? RETURNING facts_at",
+		now.Unix(), in.Version, string(limits), id).Scan(&factsAt)
+	if err != nil {
+		refuse(w, http.StatusUnauthorized, errUnknown) // removed a moment ago
+		return
+	}
+
+	if now.Sub(time.Unix(factsAt, 0)) >= factsLife {
+		requestID := rand.Text()
+		s.mu.Lock()
+		for old, r := range s.requests {
+			if now.Sub(r.at) > requestLife {
+				delete(s.requests, old)
+			}
+		}
+		s.requests[requestID] = request{host: id, op: ops.SystemInfo, at: now}
+		s.mu.Unlock()
+		// Do not ask again until this answer is due, even if it never comes.
+		if _, err := s.db.ExecContext(r.Context(), "UPDATE linux_hosts SET facts_at = ? WHERE id = ?", now.Unix(), id); err != nil {
+			slog.Error("a Linux server could not be updated", "error", err)
+		}
+		answer(w, http.StatusOK, map[string]any{"id": requestID, "request": ops.Request{Op: ops.SystemInfo}})
+		return
+	}
+
+	// Nothing to do: keep the call open for a while, so that the agent is
+	// known to be there without calling over and over.
+	select {
+	case <-time.After(s.pollWait):
+	case <-r.Context().Done():
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// result takes an agent's answer to a request that was sent to it.
+func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
+	var in struct {
+		ID     string
+		Result ops.Result
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	s.mu.Lock()
+	sent, ok := s.requests[in.ID]
+	// An agent can only answer what it was asked itself.
+	if ok = ok && sent.host == id; ok {
+		delete(s.requests, in.ID)
+	}
+	s.mu.Unlock()
+	if !ok {
+		refuse(w, http.StatusNotFound, errRequest)
+		return
+	}
+
+	facts, problem := "", ""
+	switch {
+	case in.Result.OK:
+		// Only the facts that IBRAMENU knows are kept, in its own form.
+		var parsed ops.SystemFacts
+		if err := json.Unmarshal(in.Result.Data, &parsed); err != nil {
+			problem = "The agent's answer could not be read."
+			break
+		}
+		parsed.Hostname, parsed.OS = cleanName(parsed.Hostname), cleanName(parsed.OS)
+		parsed.OSID, parsed.OSVersion = cleanName(parsed.OSID), cleanName(parsed.OSVersion)
+		parsed.Kernel, parsed.Arch = cleanName(parsed.Kernel), cleanName(parsed.Arch)
+		if parsed.Virtualization != "" {
+			parsed.Virtualization = cleanName(parsed.Virtualization)
+		}
+		raw, _ := json.Marshal(parsed)
+		facts = string(raw)
+	case in.Result.Code == ops.CodeRefused:
+		// The server's own limit. The list shows it from the limits.
+	default:
+		problem = cleanName(in.Result.Error)
+		if runes := []rune(problem); len(runes) > maxProblem {
+			problem = string(runes[:maxProblem])
+		}
+	}
+	if _, err := s.db.ExecContext(r.Context(), "UPDATE linux_hosts SET facts = ?, facts_at = ?, facts_problem = ? WHERE id = ?",
+		facts, s.now().Unix(), problem, id); err != nil {
+		slog.Error("a Linux server could not be updated", "error", err)
+		refuse(w, http.StatusInternalServerError, errors.New("the server could not save the answer"))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

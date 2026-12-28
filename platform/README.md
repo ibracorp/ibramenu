@@ -40,6 +40,7 @@ cd ibramenu/platform
 make build
 
 sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
+sudo install -D -m 755 -t /usr/local/lib/ibramenu/agents bin/agents/*    # the agent for Linux servers
 sudo useradd --system --home-dir /var/lib/ibramenu --shell /usr/sbin/nologin ibramenu
 sudo install -m 644 packaging/ibramenu.service /etc/systemd/system/ibramenu.service
 sudo systemctl daemon-reload
@@ -104,6 +105,33 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
 - Do not shut down the guest that IBRAMENU itself runs in, unless you can start it again from Proxmox.
 
+## Add a Linux server
+
+IBRAMENU reaches a Linux server through a small agent that you install on it. This first step only
+reads: the server appears under **Linux servers** with its system, uptime, memory, disk and load.
+Services, logs and updates come in later steps. The agent is tested on Debian and Ubuntu, and needs
+systemd and `curl`.
+
+1. Open **Linux servers**, check the address under "Add a Linux server", and press **Show the
+   command**. The address is how the Linux server reaches IBRAMENU, on port 8443.
+2. Run the command on the Linux server, as a user who may use `sudo`. It works once, for 15 minutes.
+3. The server appears in the list within a minute.
+
+The command ends with what the server allows: `--system read-only --services read-only --docker
+read-only`. Change a word to `off` before you run it, and IBRAMENU cannot even look at that part.
+`manage` is for changes that later steps bring, such as installing updates that you approve. Nothing
+uses it yet. Afterwards only root on that server can change it, in `/etc/ibramenu-agent/policy.json`,
+and a change counts at once. `ibramenu-agent status` shows it.
+
+The agent calls IBRAMENU, so the Linux server opens no port. To take the agent off a server again,
+run `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there, and remove the server in the
+list.
+
+**Port 8443 must be reached directly**, not through a reverse proxy. It encrypts by itself, and the
+agent and IBRAMENU recognise each other by their keys. A proxy in between would break that check.
+The key of this port is in IBRAMENU's database, encrypted with the key file. If you lose either, every
+agent has to be installed again, so back up both.
+
 ## Who can open it
 
 After installing, every computer on your network can open IBRAMENU on port 8090, like most apps of
@@ -135,6 +163,8 @@ Do not open it to the internet. It is made for your own network or a VPN.
 |---|---|---|
 | `IBRAMENU_LISTEN` | `127.0.0.1:8090` | Address and port of the web interface |
 | `IBRAMENU_DATA_DIR` | `data` | Folder that holds the database |
+| `IBRAMENU_AGENT_LISTEN` | `0.0.0.0:8443` | Address and port that the agents of Linux servers call. `off` turns it off |
+| `IBRAMENU_AGENT_DIR` | `agents` beside the program | Folder with the agent programs that Linux servers download |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
 
 The container image and the service file set the first two for you. Started by hand, as with
@@ -216,6 +246,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   later milestones.
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
+- For Linux servers it only reads the system so far: no services, logs or updates yet. The agent
+  cannot update itself yet, so a newer agent means running the command again after `uninstall`.
+- The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
+  container that does not matter first.
 - One administrator, no other roles, no two-factor codes, no single sign-on.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
@@ -264,6 +298,27 @@ instead.
 - The `audit_log` table records who signed in, who connected or removed a server, who turned actions
   on or off, and every action on a guest: when it was asked for or refused, and how it ended.
 
+## How the agent for Linux servers works
+
+- The agent is one program, `ibramenu-agent`, that runs as two processes. The half that talks to the
+  network runs as the user `ibramenu-agent`, with no rights. The half that does the work runs as root
+  and never touches the network. It checks every request, also those from its own other half.
+- What a server allows is in `/etc/ibramenu-agent/policy.json` on that server, with one level for its
+  system, its services and Docker: `off`, `read-only` or `manage`. The root half reads it for every
+  request. Nothing that IBRAMENU sends can change it. Without the file, everything is read-only.
+- The agent only carries out operations from a fixed list in `internal/agent/ops`. So far that is
+  `agent.info` (its version and what the server allows) and `system.info` (a chosen set of facts
+  about the system). It never runs a command that IBRAMENU sends, and never uses a shell.
+- A server is added with a single-use code. IBRAMENU keeps only the hash of the code. The agent
+  makes its own key on the server, checks the key of IBRAMENU before it sends the code, and from then
+  on each side recognises the other by its key alone. There is no certificate authority.
+- After ten wrong codes, everyone waits a minute. Removing a server makes IBRAMENU forget its key.
+- What an agent says about its server is saved in a fixed form, and only the facts IBRAMENU knows.
+- The same operations can be run on the server itself: `echo '{"op":"system.info"}' | sudo
+  ibramenu-agent op`, with the same checks. A later SSH or Ansible carrier would use this.
+- A break-in to IBRAMENU can still do whatever a server's policy allows. That is why the default is
+  read-only.
+
 ## Work on it
 
 You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <http://127.0.0.1:8090>.
@@ -271,9 +326,11 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | Command | What it does |
 |---|---|
 | `make test` | Checks and tests the server and the web interface |
-| `make build` | Builds one program, `bin/ibramenu`, with the web interface inside |
+| `make build` | Builds one program, `bin/ibramenu`, with the web interface inside, and the agents in `bin/agents` |
 | `./test-app.sh` | Tests the program that `make build` made, including a restart in the middle of an action |
 | `go run ./internal/proxmox/proxmoxtest/fakeproxmox` | Runs a fake Proxmox server to try IBRAMENU with, and prints what to enter |
+| `./test-agent.sh` | Tests the agent and the program in disposable Debian and Ubuntu containers. Needs Docker |
+| `sudo ./test-agent-machine.sh` | Runs the real install command with systemd on this machine. Only for a throwaway machine |
 | `./test-image.sh` | Builds the container image and tests it |
 | `cd web && npm run dev` | Shows changes to the web interface at once. Keep `./bin/ibramenu` running beside it |
 
@@ -284,6 +341,9 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `internal/auth` | First setup, passwords and sessions |
 | `internal/secrets` | Encrypts API tokens with the key file |
 | `internal/proxmox` | Connections to Proxmox VE servers. `proxmoxtest` is a fake server for tests |
+| `cmd/ibramenu-agent` | The agent for Linux servers |
+| `internal/agent` | What the agent is made of: the fixed list of operations (`ops`), the policy file, keys, and its two halves |
+| `internal/hosts` | The list of Linux servers, the port their agents call, and the install script |
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |
 | `internal/server` | The API and the web interface |
 | `web` | The web interface, in React and TypeScript |

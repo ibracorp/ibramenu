@@ -471,3 +471,99 @@ test("shows all actions and the audit log on their own page", async () => {
   fireEvent.popState(window);
   expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
 });
+
+const linuxHost = {
+  id: 4,
+  name: "media",
+  connected: true,
+  lastSeen: 1798430000,
+  agentVersion: "3.0.0",
+  limits: { system: "read-only", services: "off", docker: "read-only" },
+  facts: {
+    hostname: "media", os: "Debian GNU/Linux 12 (bookworm)", kernel: "6.8.12-4-pve", arch: "amd64", virtualization: "lxc",
+    uptimeSeconds: 86400 * 3, cpus: 2, load1: 0.4, memoryTotal: 2 * gib, memoryUsed: gib, diskTotal: 100 * gib, diskUsed: 95 * gib,
+    rebootRequired: true,
+  },
+};
+const agentPort = { port: "8443", pin: "sha256//abc=", architectures: ["amd64", "arm64"] };
+
+test("lists Linux servers and removes one", async () => {
+  const quiet = { id: 5, name: "quiet", connected: false, lastSeen: 0, limits: { system: "off", services: "off", docker: "off" } };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { connections: [] }],
+    [200, { hosts: [linuxHost, quiet], agentPort }],
+    [200, {}],
+    [200, { hosts: [quiet], agentPort }],
+  );
+  render(<App />);
+  await screen.findByText("No Proxmox server is connected yet.");
+  fireEvent.click(screen.getByRole("link", { name: "Linux servers" }));
+  await screen.findByText("Connected, agent 3.0.0");
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts");
+  expect(window.location.pathname).toBe("/linux");
+
+  const card = screen.getByText("media").closest("li")!;
+  expect(card.textContent).toContain("Debian GNU/Linux 12 (bookworm), container (LXC), amd64");
+  expect(Array.from(card.querySelectorAll(".tiles div")).map((tile) => tile.textContent)).toEqual([
+    "Running for3 days",
+    "Memory1.0 GiB of 2.0 GiB (50%)",
+    "Disk95.0 GiB of 100 GiB (95%)",
+    "Load0.40 on 2 CPUs",
+  ]);
+  expect(card.textContent).toContain("An installed update needs a restart of this server.");
+  expect(card.textContent).toContain("The disk is 95% full.");
+  expect(card.textContent).toContain("It allows IBRAMENU: system read-only, services off, Docker read-only.");
+
+  const other = screen.getByText("quiet").closest("li")!;
+  expect(other.textContent).toContain("Its agent has not called yet.");
+  expect(other.textContent).toContain("This server does not let IBRAMENU read its system.");
+
+  press("Remove media");
+  expect(card.textContent).toContain("ibramenu-agent uninstall");
+  press("Yes, remove media");
+  await vi.waitFor(() => expect(screen.queryByText("media")).toBeNull());
+  expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/hosts/4");
+  expect(fetch.mock.calls[3]?.[1]?.method).toBe("DELETE");
+  window.history.replaceState(null, "", "/");
+});
+
+test("shows the command that adds a Linux server", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [], agentPort }],
+    [200, { code: "CODE123", expiresAt: 1798430000 }],
+  );
+  render(<App />);
+  await screen.findByText("No Linux server is added yet.");
+
+  type("Address of this IBRAMENU, as the Linux server reaches it", "http://ibramenu.lan");
+  press("Show the command");
+  expect((await screen.findByRole("alert")).textContent).toContain("Type the name or IP address");
+  expect(fetch).toHaveBeenCalledTimes(2); // no code was made
+
+  type("Address of this IBRAMENU, as the Linux server reaches it", "192.0.2.20");
+  press("Show the command");
+  const command = (await screen.findByTestId("install-command")).textContent;
+  expect(command).toBe(
+    "curl -fsSk --pinnedpubkey 'sha256//abc=' 'https://192.0.2.20:8443'/agent/v1/install.sh | sudo sh -s -- " +
+      "--server 'https://192.0.2.20:8443' --pin 'sha256//abc=' --code 'CODE123' " +
+      "--system read-only --services read-only --docker read-only",
+  );
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts/codes");
+  window.history.replaceState(null, "", "/");
+});
+
+test("says when no Linux server can be added", async () => {
+  window.history.replaceState(null, "", "/linux");
+  serverAnswers([200, signedIn], [200, { hosts: [] }]);
+  render(<App />);
+  expect(await screen.findByText(/The port that agents call is turned off/)).toBeTruthy();
+  cleanup();
+
+  serverAnswers([200, signedIn], [200, { hosts: [], agentPort: { ...agentPort, architectures: [] } }]);
+  render(<App />);
+  expect(await screen.findByText(/has no agent program to hand out/)).toBeTruthy();
+  window.history.replaceState(null, "", "/");
+});

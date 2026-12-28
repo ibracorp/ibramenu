@@ -1,0 +1,317 @@
+// Package hosts keeps the Linux servers that IBRAMENU manages through its
+// agent: the codes they are added with, their keys, and what is known
+// about them.
+package hosts
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
+)
+
+const (
+	// CodeLife is how long a code for adding a server can be used.
+	CodeLife = 15 * time.Minute
+	// pollWait is how long the server keeps an agent's call open when it has
+	// no work for it.
+	pollWait = 25 * time.Second
+	// factsLife is how old the facts about a server may get before they are
+	// read again.
+	factsLife = time.Minute
+	// A request that an agent has not answered after this long is forgotten.
+	requestLife = 5 * time.Minute
+
+	maxName    = 100 // characters
+	maxProblem = 300 // characters
+	keySetting = "agent_port_key"
+	keyPurpose = "agent port key"
+)
+
+// These errors are written for the person.
+var (
+	ErrNotFound = errors.New("This Linux server is not in the list any more.")
+
+	errCode     = errors.New("the code is wrong, used or expired")
+	errTooMany  = errors.New("too many wrong codes, wait a minute")
+	errEnrolled = errors.New("this key is already enrolled")
+	errUnknown  = errors.New("this key is not enrolled")
+	errRequest  = errors.New("no such request is waiting for this agent")
+)
+
+// Architectures are the kinds of processor that the agent is built for.
+var Architectures = []string{"amd64", "arm64"}
+
+// Host is a Linux server that runs the agent.
+type Host struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Connected is true while the agent keeps calling.
+	Connected bool `json:"connected"`
+	// Unix times. LastSeen is 0 if the agent never called.
+	LastSeen     int64  `json:"lastSeen"`
+	EnrolledAt   int64  `json:"enrolledAt"`
+	AgentVersion string `json:"agentVersion,omitempty"`
+	// Limits is what the server allows. Only root on that server can change it.
+	Limits *ops.Limits `json:"limits,omitempty"`
+	// Facts is what was last read about its system, at the time FactsAt.
+	Facts   *ops.SystemFacts `json:"facts,omitempty"`
+	FactsAt int64            `json:"factsAt,omitempty"`
+	// Problem says why the facts could not be read.
+	Problem string `json:"problem,omitempty"`
+}
+
+// AgentPort describes where agents call, for the command that adds a server.
+type AgentPort struct {
+	// Port is the port number that IBRAMENU listens on for agents.
+	Port string `json:"port"`
+	// Pin is the fingerprint of the key that agents recognise this server by.
+	Pin string `json:"pin"`
+	// Architectures lists the kinds of processor that an agent program is at hand for.
+	Architectures []string `json:"architectures"`
+}
+
+type request struct {
+	host int64
+	op   string
+	at   time.Time
+}
+
+// Service keeps the list of Linux servers.
+type Service struct {
+	db       *sql.DB
+	now      func() time.Time
+	key      ed25519.PrivateKey
+	pin      string
+	agentDir string
+	pollWait time.Duration
+
+	mu       sync.Mutex
+	failures []time.Time
+	requests map[string]request
+}
+
+// NewService returns a Service. It makes the key that agents recognise this
+// server by, if there is none yet. agentDir holds the agent programs that
+// new servers download.
+func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
+	s := &Service{db: db, now: time.Now, agentDir: agentDir, pollWait: pollWait, requests: map[string]request{}}
+	var saved string
+	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if s.key, err = trust.NewKey(); err != nil {
+			return nil, err
+		}
+		text, err := trust.EncodeKey(s.key)
+		if err != nil {
+			return nil, err
+		}
+		// Encrypted, like every secret in the database.
+		sealed := base64.StdEncoding.EncodeToString(box.Seal(text, keyPurpose))
+		if _, err := db.ExecContext(ctx, "INSERT INTO settings (name, value) VALUES (?, ?)", keySetting, sealed); err != nil {
+			return nil, err
+		}
+	case err != nil:
+		return nil, err
+	default:
+		sealed, err := base64.StdEncoding.DecodeString(saved)
+		if err != nil {
+			return nil, errors.New("the saved key of the agent port is damaged")
+		}
+		text, err := box.Open(sealed, keyPurpose)
+		if err != nil {
+			return nil, err
+		}
+		if s.key, err = trust.DecodeKey(text); err != nil {
+			return nil, err
+		}
+	}
+	var err2 error
+	s.pin, err2 = trust.Pin(s.key.Public())
+	return s, err2
+}
+
+// TLSConfig is the encryption setting of the agent port.
+func (s *Service) TLSConfig() (*tls.Config, error) {
+	cert, err := trust.Certificate(s.key, "ibramenu")
+	if err != nil {
+		return nil, err
+	}
+	return trust.ServerConfig(cert), nil
+}
+
+// Port describes the agent port. port is the number it listens on.
+func (s *Service) Port(port string) AgentPort {
+	out := AgentPort{Port: port, Pin: s.pin, Architectures: []string{}}
+	for _, arch := range Architectures {
+		if info, err := os.Stat(s.agentFile(arch)); err == nil && info.Mode().IsRegular() {
+			out.Architectures = append(out.Architectures, arch)
+		}
+	}
+	return out
+}
+
+func (s *Service) agentFile(arch string) string {
+	return filepath.Join(s.agentDir, "ibramenu-agent-linux-"+arch)
+}
+
+func hashCode(code string) []byte {
+	sum := sha256.Sum256([]byte(code))
+	return sum[:]
+}
+
+// NewCode makes a single-use code for adding one server. Only its hash is saved.
+func (s *Service) NewCode(ctx context.Context, user string) (code string, expires time.Time, err error) {
+	code = rand.Text() // 26 letters and digits, about 130 bits
+	now := s.now()
+	expires = now.Add(CodeLife)
+	if _, err = s.db.ExecContext(ctx, "DELETE FROM linux_host_codes WHERE expires_at < ?", now.Unix()); err != nil {
+		return "", time.Time{}, err
+	}
+	_, err = s.db.ExecContext(ctx, "INSERT INTO linux_host_codes (hash, expires_at, created_by) VALUES (?, ?, ?)",
+		hashCode(code), expires.Unix(), user)
+	return code, expires, err
+}
+
+// cleanName makes a name that a server gave itself safe to save and show.
+func cleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if runes := []rune(name); len(runes) > maxName {
+		name = string(runes[:maxName])
+	}
+	if name == "" {
+		return "unnamed"
+	}
+	return name
+}
+
+// enrol adds the server that holds the key with this fingerprint, if it
+// presents a code that is valid. It returns who made the code.
+func (s *Service) enrol(ctx context.Context, pin, code, name string) (Host, string, error) {
+	now := s.now()
+	// Slow down guessing: at most ten wrong codes a minute, from anyone.
+	s.mu.Lock()
+	recent := s.failures[:0]
+	for _, t := range s.failures {
+		if now.Sub(t) < time.Minute {
+			recent = append(recent, t)
+		}
+	}
+	s.failures = recent
+	tooMany := len(recent) >= 10
+	s.mu.Unlock()
+	if tooMany {
+		return Host{}, "", errTooMany
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Host{}, "", err
+	}
+	defer tx.Rollback()
+	var known int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM linux_hosts WHERE key_pin = ?", pin).Scan(&known); err != nil {
+		return Host{}, "", err
+	}
+	if known > 0 {
+		return Host{}, "", errEnrolled
+	}
+	var expires int64
+	var user string
+	// Used or not, a code is gone once someone presents it.
+	err = tx.QueryRowContext(ctx, "DELETE FROM linux_host_codes WHERE hash = ? RETURNING expires_at, created_by", hashCode(code)).
+		Scan(&expires, &user)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && now.Unix() > expires {
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Host{}, "", err
+		}
+		s.mu.Lock()
+		s.failures = append(s.failures, now)
+		s.mu.Unlock()
+		return Host{}, "", errCode
+	}
+	if err != nil {
+		return Host{}, "", err
+	}
+	host := Host{Name: cleanName(name), EnrolledAt: now.Unix()}
+	result, err := tx.ExecContext(ctx, "INSERT INTO linux_hosts (name, key_pin, enrolled_at, enrolled_by) VALUES (?, ?, ?, ?)",
+		host.Name, pin, host.EnrolledAt, user)
+	if err != nil {
+		return Host{}, "", err
+	}
+	if host.ID, err = result.LastInsertId(); err != nil {
+		return Host{}, "", err
+	}
+	return host, user, tx.Commit()
+}
+
+// List returns every Linux server, by name.
+func (s *Service) List(ctx context.Context) ([]Host, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, enrolled_at, last_seen, agent_version, limits, facts, facts_at, facts_problem
+		FROM linux_hosts ORDER BY name COLLATE NOCASE, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Host{}
+	now := s.now()
+	for rows.Next() {
+		var h Host
+		var limits, facts string
+		if err := rows.Scan(&h.ID, &h.Name, &h.EnrolledAt, &h.LastSeen, &h.AgentVersion, &limits, &facts, &h.FactsAt, &h.Problem); err != nil {
+			return nil, err
+		}
+		// An agent calls again as soon as a call ends, so two missed calls
+		// mean that it is gone.
+		h.Connected = h.LastSeen > 0 && now.Sub(time.Unix(h.LastSeen, 0)) < 2*s.pollWait+15*time.Second
+		if limits != "" {
+			h.Limits = new(ops.Limits)
+			if json.Unmarshal([]byte(limits), h.Limits) != nil {
+				h.Limits = nil
+			}
+		}
+		if facts != "" {
+			h.Facts = new(ops.SystemFacts)
+			if json.Unmarshal([]byte(facts), h.Facts) != nil {
+				h.Facts = nil
+			}
+		}
+		list = append(list, h)
+	}
+	return list, rows.Err()
+}
+
+// Remove forgets a server and its key, so that its agent is no longer
+// served. Nothing changes on the server itself. It returns the server's name.
+func (s *Service) Remove(ctx context.Context, id int64) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, "DELETE FROM linux_hosts WHERE id = ? RETURNING name", id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return name, err
+}

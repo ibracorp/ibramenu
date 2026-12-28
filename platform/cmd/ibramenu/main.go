@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,11 +11,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/server"
@@ -79,19 +82,61 @@ func run(ctx context.Context, args []string) error {
 	}
 	go proxmoxService.Watch(ctx)
 
+	agentDir := cfg.AgentDir
+	if agentDir == "" {
+		program, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		agentDir = filepath.Join(filepath.Dir(program), "agents")
+	}
+	hostService, err := hosts.NewService(ctx, db, box, agentDir)
+	if err != nil {
+		return fmt.Errorf("prepare the agent port: %w", err)
+	}
+
+	failed := make(chan error, 2)
+	// The port for the agents of Linux servers. It encrypts by itself, and
+	// each side recognises the other by its key.
+	var agentSrv *http.Server
+	agentPort := ""
+	if cfg.AgentListen != "" {
+		tlsConfig, err := hostService.TLSConfig()
+		if err != nil {
+			return err
+		}
+		agentListener, err := tls.Listen("tcp", cfg.AgentListen, tlsConfig)
+		if err != nil {
+			return fmt.Errorf("open the agent port (IBRAMENU_AGENT_LISTEN=off turns it off): %w", err)
+		}
+		_, agentPort, _ = net.SplitHostPort(agentListener.Addr().String())
+		agentSrv = &http.Server{
+			Handler:           hostService.AgentHandler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      time.Minute, // longer than an agent's call is kept open
+			IdleTimeout:       2 * time.Minute,
+			// Ends the calls that are kept open when IBRAMENU stops.
+			BaseContext: func(net.Listener) context.Context { return ctx },
+			// Port scans and strangers are not worth a line each.
+			ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
+		}
+		go func() { failed <- agentSrv.Serve(agentListener) }()
+		slog.Info("the agent port is open", "address", agentListener.Addr().String())
+	}
+
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           server.New(version, db, authService, proxmoxService, web.Files()),
+		Handler:           server.New(version, db, authService, proxmoxService, hostService, agentPort, web.Files()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 
-	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()
 	slog.Info("IBRAMENU is running", "version", version, "address", "http://"+listener.Addr().String())
 	if code := authService.SetupCode(); code != "" {
@@ -111,6 +156,11 @@ func run(ctx context.Context, args []string) error {
 	slog.Info("IBRAMENU is stopping")
 	stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if agentSrv != nil {
+		if err := agentSrv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	}
 	if err := srv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

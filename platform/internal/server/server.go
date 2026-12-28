@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 )
 
@@ -19,11 +20,17 @@ type server struct {
 	db      *sql.DB
 	auth    *auth.Service
 	proxmox *proxmox.Service
+	hosts   *hosts.Service
+	// agentPort is the port number that agents call. Empty: turned off.
+	agentPort string
 }
 
 // New returns the handler for the whole site. files is the built web interface.
-func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service, files fs.FS) http.Handler {
-	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService}
+// agentPort is the port number that the agents of Linux servers call, or
+// empty if that port is turned off.
+func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
+	hostService *hosts.Service, agentPort string, files fs.FS) http.Handler {
+	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, agentPort: agentPort}
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
@@ -39,6 +46,9 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 	private.HandleFunc("GET /api/v1/proxmox/{id}/jobs", s.proxmoxJobs)
 	private.HandleFunc("GET /api/v1/activity/jobs", s.jobHistory)
 	private.HandleFunc("GET /api/v1/activity/audit", s.auditLog)
+	private.HandleFunc("GET /api/v1/hosts", s.listHosts)
+	private.HandleFunc("POST /api/v1/hosts/codes", s.newHostCode)
+	private.HandleFunc("DELETE /api/v1/hosts/{id}", s.removeHost)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
 	})

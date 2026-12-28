@@ -33,6 +33,10 @@ grep -q '"setup code"=' <<<"$(docker logs "$name" 2>&1)" || fail "the log has no
 [ "$(docker inspect -f '{{.Config.User}}' "$image")" = "65532:65532" ] || fail "the image runs as root"
 grep -q "no administrator yet" <<<"$(docker exec "$name" /ibramenu reset-password 2>&1 || true)" || fail "reset-password does not run in the container"
 ! docker exec "$name" /bin/sh -c true >/dev/null 2>&1 || fail "the image has a shell"
+# The agents that Linux servers download are in the image, for both kinds of processor.
+[ "$(docker run --rm --entrypoint "/agents/ibramenu-agent-linux-$(docker version -f '{{.Server.Arch}}')" "$image" version)" != "" ] ||
+    fail "the image has no agent for this kind of processor"
+grep -q '"the agent port is open"\|the agent port is open' <<<"$(docker logs "$name" 2>&1)" || fail "the agent port is not open in the container"
 
 # The data must survive a new container.
 docker rm -f "$name" >/dev/null

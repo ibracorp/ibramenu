@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
@@ -47,7 +48,11 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return testSite{t, New("9.9.9", db, service, proxmox.NewService(db, box), files), service.SetupCode(), db.Close, db}
+	hostService, err := hosts.NewService(t.Context(), db, box, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testSite{t, New("9.9.9", db, service, proxmox.NewService(db, box), hostService, "8443", files), service.SetupCode(), db.Close, db}
 }
 
 // send makes a request the way the web interface does. change can adjust it.
@@ -476,4 +481,40 @@ func TestActivity(t *testing.T) {
 	if len(audit.Entries) != 50 {
 		t.Errorf("a made-up page starts with the newest: got %d lines", len(audit.Entries))
 	}
+}
+
+func TestLinuxServers(t *testing.T) {
+	s := newSite(t, site)
+	s.expect(s.send("GET", "/api/v1/hosts", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/codes", "{}"), 401, `{"error":"Sign in first."}`)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+
+	w := s.send("GET", "/api/v1/hosts", "", signedIn)
+	if got := w.Body.String(); w.Code != 200 || !strings.HasPrefix(got, `{"hosts":[],"agentPort":{"port":"8443","pin":"sha256//`) ||
+		!strings.Contains(got, `"architectures":[]`) {
+		t.Errorf("got %d %s", w.Code, got)
+	}
+
+	w = s.send("POST", "/api/v1/hosts/codes", "{}", signedIn)
+	var code struct {
+		Code      string
+		ExpiresAt int64
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &code); err != nil || len(code.Code) < 20 || code.ExpiresAt == 0 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	// Who asked for a code is recorded, and the code is not.
+	var action, target string
+	if err := s.db.QueryRow("SELECT action, target FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&action, &target); err != nil ||
+		action != "make a code for a Linux server" || strings.Contains(target, code.Code) {
+		t.Errorf("audit log: %q %q %v", action, target, err)
+	}
+	var saved int
+	if err := s.db.QueryRow("SELECT count(*) FROM linux_host_codes WHERE hash = ?", code.Code).Scan(&saved); err != nil || saved != 0 {
+		t.Errorf("the code is saved as it is: %d %v", saved, err)
+	}
+
+	s.expect(s.send("DELETE", "/api/v1/hosts/7", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
+	s.expect(s.send("DELETE", "/api/v1/hosts/x", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
 }

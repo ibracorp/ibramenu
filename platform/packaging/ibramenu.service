@@ -18,6 +18,9 @@ Environment=IBRAMENU_DATA_DIR=/var/lib/ibramenu
 # out, for example behind a reverse proxy, change this to 127.0.0.1:8090
 # with: systemctl edit ibramenu
 Environment=IBRAMENU_LISTEN=0.0.0.0:8090
+# Where the agents of Linux servers call, and the agent programs they download.
+Environment=IBRAMENU_AGENT_LISTEN=0.0.0.0:8443
+Environment=IBRAMENU_AGENT_DIR=/usr/local/lib/ibramenu/agents
 Restart=on-failure
 RestartSec=5
 MemoryMax=512M

@@ -320,3 +320,12 @@ nav a[aria-current] {
   color: var(--text);
   font-weight: 600;
 }
+
+pre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tiles dd.small {
+  font-size: 1rem;
+}
