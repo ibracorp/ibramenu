@@ -215,7 +215,7 @@ adding one will not require writing Go.
 **IBRAMENU is becoming completely free for the community.** We are ending the paid Supporter edition. There will be one
 edition with every feature, and no paid tier.
 
-If you bought the Supporter edition, thank you. You helped this project get here.
+**Already a supporter?** Nothing changes for you. Thank you for helping this project get here.
 
 The 2.x menu still has a Supporter section that asks for a token. It will be opened up in a later update, so please do not
 buy a token to use it.
@@ -229,7 +229,7 @@ buy a token to use it.
     ~~~~~~~~~~~~~~~~~~~
 ```
 
-DiscDuck helped build IBRAMENU, and their name is still at the top of almost every script in it. DiscDuck has since
+DiscDuck helped build IBRAMENU, and his name is still at the top of almost every script in it. DiscDuck has since
 passed away, and is missed.
 
 **How we use AI.** Since then, we have used AI tools to help keep the project alive. They help us write code, tests and
@@ -240,7 +240,7 @@ change before it is merged. If something looks wrong, please tell us.
 
 You do not need to be a developer to help.
 
-- **Suggest an app or feature** on [Discord](https://discord.gg/VWAG7rZ).
+- **Suggest an app or feature** by [opening an issue](https://github.com/ibracorp/ibramenu/issues).
 - **Report a bug** there too. Include your IBRAMENU version, your operating system and the
   debug log if you have one.
 - **Fix something.** Fork the repository, make a small change on its own branch, and open a pull request against `main` that
@@ -256,8 +256,8 @@ for test in tests/test-*.sh; do "$test" || break; done
 
 ## Security
 
-**Found a security problem?** Please do not post the details in public. Ask a maintainer on
-[Discord](https://discord.gg/VWAG7rZ) for a private way to share them.
+**Found a security problem?** Please do not post the details in public.
+[Report it privately on GitHub](https://github.com/ibracorp/ibramenu/security/advisories/new) instead.
 
 **Notices for current users**
 
