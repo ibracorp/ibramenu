@@ -31,6 +31,8 @@ jobs:
         run: ./tests/test-menu-choices.sh
       - name: Saved passwords and tokens are private
         run: ./tests/test-saved-secrets.sh
+      - name: A blank network name does not break apps
+        run: ./tests/test-network-name.sh
 
   live-apps:
     runs-on: ubuntu-latest

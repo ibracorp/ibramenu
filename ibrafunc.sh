@@ -10,6 +10,8 @@
 
 # profile file
 source /opt/ibracorp/ibramenu/.profile
+# The updater of version 2.4 and earlier saves an empty name if you press Enter
+dockernet="${dockernet:-ibranet}"
 if [ -f /opt/appdata/.traefik.env ]; then
   source /opt/appdata/.traefik.env
 fi

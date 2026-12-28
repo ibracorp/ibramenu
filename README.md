@@ -65,7 +65,7 @@ Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
 | Command | What it does |
 |---|---|
 | `ibramenu` | Opens the menu |
-| `ibraupdate` | Updates IBRAMENU. When it asks for the Docker network, type `ibranet`, or your own network name if you changed it. Do not leave it blank |
+| `ibraupdate` | Updates IBRAMENU. When it asks for the Docker network, type `ibranet`, or your own network name if you changed it. Blank means `ibranet` |
 | `ibrauninstall` | Removes IBRAMENU. Your apps and `/opt/appdata` stay where they are |
 
 > [!CAUTION]
@@ -173,7 +173,7 @@ Each step should be useful on its own, and the next one starts when the last one
 
 | Step | What you will be able to do | Status |
 |---|---|---|
-| 2.5 | Install and update 2.x with security and reliability problems fixed | **In progress** |
+| 2.5 | Install and update 2.x with security and reliability problems fixed | [**Released**](docs/release-notes-2.5.md) |
 | 1 | See your Proxmox nodes, guests, storage and health | Planned |
 | 2 | Start, stop, snapshot and back up guests | Planned |
 | 3 | Manage Linux servers: services, logs and approved updates | Planned |
