@@ -82,12 +82,6 @@ Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
 | Other versions | Untested. The installer asks before it continues |
 | Unraid and others | Not supported. The [container](#run-it-in-a-container) may work |
 
-### Known problems in 2.4
-
-- **Linkwarden** cannot reach its database.
-
-These are on the list for 2.5, the repair release that comes before 3.0.
-
 ### Run it in a container
 
 <details>
