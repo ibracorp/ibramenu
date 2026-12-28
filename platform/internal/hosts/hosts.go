@@ -111,6 +111,13 @@ type Service struct {
 	pin      string
 	agentDir string
 	pollWait time.Duration
+	// grace is how much longer than two calls an agent may stay silent
+	// before its server counts as not connected.
+	grace time.Duration
+	// answer is how long a question waits for an agent's answer.
+	answer time.Duration
+	// How long a patch run lets a server settle, and wait for its health check.
+	settle, health time.Duration
 
 	mu       sync.Mutex
 	failures []time.Time
@@ -126,7 +133,7 @@ type Service struct {
 // server by, if there is none yet. agentDir holds the agent programs that
 // new servers download.
 func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
-	s := &Service{db: db, now: time.Now, agentDir: agentDir, pollWait: pollWait,
+	s := &Service{db: db, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait,
 		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}}
 	var saved string
 	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)
@@ -304,7 +311,7 @@ func (s *Service) List(ctx context.Context) ([]Host, error) {
 		}
 		// An agent calls again as soon as a call ends, so two missed calls
 		// mean that it is gone.
-		h.Connected = h.LastSeen > 0 && now.Sub(time.Unix(h.LastSeen, 0)) < 2*s.pollWait+15*time.Second
+		h.Connected = h.LastSeen > 0 && now.Sub(time.Unix(h.LastSeen, 0)) < s.away()
 		if limits != "" {
 			h.Limits = new(ops.Limits)
 			if json.Unmarshal([]byte(limits), h.Limits) != nil {
@@ -342,7 +349,8 @@ func (e Refused) Error() string { return e.Text }
 // ForPerson reports whether the text of an error is meant for the person.
 func ForPerson(err error) bool {
 	return errors.Is(err, ErrNotConnected) || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnit) || errors.As(err, new(Refused)) ||
-		errors.Is(err, ErrBusy) || errors.Is(err, ErrPackages) || errors.As(err, new(NotAllowed))
+		errors.Is(err, ErrBusy) || errors.Is(err, ErrPackages) || errors.As(err, new(NotAllowed)) ||
+		errors.Is(err, ErrPatchRunning) || errors.Is(err, ErrPatchServers) || errors.Is(err, ErrPatchEnded)
 }
 
 // cut shortens text to at most max characters.
@@ -352,6 +360,10 @@ func cut(text string, max int) string {
 	}
 	return text
 }
+
+// away is how long an agent may stay silent before its server counts as
+// not connected.
+func (s *Service) away() time.Duration { return 2*s.pollWait + s.grace }
 
 // ask sends one request to a server's agent and waits for its answer.
 func (s *Service) ask(ctx context.Context, id int64, req ops.Request) (ops.Result, error) {
@@ -364,7 +376,7 @@ func (s *Service) ask(ctx context.Context, id int64, req ops.Request) (ops.Resul
 		return ops.Result{}, err
 	}
 	now := s.now()
-	if now.Sub(time.Unix(lastSeen, 0)) >= 2*s.pollWait+15*time.Second {
+	if now.Sub(time.Unix(lastSeen, 0)) >= s.away() {
 		return ops.Result{}, ErrNotConnected
 	}
 	r := request{id: rand.Text(), host: id, req: req, at: now, reply: make(chan ops.Result, 1)}
@@ -380,7 +392,7 @@ func (s *Service) ask(ctx context.Context, id int64, req ops.Request) (ops.Resul
 
 	// A waiting agent is woken at once, so this is time for the work itself.
 	// It is shorter than the time the web interface's server allows an answer.
-	timer := time.NewTimer(askWait)
+	timer := time.NewTimer(s.answer)
 	defer timer.Stop()
 	select {
 	case result := <-r.reply:

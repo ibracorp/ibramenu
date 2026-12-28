@@ -378,3 +378,11 @@ ul.jobs p {
 details summary {
   cursor: pointer;
 }
+
+.confirm + .row {
+  margin-top: 0.75rem;
+}
+
+td button + button {
+  margin-left: 0.375rem;
+}
