@@ -51,7 +51,7 @@ export function LinuxPage() {
         </p>
       )}
       {!servers && !problem && <p role="status">Loading…</p>}
-      {servers?.hosts.length === 0 && <p>No Linux server is added yet.</p>}
+      {servers?.hosts.length === 0 && <p className="empty">No Linux server is added yet.</p>}
       {servers && servers.hosts.length > 0 && (
         <ul className="cards">
           {servers.hosts.map((host) => (

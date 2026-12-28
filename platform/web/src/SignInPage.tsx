@@ -1,9 +1,10 @@
 import { signIn, type Session } from "./api";
+import { Entrance } from "./Brand";
 import { Field, Form } from "./Form";
 
 export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
   return (
-    <main>
+    <Entrance>
       <h1>Sign in to IBRAMENU</h1>
       <Form
         button="Sign in"
@@ -15,6 +16,6 @@ export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
       <p className="muted">
         Forgot your password? Run <code>ibramenu reset-password</code> on the server.
       </p>
-    </main>
+    </Entrance>
   );
 }

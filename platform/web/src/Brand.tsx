@@ -1,0 +1,73 @@
+import type { ReactNode } from "react";
+
+/** The small IBRAMENU mark: the first tile of the logo. */
+export function Mark() {
+  return (
+    <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
+      <defs>
+        <linearGradient id="mark-gradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ff1616" />
+          <stop offset="1" stopColor="#db1b83" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="7" fill="url(#mark-gradient)" />
+      <path d="M9 8h14v4h-5v8h5v4H9v-4h5v-8H9z" />
+    </svg>
+  );
+}
+
+/** The IBRAMENU logo in its tiles, for pages that have no navigation. */
+export function Logo() {
+  return (
+    <div className="logo" role="img" aria-label="IBRAMENU">
+      {[..."IBRAMENU"].map((letter, index) => (
+        <span key={index} aria-hidden="true">
+          {letter}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The frame of a page without navigation, such as signing in: the logo, the page and the footer. */
+export function Entrance({ children }: { children: ReactNode }) {
+  return (
+    <div className="entrance">
+      <main>
+        <Logo />
+        {children}
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+/** The foot of every page. */
+export function Footer({ version }: { version?: string }) {
+  return (
+    <footer>
+      <p>
+        Another fine product brought to you by{" "}
+        <a href="https://ibracorp.io" target="_blank" rel="noreferrer">
+          IBRACORP™
+        </a>
+      </p>
+      {version && <p>IBRAMENU {version}, an early development version.</p>}
+    </footer>
+  );
+}
+
+const icons = {
+  proxmox: "M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01",
+  linux: "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h3",
+  activity: "M3 12h4l3-7 4 14 3-7h4",
+} as const;
+
+/** A small line drawing beside a word. It says nothing by itself, so screen readers skip it. */
+export function Icon({ name }: { name: keyof typeof icons }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={icons[name]} />
+    </svg>
+  );
+}
