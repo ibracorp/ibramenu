@@ -504,6 +504,15 @@ requests on to port 8090, and then keep everyone else away from that port:
   Environment=IBRAMENU_LISTEN=127.0.0.1:8090
   ```
 
+Then tell IBRAMENU which address the proxy calls from, with the setting `IBRAMENU_TRUSTED_PROXIES`:
+`127.0.0.1` for a proxy on the same machine, or the network that the proxy's container is on, such
+as `172.18.0.0/16`. With Docker it goes in the same `.env` file, and without Docker in another
+`Environment=` line. IBRAMENU then counts each person's wrong sign-in attempts for their own
+address, as the proxy reports it in the `X-Forwarded-For` header, and its log names that address.
+Without the setting, everyone behind the proxy counts as the proxy, so anyone who can reach it
+can make you wait to sign in by guessing wrong. Name only your own proxy: whoever can call
+IBRAMENU from a named address can claim to be any address.
+
 With the port closed like this, you can still reach it without a proxy through a tunnel from your
 own computer: `ssh -L 8090:127.0.0.1:8090 <user>@<address of the machine>`, then open
 <http://127.0.0.1:8090>.
@@ -519,6 +528,7 @@ Do not open it to the internet. It is made for your own network or a VPN.
 | `IBRAMENU_AGENT_LISTEN` | `0.0.0.0:8443` | Address and port that the agents of Linux servers call. `off` turns it off |
 | `IBRAMENU_AGENT_DIR` | `agents` beside the program | Folder with the agent programs that Linux servers download |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
+| `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 
 The container image and the service file set the first two for you. Started by hand, as with
 `make run`, only the machine itself can open it.
@@ -638,7 +648,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
-  others wait too.
+  others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
 - It has been tried on one real server with Proxmox VE 9. Proxmox VE 8, clusters and a node that is
   off have only been tested against a fake Proxmox server.
 

@@ -154,12 +154,20 @@ func run(ctx context.Context, args []string) error {
 	}
 	go createService.Watch(ctx)
 
+	// The reverse proxies in front of the web interface, if any. Only what
+	// they say about where a request came from is believed.
+	proxies, err := server.ParseProxies(os.Getenv("IBRAMENU_TRUSTED_PROXIES"))
+	if err != nil {
+		return fmt.Errorf("IBRAMENU_TRUSTED_PROXIES: %w", err)
+	}
+
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
+	handler := server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files())
 	srv := &http.Server{
-		Handler:           server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files()),
+		Handler:           server.BehindProxies(handler, proxies),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -168,6 +176,9 @@ func run(ctx context.Context, args []string) error {
 
 	go func() { failed <- srv.Serve(listener) }()
 	slog.Info("IBRAMENU is running", "version", version, "address", "http://"+listener.Addr().String())
+	if len(proxies) > 0 {
+		slog.Info("requests through these reverse proxies count for the address the proxy names", "proxies", fmt.Sprint(proxies))
+	}
 	if code := authService.SetupCode(); code != "" {
 		slog.Info("open the address to set up IBRAMENU", "setup code", code)
 	}
