@@ -253,6 +253,7 @@ test("a paused run shows the command and goes on when asked", async () => {
   expect(await screen.findByText(/The new server is ready at 192.0.2.77\./)).toBeTruthy();
   expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/retry");
   expect(screen.getByText("Look at this").className).toBe("bad");
+  expect(screen.getByRole("link", { name: "install one on the Apps page" }).getAttribute("href")).toBe("/apps");
   expect(screen.getByText("No backup job covers it yet.")).toBeTruthy();
   expect(screen.getAllByRole("link", { name: "Linux servers" }).some((a) => a.closest("li.cards li, ul.cards li") && a.getAttribute("href") === "/linux")).toBe(true);
 });

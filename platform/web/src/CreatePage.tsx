@@ -892,8 +892,8 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           </p>
           {run.setup.docker && (
             <p>
-              Docker is installed, so the server is ready for apps. Its containers are shown with the server under
-              Linux servers.
+              Docker is installed, so the server is ready for apps: <PageLink to="/apps">install one on the Apps page</PageLink>.
+              Its containers are shown with the server under Linux servers.
             </p>
           )}
         </>
