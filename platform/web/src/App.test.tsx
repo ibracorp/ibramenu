@@ -175,7 +175,7 @@ test("connects a Proxmox server after confirming its certificate and rights", as
   );
   render(<App />);
   await screen.findByText("No Proxmox server is connected yet.");
-  press("Enter a token by hand instead");
+  press("Enter a token manually instead");
   type("Address", "pve.example.net");
   type("Token ID", "ibramenu@pve!ibramenu");
   type("Secret", "my-secret");
@@ -198,7 +198,7 @@ test("keeps what was typed when the certificate is not confirmed", async () => {
   serverAnswers([200, signedIn], [200, { connections: [] }], [200, { state: "confirm-certificate", fingerprint: "AB:CD" }]);
   render(<App />);
   await screen.findByText("No Proxmox server is connected yet.");
-  press("Enter a token by hand instead");
+  press("Enter a token manually instead");
   type("Address", "pve.example.net");
   type("Token ID", "ibramenu@pve!ibramenu");
   type("Secret", "my-secret");

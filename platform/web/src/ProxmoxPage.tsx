@@ -420,7 +420,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
           }
           extra={
             <button type="button" className="quiet" onClick={() => setByHand(!byHand)}>
-              {byHand ? "Use a setup code instead" : "Enter a token by hand instead"}
+              {byHand ? "Use a setup code instead" : "Enter a token manually instead"}
             </button>
           }
         >

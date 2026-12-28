@@ -340,7 +340,7 @@ func TestUseASetupCodeOnAConnectedServer(t *testing.T) {
 	// the command never makes one.
 	f.fake.Rights = map[string]map[string]int{"/": {"Sys.Audit": 1, "VM.PowerMgmt": 1}}
 	_, levels, err = use("look " + proxmoxtest.TokenID + " " + proxmoxtest.Secret)
-	if err != nil || len(levels) != 1 || !strings.HasPrefix(levels[0].Problem, "This token can do more than read. It also has these rights: VM.PowerMgmt") {
+	if err != nil || len(levels) != 1 || !strings.HasPrefix(levels[0].Problem, "This token can do more than read. It also has these privileges: VM.PowerMgmt") {
 		t.Errorf("got %+v, %v", levels, err)
 	}
 	f.fake.Rights = proxmoxtest.ReadOnly()
@@ -350,7 +350,7 @@ func TestUseASetupCodeOnAConnectedServer(t *testing.T) {
 	rights["/"] = map[string]int{"Sys.Modify": 1}
 	f.fake.CreateRights = rights
 	c, levels, err = use("create " + proxmoxtest.CreateTokenID + " " + proxmoxtest.CreateSecret)
-	if err != nil || len(levels) != 1 || !strings.HasSuffix(levels[0].Problem, "It also has these rights: Sys.Modify.") || c.CreateTokenID != "" {
+	if err != nil || len(levels) != 1 || !strings.HasSuffix(levels[0].Problem, "It also has these privileges: Sys.Modify.") || c.CreateTokenID != "" {
 		t.Errorf("got %+v, %+v, %v", c, levels, err)
 	}
 	f.fake.CreateRights = proxmoxtest.Creator()

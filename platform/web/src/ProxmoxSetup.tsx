@@ -14,7 +14,7 @@ export function LevelProblems({ levels }: { levels: LevelResult[] }) {
   if (failed.length === 0) return null;
   return (
     <div role="alert" className="bad">
-      <p>Not everything in the setup code could be used:</p>
+      <p>Some of the setup code couldn't be used:</p>
       <ul className="plain">
         {failed.map((level) => (
           <li key={level.level}>
@@ -103,7 +103,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
         {withLook && (
           <label className="choice">
             <input type="checkbox" checked disabled /> See everything{" "}
-            <span className="muted">(nodes, guests, storage and backups; it cannot change anything)</span>
+            <span className="muted">(nodes, guests, storage and backups; it can't change anything)</span>
           </label>
         )}
         <label className="choice">
@@ -114,12 +114,12 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
           <input type="checkbox" checked={create} onChange={(event) => change(setCreate)(event.target.checked)} /> Create
           guests{" "}
           <span className="muted">
-            (make new containers and virtual machines; in Proxmox, the right to create also allows deleting)
+            (new containers and virtual machines; in Proxmox, the privilege to create also allows deleting)
           </span>
         </label>
         <p className="muted">
           Each choice gets its own account in Proxmox, so seeing the server never uses an account that can change it.
-          You can add or remove a choice later.
+          You can change this later.
         </p>
       </div>
 
@@ -189,11 +189,11 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
             <span aria-live="polite" className={copied === "no" ? "bad" : "muted"}>
               {copied === "yes" && "The command is on the clipboard."}
               {copied === "no" &&
-                "This browser did not allow the copy. The command is selected: press Ctrl+C, or Cmd+C on a Mac."}
+                "Your browser didn't allow copying. The command is selected: press Ctrl+C, or Cmd+C on a Mac."}
             </span>
           </div>
           <p className="muted">
-            Accounts that already exist are reused, and tokens that you made by hand stay as they are. When it is done,
+            Accounts that already exist are reused, and tokens you created yourself stay as they are. When it is done,
             the command shows a setup code that starts with <code>ibramenu-pve-</code>. Copy that whole line into the
             field below.
           </p>

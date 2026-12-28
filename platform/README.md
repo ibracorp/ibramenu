@@ -92,7 +92,7 @@ part. Looking at a server never uses a token that can change it.
   cluster, or behind a proxy), IBRAMENU asks you to compare the fingerprint with the one Proxmox
   shows for `pve-ssl.pem` under your node, System, Certificates.
 
-You can still make every token by hand: press "Enter a token by hand instead". The sections below
+You can still make every token by hand: press "Enter a token manually instead". The sections below
 show the commands for that.
 
 ## Start, stop, snapshot and back up guests

@@ -42,9 +42,9 @@ var (
 	ErrSetupLevels  = errors.New("Choose at least one thing that IBRAMENU may do.")
 	ErrSetupGuests  = errors.New("List the guests by their numbers, such as 101, 105.")
 	ErrSetupStorage = errors.New("List the storages by their names in Proxmox, such as local, backups.")
-	ErrSetupCode    = errors.New("This is not a setup code. Copy the whole line that starts with ibramenu-pve- from the Proxmox shell.")
-	ErrCodeNoLook   = errors.New("This setup code has no token for looking, which a new connection needs. Make the command again with this page.")
-	ErrCodeEmpty    = errors.New("This setup code holds no tokens. Run the command again and copy the new code.")
+	ErrSetupCode    = errors.New("That isn't a setup code. Copy the whole line that starts with ibramenu-pve- from the Proxmox shell.")
+	ErrCodeNoLook   = errors.New("This setup code has no read-only token, which a new connection needs. Generate the command again on this page.")
+	ErrCodeEmpty    = errors.New("This setup code has no tokens in it. Run the command again and copy the new code.")
 )
 
 // SetupChoice is what a person picks before running the setup command.
@@ -119,10 +119,10 @@ func SetupCommand(choice SetupChoice) (string, error) {
 	if choice.Create {
 		line("#  - Create guests: the user %s gets the role %s on:", createUser, createRole)
 		line("#      %s", createPaths)
-		line("#    Proxmox has one right for creating and deleting, so this role can also delete.")
+		line("#    Proxmox has one privilege for creating and deleting, so this role can also delete.")
 	}
 	line("#  - Each of these users gets one API token named %q. Users and roles that already", setupToken)
-	line("#    exist are reused, and tokens that you made by hand are kept. A %q token from an", setupToken)
+	line("#    exist are reused, and tokens that you created yourself are kept. A %q token from an", setupToken)
 	line("#    earlier run is replaced, so the code from that run stops working.")
 	line("#  - It reads the fingerprint of this node's certificate and prints a setup code.")
 	line("# It changes nothing else, and sends nothing over the network.")
@@ -275,11 +275,11 @@ func (s *Service) UseSetupCode(ctx context.Context, id int64, code SetupCode, lo
 		case errors.As(err, new(MoreThanNeeded)):
 			var more MoreThanNeeded
 			errors.As(err, &more)
-			result.Problem = more.Error() + " It also has these rights: " + strings.Join(more.Rights, ", ") + "."
+			result.Problem = more.Error() + " It also has these privileges: " + strings.Join(more.Rights, ", ") + "."
 		case errors.As(err, new(CanChange)):
 			var more CanChange
 			errors.As(err, &more)
-			result.Problem = more.Error() + " It also has these rights: " + strings.Join(more.Rights, ", ") + "."
+			result.Problem = more.Error() + " It also has these privileges: " + strings.Join(more.Rights, ", ") + "."
 		case ForPerson(err):
 			result.Problem = err.Error()
 		default:
