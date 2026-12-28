@@ -37,8 +37,7 @@ services:
       - ./data:/data
       - ./letsencrypt:/etc/letsencrypt
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 
 networks:
   $dockernet:

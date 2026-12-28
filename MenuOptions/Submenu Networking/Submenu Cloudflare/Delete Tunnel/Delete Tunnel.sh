@@ -19,7 +19,7 @@ greetings () {
 # Tunnel Deletion
 tunneldeletion () {
   cd /opt/appdata/cloudflared
-  docker run -it --rm --security-opt apparmor=unconfined -v /opt/appdata/cloudflared:/home/nonroot/.cloudflared/ cloudflare/cloudflared tunnel delete -f lxc-tunnel
+  docker run -it --rm $apparmor_run -v /opt/appdata/cloudflared:/home/nonroot/.cloudflared/ cloudflare/cloudflared tunnel delete -f lxc-tunnel
   docker compose down
   id=$(docker image ls -q cloudflare/cloudflared)
   docker image rm $id

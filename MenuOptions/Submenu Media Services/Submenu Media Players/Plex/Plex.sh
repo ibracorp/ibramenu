@@ -46,8 +46,7 @@ services:
       - /opt/appdata/plex/transcode:/transcode
       - /mnt/media:/media
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 EOF
   docker compose up -d --force-recreate
 }

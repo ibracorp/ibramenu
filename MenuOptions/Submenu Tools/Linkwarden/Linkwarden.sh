@@ -77,8 +77,7 @@ EOF
     networks:
       - $dockernet
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 $extrapayload
 networks:
   $dockernet:

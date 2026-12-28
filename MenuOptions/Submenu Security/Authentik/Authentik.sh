@@ -54,8 +54,7 @@ services:
   postgresql:
     image: postgres:12-alpine
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
     container_name: authentik-postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -d \$\${POSTGRES_DB} -U \$\${POSTGRES_USER}"]
@@ -76,8 +75,7 @@ services:
   redis:
     image: redis:alpine
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
     container_name: authentik-redis
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
@@ -90,8 +88,7 @@ services:
   server:
     image: \${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server}:\${AUTHENTIK_TAG:-2022.7.2}
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
     container_name: authentik-server
     command: server
     environment:
@@ -118,8 +115,7 @@ services:
   worker:
     image: \${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server}:\${AUTHENTIK_TAG:-2022.7.2}
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
     container_name: authentik-worker
     command: worker
     environment:
@@ -142,8 +138,6 @@ services:
 #  geoipupdate:
 #    image: "maxmindinc/geoipupdate:latest"
 #    container_name: authentik-geoip
-#    security_opt:
-#      - apparmor:unconfined
 #    volumes:
 #      - "geoip:/usr/share/GeoIP"
 #    environment:

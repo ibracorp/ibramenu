@@ -27,6 +27,9 @@ done
 # shellcheck disable=SC2016
 printf '#!/bin/bash\n[ "$1" = cols ] && echo 80\nexit 0\n' >"$stubs/tput"
 printf '#!/bin/bash\nexec "$@"\n' >"$stubs/sudo"
+# Tests can set FAKE_CONTAINER=lxc to run an installer as if inside an LXC.
+# shellcheck disable=SC2016
+printf '#!/bin/bash\necho "${FAKE_CONTAINER:-none}"\n[ -n "${FAKE_CONTAINER:-}" ]\n' >"$stubs/systemd-detect-virt"
 chmod +x "$stubs"/*
 
 reset_appdata() {

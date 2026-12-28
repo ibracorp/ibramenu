@@ -23,7 +23,7 @@ update_container () {
   echo
   echo "Watchtower will check for Updates and update your Containers if needed..."
   echo
-  docker run --rm --security-opt apparmor=unconfined -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtower --run-once
+  docker run --rm $apparmor_run -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtower --run-once
   echo
   msgbox "All done!"
   echo
