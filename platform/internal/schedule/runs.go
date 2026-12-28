@@ -61,19 +61,30 @@ func (s *Service) Run(ctx context.Context, id int64) (Run, error) {
 }
 
 // addRun saves a run of a schedule, unless one is still under way: then it
-// saves that this one was skipped. Old runs leave the history.
+// saves that this one was skipped. A patch whose window has passed is saved
+// as missed. Old runs leave the history.
 func addRun(ctx context.Context, tx *sql.Tx, sch Schedule, by string, due, now time.Time) (Run, error) {
 	run := Run{ScheduleID: sch.ID, ScheduleName: sch.Name, Kind: sch.Kind, StartedBy: by, DueAt: due.Unix(), StartedAt: now.Unix(), State: "running"}
 	var busy int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM schedule_runs WHERE schedule_id = ? AND state = 'running'", sch.ID).Scan(&busy); err != nil {
 		return Run{}, err
 	}
-	if busy > 0 {
+	var windowEnd int64
+	if sch.Kind == Patch {
+		windowEnd = due.Add(time.Duration(sch.WindowMinutes) * time.Minute).Unix()
+	}
+	switch {
+	case busy > 0:
 		run.State, run.FinishedAt = "skipped", now.Unix()
 		run.Detail = "Not run, because the run before it was still under way."
+	case sch.Kind == Patch && now.Unix() >= windowEnd:
+		// Updates are never installed outside the window, however late.
+		run.State, run.FinishedAt = "missed", now.Unix()
+		run.Detail = "IBRAMENU was not running during this window, so nothing was installed."
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO schedule_runs (schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, run.ScheduleID, run.ScheduleName, run.Kind, run.StartedBy, run.DueAt, run.StartedAt, run.FinishedAt, run.State, run.Detail)
+	result, err := tx.ExecContext(ctx, `INSERT INTO schedule_runs (schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, window_end)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, run.ScheduleID, run.ScheduleName, run.Kind, run.StartedBy, run.DueAt, run.StartedAt, run.FinishedAt, run.State, run.Detail,
+		windowEnd)
 	if err != nil {
 		return Run{}, err
 	}
@@ -89,6 +100,9 @@ func (s *Service) RunNow(ctx context.Context, id int64, user string) (Run, error
 	sch, err := s.schedule(ctx, id)
 	if err != nil {
 		return Run{}, err
+	}
+	if sch.Kind != Check {
+		return Run{}, ErrWindow
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -172,8 +186,8 @@ func (s *Service) startOne(ctx context.Context, sch Schedule, now time.Time) err
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if run.State == "skipped" {
-		s.audit(ctx, actor(sch.Name), "scheduled "+sch.Kind, sch.Name, "skipped: the run before it was still under way")
+	if run.State != "running" {
+		s.audit(ctx, actor(sch.Name), "scheduled "+sch.Kind, sch.Name, run.State+": "+run.Detail)
 	}
 	return nil
 }
@@ -247,6 +261,9 @@ func (s *Service) work(ctx context.Context, id int64) error {
 	}
 	if err != nil {
 		return err
+	}
+	if sch.Kind == Patch {
+		return s.patch(ctx, run, sch)
 	}
 	limited, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()

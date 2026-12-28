@@ -379,8 +379,8 @@ agent has to be installed again, so back up both.
 
 ## Scheduled checks
 
-The **Maintenance** page runs checks at the times you choose, and lists what needs attention. A
-check only looks. It asks your servers nothing that they would not answer at their read-only level,
+The **Maintenance** page runs checks at the times you choose, and lists what needs attention. It
+also runs [patch windows](#patch-windows), which install updates. A check only looks. It asks your servers nothing that they would not answer at their read-only level,
 and it cannot change one.
 
 To add one, give it a name and choose:
@@ -416,6 +416,46 @@ What happens in the awkward cases:
 - A check that is not done after 15 minutes is given up, with what it had found.
 
 IBRAMENU does not send the report anywhere yet: you read it on the page.
+
+### Patch windows
+
+A patch window installs waiting updates by itself, at a time you choose. Nothing is installed
+until you have turned a window on:
+
+- A new window is saved **turned off**, and so is one that you change.
+- **Turn on** asks for your password again, so an open browser is not enough.
+- It only touches servers whose own policy file says `"system": "manage"`. Only root on a server
+  can change that. With "every Linux server", the others are left out and the result says so.
+
+Choose the servers, or every server that allows changes. Servers you tick are patched in the order
+you ticked them, so put the one that matters least first. Choose whether it installs **security
+updates only** (the default) or everything that waits, the days, the time, the time zone, and how
+long the **window** is.
+
+When the window opens, IBRAMENU asks each server to fetch its package lists and reads which
+updates wait. Then it starts one [patch run](#patch-several-servers-in-a-row) for the servers that
+have some, with exactly those versions. So everything a patch run does applies: one server at a
+time, a check before the updates, a health check after them, and a stop at the first server that
+fails, with the servers after it not touched.
+
+- **When the window ends**, no further server is begun. The server that is being patched finishes,
+  because stopping a package manager halfway does more harm.
+- **IBRAMENU was not running** when the window opened: if it is back inside the window, it starts
+  with the time that is left. If the whole window passed, the result is "Missed" and nothing is
+  installed until the next window. Updates are never installed outside a window.
+- **IBRAMENU restarts** during the window: before the updates have started it asks the servers
+  again, and after that it follows the same patch run. It never starts a second one for the same
+  window.
+- **Another patch run is under way**, yours or another window's: the window waits for it. If it has
+  not ended when the window does, the result is "Missed".
+- **You turn the window off or remove it** while it runs: it stops after the server that is being
+  patched.
+- A server that is not connected, is busy with another change, or whose package manager is in use
+  is left out, and the result names it under "Needs attention".
+
+A patch window **never restarts a server**, and takes no snapshot in Proxmox first. Its result
+lists the servers that need a restart to finish their updates. A window cannot be run by hand: to
+patch now, use the patch run on the Linux servers page.
 
 ## Who can open it
 
@@ -555,8 +595,8 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
-  services. It cannot yet start or stop a service, restart a server, or run a patch run at a set
-  time. Schedules only look so far. A patch run always follows the order of the list.
+  services. It cannot yet start or stop a service or restart a server, also not on a schedule.
+  A patch window takes no snapshot in Proxmox before it starts. A patch run always follows the order of the list.
 - No signed releases of the agent exist yet, because the project's release key is not made yet.
   Until then a newer agent means running the command again after `uninstall`.
 - Apps have been installed, changed, removed and taken over with real Docker in a test

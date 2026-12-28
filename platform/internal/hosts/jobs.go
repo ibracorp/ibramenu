@@ -341,6 +341,19 @@ func (s *Service) Jobs(ctx context.Context, id int64) ([]Job, error) {
 	return jobs, rows.Err()
 }
 
+// Job returns one change that was asked of a server, without what the
+// programs printed.
+func (s *Service) Job(ctx context.Context, id int64) (Job, error) {
+	var j Job
+	err := s.db.QueryRowContext(ctx, `SELECT id, host_id, host_name, user, action, subject, state, detail, reboot_required, started_at, finished_at
+		FROM linux_jobs WHERE id = ?`, id).Scan(&j.ID, &j.HostID, &j.HostName, &j.User, &j.Action, &j.Subject, &j.State, &j.Detail,
+		&j.RebootRequired, &j.StartedAt, &j.FinishedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	return j, err
+}
+
 // Updates asks a server which package updates are waiting.
 func (s *Service) Updates(ctx context.Context, id int64) (ops.UpdateList, error) {
 	var answer ops.UpdateList

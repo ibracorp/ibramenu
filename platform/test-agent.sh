@@ -358,7 +358,69 @@ check "the audit log has the run, where it stopped and why" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'start patch run' | grep -q 'user=ada' &&
         docker logs $server 2>&1 | grep audit | grep 'patch run' | grep -q 'failed: Stopped at $debian'"
 
-section "7. The agent updates itself, and goes back if the new one cannot connect"
+section "7. Schedules: a check that only looks, and a patch window that installs by itself"
+calls_before="$(docker exec "$debian" grep -c . /var/log/called.log)"
+check_id="$(api POST schedules '{"name":"Look","kind":"check","enabled":false,"days":[1],"time":"03:00","zone":"Australia/Sydney","checks":["health","updates"],"allServers":true,"servers":[]}' | jq .id)"
+api POST "schedules/$check_id/run" '{}' >/dev/null
+# schedule_run_ends ID: waits until that schedule's newest run has ended, and prints it with its report.
+schedule_run_ends() {
+    local run=""
+    for _ in $(seq "${2:-120}"); do
+        run="$(api GET schedules | jq -c --argjson id "$1" '.schedules[] | select(.id == $id) | .lastRun')"
+        case "$(jq -r '.state // "none"' <<<"$run")" in running | none) sleep 0.5 ;; *) break ;; esac
+    done
+    api GET "schedule-runs/$(jq -r '.id // 0' <<<"$run")"
+}
+out="$(schedule_run_ends "$check_id")"
+if [ "$(jq -r .state <<<"$out")" = attention ] &&
+    jq -e --arg name "$debian" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(test("service has failed: broken.service"))' <<<"$out" >/dev/null &&
+    jq -e --arg name "$ubuntu" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "No update is waiting.")' <<<"$out" >/dev/null; then
+    pass "a check run now reports the failed service on one server and no waiting update on the other"; else fail "the check's report" "$out"; fi
+check "for that the server was only asked for the list of its services" \
+    sh -c "[ \"\$(docker exec $debian sed -n '$((calls_before + 1)),\$p' /var/log/called.log | sort -u)\" = 'systemctl list-units --type=service --all --plain --no-legend --no-pager --full' ]"
+
+# A newer version appears in the Ubuntu server's package source. The server
+# does not know of it until it fetches its lists, which the window does itself.
+docker exec -i "$ubuntu" sh <<'SETUP' || exit 1
+set -e
+umask 022
+d=/tmp/pkg-3.0
+mkdir -p "$d/DEBIAN"
+printf 'Package: ibramenu-demo\nVersion: 3.0\nArchitecture: all\nMaintainer: Test <test@example.invalid>\nDescription: test package\n' >"$d/DEBIAN/control"
+dpkg-deb --build "$d" /opt/repo/ibramenu-demo_3.0_all.deb >/dev/null
+{
+    dpkg-deb -f /opt/repo/ibramenu-demo_3.0_all.deb
+    echo "Filename: ./ibramenu-demo_3.0_all.deb"
+    echo "Size: $(stat -c %s /opt/repo/ibramenu-demo_3.0_all.deb)"
+    echo "SHA256: $(sha256sum /opt/repo/ibramenu-demo_3.0_all.deb | cut -d' ' -f1)"
+    echo
+} >/opt/repo/Packages
+SETUP
+check "the server does not know of the new version yet" [ "$(api GET "hosts/$other/updates" | jq '.updates | length')" = 0 ]
+# The window opens at the next full minute that is at least 20 seconds away, in a zone far from this computer's.
+opens="$(TZ=Pacific/Auckland date -d "@$((($(date +%s) + 80) / 60 * 60))" '+%H:%M %w')"
+patch="{\"name\":\"Window\",\"kind\":\"patch\",\"enabled\":true,\"days\":[${opens#* }],\"time\":\"${opens% *}\",\"zone\":\"Pacific/Auckland\",\"checks\":[],\"allServers\":false,\"servers\":[$other,$id],\"windowMinutes\":30,\"securityOnly\":false}"
+out="$(api POST schedules "$patch")"
+window_id="$(jq .id <<<"$out")"
+check "a new patch window is saved turned off, even when it asks to be on" [ "$(jq .enabled <<<"$out")" = false ]
+if api POST "schedules/$window_id/run" '{}' | grep -q "only installed inside the schedule's window"; then pass "a patch window cannot be run outside its window"; else fail "run a patch window now"; fi
+if api POST "schedules/$window_id/enabled" '{"enabled":true,"password":"wrong"}' | grep -q "password is not right"; then
+    pass "turning it on needs the password"; else fail "turn on a patch window with a wrong password"; fi
+check "the password turns it on" [ "$(api POST "schedules/$window_id/enabled" '{"enabled":true,"password":"correct horse battery"}' | jq .enabled)" = true ]
+out="$(schedule_run_ends "$window_id" 300)"
+if [ "$(jq -r '[.state, .startedBy, .kind] | join(" ")' <<<"$out")" = "ok schedule patch" ] && [ "$(uversion)" = 3.0 ]; then
+    pass "when the window opens, the server fetches its lists and the new version is installed, with nobody asking"
+else fail "the patch window" "$out $(uversion)"; fi
+if jq -e --arg name "$debian" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "No update is waiting.")' <<<"$out" >/dev/null &&
+    jq -e --arg name "$ubuntu" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "Updates installed. Its agent answers, and no service has failed since.")' <<<"$out" >/dev/null; then
+    pass "its report says what happened on each server"; else fail "the window's report" "$out"; fi
+check "the patch run and the window are in the audit log under the schedule's name" \
+    sh -c "docker logs $server 2>&1 | grep audit | grep 'start patch run' | grep -q 'user=\"schedule: Window\"' &&
+        docker logs $server 2>&1 | grep audit | grep 'scheduled patch' | grep -q 'ok: Updates installed on 1 server.'"
+check "the window is planned again for next week" \
+    [ "$(api GET schedules | jq --argjson id "$window_id" '.schedules[] | select(.id == $id) | .nextDue > (now + 6 * 86400)')" = true ]
+
+section "8. The agent updates itself, and goes back if the new one cannot connect"
 # The agents in this test were built with the public half of a release key
 # that only this test holds. IBRAMENU hands out whatever is in its folder.
 served="$work/served/ibramenu-agent-linux-$arch"
@@ -436,7 +498,7 @@ out="$(update_agent)"
 if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "is not newer than 3.0.1" <<<"$out"; then pass "the same release is not installed twice"; else fail "the same release again" "$out"; fi
 check "updating the agent is in the audit log" sh -c "docker logs $server 2>&1 | grep audit | grep 'update agent' | grep -q 'result=ok'"
 
-section "8. The server decides, not IBRAMENU"
+section "9. The server decides, not IBRAMENU"
 out="$(op "$debian" '{"op":"shell.run","params":{"cmd":"touch /tmp/owned"}}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "an operation outside the fixed list is refused"; else fail "an unknown operation" "$out"; fi
 out="$(op "$debian" '{"op":"system.info","params":{"path":"/etc/shadow"}}')"
@@ -457,7 +519,7 @@ out="$(op "$ubuntu" '{"op":"agent.info"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "a policy that others than root can change allows nothing"; else fail "an unsafe policy file" "$out"; fi
 docker exec "$ubuntu" sh -c 'chmod 644 /etc/ibramenu-agent/policy.json'
 
-section "9. Strangers on the agent port"
+section "10. Strangers on the agent port"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
 stranger() { curl -sk --noproxy "$ip" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "${2:-{\}}" "https://$ip:8443/agent/v1/$1"; }
 check "a call for work without a key gets nothing" [ "$(stranger poll)" = 401 ]
@@ -471,7 +533,7 @@ check "the agent program that is handed out is the one that was built" \
 check "the web interface's port does not answer for agents" \
     [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/agent/v1/install.sh")$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/agent/v1/install.sh" | grep -c '^#!/bin/sh')" = 2000 ]
 
-section "10. Coming back"
+section "11. Coming back"
 docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
 before="$(host "$debian" | jq .lastSeen)"
 sleep 4
@@ -485,7 +547,7 @@ check "IBRAMENU has the same key after a restart" [ "$(api GET hosts | jq -r .ag
 before="$(date +%s)"
 if wait_for "$debian" ".connected and .lastSeen >= $before" 40; then pass "the agents find IBRAMENU again after it restarts"; else fail "agents reconnect after a restart" "$(host "$debian")"; fi
 
-section "11. Removing a server"
+section "12. Removing a server"
 id="$(host "$debian" | jq .id)"
 api DELETE "hosts/$id" >/dev/null
 check "the server is gone from the list" [ -z "$(host "$debian")" ]

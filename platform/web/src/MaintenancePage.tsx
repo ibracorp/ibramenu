@@ -29,6 +29,21 @@ const dayWords = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 // Shown from Monday, as most calendars do.
 const dayOrder = [1, 2, 3, 4, 5, 6, 0];
 
+const windowChoices: [minutes: number, words: string][] = [
+  [30, "30 minutes"],
+  [60, "1 hour"],
+  [120, "2 hours"],
+  [180, "3 hours"],
+  [240, "4 hours"],
+  [360, "6 hours"],
+  [480, "8 hours"],
+  [720, "12 hours"],
+];
+
+/** Writes minutes the way the list of windows does, such as "2 hours". */
+export const windowText = (minutes: number) =>
+  windowChoices.find(([value]) => value === minutes)?.[1] ?? (minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`);
+
 const runWords: Record<ScheduleRun["state"], string> = {
   running: "Checking now…",
   ok: "Nothing needs attention",
@@ -57,8 +72,14 @@ export function daysText(days: number[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** Says what a schedule looks at and where, in one line. */
+/** Says what a schedule looks at or installs, and where, in one line. */
 export function scopeText(schedule: ScheduleRequest, servers: Maintenance["servers"]): string {
+  if (schedule.kind === "patch") {
+    const what = schedule.securityOnly ? "security updates" : "all waiting updates";
+    if (schedule.allServers) return `Installs ${what} on every Linux server that allows changes, in the order of their names`;
+    const names = schedule.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "a server that was removed");
+    return `Installs ${what} on ${names.join(", then ")}`;
+  }
   const what = schedule.checks.map((name) => checkWords[name]?.[0].toLowerCase() ?? name);
   const linux = schedule.checks.some((name) => name !== "proxmox");
   let where = "";
@@ -75,6 +96,7 @@ export function MaintenancePage() {
   const [data, setData] = useState<Maintenance>();
   const [problem, setProblem] = useState("");
   const [report, setReport] = useState<number>();
+  const [adding, setAdding] = useState<"check" | "patch">();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -112,7 +134,8 @@ export function MaintenancePage() {
       <h1>Maintenance</h1>
       <p className="muted">
         A scheduled check looks at your servers at the times you choose and lists what needs attention. A check only
-        looks: it never changes a server.
+        looks: it never changes a server. A patch window installs waiting updates, and stays off until you turn it on
+        with your password.
       </p>
       {problem && (
         <p role="alert" className="bad">
@@ -138,11 +161,27 @@ export function MaintenancePage() {
               ))}
             </ul>
           )}
-          <h2>Add a scheduled check</h2>
-          <ScheduleForm servers={data.servers} onSaved={load} />
+          <div className="row">
+            {(["check", "patch"] as const).map((kind) => (
+              <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
+                {kind === "check" ? "Add a scheduled check" : "Add a patch window"}
+              </button>
+            ))}
+          </div>
+          {adding && (
+            <ScheduleForm
+              key={adding}
+              kind={adding}
+              servers={data.servers}
+              onSaved={async () => {
+                setAdding(undefined);
+                await load();
+              }}
+            />
+          )}
           <h2>Latest results</h2>
           {data.runs.length === 0 ? (
-            <p className="empty">No check has run yet.</p>
+            <p className="empty">Nothing has run yet.</p>
           ) : (
             <div className="scroll" tabIndex={0} role="region" aria-label="Latest results">
               <table>
@@ -196,7 +235,7 @@ const stateClass = (run: ScheduleRun) =>
 
 /** Says how a run ended, in words. */
 export function resultText(run: ScheduleRun): string {
-  if (run.state === "running") return runWords.running;
+  if (run.state === "running") return run.kind === "patch" ? "Installing updates now…" : runWords.running;
   if (run.state === "ok" || run.state === "attention") return run.detail ?? runWords[run.state];
   return run.detail ? `${runWords[run.state]}. ${run.detail}` : runWords[run.state];
 }
@@ -213,6 +252,8 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const patch = schedule.kind === "patch";
   const last = schedule.lastRun;
   const running = last?.state === "running";
 
@@ -234,21 +275,29 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
     <li>
       <div className="row">
         <strong>{schedule.name}</strong>
-        <button
-          type="button"
-          aria-label={`Run ${schedule.name} now`}
-          aria-disabled={running || busy}
-          onClick={() => !running && void act(() => runSchedule(schedule.id))}
-        >
-          Run now
-        </button>
-        <button
-          type="button"
-          aria-label={`${schedule.enabled ? "Turn off" : "Turn on"} ${schedule.name}`}
-          onClick={() => void act(() => switchSchedule(schedule.id, !schedule.enabled))}
-        >
-          {schedule.enabled ? "Turn off" : "Turn on"}
-        </button>
+        {!patch && (
+          <button
+            type="button"
+            aria-label={`Run ${schedule.name} now`}
+            aria-disabled={running || busy}
+            onClick={() => !running && void act(() => runSchedule(schedule.id))}
+          >
+            Run now
+          </button>
+        )}
+        {patch && !schedule.enabled ? (
+          <button type="button" aria-label={`Turn on ${schedule.name}`} aria-expanded={confirming} onClick={() => setConfirming(!confirming)}>
+            Turn on
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label={`${schedule.enabled ? "Turn off" : "Turn on"} ${schedule.name}`}
+            onClick={() => void act(() => switchSchedule(schedule.id, !schedule.enabled))}
+          >
+            {schedule.enabled ? "Turn off" : "Turn on"}
+          </button>
+        )}
         <button type="button" aria-label={`Change ${schedule.name}`} aria-expanded={changing} onClick={() => setChanging(!changing)}>
           Change
         </button>
@@ -257,12 +306,39 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
         </button>
       </div>
       <p>
-        {scopeText(schedule, servers)}. {daysText(schedule.days)} at {schedule.time} ({schedule.zone}).
+        {scopeText(schedule, servers)}. {daysText(schedule.days)} at {schedule.time} ({schedule.zone})
+        {patch && `, for up to ${windowText(schedule.windowMinutes ?? 0)}`}.
       </p>
       {schedule.enabled && schedule.nextDue ? (
         <p className="good">On. Next run: {formatTime(schedule.nextDue)}, in your own time.</p>
+      ) : patch ? (
+        <p className="muted">Off. Nothing is installed until you turn it on.</p>
       ) : (
         <p className="muted">Off. It runs only when you press Run now.</p>
+      )}
+      {confirming && !schedule.enabled && (
+        <div className="confirm ask">
+          <p>
+            Turned on, {schedule.name} installs updates by itself, with nobody watching. It patches one server after the
+            other, checks each one afterwards, and stops at the first that fails its check. It begins no further server
+            once its window has ended, and it never restarts a server. Each server&apos;s own limit still applies.
+          </p>
+          <Form
+            button="Yes, turn it on"
+            onSend={async (values) => {
+              await switchSchedule(schedule.id, true, String(values.get(`turn-on-${schedule.id}`) ?? ""));
+              setConfirming(false);
+              await onChanged();
+            }}
+            extra={
+              <button type="button" onClick={() => setConfirming(false)}>
+                No, leave it off
+              </button>
+            }
+          >
+            <Field name={`turn-on-${schedule.id}`} label="Your password, to confirm" type="password" autoComplete="current-password" />
+          </Form>
+        </div>
       )}
       {last && (
         <p className={stateClass(last)}>
@@ -295,6 +371,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
       {changing && (
         <div className="confirm">
           <ScheduleForm
+            kind={schedule.kind}
             schedule={schedule}
             servers={servers}
             onSaved={async () => {
@@ -311,21 +388,25 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
 const toggled = <T,>(list: T[], item: T, on: boolean) => (on ? [...list.filter((other) => other !== item), item] : list.filter((other) => other !== item));
 
 interface FormProps {
+  kind: "check" | "patch";
   /** The schedule to change. Left out: a new one. */
   schedule?: Schedule;
   servers: Maintenance["servers"];
   onSaved: () => Promise<void>;
 }
 
-function ScheduleForm({ schedule, servers, onSaved }: FormProps) {
+function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
+  const patch = kind === "patch";
   const fresh = (): ScheduleRequest => ({
     name: schedule?.name ?? "",
-    kind: "check",
-    enabled: schedule?.enabled ?? true,
-    days: schedule?.days ?? [0, 1, 2, 3, 4, 5, 6],
-    time: schedule?.time ?? "06:00",
+    kind,
+    enabled: patch ? false : (schedule?.enabled ?? true),
+    days: schedule?.days ?? (patch ? [0] : [0, 1, 2, 3, 4, 5, 6]),
+    time: schedule?.time ?? (patch ? "03:00" : "06:00"),
     zone: schedule?.zone ?? ownZone(),
-    checks: schedule?.checks ?? checkNames,
+    checks: patch ? [] : (schedule?.checks ?? checkNames),
+    windowMinutes: patch ? (schedule?.windowMinutes ?? 120) : undefined,
+    securityOnly: patch ? (schedule?.securityOnly ?? true) : undefined,
     allServers: schedule?.allServers ?? true,
     // A server that was removed is not kept.
     servers: (schedule?.servers ?? []).filter((id) => servers.some((server) => server.id === id)),
@@ -334,7 +415,8 @@ function ScheduleForm({ schedule, servers, onSaved }: FormProps) {
   const set = (change: Partial<ScheduleRequest>) => setValues((old) => ({ ...old, ...change }));
   // Each field needs a name of its own, because several forms can be open.
   const field = (name: string) => `schedule-${schedule?.id ?? "new"}-${name}`;
-  const linux = values.checks.some((name) => name !== "proxmox");
+  const linux = patch || values.checks.some((name) => name !== "proxmox");
+  const order = values.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "").join(", then ");
 
   async function send() {
     await saveSchedule({ ...values, servers: values.allServers ? [] : values.servers }, schedule?.id);
@@ -343,7 +425,17 @@ function ScheduleForm({ schedule, servers, onSaved }: FormProps) {
   }
 
   return (
-    <Form button={schedule ? "Save changes" : "Add schedule"} onSend={send}>
+    <Form button={schedule ? "Save changes" : patch ? "Add patch window" : "Add schedule"} onSend={send}>
+      {patch && (
+        <p>
+          A patch window installs the updates that are waiting when it starts, on one server after the other. Each
+          server is checked after its updates, and the window stops at the first one that fails. It never restarts a
+          server: the result says which ones need a restart.{" "}
+          {schedule?.enabled
+            ? "Saving a change turns this window off, so that you can look at it again before you turn it on."
+            : "It is saved turned off."}
+        </p>
+      )}
       <Field
         name={field("name")}
         label="Name"
@@ -351,29 +443,32 @@ function ScheduleForm({ schedule, servers, onSaved }: FormProps) {
         maxLength={60}
         autoComplete="off"
         onChange={(event) => set({ name: event.target.value })}
-        hint={schedule ? undefined : "Such as “Daily health check” or “Weekly update report”."}
+        hint={schedule ? undefined : patch ? "Such as “Sunday night security updates”." : "Such as “Daily health check” or “Weekly update report”."}
       />
-      <div className="field" role="group" aria-labelledby={field("checks")}>
-        <label id={field("checks")}>What it looks at</label>
-        {checkNames.map((name) => (
-          <label key={name}>
-            <input
-              type="checkbox"
-              checked={values.checks.includes(name)}
-              onChange={(event) =>
-                set({ checks: checkNames.filter((other) => (other === name ? event.target.checked : values.checks.includes(other))) })
-              }
-            />{" "}
-            {checkWords[name][0]} <span className="muted">({checkWords[name][1]})</span>
-          </label>
-        ))}
-      </div>
+      {!patch && (
+        <div className="field" role="group" aria-labelledby={field("checks")}>
+          <label id={field("checks")}>What it looks at</label>
+          {checkNames.map((name) => (
+            <label key={name}>
+              <input
+                type="checkbox"
+                checked={values.checks.includes(name)}
+                onChange={(event) =>
+                  set({ checks: checkNames.filter((other) => (other === name ? event.target.checked : values.checks.includes(other))) })
+                }
+              />{" "}
+              {checkWords[name][0]} <span className="muted">({checkWords[name][1]})</span>
+            </label>
+          ))}
+        </div>
+      )}
       {linux && (
         <div className="field" role="group" aria-labelledby={field("servers")}>
           <label id={field("servers")}>Linux servers</label>
           <label>
             <input type="checkbox" checked={values.allServers} onChange={(event) => set({ allServers: event.target.checked })} /> Every
-            Linux server, also the ones you add later
+            Linux server{patch && " that allows changes to its system"}, also the ones you add later
+            {patch && ", in the order of their names"}
           </label>
           {!values.allServers &&
             (servers.length === 0 ? (
@@ -387,10 +482,20 @@ function ScheduleForm({ schedule, servers, onSaved }: FormProps) {
                     onChange={(event) => set({ servers: toggled(values.servers, server.id, event.target.checked) })}
                   />{" "}
                   {server.name}
+                  {patch && !server.canPatch && <span className="muted"> (does not allow changes to its system now)</span>}
                 </label>
               ))
             ))}
+          {patch && !values.allServers && values.servers.length > 1 && (
+            <p className="muted">They are patched in the order you ticked them: {order}. Put the one that matters least first.</p>
+          )}
         </div>
+      )}
+      {patch && (
+        <label>
+          <input type="checkbox" checked={values.securityOnly ?? true} onChange={(event) => set({ securityOnly: event.target.checked })} />{" "}
+          Security updates only
+        </label>
       )}
       <div className="field" role="group" aria-labelledby={field("days")}>
         <label id={field("days")}>Days</label>
@@ -426,10 +531,32 @@ function ScheduleForm({ schedule, servers, onSaved }: FormProps) {
         onChange={(event) => set({ zone: event.target.value.trim() })}
         hint="The time above is meant in this zone, whatever the clock of the computer that runs IBRAMENU shows."
       />
-      <label>
-        <input type="checkbox" checked={values.enabled} onChange={(event) => set({ enabled: event.target.checked })} /> On: run it by
-        itself at these times
-      </label>
+      {patch ? (
+        <div className="field">
+          <label htmlFor={field("window")}>Window</label>
+          <select
+            id={field("window")}
+            value={values.windowMinutes}
+            aria-describedby={field("window-hint")}
+            onChange={(event) => set({ windowMinutes: Number(event.target.value) })}
+          >
+            {windowChoices.map(([minutes, words]) => (
+              <option key={minutes} value={minutes}>
+                {words}
+              </option>
+            ))}
+          </select>
+          <p id={field("window-hint")} className="muted">
+            No further server is begun once this long has passed since the start. A server that is being patched then
+            finishes. If IBRAMENU is not running during the whole window, nothing is installed until the next one.
+          </p>
+        </div>
+      ) : (
+        <label>
+          <input type="checkbox" checked={values.enabled} onChange={(event) => set({ enabled: event.target.checked })} /> On: run it
+          by itself at these times
+        </label>
+      )}
     </Form>
   );
 }
@@ -490,7 +617,7 @@ function ReportPanel({ run, onClose }: { run: ScheduleRun; onClose: () => void }
               </ul>
             </>
           )}
-          {systems.length > 0 && <h3>Everything that was checked</h3>}
+          {systems.length > 0 && <h3>{run.kind === "patch" ? "Server by server" : "Everything that was checked"}</h3>}
           {systems.map((system) => (
             <div key={`${system.kind} ${system.name}`}>
               <p>

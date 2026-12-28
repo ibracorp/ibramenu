@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import { daysText, resultText, scopeText } from "./MaintenancePage";
+import { daysText, resultText, scopeText, windowText } from "./MaintenancePage";
 import type { Maintenance, Schedule, ScheduleRun } from "./api";
 
 afterEach(() => {
@@ -30,8 +30,8 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 const signedIn = { state: "signed-in", name: "Ada", version: "1.2.3" };
 
 const servers = [
-  { id: 1, name: "alpha" },
-  { id: 2, name: "beta" },
+  { id: 1, name: "alpha", canPatch: true },
+  { id: 2, name: "beta", canPatch: false },
 ];
 const nightly: Schedule = {
   id: 7,
@@ -74,10 +74,11 @@ test("adds a scheduled check", async () => {
   await screen.findByRole("heading", { name: "Maintenance" });
   expect(screen.getByRole("link", { name: "Maintenance" }).getAttribute("aria-current")).toBe("page");
   await screen.findByText("No schedule yet. Add one below.");
-  expect(screen.getByText("No check has run yet.")).toBeTruthy();
+  expect(screen.getByText("Nothing has run yet.")).toBeTruthy();
   // It says plainly that a check changes nothing.
   expect(screen.getByText(/it never changes a server/)).toBeTruthy();
 
+  press("Add a scheduled check");
   type("Name", "Nightly");
   fireEvent.click(screen.getByLabelText(/^Docker/));
   fireEvent.click(screen.getByLabelText(/^Proxmox/));
@@ -110,8 +111,89 @@ test("adds a scheduled check", async () => {
     },
   ]);
   expect(screen.getByText(/^On\. Next run: /)).toBeTruthy();
-  // The form is ready for the next schedule.
-  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  // The form closes once the schedule is saved.
+  expect(screen.queryByLabelText("Name")).toBeNull();
+});
+
+const sunday: Schedule = {
+  id: 9,
+  name: "Sunday patch",
+  kind: "patch",
+  enabled: false,
+  days: [0],
+  time: "03:00",
+  zone: "Australia/Sydney",
+  checks: [],
+  allServers: false,
+  servers: [2, 1],
+  windowMinutes: 180,
+  securityOnly: true,
+};
+
+test("adds a patch window, which stays off until the password turns it on", async () => {
+  window.history.pushState(null, "", "/maintenance");
+  const on = { ...sunday, enabled: true, nextDue: 1798905600 };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, empty],
+    [200, sunday],
+    [200, { ...empty, schedules: [sunday] }],
+    [403, { error: "The password is not right." }],
+    [200, on],
+    [200, { ...empty, schedules: [on] }],
+  );
+  render(<App />);
+  await screen.findByRole("button", { name: "Add a patch window" });
+  press("Add a patch window");
+  // It says what it will do before anything is saved, and has no switch to turn it on.
+  expect(screen.getByText(/It never restarts a\s+server/)).toBeTruthy();
+  expect(screen.getByText(/It is saved turned off\./)).toBeTruthy();
+  expect(screen.queryByLabelText(/On: run it/)).toBeNull();
+  expect(screen.queryByLabelText(/^Health/)).toBeNull();
+  type("Name", "Sunday patch");
+  fireEvent.click(screen.getByLabelText(/Every Linux server that allows changes/));
+  // A server that does not allow changes is marked, and the order of ticking is the order of patching.
+  fireEvent.click(screen.getByLabelText(/^beta \(does not allow changes/));
+  fireEvent.click(screen.getByLabelText("alpha"));
+  expect(screen.getByText(/They are patched in the order you ticked them: beta, then alpha\./)).toBeTruthy();
+  expect((screen.getByLabelText("Security updates only") as HTMLInputElement).checked).toBe(true);
+  type("Window", "180");
+  press("Add patch window");
+  await screen.findByText(
+    "Installs security updates on beta, then alpha. Sunday at 03:00 (Australia/Sydney), for up to 3 hours.",
+  );
+  expect(sent(fetch, 2)).toEqual([
+    "POST",
+    "/api/v1/schedules",
+    {
+      name: "Sunday patch",
+      kind: "patch",
+      enabled: false,
+      days: [0],
+      time: "03:00",
+      zone: expect.any(String),
+      checks: [],
+      allServers: false,
+      servers: [2, 1],
+      windowMinutes: 180,
+      securityOnly: true,
+    },
+  ]);
+  expect(screen.getByText("Off. Nothing is installed until you turn it on.")).toBeTruthy();
+  // Updates are only installed in the window, so there is nothing to run now.
+  expect(screen.queryByRole("button", { name: "Run Sunday patch now" })).toBeNull();
+
+  press("Turn on Sunday patch");
+  expect(screen.getByText(/installs updates by itself, with nobody watching/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  type("Your password, to confirm", "wrong");
+  press("Yes, turn it on");
+  expect((await screen.findByRole("alert")).textContent).toBe("The password is not right.");
+  type("Your password, to confirm", "correct horse battery");
+  press("Yes, turn it on");
+  await screen.findByText(/^On\. Next run: /);
+  expect(sent(fetch, 5)).toEqual(["POST", "/api/v1/schedules/9/enabled", { enabled: true, password: "correct horse battery" }]);
+  expect(screen.queryByLabelText("Your password, to confirm")).toBeNull();
 });
 
 test("runs a check now and shows its report", async () => {
@@ -224,4 +306,11 @@ test("says when and what in words", () => {
     "Skipped. Not run, because the run before it was still under way.",
   );
   expect(resultText({ ...run, state: "failed", detail: undefined })).toBe("Failed");
+  expect(resultText({ ...run, kind: "patch", state: "running", detail: undefined })).toBe("Installing updates now…");
+  expect(resultText({ ...run, kind: "patch", state: "missed", detail: "Nothing was installed." })).toBe("Missed. Nothing was installed.");
+  expect(scopeText({ ...sunday, allServers: true, securityOnly: false }, servers)).toBe(
+    "Installs all waiting updates on every Linux server that allows changes, in the order of their names",
+  );
+  expect(windowText(120)).toBe("2 hours");
+  expect(windowText(45)).toBe("45 minutes");
 });
