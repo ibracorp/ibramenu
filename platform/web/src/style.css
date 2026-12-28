@@ -10,7 +10,11 @@
     .empty               the line that says a list has nothing in it yet
     [role="status"]      something is being fetched or done; gets a spinner
     [role="alert"]       a problem, in a tinted box
-    .confirm             the box that asks "are you sure?"
+    .confirm             a panel inside a card, such as the services of a server
+    .confirm.ask         the box that asks "are you sure?"
+    button.danger        an action that can lose work, such as Stop
+    button.quiet         a lesser action beside the others, without a frame
+    [aria-expanded]      a button that opens a panel; it is marked while open
 */
 
 :root {
@@ -424,6 +428,34 @@ button[aria-disabled="true"] {
   filter: saturate(0.6) opacity(0.8);
 }
 
+/* A button that opens a panel shows that the panel is open. */
+button[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+button.danger {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+}
+
+button.danger:hover {
+  background: var(--bad-soft);
+  border-color: var(--bad);
+}
+
+button.quiet {
+  color: var(--accent);
+  background: none;
+  border-color: transparent;
+}
+
+button.quiet:hover {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
 td button {
   min-height: 1.875rem;
   padding: 0.125rem 0.5rem;
@@ -595,6 +627,8 @@ details p {
 
 .cards > li {
   display: grid;
+  /* Without this, a wide table in a panel makes the whole card wider than a phone. */
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 0.375rem;
   padding: 1.25rem 1.5rem;
@@ -655,6 +689,8 @@ details p {
 /* Tables */
 
 .scroll {
+  /* Keeps words that are only for screen readers inside, or they widen the page. */
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--round-small);
@@ -736,10 +772,30 @@ td.wrap {
 
 .confirm {
   margin: 1rem 0 0;
-  padding: 0.875rem 1rem;
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  padding: 0.25rem 1rem 1rem;
+  background: var(--background);
+  border: 1px solid var(--line);
   border-radius: var(--round-small);
+}
+
+.confirm > :first-child {
+  margin-top: 0.75rem;
+}
+
+/* A question that waits for a yes or no stands out from a panel that only shows things. */
+.confirm.ask {
+  padding-top: 0;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.confirm table {
+  background: var(--panel);
+}
+
+.scroll + .row,
+.scroll + .actions {
+  margin-top: 0.75rem;
 }
 
 .confirm p {
@@ -810,5 +866,5 @@ svg.qr {
   width: 14rem;
   max-width: 100%;
   margin: 1rem 0;
-  border-radius: 0.375rem;
+  border-radius: var(--round-small);
 }

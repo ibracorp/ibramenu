@@ -62,6 +62,7 @@ const icons = {
   linux: "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h3",
   activity: "M3 12h4l3-7 4 14 3-7h4",
   docker: "M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8",
+  apps: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
 } as const;
 
