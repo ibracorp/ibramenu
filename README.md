@@ -216,8 +216,8 @@ edition with every feature, and no paid tier.
 
 **Already a supporter?** Nothing changes for you. Thank you for helping this project get here.
 
-The 2.x menu still has a Supporter section that asks for a token. It will be opened up in a later update, so please do not
-buy a token to use it.
+The 2.x menu still has a Supporter section, which only opens for people who already have a token. It will be opened up in a
+later update, so please do not buy a token to use it.
 
 ## In memory of DiscDuck
 

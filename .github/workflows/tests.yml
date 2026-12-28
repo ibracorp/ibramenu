@@ -23,6 +23,8 @@ jobs:
         run: ./tests/test-apparmor.sh
       - name: Docker comes from the right packages
         run: ./tests/test-docker-packages.sh
+      - name: Supporter Menu and links are up to date
+        run: ./tests/test-supporter-menu.sh
 
   live-apps:
     runs-on: ubuntu-latest

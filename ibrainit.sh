@@ -21,7 +21,7 @@ ibralogo () {
  |___|____/|_| \_\/_/   \_\____\___/|_| \_\_|
 
 IBRAINSTALL - Installer for IBRAMENU
-Become a Member and sponsor us: https://ibracorp.io/memberships
+Free and open source. Help and sponsoring: https://github.com/ibracorp/ibramenu
 EOF
   tput sgr0
 }
@@ -33,7 +33,7 @@ disclaimer () {
 Thank you for installing IBRAMENU!
 
 Please take a moment and read our IBRACORP Disclaimer:
-https://docs.ibracorp.io/ibracorp/
+https://docs.ibracorp.io/disclaimer
 
 EOF
   if [ "${IBRAMENU_NONINTERACTIVE:-0}" -ne 1 ]; then
