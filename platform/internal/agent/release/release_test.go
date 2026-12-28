@@ -89,12 +89,18 @@ func TestVersions(t *testing.T) {
 	}{
 		{"3.0.1", "3.0.0", true}, {"3.1.0", "3.0.9", true}, {"4.0.0", "3.9.9", true}, {"3.0.10", "3.0.9", true},
 		{"3.0.0", "3.0.0", false}, {"3.0.0", "3.0.1", false}, {"2.9.9", "3.0.0", false}, {"3.0.1-dev", "3.0.1", false},
+		// Previews come in the order of their numbers, before the version they are named after.
+		{"3.0.0-preview.2", "3.0.0-preview.1", true}, {"3.0.0-preview.10", "3.0.0-preview.9", true},
+		{"3.0.0", "3.0.0-preview.9", true}, {"3.0.0-dev", "3.0.0-preview.9", true}, {"3.0.1-preview.1", "3.0.0", true},
+		{"3.0.0-preview.1", "3.0.0-preview.1", false}, {"3.0.0-preview.1", "3.0.0-preview.2", false},
+		{"3.0.0-preview.9", "3.0.0", false}, {"3.0.0-preview.9", "3.0.0-dev", false}, {"3.0.0-preview.9", "3.0.1-preview.1", false},
 	} {
 		if got, err := Newer(test.a, test.b); err != nil || got != test.newer {
 			t.Errorf("Newer(%s, %s) = %v, %v", test.a, test.b, got, err)
 		}
 	}
-	for _, bad := range []string{"", "3", "3.0", "3.0.0.1", "v3.0.0", "3.0.x", "3.-1.0", "03.0.0", "3.0.1234567"} {
+	for _, bad := range []string{"", "3", "3.0", "3.0.0.1", "v3.0.0", "3.0.x", "3.-1.0", "03.0.0", "3.0.1234567",
+		"3.0.0-preview.", "3.0.0-preview.0", "3.0.0-preview.01", "3.0.0-preview.x", "3.0.0-preview.1.2", "3.0.0-preview.-1", "3.0.0-preview.1234567"} {
 		if _, err := Newer(bad, "3.0.0"); err == nil {
 			t.Errorf("%q passed as a version", bad)
 		}

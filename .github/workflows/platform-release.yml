@@ -1,0 +1,76 @@
+name: Platform release
+
+# Publishes the container image of an IBRAMENU 3.0 preview. It runs only
+# when someone makes a tag such as v3.0.0-preview.1, never when a pull
+# request is merged, and it has nothing to do with IBRAMENU 2.x.
+#
+# A tag alone is not enough. The agents in the image must carry signatures
+# made with the project's release key, which is kept offline and is never on
+# GitHub (platform/release/README.md). Without the key's public half and the
+# signatures for exactly this version in the repository, this stops before
+# anything is published.
+
+on:
+  push:
+    tags: ["v3.*"]
+
+permissions:
+  contents: read
+
+concurrency: platform-release
+
+jobs:
+  image:
+    if: github.repository == 'ibracorp/ibramenu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ibracorp/ibramenu
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^3\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]; then
+            echo "::error::The tag must look like v3.0.0-preview.1. Only previews are published so far."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/v3; then
+            echo "::error::The tag is not on the v3 branch."
+            exit 1
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Check the signatures before anything is built
+        working-directory: platform
+        run: |
+          release/build-agents.sh "$VERSION" /tmp/agents
+          go run ./cmd/ibramenu-release attach release/public-key release/signatures "$VERSION" /tmp/agents
+      - name: Build the image and test it
+        run: |
+          docker build --build-arg VERSION="$VERSION" --build-arg RELEASE=yes -t ibramenu:release platform
+          platform/release/check-image.sh ibramenu:release "$VERSION"
+          platform/test-image.sh ibramenu:release
+      - name: Publish the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          # A version that was published is never replaced.
+          if docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:$VERSION exists already. Choose the next number."
+            exit 1
+          fi
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg VERSION="$VERSION" --build-arg RELEASE=yes \
+            --tag "$IMAGE:$VERSION" --tag "$IMAGE:preview" --push platform
+          docker buildx imagetools inspect "$IMAGE:$VERSION"

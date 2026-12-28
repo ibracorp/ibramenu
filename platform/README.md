@@ -1,14 +1,20 @@
 # IBRAMENU 3.0
 
-The web platform that will follow the Bash menu. **This is an early development version.** You can
-create an account, sign in, connect Proxmox VE servers and see their nodes, virtual machines,
-containers, storage and backup jobs, and what needs attention. It only reads, until you turn on
-actions for a server. Then it can also start, shut down, restart and stop virtual machines and containers,
-take, roll back to and delete their snapshots, and back them up.
+The web platform that will follow the Bash menu: one page for your Proxmox VE servers, Linux
+servers, Docker and apps. **This is an early version, for testing.** It has had one full test on
+a real server, so use it on things you can afford to lose.
+
+It shows the nodes, virtual machines, containers, storage and backup jobs of your Proxmox VE
+servers, and what needs attention. It only reads, until you turn on more. Then it can start, stop,
+snapshot, back up and create guests, look after Linux servers through a small agent, manage Docker
+on them, install apps from a catalogue, and run checks and updates on a schedule.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
-nothing here can reach 2.x installs. There is no release to download yet, so both ways to install
-start from the code.
+nothing here can reach 2.x installs.
+
+**Early preview:** a ready-made image is prepared and not published yet. When it is, you install
+and update without building anything: see [the preview notes](PREVIEW.md), which also say what to
+be careful with and how to report a problem. Until then, both ways to install start from the code.
 
 ## Install
 
@@ -388,8 +394,8 @@ so. **Update the agent** needs `"system": "manage"` on that server. Then:
 The old program is kept as `ibramenu-agent.old` beside the new one. A server whose system is not
 set to `manage` is updated by hand: `uninstall` there, and add the server again.
 
-Agents that you build yourself with `make build` have no release key built in, and never update
-themselves. See "Release key" below.
+Agents that were built before the project had a release key have none built in, and never update
+themselves: remove such a server and add it again. See "Release key" below.
 
 ### Patch several servers in a row
 
@@ -610,7 +616,8 @@ Your account, the Proxmox connections and the audit log come back. If you have n
 install only costs you the setup and adding the connections again, because IBRAMENU keeps nothing
 else.
 
-**Update** by getting the new code and building again. The database is updated at the next start.
+**Update** by getting the new code and building again. (With the preview image it is
+`docker compose pull` and `docker compose up -d`: see [the preview notes](PREVIEW.md).) The database is updated at the next start.
 Make a backup first: an older version refuses to open a database from a newer one.
 
 ```bash
@@ -659,32 +666,29 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 
 - It cannot restore or delete backups, change backup jobs, or change guests that exist. That comes
   in later milestones.
-- Creating a container or a virtual machine has only been tested against a fake Proxmox server. A
-  new guest is not yet set up further: the agent, Docker and apps are added by hand, on the Linux
-  servers and Apps pages. It does not download container templates or make templates for virtual
-  machines, sets no password (SSH key only; `pct enter` for a container), one network card, IPv4 only, and no pools.
-  Create runs are not on the Activity page yet, but they are in the audit log.
-- Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
-  them on a guest that does not matter first.
+- Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
+  That is one server, so try a new kind of action on a guest or a server that does not matter
+  first. Proxmox VE 8, clusters, a node that is off, ARM servers and the setup command for
+  Proxmox accounts have only run in the tests.
+- When it creates a guest, it does not download container templates or make templates for virtual
+  machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
+  container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
+  page. Create runs are not on the Activity page yet, but they are in the audit log.
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service or restart a server, also not on a schedule.
   A patch window takes no snapshot in Proxmox before it starts. A patch run always follows the order of the list.
 - No signed releases of the agent exist yet, because the project's release key is not made yet.
   Until then a newer agent means running the command again after `uninstall`.
-- Apps have been installed, changed, removed and taken over with real Docker in a test
-  environment only. Going back after a failed update has only run against a stand-in for Docker.
+- Going back after a failed update of an app has only run against a stand-in for Docker.
+  Traefik, SWAG and Cloudflare Tunnel have not run with a real domain.
   An app whose record on the server was lost cannot be attached again from the web interface, and
   an app's storage folders cannot be moved from there.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
-- The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
-  container that does not matter first.
 - A scheduled check's report is not sent by email or to a chat. It is on the Maintenance page.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
-- It has been tried on one real server with Proxmox VE 9. Proxmox VE 8, clusters and a node that is
-  off have only been tested against a fake Proxmox server.
 
 Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
 problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
@@ -741,19 +745,25 @@ instead.
 
 ## Release key
 
-Agents only update themselves to programs signed with the project's release key. The key is made
-once, by whoever publishes IBRAMENU, and must never be on an IBRAMENU server:
+Agents only update themselves to programs signed with the project's release key. Its private half
+is kept offline by whoever publishes IBRAMENU. It is never on GitHub and never on an IBRAMENU
+server. Its public half is in `release/public-key` and is built into every agent.
+
+A release is signed on the publisher's own computer. The build on GitHub then makes the same
+agents again, byte for byte, and only puts them in the image when they fit those signatures. So
+the image holds signed agents, and GitHub never sees the key. How that works, and the steps for
+making the key and signing a release, are in [release/README.md](release/README.md).
+
+To try agent updates with a key of your own:
 
 ```sh
-go run ./cmd/ibramenu-release keygen ~/ibramenu-release.key   # prints the public half
-make build VERSION=3.0.1 RELEASE_PUBLIC=<the public half> RELEASE_KEY=~/ibramenu-release.key
+go run ./cmd/ibramenu-release keygen ~/my-test.key   # prints the public half
+make build VERSION=3.0.1 RELEASE_PUBLIC=<the public half> RELEASE_KEY=~/my-test.key
 ```
 
-`RELEASE_PUBLIC` is built into the agents, and `RELEASE_KEY` signs them: each program in
-`bin/agents` gets a `.sig` file beside it, which IBRAMENU hands out with the program. Several public
-halves, separated by commas, are accepted, so a key can be replaced over two releases. Whoever holds
-the private key can replace the agent on every server that allows it, so keep it offline or in the
-secret store of the build service, and nowhere else.
+Each program in `bin/agents` gets a `.sig` file beside it, which IBRAMENU hands out with the
+program. Several public halves, separated by commas, are accepted, so a key can be replaced over
+two releases.
 
 ## How the agent for Linux servers works
 
@@ -821,17 +831,19 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `./test-agent.sh` | Tests the agent and the program in disposable Debian and Ubuntu containers. Needs Docker |
 | `sudo ./test-agent-machine.sh` | Runs the real install command with systemd on this machine. Only for a throwaway machine |
 | `./test-image.sh` | Builds the container image and tests it |
+| `release/rehearse.sh` | Goes through a whole release with a throwaway key, and publishes nothing. Needs Docker |
 | `cd web && npm run dev` | Shows changes to the web interface at once. Keep `./bin/ibramenu` running beside it |
 
 | Folder | What is in it |
 |---|---|
-| `cmd/ibramenu` | Starts and stops the server. Also `reset-password` and `healthcheck` |
+| `cmd/ibramenu` | Starts and stops the server. Also `reset-password`, `healthcheck` and `version` |
 | `internal/config` | Settings needed at start-up |
 | `internal/auth` | First setup, passwords, two-factor codes and sessions |
 | `internal/secrets` | Encrypts API tokens and two-factor secrets with the key file |
 | `internal/proxmox` | Connections to Proxmox VE servers. `proxmoxtest` is a fake server for tests |
 | `cmd/ibramenu-agent` | The agent for Linux servers |
-| `cmd/ibramenu-release` | Makes the release key and signs agent programs. Not part of an installed IBRAMENU |
+| `cmd/ibramenu-release` | Makes the release key, signs agent programs and checks the signatures. Not part of an installed IBRAMENU |
+| `release` | How a release is made: the agent build, the signatures, and the compose file for the image |
 | `internal/agent` | What the agent is made of: the fixed list of operations (`ops`), the policy file, keys, and its two halves |
 | `internal/hosts` | The list of Linux servers, the port their agents call, and the install script |
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |
