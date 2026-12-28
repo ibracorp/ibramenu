@@ -31,54 +31,31 @@ check_access() {
   fi
 }
 
-# Become a supporter
-become_a_supporter() {
+# Explain that nobody needs to buy a token any more
+explain_supporter_menu() {
   ibralogo
-  echo
-  if [ "$check_token" = "invalid" ]; then
-    echo "There is no token set on your system and therefore no"
-    echo "access to the IBRAMENU Supporter Menu is available."
-  else
-    echo "There is a token set on your system, but it is not valid"
-    echo "to access the IBRAMENU Supporter Menu."
-  fi
-  msgbox "Become a Supporter"
+  msgbox "Supporter Menu"
   tee <<-EOF
-What's Included
+IBRAMENU is becoming completely free for everyone, so please do not
+buy a Supporter token.
 
-Help support our work at IBRACORP (and the developers of IBRAMENU)
-by buying the supporter edition of IBRAMENU for a one-time purchase.
-This purchase will provide you with the limited edition
-Supporter Edition of IBRAMENU.
-
-This version allows everything the free version does plus:
-
-Access to the exclusive IBRAMENU Supporter Channel on our
-IBRACORP Discord Server
-Exclusive automation within the already available menu options
-The following perks are included and are valid for one year after
-purchase and will need to be renewed if you choose to (optional):
-
-* Priority updates to receive the latest version of IBRAMENU Beta
-  access to early release versions
-* Discord perks and roles (optional - please remember to add your
-  Discord details on checkout!)
-* VIP access to supporter-only Discord channels
-* Exclusive supporter role for IBRAMENU
-* Your voice is heard in future development and function
-
-Most importantly, by purchasing this option you are helping support our
-work put in to develop and maintain IBRAMENU and we greatly appreciate
-your support.
-
-Visit https://ibramenu.io/product/ibramenu-supporter-package/
+Already a supporter? Nothing changes for you, and your token still
+works here. Thank you for helping this project get this far.
 EOF
+  if [ "$check_token" = "valid" ]; then
+    echo
+    echo "The token saved on this system was not accepted. Check your internet"
+    echo "connection, or enter the token again."
+  fi
 }
 
 # Request token and store local
 request_local_token() {
-  read -p "Please enter your personal IBRAMENU Supporter token: " token
-  echo "$token" >"$tokenfile"
+  read -r -p "Enter your existing Supporter token, or press Enter to go back: " token
+  if [ -n "$token" ]; then
+    echo "$token" >"$tokenfile"
+    echo "Token saved. Open the Supporter Menu again to use it."
+  fi
 }
 
 check() {
@@ -99,7 +76,7 @@ if [ "$check_token" = "valid" ] && [ "$check_access" = "valid" ]; then
   find "$ibramenusupporter" -type f -iname "*.sh" -exec chmod +x {} \;
   /opt/ibracorp/ibramenu/ibramenu.sh "$ibramenusupporter/MenuOptions/"
 else
-  become_a_supporter
+  explain_supporter_menu
   echo
   request_local_token
 fi

@@ -114,7 +114,7 @@ ibralogo() {
  |___|____/|_| \_\/_/   \_\____\___/|_| \_\_|     Version $version
 
 $(lsb_release -sd) | CPU Threads: $(lscpu | grep "CPU(s):" | tail +1 | head -1 | awk '{print $2}') | IP: $(hostname -I | awk '{print $1}') | RAM: $(free -m | grep Mem | awk 'NR=1 {print $2}') MB
-Become a Member and sponsor us: https://ibracorp.io/memberships
+Free and open source. Help and sponsoring: https://github.com/ibracorp/ibramenu
 EOF
   tput sgr0
 }
@@ -134,7 +134,7 @@ disclaimer() {
   else
     tee <<-EOF
 Please take a moment and read our IBRACORP Disclaimer:
-https://docs.ibracorp.io/ibracorp/
+https://docs.ibracorp.io/disclaimer
 EOF
     read -p "Do you accept our Disclaimer? y/N: " accept
 
@@ -254,7 +254,7 @@ echo "  | ||  _ \| |_) |  / _ \| |  | | | | |_) | |_) |"
 echo "  | || |_) |  _ <  / ___ \ |__| |_| |  _ <|  __/ "
 echo " |___|____/|_| \_\/_/   \_\____\___/|_| \_\_|    "
 echo "$(lsb_release -sd 2>/dev/null || echo Linux) | CPU Threads: $(nproc) | IP: $(hostname -I | awk '{print $1}') | RAM: $(free -m | awk '/Mem/{print $2}') MB"
-echo "Become a Member and sponsor us: https://ibracorp.io/memberships"
+echo "Free and open source. Help and sponsoring: https://github.com/ibracorp/ibramenu"
 echo "Type 'ibramenu' to launch IBRAMENU."
 MOTDSCRIPT
   chmod +x /etc/update-motd.d/01-ibracorp
