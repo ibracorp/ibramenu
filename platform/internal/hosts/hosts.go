@@ -247,6 +247,17 @@ func cleanName(name string) string {
 	return name
 }
 
+// cleanLine makes text from a server safe to save and show on one line,
+// and cuts it to at most max characters.
+func cleanLine(text string, max int) string {
+	return cut(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(strings.ToValidUTF8(text, "\uFFFD"))), max)
+}
+
 // enrol adds the server that holds the key with this fingerprint, if it
 // presents a code that is valid. It returns who made the code.
 func (s *Service) enrol(ctx context.Context, pin, code, name string) (Host, string, error) {
@@ -444,7 +455,7 @@ func (s *Service) askFor(ctx context.Context, id int64, op string, params, into 
 	if !result.OK {
 		// The agent's words, kept short and without anything a terminal
 		// or a page could take as more than text.
-		text := cut(cleanName(result.Error), maxProblem)
+		text := cleanLine(result.Error, maxProblem)
 		if result.Code == ops.CodeRefused {
 			return Refused{"The server refused: " + text}
 		}

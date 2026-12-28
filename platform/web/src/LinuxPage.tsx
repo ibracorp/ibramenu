@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
+import { DockerPanel } from "./DockerPanel";
 import { Field, Form } from "./Form";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
@@ -82,6 +83,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [asking, setAsking] = useState(false);
   const [services, setServices] = useState(false);
   const [updates, setUpdates] = useState(false);
+  const [docker, setDocker] = useState(false);
   const [problem, setProblem] = useState("");
   const { facts, limits } = host;
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
@@ -118,6 +120,11 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
         {host.connected && limits && limits.system !== "off" && (
           <button type="button" aria-label={`Updates for ${host.name}`} aria-expanded={updates} onClick={() => setUpdates(!updates)}>
             Updates
+          </button>
+        )}
+        {host.connected && limits && limits.docker !== "off" && (
+          <button type="button" aria-label={`Docker on ${host.name}`} aria-expanded={docker} onClick={() => setDocker(!docker)}>
+            Docker
           </button>
         )}
         {!asking && (
@@ -185,6 +192,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
         <ServicesPanel id={host.id} name={host.name} canManage={limits?.services === "manage"} />
       )}
       {updates && host.connected && <UpdatesPanel id={host.id} name={host.name} canManage={limits?.system === "manage"} />}
+      {docker && host.connected && <DockerPanel id={host.id} name={host.name} canManage={limits?.docker === "manage"} />}
       {asking && (
         <>
           <p>
