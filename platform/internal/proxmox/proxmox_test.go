@@ -272,7 +272,7 @@ func TestInventory(t *testing.T) {
 			{ID: 9000, Name: "debian-13-template", Kind: "vm", Node: "pve1", Status: "stopped", Template: true, CPUs: 2, MaxMemory: 2 * gib},
 		},
 		Storage: []proxmox.Storage{
-			{Name: "backups", Kind: "nfs", Active: true, Used: 700 * gib, Total: 2000 * gib},
+			{Name: "backups", Kind: "nfs", Active: true, Backups: true, Used: 700 * gib, Total: 2000 * gib},
 			{Name: "local", Node: "pve1", Kind: "dir", Active: true, Used: 9 * gib, Total: 94 * gib},
 			{Name: "local", Node: "pve2", Kind: "dir"},
 		},

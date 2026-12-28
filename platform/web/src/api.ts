@@ -119,6 +119,8 @@ export interface Storage {
   node: string;
   kind: string;
   active: boolean;
+  /** True if the storage is allowed to hold backups. */
+  backups?: boolean;
   used: number;
   total: number;
 }
@@ -145,7 +147,7 @@ export const setActionToken = (id: number, tokenId: string, secret: string, allo
 
 export const removeActionToken = (id: number) => send<object>("DELETE", `/proxmox/${id}/action-token`);
 
-export type Action = "start" | "shutdown" | "reboot" | "stop" | "snapshot" | "rollback" | "delete-snapshot";
+export type Action = "start" | "shutdown" | "reboot" | "stop" | "snapshot" | "rollback" | "delete-snapshot" | "backup";
 
 /** What goes with an action about a snapshot. The risky ones need the guest's name and the password. */
 export interface ActionDetails {
@@ -153,7 +155,25 @@ export interface ActionDetails {
   description?: string;
   confirm?: string;
   password?: string;
+  /** Where a backup goes, and whether the guest keeps running ("snapshot") or is stopped meanwhile ("stop"). */
+  storage?: string;
+  mode?: "snapshot" | "stop";
 }
+
+/** A backup of a guest on a storage. */
+export interface Backup {
+  storage: string;
+  /** Unix time. */
+  time: number;
+  /** Bytes. */
+  size: number;
+  notes: string;
+  /** Protected backups are kept when older ones are cleared away. */
+  protected: boolean;
+}
+
+export const getBackups = async (id: number, guest: number, signal?: AbortSignal) =>
+  (await send<{ backups: Backup[] }>("GET", `/proxmox/${id}/guests/${guest}/backups`, undefined, signal)).backups;
 
 /** A saved state of a guest that it can be rolled back to. */
 export interface Snapshot {
@@ -173,7 +193,7 @@ export interface Job {
   id: number;
   user: string;
   action: Action;
-  /** The snapshot, if the action is about one. */
+  /** The snapshot, or the storage of a backup, if the action is about one. */
   subject?: string;
   guestId: number;
   guestName: string;

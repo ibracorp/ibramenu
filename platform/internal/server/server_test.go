@@ -387,3 +387,29 @@ func TestRiskyActionsWithThePassword(t *testing.T) {
 		t.Errorf("the password was saved (%v)", err)
 	}
 }
+
+func TestGuestBackups(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn)
+	s.send("PUT", "/api/v1/proxmox/1/action-token", `{"tokenId":"`+proxmoxtest.ActionTokenID+`","secret":"`+proxmoxtest.ActionSecret+`"}`, signedIn)
+
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/201/backups", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/201/backups", "", signedIn), 200,
+		`{"backups":[{"storage":"backups","time":1798425000,"size":734003200,"notes":"pihole","protected":false}]}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/999/backups", "", signedIn), 404, `{"error":"`+proxmox.ErrNoGuest.Error()+`"}`)
+
+	actions := "/api/v1/proxmox/1/guests/201/actions"
+	s.expect(s.send("POST", actions, `{"action":"backup","storage":"local","mode":"snapshot"}`, signedIn), 422, `{"error":"`+proxmox.ErrNoStorage.Error()+`"}`)
+	if w := s.send("POST", actions, `{"action":"backup","storage":"backups","mode":"snapshot"}`, signedIn); w.Code != 202 ||
+		!strings.Contains(w.Body.String(), `"action":"backup","subject":"backups"`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if tasks := fake.Tasks(); len(tasks) != 1 || tasks[0].Parameters["remove"] != "0" || tasks[0].Parameters["vmid"] != "201" {
+		t.Errorf("Proxmox got %+v", tasks)
+	}
+}

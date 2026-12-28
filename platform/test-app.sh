@@ -112,6 +112,12 @@ rollback='{"action":"rollback","snapshot":"before-test","confirm":"windows-test"
 expect "roll back with a wrong password" 'The password is not right' "$(send POST proxmox/1/guests/101/actions "$rollback\"wrong\"}")"
 expect "roll back" '"action":"rollback"' "$(send POST proxmox/1/guests/101/actions "$rollback\"$new_password\"}")"
 wait_for_job '"action":"rollback","subject":"before-test"[^}]*"state":"ok"'
+
+# A backup, which shows up in the list of the guest's backups when it is done.
+expect "no backup yet" '{"backups":[]}' "$(get_any /api/v1/proxmox/1/guests/101/backups -b "$work/cookies")"
+expect "back up" '"action":"backup","subject":"backups"' "$(send POST proxmox/1/guests/101/actions '{"action":"backup","storage":"backups","mode":"snapshot"}')"
+wait_for_job '"action":"backup","subject":"backups"[^}]*"state":"ok"'
+expect "the new backup" '"storage":"backups"' "$(get_any /api/v1/proxmox/1/guests/101/backups -b "$work/cookies")"
 ! grep -qF -e "$(fake secret)" -e "$(fake action_secret)" "$work/log" || { echo "FAIL  the log has a token"; exit 1; }
 ! grep -aqF -e "$(fake secret)" -e "$(fake action_secret)" "$work/data/ibramenu.db"* || { echo "FAIL  the database has a token as text"; exit 1; }
 stop
