@@ -1,0 +1,41 @@
+recipe: 1
+id: homarr
+name: Homarr
+summary: A start page for your server, with links to your apps and their status.
+category: productivity
+website: https://homarr.dev
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 7575
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  SECRET_ENCRYPTION_KEY:
+    label: Key that protects the passwords Homarr stores for your apps
+    length: 64
+    characters: hex
+
+storage:
+  DATA_DIR:
+    label: Boards, users and settings
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 120
+
+upgrade:
+  backup_first: true

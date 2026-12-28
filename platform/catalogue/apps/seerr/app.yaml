@@ -1,0 +1,36 @@
+recipe: 1
+id: seerr
+name: Seerr
+summary: Lets your users request films and series for Plex, Jellyfin or Emby.
+description: >-
+  Seerr continues Overseerr and Jellyseerr, which IBRAMENU 2 offered, as one
+  project.
+category: media
+website: https://seerr.dev
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 5055
+
+storage:
+  CONFIG_DIR:
+    label: Settings, users and requests
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/v1/status
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
