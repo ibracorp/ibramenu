@@ -25,6 +25,8 @@ jobs:
         run: ./tests/test-docker-packages.sh
       - name: Supporter Menu and links are up to date
         run: ./tests/test-supporter-menu.sh
+      - name: Linkwarden is set up to reach its database
+        run: ./tests/test-linkwarden.sh
 
   live-apps:
     runs-on: ubuntu-latest
@@ -36,6 +38,9 @@ jobs:
       - name: Traefik starts and serves an app
         if: ${{ !cancelled() }}
         run: ./tests/test-traefik-starts-live.sh
+      - name: Linkwarden starts and keeps its data
+        if: ${{ !cancelled() }}
+        run: ./tests/test-linkwarden-live.sh
 
   docker-install:
     runs-on: ubuntu-latest
