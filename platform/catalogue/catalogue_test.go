@@ -50,6 +50,9 @@ func TestMistakesAreFound(t *testing.T) {
 		// What a recipe may never do without saying so.
 		{"docker socket not declared", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/var/run/docker.sock:/var/run/docker.sock\"", "type: docker-socket"},
 		{"docker socket by its other name", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/run/docker.sock:/var/run/docker.sock\"", "type: docker-socket"},
+		{"docker socket the long way round", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/var/run/../run/docker.sock:/var/run/docker.sock\"", "in its plain form, /var/run/docker.sock"},
+		{"docker socket with a doubled slash", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"//var/run/docker.sock:/var/run/docker.sock\"", "in its plain form"},
+		{"whole server the long way round", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/var/..:/host\"", "in its plain form, /"},
 		{"whole server mounted", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/:/host\"", "far more of the server"},
 		{"fixed server path", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"/etc:/media"`, "type: host-path, value: /etc"},
 		{"folder outside storage", "sonarr", "compose.yaml", `"${CONFIG_DIR}:/config"`, `"./config:/config"`, "the source must be ${NAME}"},

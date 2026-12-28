@@ -2,6 +2,7 @@ package catalogue
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -144,6 +145,12 @@ func checkCompose(r *Recipe, data []byte, file string) []Problem {
 				if kind := kinds[match[1]]; kind != "folder" && kind != "path" {
 					c.add(field+".volumes", "%q: ${%s} must be a folder under storage or an input of type path", volume, match[1])
 				}
+				continue
+			}
+			// A path written the long way round, such as /var/run/../run or
+			// //run, would pass the checks below under another name.
+			if strings.HasPrefix(source, "/") && !strings.Contains(source, "$") && path.Clean(source) != source {
+				c.add(field+".volumes", "%q: write the path of the server in its plain form, %s", volume, path.Clean(source))
 				continue
 			}
 			switch {
