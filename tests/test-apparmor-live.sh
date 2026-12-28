@@ -9,7 +9,7 @@ set -euo pipefail
 # shellcheck source=tests/lib/installer-sandbox.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/installer-sandbox.sh"
 
-if ! docker info --format '{{.SecurityOptions}}' | grep -q 'name=apparmor'; then
+if [[ "$(docker info --format '{{.SecurityOptions}}')" != *name=apparmor* ]]; then
     echo "FAIL  this Docker server does not use AppArmor, so there is nothing to test"
     exit 1
 fi
