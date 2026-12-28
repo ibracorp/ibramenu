@@ -211,6 +211,13 @@ func TestProxmoxConnections(t *testing.T) {
 	list := s.send("GET", "/api/v1/proxmox", "", signedIn)
 	s.expect(list, 200, `{"connections":[`+connection+`]}`)
 
+	s.expect(s.send("GET", "/api/v1/proxmox/1/inventory", ""), 401, `{"error":"Sign in first."}`)
+	fake.Resources = []map[string]any{{"type": "node", "node": "pve1", "status": "online", "maxcpu": 8}}
+	s.expect(s.send("GET", "/api/v1/proxmox/1/inventory", "", signedIn), 200,
+		`{"nodes":[{"name":"pve1","online":true,"cpu":0,"cpus":8,"memory":0,"maxMemory":0,"uptime":0}],"guests":[],"storage":[]}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/2/inventory", "", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/x/inventory", "", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
+
 	s.expect(s.send("DELETE", "/api/v1/proxmox/x", "", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
 	s.expect(s.send("DELETE", "/api/v1/proxmox/1", "", signedIn), 200, `{}`)
 	s.expect(s.send("GET", "/api/v1/proxmox", "", signedIn), 200, `{"connections":[]}`)

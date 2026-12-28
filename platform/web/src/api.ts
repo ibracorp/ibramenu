@@ -69,3 +69,50 @@ export const listProxmox = async (signal?: AbortSignal) =>
 export const addProxmox = (request: ProxmoxRequest) => send<ProxmoxAnswer>("POST", "/proxmox", request);
 
 export const removeProxmox = (id: number) => send<object>("DELETE", `/proxmox/${id}`);
+
+export interface Node {
+  name: string;
+  online: boolean;
+  /** The part of the processors in use, from 0 to 1. */
+  cpu: number;
+  cpus: number;
+  /** Bytes. */
+  memory: number;
+  maxMemory: number;
+  /** Seconds. */
+  uptime: number;
+}
+
+export interface Guest {
+  id: number;
+  name: string;
+  kind: "vm" | "container";
+  node: string;
+  /** What Proxmox calls it, such as "running" or "stopped". */
+  status: string;
+  template: boolean;
+  cpu: number;
+  cpus: number;
+  memory: number;
+  maxMemory: number;
+  uptime: number;
+}
+
+export interface Storage {
+  name: string;
+  /** Empty for storage that all nodes share. */
+  node: string;
+  kind: string;
+  active: boolean;
+  used: number;
+  total: number;
+}
+
+export interface Inventory {
+  nodes: Node[];
+  guests: Guest[];
+  storage: Storage[];
+}
+
+export const getInventory = (id: number, signal?: AbortSignal) =>
+  send<Inventory>("GET", `/proxmox/${id}/inventory`, undefined, signal);

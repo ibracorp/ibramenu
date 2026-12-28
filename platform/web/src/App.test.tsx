@@ -77,6 +77,65 @@ test("can try again when the server does not answer", async () => {
   expect(await screen.findByText("Ada")).toBeTruthy();
 });
 
+const gib = 2 ** 30;
+const inventory = {
+  nodes: [
+    { name: "pve1", online: true, cpu: 0.07, cpus: 8, memory: 12 * gib, maxMemory: 32 * gib, uptime: 86400 * 40 },
+    { name: "pve2", online: false, cpu: 0, cpus: 0, memory: 0, maxMemory: 0, uptime: 0 },
+  ],
+  guests: [
+    { id: 100, name: "docker", kind: "vm", node: "pve1", status: "running", template: false, cpu: 0.125, cpus: 4, memory: 5 * gib, maxMemory: 8 * gib, uptime: 3600 },
+    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0 },
+    { id: 201, name: "pihole", kind: "container", node: "pve1", status: "running", template: false, cpu: 0.004, cpus: 1, memory: 96 * 2 ** 20, maxMemory: 512 * 2 ** 20, uptime: 60 },
+    { id: 9000, name: "debian", kind: "vm", node: "pve1", status: "stopped", template: true, cpu: 0, cpus: 2, memory: 0, maxMemory: 2 * gib, uptime: 0 },
+  ],
+  storage: [{ name: "backups", node: "", kind: "nfs", active: true, used: 700 * gib, total: 2000 * gib }],
+};
+
+const cells = (name: string) =>
+  Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.children ?? []).map((cell) => cell.textContent);
+
+test("shows what a Proxmox server holds", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", version: "8.4.1" };
+  const fetch = serverAnswers([200, signedIn], [200, { connections: [connection] }], [200, inventory]);
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "docker" });
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/proxmox/3/inventory");
+
+  // Templates are not counted as machines that could be running.
+  const tiles = Array.from(document.querySelectorAll(".tiles div")).map((tile) => tile.textContent);
+  expect(tiles).toEqual(["Nodes online1 of 2", "Virtual machines running1 of 2", "Containers running1 of 1"]);
+
+  expect(cells("pve1")).toEqual(["pve1", "Online", "7% of 8 CPUs", "12.0 GiB of 32.0 GiB (38%)", "40 days"]);
+  expect(cells("pve2")).toEqual(["pve2", "Offline", "", "", ""]);
+  expect(cells("docker")).toEqual(["100", "docker", "Virtual machine", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)"]);
+  expect(cells("windows-test")).toEqual(["101", "windows-test", "Virtual machine", "pve1", "Stopped", "", ""]);
+  expect(cells("pihole")).toEqual(["201", "pihole", "Container", "pve1", "Running", "under 1% of 1 CPU", "96 MiB of 512 MiB (19%)"]);
+  expect(cells("debian")[4]).toBe("Template");
+  expect(cells("backups")).toEqual(["backups", "All nodes", "nfs", "Available", "700 GiB of 2.0 TiB (35%)"]);
+});
+
+test("says so when a server holds nothing, or cannot be read", async () => {
+  const one = { id: 1, address: "https://a.example.net:8006", tokenId: "a@pve!b", version: "8.4.1" };
+  const two = { id: 2, address: "https://b.example.net:8006", tokenId: "a@pve!b", version: "9.0.3" };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      const answers: Record<string, [number, object]> = {
+        "/api/v1/session": [200, signedIn],
+        "/api/v1/proxmox": [200, { connections: [one, two] }],
+        "/api/v1/proxmox/1/inventory": [200, { nodes: [], guests: [], storage: [] }],
+        "/api/v1/proxmox/2/inventory": [422, { error: "Proxmox does not let the token read this." }],
+      };
+      const [code, body] = answers[path] ?? [404, {}];
+      return new Response(JSON.stringify(body), { status: code });
+    }),
+  );
+  render(<App />);
+  expect(await screen.findByText("There are no virtual machines or containers.")).toBeTruthy();
+  expect(await screen.findByText("Proxmox does not let the token read this.")).toBeTruthy();
+});
+
 test("connects a Proxmox server after confirming its certificate and rights", async () => {
   const connection = { id: 1, address: "https://pve.example.net:8006", tokenId: "ibramenu@pve!ibramenu", version: "8.4.1" };
   const fetch = serverAnswers(
@@ -86,6 +145,7 @@ test("connects a Proxmox server after confirming its certificate and rights", as
     [200, { state: "confirm-rights", rights: ["VM.PowerMgmt"] }],
     [200, { state: "connected", connection }],
     [200, { connections: [connection] }],
+    [200, inventory],
   );
   render(<App />);
   await screen.findByText("No Proxmox server is connected yet.");
@@ -99,6 +159,7 @@ test("connects a Proxmox server after confirming its certificate and rights", as
   expect(await screen.findByText("VM.PowerMgmt")).toBeTruthy();
   press("Connect anyway");
   expect(await screen.findByText("Connected, Proxmox VE 8.4.1")).toBeTruthy();
+  expect(await screen.findByRole("rowheader", { name: "docker" })).toBeTruthy();
 
   const sent = fetch.mock.calls.slice(2, 5).map(([, options]) => JSON.parse(String(options?.body)));
   const typed = { address: "pve.example.net", tokenId: "ibramenu@pve!ibramenu", secret: "my-secret" };
