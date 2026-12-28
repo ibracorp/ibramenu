@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getScheduleRun, type Finding, type Report, type ScheduleRun } from "./api";
 import { formatTime } from "./format";
+import { writePdf, type PdfLine } from "./pdf";
 
 type System = Report["systems"][number];
 type View = "attention" | "servers" | "checks";
@@ -84,9 +85,50 @@ export function reportText(run: ScheduleRun, result: string): string {
   return lines.join("\n");
 }
 
+const levelColor: Record<Finding["level"], [number, number, number]> = {
+  attention: [0.7, 0.15, 0.12],
+  info: [0.35, 0.35, 0.35],
+  ok: [0.08, 0.5, 0.24],
+};
+
+/** The report as the lines of a PDF: the numbers, then what needs attention, then every server. */
+export function reportLines(run: ScheduleRun, result: string): PdfLine[] {
+  const systems = sorted(run.report?.systems ?? []);
+  const troubled = systems.filter((system) => count(system, "attention") > 0);
+  const noted = systems.filter((system) => count(system, "attention") === 0 && count(system, "info") > 0);
+  const lines: PdfLine[] = [
+    { text: run.scheduleName, size: 18, bold: true },
+    { text: formatTime(run.startedAt), color: [0.35, 0.35, 0.35] },
+    { text: result, size: 11, above: 8 },
+    {
+      text: `Servers checked: ${systems.length}    Need attention: ${troubled.length}    With notes: ${noted.length}    OK: ${systems.length - troubled.length - noted.length}`,
+      above: 4,
+    },
+  ];
+  if (troubled.length > 0) {
+    lines.push({ text: "Needs attention", size: 13, bold: true, above: 16 });
+    for (const system of troubled) {
+      lines.push({ text: `${system.name} (${kindWords[system.kind]})`, bold: true, above: 6 });
+      for (const finding of system.findings.filter((one) => one.level === "attention")) {
+        lines.push({ text: `• ${finding.text}`, indent: 12, color: levelColor.attention });
+      }
+    }
+  }
+  lines.push({ text: "Server by server", size: 13, bold: true, above: 16 });
+  for (const system of systems) {
+    lines.push({ text: `${system.name} (${kindWords[system.kind]})`, bold: true, above: 6 });
+    for (const level of levelOrder) {
+      for (const finding of system.findings.filter((one) => one.level === level)) {
+        lines.push({ text: `${levelWords[level]}: ${finding.text}`, indent: 12, color: levelColor[level] });
+      }
+    }
+  }
+  return lines;
+}
+
 /** Hands a file to the browser to save. Nothing is sent anywhere. */
-function download(name: string, type: string, text: string) {
-  const address = URL.createObjectURL(new Blob([text], { type }));
+function download(name: string, type: string, content: BlobPart) {
+  const address = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
   link.href = address;
   link.download = name;
@@ -132,6 +174,55 @@ function Marks({ system }: { system: System }) {
       {notes > 0 && <span className="note muted">{plural(notes, "note", "notes")}</span>}
       {attention === 0 && notes === 0 && <span className="note good">OK</span>}
     </span>
+  );
+}
+
+/** One Export button that opens the kinds of file to choose from. */
+function ExportMenu({ choices }: { choices: [label: string, save: () => void][] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  // A press anywhere else, or Escape, closes the list.
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    <div className="menu" ref={box}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Export
+      </button>
+      {open && (
+        <ul role="menu" aria-label="Export this report as">
+          {choices.map(([label, save]) => (
+            <li key={label} role="none">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  save();
+                }}
+              >
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -255,22 +346,21 @@ export function ReportPanel({ run, result, resultClass, onClose }: Props) {
                     onChange={(event) => setWords(event.target.value)}
                   />
                 </div>
-                <div className="views" role="group" aria-label="Export this report">
-                  <button
-                    type="button"
-                    className="quiet"
-                    onClick={() => download(`${fileName(full)}.csv`, "text/csv;charset=utf-8", "\uFEFF" + reportCsv(full))}
-                  >
-                    Export as spreadsheet
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet"
-                    onClick={() => download(`${fileName(full)}.md`, "text/markdown;charset=utf-8", reportText(full, result(full)))}
-                  >
-                    Export as text
-                  </button>
-                </div>
+                <ExportMenu
+                  choices={[
+                    ["Spreadsheet (CSV)", () => download(`${fileName(full)}.csv`, "text/csv;charset=utf-8", "\uFEFF" + reportCsv(full))],
+                    ["Text (Markdown)", () => download(`${fileName(full)}.md`, "text/markdown;charset=utf-8", reportText(full, result(full)))],
+                    [
+                      "PDF",
+                      () =>
+                        download(
+                          `${fileName(full)}.pdf`,
+                          "application/pdf",
+                          writePdf(`${full.scheduleName}, ${formatTime(full.startedAt)}`, reportLines(full, result(full)), "IBRAMENU report") as BlobPart,
+                        ),
+                    ],
+                  ]}
+                />
               </div>
 
               {words.trim() && shown.length === 0 && <p className="empty">Nothing in this report matches “{words.trim()}”.</p>}

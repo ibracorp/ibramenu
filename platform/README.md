@@ -423,8 +423,8 @@ many are fine. Below them you choose a view:
   server to see everything that was found on it.
 - **By check** groups the findings by health, updates, Docker and Proxmox.
 
-The box beside the views finds a server or a word in the report. **Save as spreadsheet** and
-**Save as text** save the report as a file on your own computer (CSV and Markdown).
+The box beside the views finds a server or a word in the report. **Export** saves the
+report as a file on your own computer: a spreadsheet (CSV), text (Markdown) or a PDF.
 
 A server that keeps an area to itself in its policy file is not asked about that area, and the
 report says so. The latest 500 results are kept.
