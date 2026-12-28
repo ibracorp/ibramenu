@@ -265,6 +265,8 @@ for test in tests/test-*.sh; do "$test" || break; done
   installed Traefik from version 2.4 or earlier. Updating alone does not fix apps already installed.
 - [Docker API open to the network through Dockerproxy](docs/security-dockerproxy-port.md): affects
   anyone who installed Dockerproxy from version 2.4 or earlier. It also needs a manual step.
+- [Code Server installed without a password](docs/security-code-server-password.md): affects anyone
+  who installed Code Server from version 2.4 or earlier. **Fix this one first.**
 
 ## Help and community
 
