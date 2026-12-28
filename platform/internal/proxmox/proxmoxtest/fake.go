@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,10 +32,24 @@ func PowerOnly() map[string]map[string]int {
 	return map[string]map[string]int{"/vms": {"VM.PowerMgmt": 1}}
 }
 
+// Operator is what the role that IBRAMENU suggests gives a token: starting
+// and stopping, and everything about snapshots.
+func Operator() map[string]map[string]int {
+	return map[string]map[string]int{"/vms": {"VM.PowerMgmt": 1, "VM.Snapshot": 1, "VM.Snapshot.Rollback": 1}}
+}
+
+// Snapshot is a snapshot of a guest on the fake server.
+type Snapshot struct {
+	Name, Description string
+	Time              int64
+}
+
 // Task is something the fake server was asked to do.
 type Task struct {
 	UPID, Node, Kind, Action string
 	GuestID                  int
+	// Snapshot and Description are set for actions about snapshots.
+	Snapshot, Description string
 	// Exit is empty while the task runs. "OK" means that it worked.
 	Exit    string
 	started time.Time
@@ -61,8 +76,11 @@ type Server struct {
 	// TaskTime is how long a task runs before it ends with "OK" by itself.
 	// With 0, a task runs until Finish is called.
 	TaskTime time.Duration
-	mu       sync.Mutex
-	tasks    []*Task
+	// Snapshots are the snapshots of each guest, by its ID. Tasks that end
+	// with "OK" change them.
+	Snapshots map[int][]Snapshot
+	mu        sync.Mutex
+	tasks     []*Task
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }
@@ -125,7 +143,9 @@ func NotBackedUp() []map[string]any {
 
 // New starts a fake server. Stop it with Close.
 func New() *Server {
-	s := &Server{Rights: ReadOnly(), ActionRights: PowerOnly(), Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
+	s := &Server{Rights: ReadOnly(), ActionRights: Operator(), Snapshots: map[int][]Snapshot{
+		100: {{"before-upgrade", "Before Docker 29", 1798300000}, {"clean-install", "", 1790000000}},
+	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
 	mux := http.NewServeMux()
 	// token says which of the two tokens a request carries: "read", "action" or "".
 	token := func(w http.ResponseWriter, r *http.Request) string {
@@ -169,29 +189,58 @@ func New() *Server {
 	answer("/cluster/backup", func(string) any { return s.BackupJobs })
 	answer("/cluster/backup-info/not-backed-up", func(string) any { return s.NotBackedUp })
 
-	mux.HandleFunc("POST /api2/json/nodes/{node}/{kind}/{id}/status/{action}", func(w http.ResponseWriter, r *http.Request) {
-		who := token(w, r)
-		if who == "" {
+	// act starts a task for a guest, if the action token has the right for it.
+	act := func(action, right string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			who := token(w, r)
+			if who == "" {
+				return
+			}
+			id, err := strconv.Atoi(r.PathValue("id"))
+			if who != "action" || err != nil || !s.actionTokenMay(right) {
+				http.Error(w, "Permission check failed (/vms/"+r.PathValue("id")+", "+right+")", http.StatusForbidden)
+				return
+			}
+			if s.DeclineActions != "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": s.DeclineActions + "\n"})
+				return
+			}
+			if action == "" {
+				action = r.PathValue("action")
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			task := &Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: action, GuestID: id, started: time.Now(),
+				Snapshot: r.PathValue("snapshot"), Description: r.PostFormValue("description")}
+			if action == "snapshot" {
+				task.Snapshot = r.PostFormValue("snapname")
+			}
+			// The form of the names that Proxmox gives its tasks.
+			task.UPID = fmt.Sprintf("UPID:%s:%08X:%08X:%08X:%s:%d:%s:", task.Node, 4000+len(s.tasks), 123456, task.started.Unix(),
+				map[string]string{"qemu": "qm", "lxc": "vz"}[task.Kind]+task.Action, id, ActionTokenID)
+			s.tasks = append(s.tasks, task)
+			send(w, task.UPID)
+		}
+	}
+	guest := "/api2/json/nodes/{node}/{kind}/{id}"
+	mux.HandleFunc("POST "+guest+"/status/{action}", act("", "VM.PowerMgmt"))
+	mux.HandleFunc("POST "+guest+"/snapshot", act("snapshot", "VM.Snapshot"))
+	mux.HandleFunc("POST "+guest+"/snapshot/{snapshot}/rollback", act("rollback", "VM.Snapshot.Rollback"))
+	mux.HandleFunc("DELETE "+guest+"/snapshot/{snapshot}", act("delete-snapshot", "VM.Snapshot"))
+	mux.HandleFunc("GET "+guest+"/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
 			return
 		}
-		id, err := strconv.Atoi(r.PathValue("id"))
-		if who != "action" || err != nil {
-			http.Error(w, "Permission check failed (/vms/"+r.PathValue("id")+", VM.PowerMgmt)", http.StatusForbidden)
-			return
-		}
-		if s.DeclineActions != "" {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": s.DeclineActions + "\n"})
-			return
-		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		task := &Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: r.PathValue("action"), GuestID: id, started: time.Now()}
-		// The form of the names that Proxmox gives its tasks.
-		task.UPID = fmt.Sprintf("UPID:%s:%08X:%08X:%08X:%s:%d:%s:", task.Node, 4000+len(s.tasks), 123456, task.started.Unix(),
-			map[string]string{"qemu": "qm", "lxc": "vz"}[task.Kind]+task.Action, id, ActionTokenID)
-		s.tasks = append(s.tasks, task)
-		send(w, task.UPID)
+		// Proxmox lists the state of the guest now as "current".
+		list := []map[string]any{{"name": "current", "description": "You are here!"}}
+		for _, snapshot := range s.Snapshots[id] {
+			list = append(list, map[string]any{"name": snapshot.Name, "description": snapshot.Description, "snaptime": snapshot.Time})
+		}
+		send(w, list)
 	})
 	mux.HandleFunc("GET /api2/json/nodes/{node}/tasks/{upid}/status", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) == "" {
@@ -217,6 +266,17 @@ func New() *Server {
 	})
 	s.Server = httptest.NewTLSServer(mux)
 	return s
+}
+
+// actionTokenMay reports whether ActionRights has a right on any path.
+func (s *Server) actionTokenMay(right string) bool {
+	paths, _ := s.ActionRights.(map[string]map[string]int)
+	for _, rights := range paths {
+		if rights[right] != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Tasks returns a copy of everything the server was asked to do, oldest first.
@@ -248,7 +308,18 @@ func (s *Server) Finish(exit string) {
 func (s *Server) finish(task *Task, exit string) {
 	task.Exit = exit
 	resources, ok := s.Resources.([]map[string]any)
-	if exit != "OK" || !ok {
+	if exit != "OK" {
+		return
+	}
+	switch task.Action {
+	case "snapshot":
+		s.Snapshots[task.GuestID] = append(s.Snapshots[task.GuestID], Snapshot{task.Snapshot, task.Description, task.started.Unix()})
+		return
+	case "delete-snapshot":
+		s.Snapshots[task.GuestID] = slices.DeleteFunc(s.Snapshots[task.GuestID], func(s Snapshot) bool { return s.Name == task.Snapshot })
+		return
+	}
+	if !ok {
 		return
 	}
 	for i, resource := range resources {
@@ -260,7 +331,8 @@ func (s *Server) finish(task *Task, exit string) {
 		for name, value := range resource {
 			changed[name] = value
 		}
-		if task.Action == "stop" || task.Action == "shutdown" {
+		// A guest that is rolled back to a snapshot without memory is stopped.
+		if task.Action == "stop" || task.Action == "shutdown" || task.Action == "rollback" {
 			changed["status"], changed["cpu"], changed["mem"], changed["uptime"] = "stopped", 0, 0, 0
 		} else {
 			changed["status"], changed["uptime"] = "running", 1

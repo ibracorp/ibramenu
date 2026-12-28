@@ -28,7 +28,7 @@ var (
 	ErrNoRights        = errors.New("The token works, but it has no rights, so it cannot see anything. Give it the PVEAuditor role on the path /.")
 	ErrForbidden       = errors.New("Proxmox does not let the token read this. Give it the PVEAuditor role on the path /.")
 	ErrNotProxmox      = errors.New("The server at this address does not answer like Proxmox VE.")
-	ErrActionForbidden = errors.New("Proxmox does not let the action token do this. Give it the right VM.PowerMgmt on this guest, or on the path /vms.")
+	ErrActionForbidden = errors.New("Proxmox does not let the action token do this.")
 	ErrCertChanged     = errors.New("The certificate of this server is not the one you confirmed. If you replaced it, remove the connection and add it again.")
 )
 
@@ -125,19 +125,25 @@ func fingerprintOf(state tls.ConnectionState) string {
 
 // get reads one address of the API into into.
 func (c *Client) get(ctx context.Context, path string, into any) error {
-	return c.send(ctx, http.MethodGet, path, into)
+	return c.send(ctx, http.MethodGet, path, nil, into)
 }
 
-// post asks the server to do something. No request of IBRAMENU needs
-// parameters yet, so none are sent.
-func (c *Client) post(ctx context.Context, path string, into any) error {
-	return c.send(ctx, http.MethodPost, path, into)
+// change asks the server to do something, with POST or DELETE.
+func (c *Client) change(ctx context.Context, method, path string, parameters url.Values, into any) error {
+	return c.send(ctx, method, path, parameters, into)
 }
 
-func (c *Client) send(ctx context.Context, method, path string, into any) error {
-	request, err := http.NewRequestWithContext(ctx, method, c.address+"/api2/json"+path, nil)
+func (c *Client) send(ctx context.Context, method, path string, parameters url.Values, into any) error {
+	var body io.Reader
+	if len(parameters) > 0 {
+		body = strings.NewReader(parameters.Encode())
+	}
+	request, err := http.NewRequestWithContext(ctx, method, c.address+"/api2/json"+path, body)
 	if err != nil {
 		return err
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	request.Header.Set("Authorization", c.token)
 	response, err := c.http.Do(request)

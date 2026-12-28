@@ -30,13 +30,14 @@ func (e CanChange) Error() string { return "This token can do more than read." }
 func ForPerson(err error) bool {
 	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrFingerprint, ErrRefused, ErrNoRights, ErrForbidden,
 		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed, ErrActionForbidden, ErrNoPower, ErrActionsOff,
-		ErrAction, ErrNoGuest, ErrTemplate, ErrBusy, ErrNotRunning, ErrRunning, ErrNodeOff} {
+		ErrAction, ErrNoGuest, ErrTemplate, ErrBusy, ErrNotRunning, ErrRunning, ErrNodeOff,
+		ErrSnapshotName, ErrDescription, ErrNoSnapshot, ErrSnapshotExists, ErrConfirm} {
 		if errors.Is(err, known) {
 			return true
 		}
 	}
 	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange)) ||
-		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded))
+		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded)) || errors.As(err, new(MissingRight))
 }
 
 // Connection is a Proxmox server that IBRAMENU can read. It never includes the

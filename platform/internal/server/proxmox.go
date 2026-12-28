@@ -141,8 +141,9 @@ func (s *server) removeActionToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// actOnGuest starts, shuts down, restarts or stops a guest. The audit log is
-// written where the guest is looked up, in the proxmox package.
+// actOnGuest does something with a guest, such as starting it or taking a
+// snapshot. The audit log is written where the guest is looked up, in the
+// proxmox package.
 func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -154,11 +155,21 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, proxmox.ErrNoGuest)
 		return
 	}
-	var in struct{ Action string }
+	var in struct{ Action, Snapshot, Description, Confirm, Password string }
 	if !readJSON(w, r, &in) {
 		return
 	}
-	job, err := s.proxmox.Act(r.Context(), id, guest, in.Action, signedInUser(r).Name)
+	user := signedInUser(r)
+	// What cannot be undone needs the password again, so that an open browser
+	// is not enough.
+	if proxmox.Risky(in.Action) {
+		if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
+			writeError(w, r, err)
+			return
+		}
+	}
+	job, err := s.proxmox.Act(r.Context(), id, guest,
+		proxmox.Order{Action: in.Action, Snapshot: in.Snapshot, Description: in.Description, Confirm: in.Confirm}, user.Name)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -178,4 +189,23 @@ func (s *server) proxmoxJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+}
+
+func (s *server) guestSnapshots(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	guest, err := strconv.Atoi(r.PathValue("guest"))
+	if err != nil || guest <= 0 {
+		writeError(w, r, proxmox.ErrNoGuest)
+		return
+	}
+	snapshots, err := s.proxmox.Snapshots(r.Context(), id, guest)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshots})
 }

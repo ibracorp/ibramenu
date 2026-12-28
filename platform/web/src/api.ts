@@ -145,13 +145,36 @@ export const setActionToken = (id: number, tokenId: string, secret: string, allo
 
 export const removeActionToken = (id: number) => send<object>("DELETE", `/proxmox/${id}/action-token`);
 
-export type Action = "start" | "shutdown" | "reboot" | "stop";
+export type Action = "start" | "shutdown" | "reboot" | "stop" | "snapshot" | "rollback" | "delete-snapshot";
+
+/** What goes with an action about a snapshot. The risky ones need the guest's name and the password. */
+export interface ActionDetails {
+  snapshot?: string;
+  description?: string;
+  confirm?: string;
+  password?: string;
+}
+
+/** A saved state of a guest that it can be rolled back to. */
+export interface Snapshot {
+  name: string;
+  description: string;
+  /** Unix time. */
+  time: number;
+  /** True if it holds the memory of a running virtual machine. */
+  memory: boolean;
+}
+
+export const getSnapshots = async (id: number, guest: number, signal?: AbortSignal) =>
+  (await send<{ snapshots: Snapshot[] }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal)).snapshots;
 
 /** An action that IBRAMENU asked a Proxmox server for. */
 export interface Job {
   id: number;
   user: string;
   action: Action;
+  /** The snapshot, if the action is about one. */
+  subject?: string;
   guestId: number;
   guestName: string;
   /** "unknown" means that IBRAMENU could not find out how it ended. */
@@ -161,8 +184,8 @@ export interface Job {
   startedAt: number;
 }
 
-export const actOnGuest = (id: number, guest: number, action: Action) =>
-  send<Job>("POST", `/proxmox/${id}/guests/${guest}/actions`, { action });
+export const actOnGuest = (id: number, guest: number, action: Action, details?: ActionDetails) =>
+  send<Job>("POST", `/proxmox/${id}/guests/${guest}/actions`, { action, ...details });
 
 export const getJobs = async (id: number, signal?: AbortSignal) =>
   (await send<{ jobs: Job[] }>("GET", `/proxmox/${id}/jobs`, undefined, signal)).jobs;

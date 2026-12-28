@@ -116,8 +116,8 @@ test("shows what a Proxmox server holds", async () => {
 
   expect(cells("pve1")).toEqual(["pve1", "Online", "7% of 8 CPUs", "12.0 GiB of 32.0 GiB (38%)", "40 days"]);
   expect(cells("pve2")).toEqual(["pve2", "Offline", "", "", ""]);
-  expect(cells("docker")).toEqual(["100", "docker", "Virtual machine", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)", "In a backup job"]);
-  expect(cells("windows-test")).toEqual(["101", "windows-test", "Virtual machine", "pve1", "Stopped", "", "", "No backup job"]);
+  expect(cells("docker")).toEqual(["100", "docker", "VM", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)", "In a backup job"]);
+  expect(cells("windows-test")).toEqual(["101", "windows-test", "VM", "pve1", "Stopped", "", "", "No backup job"]);
   expect(cells("pihole")).toEqual(["201", "pihole", "Container", "pve1", "Running", "under 1% of 1 CPU", "96 MiB of 512 MiB (19%)", "In a backup job"]);
   expect(cells("debian")[4]).toBe("Template");
   expect(cells("All guests except 101")).toEqual(["All guests except 101", "02:30", "backups", "On", ""]);
@@ -307,8 +307,8 @@ test("starts a guest at once, and asks before stopping one", async () => {
 
   // Each guest only offers what fits its state, and a template offers nothing.
   const buttons = (name: string) => Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("button") ?? []).map((b) => b.textContent);
-  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop"]);
-  expect(buttons("windows-test")).toEqual(["Start"]);
+  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "Snapshots"]);
+  expect(buttons("windows-test")).toEqual(["Start", "Snapshots"]);
   expect(buttons("debian")).toEqual([]);
 
   // Stopping asks first, and Cancel sends nothing.
@@ -330,11 +330,69 @@ test("starts a guest at once, and asks before stopping one", async () => {
   // Proxmox finishes it, and the next look shows the result.
   jobs = [{ ...jobs[0], state: "failed", detail: "the container is locked" }];
   expect(await screen.findByText("Failed: the container is locked", {}, { timeout: 4000 })).toBeTruthy();
-  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop"]);
+  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots"]);
 
   // Starting needs no second click. A refusal of the server is shown.
   answer = [409, { error: "Another action for this guest is still running." }];
   press("Start windows-test");
   expect((await screen.findByRole("alert")).textContent).toBe("Another action for this guest is still running.");
   expect(sent().at(-1)).toEqual({ route: "POST /proxmox/3/guests/101/actions", body: { action: "start" } });
+});
+
+test("takes a snapshot, and asks for the guest's name and the password before rolling back", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  const old = { name: "clean-install", description: "Fresh", time: 1790000000, memory: false };
+  let snapshots = [old];
+  let jobs: object[] = [];
+  let answer: () => [number, object] = () => [202, {}];
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [connection] }],
+    "GET /proxmox/3/inventory": () => [200, inventory],
+    "GET /proxmox/3/jobs": () => [200, { jobs }],
+    "GET /proxmox/3/guests/100/snapshots": () => [200, { snapshots }],
+    "POST /proxmox/3/guests/100/actions": () => answer(),
+  });
+  const sent = () => requests.filter((request) => request.route.startsWith("POST")).map((request) => request.body);
+  const job = { id: 1, user: "Ada", guestId: 100, guestName: "docker", state: "running", startedAt: 1798511400 };
+  render(<App />);
+  await screen.findByRole("button", { name: "Snapshots of docker" });
+  press("Snapshots of docker");
+  expect(await screen.findByRole("rowheader", { name: "clean-install" })).toBeTruthy();
+
+  // Taking a snapshot needs only a name.
+  type("Name of the new snapshot", "before-update");
+  type("Description", "Before the update");
+  answer = () => {
+    jobs = [{ ...job, action: "snapshot", subject: "before-update" }];
+    return [202, jobs[0] as object];
+  };
+  press("Take snapshot");
+  expect(await screen.findByText("Take snapshot before-update")).toBeTruthy();
+  expect(sent()).toEqual([{ action: "snapshot", snapshot: "before-update", description: "Before the update" }]);
+
+  // When it is done, the list is read again.
+  snapshots = [old, { name: "before-update", description: "Before the update", time: 1798511400, memory: false }];
+  jobs = [{ ...jobs[0], state: "ok" }];
+  expect(await screen.findByRole("rowheader", { name: "before-update" }, { timeout: 4000 })).toBeTruthy();
+
+  // Rolling back explains what is lost, and a wrong password is refused by the server.
+  press("Roll back to clean-install");
+  expect(screen.getByText(/cannot be brought back/)).toBeTruthy();
+  type("Name of the guest", "docker");
+  type("Your password", "wrong");
+  answer = () => [403, { error: "The password is not right." }];
+  press("Roll back docker");
+  expect((await screen.findByRole("alert")).textContent).toBe("The password is not right.");
+
+  type("Your password", "correct horse battery");
+  answer = () => {
+    jobs = [{ ...job, id: 2, action: "rollback", subject: "clean-install" }, ...jobs];
+    return [202, jobs[0] as object];
+  };
+  press("Roll back docker");
+  expect(await screen.findByText("Roll back to clean-install")).toBeTruthy();
+  expect(sent().at(-1)).toEqual({ action: "rollback", snapshot: "clean-install", confirm: "docker", password: "correct horse battery" });
+  // The form with the password is gone.
+  expect(screen.queryByLabelText("Your password")).toBeNull();
 });

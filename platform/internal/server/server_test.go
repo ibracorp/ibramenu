@@ -316,3 +316,74 @@ func TestGuestActions(t *testing.T) {
 		t.Errorf("audit log:\n%s", log)
 	}
 }
+
+func TestSnapshotsNeedThePasswordAgain(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	if w := s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := s.send("PUT", "/api/v1/proxmox/1/action-token", `{"tokenId":"`+proxmoxtest.ActionTokenID+`","secret":"`+proxmoxtest.ActionSecret+`"}`, signedIn); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	actions := "/api/v1/proxmox/1/guests/100/actions"
+
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/100/snapshots", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/100/snapshots", "", signedIn), 200,
+		`{"snapshots":[{"name":"clean-install","description":"","time":1790000000,"memory":false},`+
+			`{"name":"before-upgrade","description":"Before Docker 29","time":1798300000,"memory":false}]}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/999/snapshots", "", signedIn), 404, `{"error":"`+proxmox.ErrNoGuest.Error()+`"}`)
+
+	// Taking a snapshot loses nothing, so the session is enough.
+	if w := s.send("POST", actions, `{"action":"snapshot","snapshot":"today","description":"Before the test"}`, signedIn); w.Code != 202 ||
+		!strings.Contains(w.Body.String(), `"action":"snapshot","subject":"today"`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	s.expect(s.send("POST", actions, `{"action":"snapshot","snapshot":"another"}`, signedIn), 409, `{"error":"`+proxmox.ErrBusy.Error()+`"}`)
+
+	// Rolling back and deleting are refused without the password, whatever else is right.
+	for _, body := range []string{
+		`{"action":"rollback","snapshot":"clean-install","confirm":"docker"}`,
+		`{"action":"rollback","snapshot":"clean-install","confirm":"docker","password":"wrong"}`,
+		`{"action":"delete-snapshot","snapshot":"clean-install","confirm":"docker","password":"wrong"}`,
+	} {
+		s.expect(s.send("POST", actions, body, signedIn), 403, `{"error":"`+auth.ErrNotConfirmed.Error()+`"}`)
+	}
+	if tasks := fake.Tasks(); len(tasks) != 1 {
+		t.Fatalf("Proxmox got %+v, want only the snapshot", tasks)
+	}
+}
+
+func TestRiskyActionsWithThePassword(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn)
+	s.send("PUT", "/api/v1/proxmox/1/action-token", `{"tokenId":"`+proxmoxtest.ActionTokenID+`","secret":"`+proxmoxtest.ActionSecret+`"}`, signedIn)
+	actions := "/api/v1/proxmox/1/guests/100/actions"
+	password := `,"password":"correct horse battery"}`
+
+	s.expect(s.send("POST", actions, `{"action":"rollback","snapshot":"clean-install","confirm":"wrong"`+password, signedIn),
+		422, `{"error":"`+proxmox.ErrConfirm.Error()+`"}`)
+	s.expect(s.send("POST", actions, `{"action":"rollback","snapshot":"gone","confirm":"docker"`+password, signedIn),
+		404, `{"error":"`+proxmox.ErrNoSnapshot.Error()+`"}`)
+	if w := s.send("POST", actions, `{"action":"rollback","snapshot":"clean-install","confirm":"docker"`+password, signedIn); w.Code != 202 {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if tasks := fake.Tasks(); len(tasks) != 1 || tasks[0].Action != "rollback" || tasks[0].Snapshot != "clean-install" {
+		t.Errorf("Proxmox got %+v", tasks)
+	}
+	// Neither the password nor what was typed to confirm is kept.
+	var kept int
+	if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM audit_log WHERE result LIKE '%correct horse%' OR target LIKE '%correct horse%')
+		+ (SELECT count(*) FROM jobs WHERE detail LIKE '%correct horse%')`).Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("the password was saved (%v)", err)
+	}
+}

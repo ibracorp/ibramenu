@@ -201,3 +201,33 @@ func TestResetPassword(t *testing.T) {
 		t.Errorf("the new password gave %v", err)
 	}
 }
+
+func TestConfirm(t *testing.T) {
+	db, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s, err := New(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _, err := s.SetUp(t.Context(), "192.0.2.1:1", s.SetupCode(), "Ada", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(t.Context(), "192.0.2.1:1", user, "correct horse battery"); err != nil {
+		t.Errorf("right password: %v", err)
+	}
+	if err := s.Confirm(t.Context(), "192.0.2.1:1", User{ID: 99, Name: "Ada"}, "correct horse battery"); !errors.Is(err, ErrNotConfirmed) {
+		t.Errorf("user that does not exist: %v", err)
+	}
+	// Guessing is slowed down like guessing at sign-in.
+	var last error
+	for range freeAttempts + 1 {
+		last = s.Confirm(t.Context(), "192.0.2.1:1", user, "wrong")
+	}
+	if !errors.As(last, new(TooManyAttempts)) {
+		t.Errorf("after many wrong passwords: got %v, want a wait", last)
+	}
+}

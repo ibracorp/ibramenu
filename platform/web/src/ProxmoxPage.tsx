@@ -180,8 +180,9 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
     return (
       <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
         <p>
-          <strong>This token can do more than IBRAMENU needs.</strong> To start and stop guests it only needs the right
-          VM.PowerMgmt. A token with less is safer if it ever gets into the wrong hands. It also has these rights:
+          <strong>This token can do more than IBRAMENU needs.</strong> IBRAMENU only uses the rights VM.PowerMgmt,
+          VM.Snapshot and VM.Snapshot.Rollback. A token with less is safer if it ever gets into the wrong hands. It also
+          has these rights:
         </p>
         <p>
           <code className="wrap">{more.join(", ")}</code>
@@ -197,8 +198,9 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
       extra={cancel}
     >
       <p>
-        With a second token, IBRAMENU can start, shut down, restart and stop virtual machines and containers. The first
-        token stays read-only and is still used for everything else. Every action is recorded with your name.
+        With a second token, IBRAMENU can start, shut down, restart and stop virtual machines and containers, and take
+        snapshots of them, roll back to one and delete one. The first token stays read-only and is still used for
+        everything else. Every action is recorded with your name.
       </p>
       <Field
         name={`actionTokenId-${id}`}
@@ -218,11 +220,11 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
       <details>
         <summary>How do I create this token?</summary>
         <p>
-          Run these commands on the Proxmox server, as root. They make a role that can only start and stop guests. The
-          last one shows the secret.
+          Run these commands on the Proxmox server, as root. They make a role that can only start and stop guests and
+          work with their snapshots. The last one shows the secret. Leave a right out, and IBRAMENU cannot do that part.
         </p>
         <pre>
-          {"pveum role add IbramenuPower --privs VM.PowerMgmt\n" +
+          {'pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback"\n' +
             "pveum user add ibramenu-actions@pve\n" +
             "pveum acl modify /vms --users ibramenu-actions@pve --roles IbramenuPower\n" +
             "pveum user token add ibramenu-actions@pve actions --privsep 0"}
@@ -230,6 +232,13 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
         <p>
           To let IBRAMENU control only some guests, give the role on a path such as <code>/vms/105</code> for each of
           them, in place of <code>/vms</code>.
+        </p>
+        <p>
+          If you made the role before IBRAMENU had snapshots, add the new rights with{" "}
+          <code className="wrap">
+            pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback"
+          </code>
+          . The token itself stays as it is.
         </p>
       </details>
     </Form>
