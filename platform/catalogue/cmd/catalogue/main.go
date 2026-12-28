@@ -88,6 +88,10 @@ func main() {
 				catalogue.Setting{Name: "IBRAMENU_HEALTH_URL", Value: "http://127.0.0.1:" + recipe.PortValue(h.Port, settings) + h.Path},
 				catalogue.Setting{Name: "IBRAMENU_START_SECONDS", Value: fmt.Sprint(max(h.StartSeconds, 30))})
 		}
+		// For test-live.sh: what the app needs that a test cannot have.
+		if len(recipe.Requires.Accounts) > 0 {
+			settings = append(settings, catalogue.Setting{Name: "IBRAMENU_NEEDS", Value: strings.Join(recipe.Requires.Accounts, ", ")})
+		}
 		if target == "" {
 			text, err := catalogue.EnvFile(settings)
 			if err != nil {

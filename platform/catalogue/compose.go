@@ -200,14 +200,23 @@ func checkCompose(r *Recipe, data []byte, file string) []Problem {
 	app := func(field, format string, args ...any) {
 		c.problems = append(c.problems, Problem{File: "app.yaml", Field: field, Message: fmt.Sprintf(format, args...)})
 	}
+	// A settings file under files can use a value too.
+	inFiles := map[string]bool{}
+	for _, f := range r.Files {
+		for _, match := range fileReference.FindAllStringSubmatch(f.Content, -1) {
+			if match[1] == "" {
+				inFiles[match[2]] = true
+			}
+		}
+	}
 	for _, in := range r.Inputs {
-		if !used[in.Name] && !c.usedByDefault(r, in.Name) {
-			app("inputs."+in.Name, "is not used in compose.yaml")
+		if !used[in.Name] && !inFiles[in.Name] && !c.usedByDefault(r, in.Name) {
+			app("inputs."+in.Name, "is not used in compose.yaml or in a file")
 		}
 	}
 	for _, s := range r.Secrets {
-		if !used[s.Name] {
-			app("secrets."+s.Name, "is not used in compose.yaml")
+		if !used[s.Name] && !inFiles[s.Name] {
+			app("secrets."+s.Name, "is not used in compose.yaml or in a file")
 		}
 	}
 	for _, s := range r.Storage {

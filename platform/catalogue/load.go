@@ -91,9 +91,21 @@ func LoadAll(apps fs.FS) ([]*Recipe, []Problem) {
 	for _, r := range recipes {
 		ids[r.ID] = true
 	}
+	// Apps that say they cannot be installed together may share a default port.
+	exclusive := map[string]bool{}
+	for _, r := range recipes {
+		for _, other := range r.Conflicts {
+			exclusive[r.ID+" "+other], exclusive[other+" "+r.ID] = true, true
+		}
+	}
 	ports := map[string]string{}
 	for _, r := range recipes {
 		file := path.Join(r.ID, "app.yaml")
+		for _, other := range r.Conflicts {
+			if !ids[other] || other == r.ID {
+				problems = append(problems, Problem{File: file, Field: "conflicts", Message: fmt.Sprintf("%q is not another app in the catalogue", other)})
+			}
+		}
 		for _, needed := range r.Requires.Apps {
 			if !ids[needed] || needed == r.ID {
 				problems = append(problems, Problem{File: file, Field: "requires.apps", Message: fmt.Sprintf("%q is not another app in the catalogue", needed)})
@@ -104,10 +116,11 @@ func LoadAll(apps fs.FS) ([]*Recipe, []Problem) {
 			if in.Type != "port" || in.Default == nil {
 				continue
 			}
-			if other := ports[*in.Default]; other != "" {
-				problems = append(problems, Problem{File: file, Field: "inputs." + in.Name, Message: fmt.Sprintf("port %s is already the default of %s. Pick a free one", *in.Default, other)})
-			} else {
+			other := ports[*in.Default]
+			if other == "" {
 				ports[*in.Default] = r.ID
+			} else if !exclusive[r.ID+" "+other] {
+				problems = append(problems, Problem{File: file, Field: "inputs." + in.Name, Message: fmt.Sprintf("port %s is already the default of %s. Pick a free one, or list %s under conflicts if the two can never be installed together", *in.Default, other, other)})
 			}
 		}
 	}

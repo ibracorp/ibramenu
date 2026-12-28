@@ -61,7 +61,24 @@ func (r *Recipe) Prepare(dir string, compose []byte, settings []Setting) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(f.Content), 0o644); err != nil {
+		// A file that holds a password or key is for its owner only.
+		mode := os.FileMode(0o644)
+		content := fileReference.ReplaceAllStringFunc(f.Content, func(found string) string {
+			match := fileReference.FindStringSubmatch(found)
+			if match[1] != "" {
+				return found[1:]
+			}
+			for _, setting := range settings {
+				if setting.Name == match[2] {
+					if setting.Secret {
+						mode = 0o600
+					}
+					return setting.Value
+				}
+			}
+			return found
+		})
+		if err := os.WriteFile(target, []byte(content), mode); err != nil {
 			return err
 		}
 	}

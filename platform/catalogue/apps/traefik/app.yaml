@@ -1,0 +1,114 @@
+recipe: 1
+id: traefik
+name: Traefik
+summary: Gives your apps their own web addresses with HTTPS, set up through labels on each app.
+category: networking
+website: https://traefik.io/traefik
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+  accounts:
+    - A domain name managed by Cloudflare
+    - A Cloudflare API token that may edit the DNS records of that domain
+
+# Only one app can answer on the web ports of a server.
+conflicts: [npm, swag]
+
+inputs:
+  DOMAIN:
+    type: text
+    label: Your domain
+    help: For example example.com. Apps get addresses such as sonarr.example.com.
+  ACME_EMAIL:
+    type: text
+    label: Email address for Let's Encrypt
+    help: Let's Encrypt sends a warning here before a certificate runs out.
+  CLOUDFLARE_API_TOKEN:
+    type: password
+    label: Cloudflare API token
+    help: Create it in Cloudflare under My Profile, API Tokens, with the template "Edit zone DNS".
+  ACME_SERVER:
+    type: choice
+    label: Certificates
+    help: >-
+      Start with the test certificates, which browsers do not trust but which
+      have no limits. Switch to the real ones once a certificate is issued.
+    choices:
+      - https://acme-staging-v02.api.letsencrypt.org/directory
+      - https://acme-v02.api.letsencrypt.org/directory
+    default: https://acme-staging-v02.api.letsencrypt.org/directory
+  HTTP_PORT:
+    type: port
+    label: Port for web traffic (HTTP)
+    default: 80
+  HTTPS_PORT:
+    type: port
+    label: Port for secure web traffic (HTTPS)
+    default: 443
+
+storage:
+  CONFIG_DIR:
+    label: Settings and certificates
+    folder: ./config
+    backup: true
+
+# The domain, email and token are passed in compose.yaml. This file holds the
+# rules that apply to every app, and is the place for your own routes.
+files:
+  - storage: CONFIG_DIR
+    path: fileConfig.yml
+    content: |
+      http:
+        middlewares:
+          # Applied to every app
+          securityHeaders:
+            headers:
+              customResponseHeaders:
+                X-Robots-Tag: "none,noarchive,nosnippet,notranslate,noimageindex"
+                server: ""
+              referrerPolicy: "strict-origin-when-cross-origin"
+              contentTypeNosniff: true
+              forceSTSHeader: true
+              stsIncludeSubdomains: true
+              stsSeconds: 63072000
+              stsPreload: true
+
+      # Only modern, secure connections
+      tls:
+        options:
+          default:
+            minVersion: VersionTLS12
+            cipherSuites:
+              - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+              - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+              - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+              - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+              - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+              - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+
+# Traefik has no page of its own here: it works when its container keeps running.
+health:
+  running: true
+
+# Shown to the person before they install the app.
+access:
+  - type: docker-socket
+    reason: Traefik reads the labels of your other containers through Docker to know which addresses to serve.
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Traefik, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/Traefik
+  storage:
+    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself
+  values:
+    CLOUDFLARE_API_TOKEN: { compose_env: CF_DNS_API_TOKEN }
+    ACME_EMAIL: { compose_env: CF_API_EMAIL }
+  notes: >-
+    An install from version 2 has its own traefik.yml, and Traefik keeps
+    following that file instead of the settings above. Type your domain again
+    when asked. The container is now named traefik instead of Traefik.

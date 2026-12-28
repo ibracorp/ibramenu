@@ -1,0 +1,35 @@
+recipe: 1
+id: cloudflared
+name: Cloudflare Tunnel
+summary: Reaches your apps from the internet through Cloudflare, without opening ports on your router.
+description: >-
+  The tunnel is created and managed in the Cloudflare dashboard, where you
+  also choose which addresses lead to which app. IBRAMENU 2 created the tunnel
+  from the command line instead; such a tunnel keeps working but is not taken
+  over by this recipe.
+category: networking
+website: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 128
+  accounts:
+    - A domain name managed by Cloudflare
+    - A tunnel created in the Cloudflare Zero Trust dashboard, and its token
+
+inputs:
+  TUNNEL_TOKEN:
+    type: password
+    label: Tunnel token
+    help: >-
+      In the Cloudflare Zero Trust dashboard, open Networks, Tunnels, create a
+      tunnel of type Cloudflared and copy the token from the install command
+      it shows.
+
+# The tunnel has no page to open: it works when its container keeps running.
+health:
+  running: true
+
+upgrade:
+  backup_first: false
