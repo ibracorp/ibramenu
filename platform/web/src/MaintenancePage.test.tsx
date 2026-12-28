@@ -234,15 +234,15 @@ test("runs a check now and shows its report", async () => {
   expect(table.getByText("Its schedule")).toBeTruthy();
   press("Last report of Nightly");
   const report = within(await screen.findByRole("group", { name: "Report" }));
-  await report.findByText("Everything that was checked");
+  await report.findByText("Servers checked");
   expect(sent(fetch, 4)).toEqual(["GET", "/api/v1/schedule-runs/3", undefined]);
-  // What needs attention comes first, with the name of the server.
-  const attention = report.getAllByRole("list")[0]!;
-  expect(within(attention).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "beta: Its disk is 95% full, with 5.0 GB free.",
-    "beta: 2 updates are waiting, 1 of them a security update.",
+  // What needs attention comes first, under the name of the server.
+  expect(report.getByRole("button", { name: "Needs attention (1)" }).getAttribute("aria-pressed")).toBe("true");
+  expect(report.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "beta Linux serverNeeds attention: Its disk is 95% full, with 5.0 GB free.Needs attention: 2 updates are waiting, 1 of them a security update.",
+    "Needs attention: Its disk is 95% full, with 5.0 GB free.",
+    "Needs attention: 2 updates are waiting, 1 of them a security update.",
   ]);
-  expect(report.getByText("No service has failed.").className).toBe("good");
   fireEvent.click(report.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("group", { name: "Report" })).toBeNull();
 });

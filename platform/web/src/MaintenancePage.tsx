@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  getScheduleRun,
   listSchedules,
   removeSchedule,
   runSchedule,
@@ -14,6 +13,7 @@ import {
 } from "./api";
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
+import { ReportPanel } from "./ReportPanel";
 
 const refreshEvery = 10_000; // milliseconds
 
@@ -221,7 +221,9 @@ export function MaintenancePage() {
               </table>
             </div>
           )}
-          {shown && <ReportPanel key={shown.id} run={shown} onClose={() => setReport(undefined)} />}
+          {shown && (
+            <ReportPanel key={shown.id} run={shown} result={resultText} resultClass={stateClass} onClose={() => setReport(undefined)} />
+          )}
         </>
       )}
     </>
@@ -558,82 +560,5 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
         </label>
       )}
     </Form>
-  );
-}
-
-/** Shows what one check found. */
-function ReportPanel({ run, onClose }: { run: ScheduleRun; onClose: () => void }) {
-  const [full, setFull] = useState<ScheduleRun>();
-  const [problem, setProblem] = useState("");
-  const panel = useRef<HTMLDivElement>(null);
-
-  // The report opens below the list, which can be far from the button that asked for it.
-  useEffect(() => panel.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), [full]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const answer = await getScheduleRun(run.id, controller.signal);
-        if (!controller.signal.aborted) setFull(answer);
-      } catch (error) {
-        if (!controller.signal.aborted) setProblem((error as Error).message);
-      }
-    })();
-    return () => controller.abort();
-  }, [run.id]);
-
-  const systems = full?.report?.systems ?? [];
-  const attention = systems.flatMap((system) =>
-    system.findings.filter((finding) => finding.level === "attention").map((finding) => `${system.name}: ${finding.text}`),
-  );
-
-  return (
-    <div className="confirm" role="group" aria-label="Report" ref={panel}>
-      <div className="row">
-        <strong>
-          {run.scheduleName}, {formatTime(run.startedAt)}
-        </strong>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      {problem && (
-        <p role="alert" className="bad">
-          {problem}
-        </p>
-      )}
-      {!full && !problem && <p role="status">Loading…</p>}
-      {full && (
-        <>
-          <p className={stateClass(full)}>{resultText(full)}</p>
-          {attention.length > 0 && (
-            <>
-              <h3>Needs attention</h3>
-              <ul className="attention">
-                {attention.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          {systems.length > 0 && <h3>{run.kind === "patch" ? "Server by server" : "Everything that was checked"}</h3>}
-          {systems.map((system) => (
-            <div key={`${system.kind} ${system.name}`}>
-              <p>
-                <strong>{system.name}</strong> <span className="muted">({system.kind === "linux" ? "Linux server" : "Proxmox"})</span>
-              </p>
-              <ul>
-                {system.findings.map((finding) => (
-                  <li key={finding.text} className={finding.level === "attention" ? "bad" : finding.level === "ok" ? "good" : "muted"}>
-                    {finding.text}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </>
-      )}
-    </div>
   );
 }
