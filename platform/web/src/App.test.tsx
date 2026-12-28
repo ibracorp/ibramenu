@@ -4,6 +4,7 @@ import { App } from "./App";
 
 afterEach(() => {
   cleanup();
+  window.history.pushState(null, "", "/");
   vi.unstubAllGlobals();
 });
 
@@ -307,8 +308,8 @@ test("starts a guest at once, and asks before stopping one", async () => {
 
   // Each guest only offers what fits its state, and a template offers nothing.
   const buttons = (name: string) => Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("button") ?? []).map((b) => b.textContent);
-  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "Snapshots"]);
-  expect(buttons("windows-test")).toEqual(["Start", "Snapshots"]);
+  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups"]);
+  expect(buttons("windows-test")).toEqual(["Start", "Snapshots", "Backups"]);
   expect(buttons("debian")).toEqual([]);
 
   // Stopping asks first, and Cancel sends nothing.
@@ -330,7 +331,7 @@ test("starts a guest at once, and asks before stopping one", async () => {
   // Proxmox finishes it, and the next look shows the result.
   jobs = [{ ...jobs[0], state: "failed", detail: "the container is locked" }];
   expect(await screen.findByText("Failed: the container is locked", {}, { timeout: 4000 })).toBeTruthy();
-  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots"]);
+  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups"]);
 
   // Starting needs no second click. A refusal of the server is shown.
   answer = [409, { error: "Another action for this guest is still running." }];
@@ -397,6 +398,80 @@ test("takes a snapshot, and asks for the guest's name and the password before ro
   expect(screen.queryByLabelText("Your password")).toBeNull();
 });
 
+test("shows the backups of a guest, and makes one now", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  let backups = [{ storage: "backups", time: 1798425000, size: 21 * gib, notes: "docker", protected: false }];
+  let jobs: object[] = [];
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [connection] }],
+    // Only the shared storage allows backups.
+    "GET /proxmox/3/inventory": () => [
+      200,
+      { ...inventory, storage: inventory.storage.map((place) => ({ ...place, backups: place.name === "backups" })) },
+    ],
+    "GET /proxmox/3/jobs": () => [200, { jobs }],
+    "GET /proxmox/3/guests/100/backups": () => [200, { backups }],
+    "POST /proxmox/3/guests/100/actions": () => {
+      jobs = [{ id: 1, user: "Ada", guestId: 100, guestName: "docker", state: "running", startedAt: 1798511400, action: "backup", subject: "backups" }];
+      return [202, jobs[0] as object];
+    },
+  });
+  render(<App />);
+  await screen.findByRole("button", { name: "Backups of docker" });
+  press("Backups of docker");
+  expect(await screen.findByText("21.0 GiB")).toBeTruthy();
+  // Only storage that allows backups is offered.
+  const options = Array.from(screen.getByLabelText("Storage for the backup").querySelectorAll("option")).map((option) => option.textContent);
+  expect(options).toEqual(["backups"]);
+
+  fireEvent.change(screen.getByLabelText("How to back up"), { target: { value: "stop" } });
+  press("Back up now");
+  expect(await screen.findByText("Back up to backups")).toBeTruthy();
+  expect(requests.filter((request) => request.route.startsWith("POST")).map((request) => request.body)).toEqual([
+    { action: "backup", storage: "backups", mode: "stop" },
+  ]);
+  // While it runs, a second backup cannot be asked for.
+  expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+
+  // When it is done, the list is read again.
+  backups = [{ storage: "backups", time: 1798511400, size: 22 * gib, notes: "", protected: false }, ...backups];
+  jobs = [{ ...jobs[0], state: "ok" }];
+  expect(await screen.findByText("22.0 GiB", {}, { timeout: 4000 })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Back up now" })).toBeTruthy();
+});
+
+test("shows all actions and the audit log on their own page", async () => {
+  const job = { id: 9, address: "https://pve.example.net:8006", user: "Ada", action: "rollback", subject: "clean-install", guestId: 100, guestName: "docker", state: "failed", detail: "the disk is in use", startedAt: 1798511400 };
+  const entry = { id: 5, at: 1798511400, user: "Ada", action: "stop guest", target: "https://pve.example.net:8006 vm 100 (docker)", result: "refused: This guest is not running." };
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [] }],
+    "GET /activity/jobs": () => [200, { jobs: [job], more: true }],
+    "GET /activity/jobs?before=9": () => [200, { jobs: [{ ...job, id: 8, action: "start", subject: undefined, state: "ok", detail: undefined, guestId: 101, guestName: "windows-test" }], more: false }],
+    "GET /activity/audit": () => [200, { entries: [entry], more: false }],
+  });
+  render(<App />);
+  await screen.findByText("No Proxmox server is connected yet.");
+  fireEvent.click(screen.getByRole("link", { name: "Activity" }));
+  expect(await screen.findByRole("heading", { name: "Activity" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/activity");
+  expect(cells("docker (100)")).toEqual([expect.any(String), "pve.example.net:8006", "Roll back to clean-install", "docker (100)", "Ada", "Failed: the disk is in use"]);
+  expect(screen.getByText("refused: This guest is not running.")).toBeTruthy();
+  expect(screen.getByText("pve.example.net:8006 vm 100 (docker)")).toBeTruthy();
+  // The audit log has no older lines, the actions have.
+  expect(screen.queryByRole("button", { name: "Show older lines" })).toBeNull();
+  press("Show older actions");
+  expect(await screen.findByRole("rowheader", { name: "windows-test (101)" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show older actions" })).toBeNull();
+  expect(requests.map((request) => request.route)).toContain("GET /activity/jobs?before=9");
+
+  // Back in the browser returns to the servers.
+  window.history.pushState(null, "", "/");
+  fireEvent.popState(window);
+  expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
+});
+
 const linuxHost = {
   id: 4,
   name: "media",
@@ -423,10 +498,10 @@ test("lists Linux servers and removes one", async () => {
   );
   render(<App />);
   await screen.findByText("No Proxmox server is connected yet.");
-  press("Linux servers");
+  fireEvent.click(screen.getByRole("link", { name: "Linux servers" }));
   await screen.findByText("Connected, agent 3.0.0");
   expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts");
-  expect(window.location.hash).toBe("#linux");
+  expect(window.location.pathname).toBe("/linux");
 
   const card = screen.getByText("media").closest("li")!;
   expect(card.textContent).toContain("Debian GNU/Linux 12 (bookworm), container (LXC), amd64");
@@ -454,7 +529,7 @@ test("lists Linux servers and removes one", async () => {
 });
 
 test("shows the command that adds a Linux server", async () => {
-  window.history.replaceState(null, "", "#linux");
+  window.history.replaceState(null, "", "/linux");
   const fetch = serverAnswers(
     [200, signedIn],
     [200, { hosts: [], agentPort }],
@@ -481,7 +556,7 @@ test("shows the command that adds a Linux server", async () => {
 });
 
 test("says when no Linux server can be added", async () => {
-  window.history.replaceState(null, "", "#linux");
+  window.history.replaceState(null, "", "/linux");
   serverAnswers([200, signedIn], [200, { hosts: [] }]);
   render(<App />);
   expect(await screen.findByText(/The port that agents call is turned off/)).toBeTruthy();

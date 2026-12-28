@@ -75,7 +75,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   box-sizing: border-box;
   width: 100%;
   padding: 0.5rem 0.75rem;
@@ -278,6 +279,8 @@ tbody tr:last-child > * {
 
 .actions {
   display: flex;
+  /* On a narrow screen the buttons take two lines, so the table needs less room. */
+  flex-wrap: wrap;
   gap: 0.375rem;
 }
 
@@ -303,14 +306,18 @@ td.wrap {
   margin: 0 0 0.75rem;
 }
 
-header nav {
+nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 1rem;
 }
 
-header nav button[aria-current="page"] {
-  border-color: var(--accent, currentColor);
+nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  color: var(--text);
   font-weight: 600;
 }
 

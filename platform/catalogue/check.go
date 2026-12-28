@@ -171,6 +171,10 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 	}
 	if r.Health == nil {
 		c.add("health", "is missing. Say which port and path answer when the app works")
+	} else if r.Health.Running {
+		if r.Health.Port != "" || r.Health.Path != "" || r.Web != nil {
+			c.add("health", "running: true is for an app without a web address. An app with one names its port and path")
+		}
 	} else {
 		c.checkPortAndPath("health", r, r.Health.Port, r.Health.Path)
 		if r.Health.StartSeconds < 0 || r.Health.StartSeconds > 600 {
@@ -280,7 +284,14 @@ func checkValue(in Input, value string) string {
 }
 
 func (c *checker) checkPortAndPath(field string, r *Recipe, port, path string) {
-	if in := r.input(port); in == nil || in.Type != "port" {
+	if number, err := strconv.Atoi(port); err == nil {
+		// Only an app on the server's own network has a port nobody can change.
+		if !r.usesHostNetwork() {
+			c.add(field+".port", "must name an input of type port, for example WEB_PORT. A fixed number is only for an app with host-network access")
+		} else if number < 1 || number > 65535 {
+			c.add(field+".port", "must be a port number from 1 to 65535")
+		}
+	} else if in := r.input(port); in == nil || in.Type != "port" {
 		c.add(field+".port", "must name an input of type port, for example WEB_PORT")
 	}
 	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, " $") {
@@ -324,8 +335,14 @@ func (c *checker) checkLegacy(r *Recipe, names map[string]string) {
 		if kind := names[name]; kind != "an input" && kind != "a secret" {
 			c.add(field, "is not an input or a secret of this recipe")
 		}
-		if (from.Env == "") == (from.ImageTag == "") {
-			c.add(field, "give either env, a name in the old .env file, or image_tag, a service in the old compose.yaml")
+		given := 0
+		for _, place := range []string{from.Env, from.ComposeEnv, from.ImageTag} {
+			if place != "" {
+				given++
+			}
+		}
+		if given != 1 {
+			c.add(field, "give one of: env, a name in the old .env file; compose_env, a name under environment in the old compose.yaml; image_tag, a service in the old compose.yaml")
 		}
 	}
 	for _, s := range r.Secrets {

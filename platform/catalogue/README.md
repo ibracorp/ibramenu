@@ -11,7 +11,7 @@ Each app is a **recipe**: a folder in [`apps/`](apps) with two files.
 
 A recipe holds no scripts, and IBRAMENU never runs the installers of version 2. You do not need to know Go to add an app.
 
-> **Status:** format version 1, proposed and waiting for review. Four apps are converted to prove it: Uptime Kuma, Sonarr, Dozzle and Linkwarden. Installing from the web interface is a later milestone; today this folder contains the format and its checks.
+> **Status:** format version 1. The apps of IBRAMENU 2 are being converted in batches. Installing from the web interface is a later milestone; today this folder contains the format, its checks and the recipes.
 
 ## Add an app
 
@@ -146,6 +146,11 @@ The checks fail when `compose.yaml` uses access that is not listed, and also whe
 
 The address that answers when the app works: IBRAMENU asks `http://server:port/path` and accepts any answer from 200 to 399. `start_seconds` is how long the first start may take.
 
+Two special cases:
+
+- An app without a web address, such as [`apps/dockerproxy`](apps/dockerproxy), writes `health: { running: true }` and leaves out `web`. It counts as working while its containers keep running.
+- An app with `host-network` access, such as [`apps/plex`](apps/plex), publishes no ports. It gives the port as a number under `web` and `health`, for example `port: 32400`.
+
 ## compose.yaml
 
 Write a normal Compose file, within these rules. They keep installs repeatable and stop a recipe from taking more of the server than it declares.
@@ -183,6 +188,7 @@ legacy:
   values:                               # values to keep instead of the defaults
     WEB_PORT: { env: PORTE }            # a name in the old .env file
     POSTGRES_PASSWORD: { env: POSTGRES_PASSWORD }
+    ADMIN_TOKEN: { compose_env: ADMIN_TOKEN }   # a name under environment in the old compose.yaml
     POSTGRES_VERSION: { image_tag: postgres }   # the version of a service in the old compose.yaml
   notes: Anything the person should know before taking the app over.
 ```
@@ -210,5 +216,7 @@ These are left out until an app needs them, so that the format stays small. `rec
 
 - Config files that IBRAMENU writes for the app, for example for Traefik.
 - Questions that depend on other apps, such as "which reverse proxy do you use?".
-- Health checks that are not HTTP.
+- Health checks beyond "an address answers" and "the containers keep running".
+- Passwords and keys that the person types, such as VPN details.
+- Changes to the server itself, such as turning off a service that uses the same port.
 - Apps installed without Docker.

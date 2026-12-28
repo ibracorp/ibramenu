@@ -383,3 +383,95 @@ func TestSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestBackups(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, true)
+	act := func(guest int, order proxmox.Order) error {
+		_, err := f.service.Act(t.Context(), id, guest, order, "Ada")
+		return err
+	}
+
+	// Newest first, and only the backups of this guest.
+	backups, err := f.service.Backups(t.Context(), id, 100)
+	if err != nil || len(backups) != 2 || backups[0].Time != 1798425000 || backups[0].Storage != "backups" ||
+		backups[0].Size != 21<<30 || backups[0].Notes != "docker" || backups[1].Time != 1798338600 {
+		t.Errorf("backups of 100: %+v, %v", backups, err)
+	}
+	if backups, err := f.service.Backups(t.Context(), id, 101); err != nil || len(backups) != 0 {
+		t.Errorf("backups of 101: %+v, %v", backups, err)
+	}
+	if _, err := f.service.Backups(t.Context(), id, 202); !errors.Is(err, proxmox.ErrNodeOff) {
+		t.Errorf("backups of a guest on a node that is off: %v", err)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		guest int
+		order proxmox.Order
+		want  error
+	}{
+		{"no storage", 101, proxmox.Order{Action: "backup", Mode: "snapshot"}, proxmox.ErrNoStorage},
+		{"storage with a path in its name", 101, proxmox.Order{Action: "backup", Storage: "a/../b", Mode: "snapshot"}, proxmox.ErrNoStorage},
+		{"storage that does not exist", 101, proxmox.Order{Action: "backup", Storage: "nowhere", Mode: "snapshot"}, proxmox.ErrNoStorage},
+		{"storage that does not allow backups", 101, proxmox.Order{Action: "backup", Storage: "local", Mode: "snapshot"}, proxmox.ErrNoStorage},
+		{"no mode", 101, proxmox.Order{Action: "backup", Storage: "backups"}, proxmox.ErrBackupMode},
+		{"a mode IBRAMENU does not offer", 101, proxmox.Order{Action: "backup", Storage: "backups", Mode: "suspend"}, proxmox.ErrBackupMode},
+		{"template", 9000, proxmox.Order{Action: "backup", Storage: "backups", Mode: "snapshot"}, proxmox.ErrTemplate},
+		{"guest on a node that is off", 202, proxmox.Order{Action: "backup", Storage: "backups", Mode: "snapshot"}, proxmox.ErrNodeOff},
+	} {
+		if err := act(tt.guest, tt.order); !errors.Is(err, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	if len(f.fake.Tasks()) != 0 {
+		t.Fatal("Proxmox was asked to do something that should have been refused")
+	}
+
+	// A stopped virtual machine is backed up. Nothing older may be removed.
+	if err := act(101, proxmox.Order{Action: "backup", Storage: "backups", Mode: "snapshot"}); err != nil {
+		t.Fatal(err)
+	}
+	task := f.fake.Tasks()[0]
+	want := map[string]string{"vmid": "101", "storage": "backups", "mode": "snapshot", "compress": "zstd", "remove": "0"}
+	if task.Node != "pve1" || task.Action != "backup" || !reflect.DeepEqual(task.Parameters, want) {
+		t.Errorf("Proxmox got %+v, want the parameters %v", task, want)
+	}
+	if err := act(101, proxmox.Order{Action: "start"}); !errors.Is(err, proxmox.ErrBusy) {
+		t.Errorf("start during a backup: got %v, want ErrBusy", err)
+	}
+	f.fake.Finish("OK")
+	f.service.CheckJobs(t.Context())
+	if backups, err := f.service.Backups(t.Context(), id, 101); err != nil || len(backups) != 1 {
+		t.Errorf("backups of 101 after the job: %+v, %v", backups, err)
+	}
+	if jobs, _ := f.service.Jobs(t.Context(), id); jobs[0].State != "ok" || jobs[0].Action != "backup" || jobs[0].Subject != "backups" {
+		t.Errorf("the job: %+v", jobs[0])
+	}
+
+	// A backup that Proxmox could not finish, and a token without the rights.
+	if err := act(201, proxmox.Order{Action: "backup", Storage: "backups", Mode: "stop"}); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.Finish("job errors")
+	f.service.CheckJobs(t.Context())
+	f.fake.ActionRights = proxmoxtest.PowerOnly()
+	err = act(201, proxmox.Order{Action: "backup", Storage: "backups", Mode: "snapshot"})
+	var missing proxmox.MissingRight
+	if !errors.As(err, &missing) || !strings.Contains(err.Error(), "VM.Backup") || !strings.Contains(err.Error(), "Datastore.AllocateSpace") {
+		t.Errorf("without the rights: got %v", err)
+	}
+
+	log := "\n" + strings.Join(f.auditLog(t), "\n") + "\n"
+	for _, line := range []string{
+		"Ada | back up guest | pve vm 101 (windows-test) to storage local | refused: " + proxmox.ErrNoStorage.Error(),
+		"Ada | back up guest | pve vm 101 (windows-test) to storage backups | requested",
+		"Ada | back up guest | pve vm 101 (windows-test) to storage backups | ok",
+		"Ada | back up guest | pve container 201 (pihole) to storage backups | failed: job errors",
+		"Ada | back up guest | pve container 201 (pihole) to storage backups | failed: " + missing.Error(),
+	} {
+		if n := strings.Count(log, "\n"+line+"\n"); n != 1 {
+			t.Errorf("the audit log has this line %d times, want once: %s", n, line)
+		}
+	}
+}

@@ -1,0 +1,18 @@
+name: plex
+
+services:
+  plex:
+    image: linuxserver/plex:1.43.6
+    container_name: plex
+    network_mode: host
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      VERSION: docker
+      PLEX_CLAIM: ${PLEX_CLAIM}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+      - "${TRANSCODE_DIR}:/transcode"
+      - "${MEDIA_PATH}:/media"
+    restart: unless-stopped

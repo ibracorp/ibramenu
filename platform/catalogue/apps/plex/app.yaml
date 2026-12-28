@@ -1,0 +1,61 @@
+recipe: 1
+id: plex
+name: Plex
+summary: Streams your films, series and music to your devices.
+category: media
+website: https://www.plex.tv
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  PLEX_CLAIM:
+    type: text
+    label: Claim token
+    help: >-
+      Links a new server to your Plex account. Get one at
+      https://www.plex.tv/claim just before installing; it is valid for four
+      minutes. Leave it empty to link the server later.
+    default: ""
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your films, series and music.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings, users and library data
+    folder: ./config
+    backup: true
+  TRANSCODE_DIR:
+    label: Temporary files made while converting video
+    folder: ./transcode
+    backup: false
+
+# Plex is on the server's own network, so its port cannot be changed here.
+web:
+  port: 32400
+  path: /web
+health:
+  port: 32400
+  path: /identity
+  start_seconds: 120
+
+# Shown to the person before they install the app.
+access:
+  - type: host-network
+    reason: Plex finds players and is found by them on your home network, which needs the server's own network.
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Plex, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/plex
+  storage:
+    CONFIG_DIR: ./config
+    TRANSCODE_DIR: ./transcode
+  notes: The theme.park skin of version 2 is not carried over.

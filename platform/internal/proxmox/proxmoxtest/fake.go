@@ -35,7 +35,19 @@ func PowerOnly() map[string]map[string]int {
 // Operator is what the role that IBRAMENU suggests gives a token: starting
 // and stopping, and everything about snapshots.
 func Operator() map[string]map[string]int {
-	return map[string]map[string]int{"/vms": {"VM.PowerMgmt": 1, "VM.Snapshot": 1, "VM.Snapshot.Rollback": 1}}
+	return map[string]map[string]int{
+		"/vms":     {"VM.PowerMgmt": 1, "VM.Snapshot": 1, "VM.Snapshot.Rollback": 1, "VM.Backup": 1},
+		"/storage": {"Datastore.AllocateSpace": 1},
+	}
+}
+
+// Backup is a backup of a guest on a storage of the fake server.
+type Backup struct {
+	Storage string
+	GuestID int
+	Time    int64
+	Size    int64
+	Notes   string
 }
 
 // Snapshot is a snapshot of a guest on the fake server.
@@ -50,6 +62,8 @@ type Task struct {
 	GuestID                  int
 	// Snapshot and Description are set for actions about snapshots.
 	Snapshot, Description string
+	// Parameters are what a backup was asked for with.
+	Parameters map[string]string
 	// Exit is empty while the task runs. "OK" means that it worked.
 	Exit    string
 	started time.Time
@@ -79,8 +93,11 @@ type Server struct {
 	// Snapshots are the snapshots of each guest, by its ID. Tasks that end
 	// with "OK" change them.
 	Snapshots map[int][]Snapshot
-	mu        sync.Mutex
-	tasks     []*Task
+	// Backups are the backups on all storage. A backup task that ends with
+	// "OK" adds one.
+	Backups []Backup
+	mu      sync.Mutex
+	tasks   []*Task
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }
@@ -114,9 +131,9 @@ func Cluster() []map[string]any {
 		{"type": "node", "id": "node/pve1", "node": "pve1", "status": "online", "cpu": 0.07, "maxcpu": 8,
 			"mem": 12 * gib, "maxmem": 32 * gib, "disk": 9 * gib, "maxdisk": 94 * gib, "uptime": 86400*40 + 7200},
 		{"type": "storage", "id": "storage/pve1/local", "node": "pve1", "storage": "local", "plugintype": "dir", "status": "available",
-			"shared": 0, "disk": 9 * gib, "maxdisk": 94 * gib},
+			"shared": 0, "disk": 9 * gib, "maxdisk": 94 * gib, "content": "iso,vztmpl"},
 		{"type": "storage", "id": "storage/pve1/backups", "node": "pve1", "storage": "backups", "plugintype": "nfs", "status": "available",
-			"shared": 1, "disk": 700 * gib, "maxdisk": 2000 * gib},
+			"shared": 1, "disk": 700 * gib, "maxdisk": 2000 * gib, "content": "backup"},
 		{"type": "storage", "id": "storage/pve2/backups", "node": "pve2", "storage": "backups", "plugintype": "nfs", "status": "unknown", "shared": 1},
 		{"type": "sdn", "id": "sdn/pve1/localnetwork", "node": "pve1", "sdn": "localnetwork", "status": "ok"},
 	}
@@ -145,6 +162,10 @@ func NotBackedUp() []map[string]any {
 func New() *Server {
 	s := &Server{Rights: ReadOnly(), ActionRights: Operator(), Snapshots: map[int][]Snapshot{
 		100: {{"before-upgrade", "Before Docker 29", 1798300000}, {"clean-install", "", 1790000000}},
+	}, Backups: []Backup{
+		{"backups", 100, 1798425000, 21 << 30, "docker"},
+		{"backups", 100, 1798338600, 20 << 30, "docker"},
+		{"backups", 201, 1798425000, 700 << 20, "pihole"},
 	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp()}
 	mux := http.NewServeMux()
 	// token says which of the two tokens a request carries: "read", "action" or "".
@@ -228,6 +249,42 @@ func New() *Server {
 	mux.HandleFunc("POST "+guest+"/snapshot", act("snapshot", "VM.Snapshot"))
 	mux.HandleFunc("POST "+guest+"/snapshot/{snapshot}/rollback", act("rollback", "VM.Snapshot.Rollback"))
 	mux.HandleFunc("DELETE "+guest+"/snapshot/{snapshot}", act("delete-snapshot", "VM.Snapshot"))
+	mux.HandleFunc("POST /api2/json/nodes/{node}/vzdump", func(w http.ResponseWriter, r *http.Request) {
+		who := token(w, r)
+		if who == "" {
+			return
+		}
+		id, err := strconv.Atoi(r.PostFormValue("vmid"))
+		if who != "action" || err != nil || !s.actionTokenMay("VM.Backup") || !s.actionTokenMay("Datastore.AllocateSpace") {
+			http.Error(w, "Permission check failed (/storage/"+r.PostFormValue("storage")+", Datastore.AllocateSpace)", http.StatusForbidden)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		task := &Task{Node: r.PathValue("node"), Action: "backup", GuestID: id, started: time.Now(), Parameters: map[string]string{}}
+		for name, values := range r.PostForm {
+			task.Parameters[name] = values[0]
+		}
+		task.UPID = fmt.Sprintf("UPID:%s:%08X:%08X:%08X:vzdump:%d:%s:", task.Node, 4000+len(s.tasks), 123456, task.started.Unix(), id, ActionTokenID)
+		s.tasks = append(s.tasks, task)
+		send(w, task.UPID)
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/storage/{storage}/content", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.URL.Query().Get("vmid"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := []map[string]any{}
+		for _, backup := range s.Backups {
+			if backup.Storage == r.PathValue("storage") && backup.GuestID == id && r.URL.Query().Get("content") == "backup" {
+				list = append(list, map[string]any{"volid": fmt.Sprintf("%s:backup/vzdump-%d-%d.vma.zst", backup.Storage, id, backup.Time),
+					"content": "backup", "format": "vma.zst", "vmid": id, "ctime": backup.Time, "size": backup.Size, "notes": backup.Notes})
+			}
+		}
+		send(w, list)
+	})
 	mux.HandleFunc("GET "+guest+"/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) != "read" {
 			return
@@ -312,6 +369,9 @@ func (s *Server) finish(task *Task, exit string) {
 		return
 	}
 	switch task.Action {
+	case "backup":
+		s.Backups = append(s.Backups, Backup{task.Parameters["storage"], task.GuestID, task.started.Unix(), 1 << 30, ""})
+		return
 	case "snapshot":
 		s.Snapshots[task.GuestID] = append(s.Snapshots[task.GuestID], Snapshot{task.Snapshot, task.Description, task.started.Unix()})
 		return

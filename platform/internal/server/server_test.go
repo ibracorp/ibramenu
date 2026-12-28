@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -362,6 +363,12 @@ func TestSnapshotsNeedThePasswordAgain(t *testing.T) {
 	if tasks := fake.Tasks(); len(tasks) != 1 {
 		t.Fatalf("Proxmox got %+v, want only the snapshot", tasks)
 	}
+	// Each wrong password is in the audit log.
+	var wrong int
+	if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE action = 'confirm with password' AND target = 'guest 100' AND result = ?",
+		"refused: "+auth.ErrNotConfirmed.Error()).Scan(&wrong); err != nil || wrong != 3 {
+		t.Errorf("the audit log has %d wrong passwords, want 3 (%v)", wrong, err)
+	}
 }
 
 func TestRiskyActionsWithThePassword(t *testing.T) {
@@ -391,6 +398,88 @@ func TestRiskyActionsWithThePassword(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM audit_log WHERE result LIKE '%correct horse%' OR target LIKE '%correct horse%')
 		+ (SELECT count(*) FROM jobs WHERE detail LIKE '%correct horse%')`).Scan(&kept); err != nil || kept != 0 {
 		t.Errorf("the password was saved (%v)", err)
+	}
+}
+
+func TestGuestBackups(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn)
+	s.send("PUT", "/api/v1/proxmox/1/action-token", `{"tokenId":"`+proxmoxtest.ActionTokenID+`","secret":"`+proxmoxtest.ActionSecret+`"}`, signedIn)
+
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/201/backups", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/201/backups", "", signedIn), 200,
+		`{"backups":[{"storage":"backups","time":1798425000,"size":734003200,"notes":"pihole","protected":false}]}`)
+	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/999/backups", "", signedIn), 404, `{"error":"`+proxmox.ErrNoGuest.Error()+`"}`)
+
+	actions := "/api/v1/proxmox/1/guests/201/actions"
+	s.expect(s.send("POST", actions, `{"action":"backup","storage":"local","mode":"snapshot"}`, signedIn), 422, `{"error":"`+proxmox.ErrNoStorage.Error()+`"}`)
+	if w := s.send("POST", actions, `{"action":"backup","storage":"backups","mode":"snapshot"}`, signedIn); w.Code != 202 ||
+		!strings.Contains(w.Body.String(), `"action":"backup","subject":"backups"`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if tasks := fake.Tasks(); len(tasks) != 1 || tasks[0].Parameters["remove"] != "0" || tasks[0].Parameters["vmid"] != "201" {
+		t.Errorf("Proxmox got %+v", tasks)
+	}
+}
+
+func TestActivity(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.expect(s.send("GET", "/api/v1/activity/jobs", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/activity/audit", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/activity/jobs", "", signedIn), 200, `{"jobs":[],"more":false}`)
+
+	// 60 jobs and 60 lines of the audit log, beside the sign-in.
+	for i := 1; i <= 60; i++ {
+		if _, err := s.db.Exec(`INSERT INTO jobs (connection_id, address, user, action, guest_id, guest_name, guest_kind, node, state, started_at)
+			VALUES (7, 'https://gone.example.net:8006', 'Ada', 'start', ?, 'guest', 'vm', 'pve1', 'ok', ?)`, 100+i, i); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Record(t.Context(), s.db, "Ada", "start guest", "somewhere", "ok"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var jobs struct {
+		Jobs []proxmox.Job
+		More bool
+	}
+	read := func(path string, into any) {
+		t.Helper()
+		w := s.send("GET", path, "", signedIn)
+		if err := json.Unmarshal(w.Body.Bytes(), into); w.Code != 200 || err != nil {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	// Newest first, with the server of a connection that is gone, and in pages.
+	read("/api/v1/activity/jobs", &jobs)
+	if len(jobs.Jobs) != 50 || !jobs.More || jobs.Jobs[0].GuestID != 160 || jobs.Jobs[0].Address != "https://gone.example.net:8006" {
+		t.Errorf("first page of jobs: %d, more %v, first %+v", len(jobs.Jobs), jobs.More, jobs.Jobs[0])
+	}
+	read("/api/v1/activity/jobs?before="+strconv.FormatInt(jobs.Jobs[49].ID, 10), &jobs)
+	if len(jobs.Jobs) != 10 || jobs.More || jobs.Jobs[9].GuestID != 101 {
+		t.Errorf("second page of jobs: %d, more %v", len(jobs.Jobs), jobs.More)
+	}
+	var audit struct {
+		Entries []store.Entry
+		More    bool
+	}
+	read("/api/v1/activity/audit", &audit)
+	if len(audit.Entries) != 50 || !audit.More || audit.Entries[0].Action != "start guest" || audit.Entries[0].At == 0 {
+		t.Errorf("first page of the audit log: %d, more %v", len(audit.Entries), audit.More)
+	}
+	read("/api/v1/activity/audit?before="+strconv.FormatInt(audit.Entries[49].ID, 10), &audit)
+	if len(audit.Entries) != 11 || audit.More || audit.Entries[10].Action != "sign in" {
+		t.Errorf("second page of the audit log: %d, more %v", len(audit.Entries), audit.More)
+	}
+	read("/api/v1/activity/audit?before=nonsense", &audit)
+	if len(audit.Entries) != 50 {
+		t.Errorf("a made-up page starts with the newest: got %d lines", len(audit.Entries))
 	}
 }
 
