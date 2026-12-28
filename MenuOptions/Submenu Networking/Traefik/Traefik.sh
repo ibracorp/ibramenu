@@ -10,6 +10,9 @@ read -p "Your Domain (domain.com)            : " YOURDOMAIN
 read -p "Your cloudflare email             : " YOUREMAIL
 read -p "Your Cloudflare API token           : " CF_API_TOKEN
 sudo mkdir -p /opt/appdata/Traefik
+# This file holds the token, so only root may read it
+sudo touch /opt/appdata/.traefik.env
+sudo chmod 600 /opt/appdata/.traefik.env
 tee <<-EOF >/opt/appdata/.traefik.env
 CF_DNS_API_TOKEN=$CF_API_TOKEN
 DOMAIN=${YOURDOMAIN}
@@ -21,6 +24,7 @@ source /opt/ibracorp/ibramenu/ibrafunc.sh
 # Traefik config
 
 # App Info
+has_secrets="yes"      # Only root may read the saved settings
 app="Traefik"          # App Name
 title="Traefik"        # Readable App Title
 image="traefik:v3" # Stay on v3, because a new major version can reject these settings

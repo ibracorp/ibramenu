@@ -38,4 +38,5 @@ extrapayload="    ports:
 
 # Execute
 app
+private_file /opt/appdata/Swag/dns-conf/cloudflare.ini
 echo "dns_cloudflare_api_token = $CF_API_TOKEN" > /opt/appdata/Swag/dns-conf/cloudflare.ini

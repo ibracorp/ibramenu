@@ -33,12 +33,14 @@ authentik_env () {
   if [ -f ".env" ]
   then
     mv .env .env.bak
+    chmod 600 .env.bak
   fi
   if [ -f "compose.yaml" ]
   then
     mv compose.yaml compose.yaml.bak
   fi
   apt-get install -y pwgen
+  private_file .env
   echo "PG_PASS=$(pwgen -s 40 1)" >> .env
   echo "AUTHENTIK_SECRET_KEY=$(pwgen -s 50 1)" >> .env
   echo "AUTHENTIK_ERROR_REPORTING__ENABLED=true" >> .env

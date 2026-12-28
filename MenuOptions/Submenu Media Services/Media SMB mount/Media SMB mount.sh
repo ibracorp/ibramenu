@@ -49,6 +49,7 @@ storage_mount () {
   sleep 2
   apt install cifs-utils -y
   fstorage_share=${storage_share//[ ]/\\040}
+  private_file /root/.storage_credentials
   tee <<-EOF > /root/.storage_credentials
 username=$username
 password=$password
