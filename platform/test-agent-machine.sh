@@ -52,7 +52,7 @@ install() {
     curl -fsSk --pinnedpubkey "$pin" "$url/agent/v1/install.sh" | sudo sh -s -- \
         --server "$url" --pin "$pin" --code "$1" --system read-only --services read-only --docker read-only
 }
-link_pid() { pgrep -f "ibramenu-agent link" | head -1; }
+link_pid() { pgrep -xf "$agent link" | head -1; }
 
 echo "Installing the agent with the command from the web interface"
 out="$(install "$(api POST hosts/codes '{}' | jq -r .code)" 2>&1)"
@@ -87,7 +87,7 @@ if wait_for ".connected and .lastSeen >= $before" 60 && systemctl is-active --qu
 check "uninstall finishes" sudo "$agent" uninstall
 refuse "uninstall leaves no service, program, key, policy or user" sh -c "systemctl is-active --quiet ibramenu-agent.service ||
     [ -e /etc/systemd/system/ibramenu-agent.service ] || [ -e /usr/local/lib/ibramenu-agent ] || [ -e /var/lib/ibramenu-agent ] ||
-    [ -e /etc/ibramenu-agent ] || id ibramenu-agent || pgrep -f 'ibramenu-agent (run|link)'"
+    [ -e /etc/ibramenu-agent ] || id ibramenu-agent || pgrep -xf '$agent (run|link)'"
 
 echo
 if [ "$fails" = 0 ]; then

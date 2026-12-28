@@ -50,11 +50,13 @@ wait_for() {
 }
 new_code() { api POST hosts/codes '{}' | jq -r .code; }
 agent=/usr/local/lib/ibramenu-agent/ibramenu-agent
+# Only the agent's own processes are matched, by their whole command line,
+# so that a test's own shell is never taken for one of them.
 # as_user CONTAINER USER COMMAND...: runs without root, as that user.
 as_user() { local c=$1 u=$2; shift 2; docker exec -i "$c" setpriv --reuid "$u" --regid "$u" --clear-groups "$@"; }
 link_status() { # prints the status of the agent's network half
-    docker exec "$1" sh -c 'for p in /proc/[0-9]*; do
-        if tr "\0" " " <$p/cmdline 2>/dev/null | grep -q "ibramenu-agent link"; then cat $p/status; fi; done'
+    docker exec -e agent=$agent "$1" sh -c 'for p in /proc/[0-9]*; do
+        if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then cat $p/status; fi; done'
 }
 
 section "Starting IBRAMENU, a Debian server and an Ubuntu server"
@@ -122,7 +124,7 @@ for h in "$debian" "$ubuntu"; do
         pass "$h: the half that talks to the network runs without root, capabilities or extra groups"
     else fail "$h: the network half has no rights" "uid=$uid caps=$caps groups=$groups"; fi
 done
-memory="$(docker exec "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -q "ibramenu-agent"; then awk "/^VmRSS:/{print \$2}" $p/status; fi; done' | awk '{s+=$1} END {print int(s/1024)}')"
+memory="$(docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qxE "$agent (run|link) "; then awk "/^VmRSS:/{print \$2}" $p/status; fi; done' | awk '{s+=$1} END {print int(s/1024)}')"
 echo "  note  memory in use by both halves of the agent: ${memory:-?} MB, program size: $(du -m "bin/agents/ibramenu-agent-linux-$(go env GOARCH)" | cut -f1) MB"
 refuse "the network half cannot change what the server allows" as_user "$debian" ibramenu-agent sh -c 'echo x >>/etc/ibramenu-agent/policy.json'
 refuse "the network half cannot replace the agent program" as_user "$debian" ibramenu-agent sh -c "echo x >>$agent || touch /usr/local/lib/ibramenu-agent/x"
@@ -166,7 +168,7 @@ check "the web interface's port does not answer for agents" \
     [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/agent/v1/install.sh")$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/agent/v1/install.sh" | grep -c '^#!/bin/sh')" = 2000 ]
 
 section "6. Coming back"
-docker exec "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -q "ibramenu-agent link"; then kill -9 ${p#/proc/}; fi; done'
+docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
 before="$(host "$debian" | jq .lastSeen)"
 sleep 4
 if wait_for "$debian" ".connected and .lastSeen > $before" 40 && [ -n "$(link_status "$debian")" ]; then
