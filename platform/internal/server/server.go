@@ -51,6 +51,11 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 	private.HandleFunc("DELETE /api/v1/hosts/{id}", s.removeHost)
 	private.HandleFunc("GET /api/v1/hosts/{id}/services", s.hostServices)
 	private.HandleFunc("GET /api/v1/hosts/{id}/services/{unit}/log", s.hostServiceLog)
+	private.HandleFunc("POST /api/v1/hosts/{id}/services/{unit}/restart", s.restartHostService)
+	private.HandleFunc("GET /api/v1/hosts/{id}/updates", s.hostUpdates)
+	private.HandleFunc("POST /api/v1/hosts/{id}/updates/fetch", s.fetchHostLists)
+	private.HandleFunc("POST /api/v1/hosts/{id}/updates/install", s.installHostUpdates)
+	private.HandleFunc("GET /api/v1/hosts/{id}/jobs", s.hostJobs)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
 	})

@@ -1,0 +1,375 @@
+package hosts
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/store"
+)
+
+const (
+	// A change that the agent has not fetched after this long is called off,
+	// so that it does not happen hours later when nobody expects it.
+	fetchWait = 2 * time.Minute
+	// A change that the agent has not answered after this long is given up.
+	// It is longer than the agent allows itself for installing updates.
+	answerWait = 70 * time.Minute
+
+	maxOutput = 100 << 10 // bytes of program output that are kept for a job
+)
+
+// Actions that change a Linux server.
+const (
+	InstallUpdates = "install-updates"
+	RefreshLists   = "refresh-lists"
+	RestartService = "restart-service"
+)
+
+// These errors are written for the person.
+var (
+	ErrBusy     = errors.New("Another change is under way on this server. Wait until it has finished.")
+	ErrPackages = errors.New("Choose at least one update, with the versions as they are listed.")
+)
+
+// NotAllowed says that a server's own limit forbids a change.
+type NotAllowed struct{ Area ops.Area }
+
+func (e NotAllowed) Error() string {
+	return fmt.Sprintf("This server does not allow changes to its %s. To allow them, root on that server sets %q to \"manage\" in /etc/ibramenu-agent/policy.json.",
+		e.Area, e.Area)
+}
+
+// Job is one change that IBRAMENU asked a Linux server for.
+type Job struct {
+	ID       int64  `json:"id"`
+	HostID   int64  `json:"hostId"`
+	HostName string `json:"hostName"`
+	User     string `json:"user"`
+	Action   string `json:"action"`
+	Subject  string `json:"subject,omitempty"`
+	// State is "queued", "running", "ok", "failed" or "unknown". "unknown"
+	// means that IBRAMENU could not find out how it ended.
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+	// Output is what the programs on the server printed.
+	Output         string `json:"output,omitempty"`
+	RebootRequired bool   `json:"rebootRequired,omitempty"`
+	// Unix times.
+	StartedAt  int64 `json:"startedAt"`
+	FinishedAt int64 `json:"finishedAt,omitempty"`
+}
+
+// target names a job in the audit log.
+func (j Job) target() string {
+	if j.Subject == "" {
+		return j.HostName
+	}
+	return j.HostName + ": " + j.Subject
+}
+
+var actionWords = map[string]string{
+	InstallUpdates: "install updates",
+	RefreshLists:   "fetch package lists",
+	RestartService: "restart service",
+}
+
+func (s *Service) audit(ctx context.Context, user, action, target, result string) {
+	slog.Info("audit", "user", user, "action", action, "target", target, "result", result)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := store.Record(ctx, s.db, user, action, target, result); err != nil {
+		slog.Error("the audit log could not be written", "error", err)
+	}
+}
+
+// start saves a change and offers it to the server's agent. Only one change
+// is under way on a server at a time.
+func (s *Service) start(ctx context.Context, id int64, user, action, subject string, req ops.Request) (Job, error) {
+	spec := ops.Catalogue[req.Op]
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return Job{}, err
+	}
+	now := s.now()
+	job := Job{HostID: id, User: user, Action: action, Subject: subject, State: "queued", StartedAt: now.Unix()}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Job{}, err
+	}
+	defer tx.Rollback()
+	var lastSeen int64
+	var limits string
+	err = tx.QueryRowContext(ctx, "SELECT name, last_seen, limits FROM linux_hosts WHERE id = ?", id).Scan(&job.HostName, &lastSeen, &limits)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	// Say no early where the server would. The agent decides in the end.
+	var allowed ops.Limits
+	json.Unmarshal([]byte(limits), &allowed)
+	level := map[ops.Area]string{ops.System: allowed.System, ops.Services: allowed.Services, ops.Docker: allowed.Docker}[spec.Area]
+	if parsed, _ := ops.ParseLevel(level); parsed < spec.Min {
+		tx.Rollback()
+		s.audit(ctx, user, actionWords[action], job.target(), "refused: the server does not allow it")
+		return Job{}, NotAllowed{spec.Area}
+	}
+	if now.Sub(time.Unix(lastSeen, 0)) >= 2*s.pollWait+15*time.Second {
+		return Job{}, ErrNotConnected
+	}
+	var busy int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM linux_jobs WHERE host_id = ? AND state IN ('queued', 'running')", id).Scan(&busy); err != nil {
+		return Job{}, err
+	}
+	if busy > 0 {
+		return Job{}, ErrBusy
+	}
+	result, err := tx.ExecContext(ctx,
+		"INSERT INTO linux_jobs (host_id, host_name, user, action, subject, request, token, state, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)",
+		id, job.HostName, user, action, subject, string(raw), rand.Text(), job.StartedAt)
+	if err != nil {
+		return Job{}, err
+	}
+	if job.ID, err = result.LastInsertId(); err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Job{}, err
+	}
+	s.audit(ctx, user, actionWords[action], job.target(), "asked")
+	s.wakeAgent(id)
+	return job, nil
+}
+
+// wakeAgent ends the waiting call of a server's agent, so that it fetches
+// its work at once.
+func (s *Service) wakeAgent(id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if wake, ok := s.wake[id]; ok {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// nextJob hands the oldest waiting change of a server to its agent, once.
+func (s *Service) nextJob(ctx context.Context, id int64) (*request, error) {
+	var jobID int64
+	var token, raw string
+	// From now on it counts as running. If the answer never comes, it is
+	// not sent again: doing a change twice is worse than asking a person.
+	err := s.db.QueryRowContext(ctx, `UPDATE linux_jobs SET state = 'running'
+		WHERE id = (SELECT id FROM linux_jobs WHERE host_id = ? AND state = 'queued' AND started_at > ? ORDER BY id LIMIT 1)
+		RETURNING id, token, request`, id, s.now().Add(-fetchWait).Unix()).Scan(&jobID, &token, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var req ops.Request
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		s.finish(ctx, jobID, "failed", "The saved request could not be read.", ops.Outcome{})
+		return nil, nil
+	}
+	return &request{id: token, host: id, req: req}, nil
+}
+
+// jobResult takes an agent's answer to a change. It reports whether the
+// answer belonged to one.
+func (s *Service) jobResult(ctx context.Context, host int64, token string, result ops.Result) (bool, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, "SELECT id FROM linux_jobs WHERE token = ? AND host_id = ? AND state = 'running'", token, host).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var outcome ops.Outcome
+	json.Unmarshal(result.Data, &outcome) // also sent with some failures
+	state, detail := "ok", ""
+	if !result.OK {
+		state, detail = "failed", cut(cleanName(result.Error), 600)
+		if result.Code == ops.CodeRefused {
+			detail = "The server refused: " + detail
+		}
+	}
+	s.finish(ctx, id, state, detail, outcome)
+	// The change may show in the facts, such as a restart that is now needed.
+	if _, err := s.db.ExecContext(ctx, "UPDATE linux_hosts SET facts_at = 0 WHERE id = ?", host); err != nil {
+		slog.Error("a Linux server could not be updated", "error", err)
+	}
+	return true, nil
+}
+
+// cleanOutput keeps line breaks and tabs, and drops what a terminal would act on.
+func cleanOutput(text string, max int) string {
+	text = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || r >= ' ' && r != 0x7f && (r < 0x80 || r > 0x9f) {
+			return r
+		}
+		return -1
+	}, strings.ToValidUTF8(text, "\uFFFD"))
+	if len(text) > max {
+		text = strings.ToValidUTF8(text[len(text)-max:], "")
+	}
+	return text
+}
+
+// finish records how a change ended, once.
+func (s *Service) finish(ctx context.Context, id int64, state, detail string, outcome ops.Outcome) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	var job Job
+	err := s.db.QueryRowContext(ctx, `UPDATE linux_jobs SET state = ?, detail = ?, output = ?, reboot_required = ?, finished_at = ?
+		WHERE id = ? AND state IN ('queued', 'running') RETURNING host_name, user, action, subject`,
+		state, detail, cleanOutput(outcome.Output, maxOutput), outcome.RebootRequired, s.now().Unix(), id).
+		Scan(&job.HostName, &job.User, &job.Action, &job.Subject)
+	if errors.Is(err, sql.ErrNoRows) {
+		return // already finished
+	}
+	if err != nil {
+		slog.Error("a job on a Linux server could not be finished", "job", id, "error", err)
+		return
+	}
+	result := state
+	if detail != "" {
+		result += ": " + detail
+	}
+	s.audit(ctx, job.User, actionWords[job.Action], job.target(), result)
+}
+
+// Sweep gives up the changes that an agent never fetched or never answered.
+func (s *Service) Sweep(ctx context.Context) {
+	now := s.now()
+	for _, old := range []struct {
+		from          string
+		before        time.Time
+		state, detail string
+	}{
+		{"queued", now.Add(-fetchWait), "failed", "The server's agent did not fetch this in time, so it was not done."},
+		{"running", now.Add(-answerWait), "unknown", "The server's agent never said how this ended. Check on the server whether it was done."},
+	} {
+		rows, err := s.db.QueryContext(ctx, "SELECT id FROM linux_jobs WHERE state = ? AND started_at <= ?", old.from, old.before.Unix())
+		if err != nil {
+			slog.Error("the jobs on Linux servers could not be checked", "error", err)
+			return
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		rows.Close()
+		for _, id := range ids {
+			s.finish(ctx, id, old.state, old.detail, ops.Outcome{})
+		}
+	}
+}
+
+// Watch runs Sweep now and then, until ctx ends.
+func (s *Service) Watch(ctx context.Context) {
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		s.Sweep(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Jobs returns the latest changes that were asked of one server, newest first.
+func (s *Service) Jobs(ctx context.Context, id int64) ([]Job, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, host_id, host_name, user, action, subject, state, detail, output, reboot_required, started_at, finished_at
+		FROM linux_jobs WHERE host_id = ? ORDER BY id DESC LIMIT 20`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	jobs := []Job{}
+	for rows.Next() {
+		var j Job
+		if err := rows.Scan(&j.ID, &j.HostID, &j.HostName, &j.User, &j.Action, &j.Subject, &j.State, &j.Detail, &j.Output,
+			&j.RebootRequired, &j.StartedAt, &j.FinishedAt); err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, rows.Err()
+}
+
+// Updates asks a server which package updates are waiting.
+func (s *Service) Updates(ctx context.Context, id int64) (ops.UpdateList, error) {
+	var answer ops.UpdateList
+	if err := s.askFor(ctx, id, ops.UpdatesList, nil, &answer); err != nil {
+		return ops.UpdateList{}, err
+	}
+	list := ops.UpdateList{Updates: []ops.Update{}, RebootRequired: answer.RebootRequired, ListsAt: answer.ListsAt}
+	for _, update := range answer.Updates {
+		// Only what could be sent back for installing is listed.
+		check := ops.InstallRequest{Packages: []ops.Package{{Name: update.Name, Version: update.New}}}
+		if check.Validate() != nil || len(list.Updates) == ops.MaxPackages {
+			continue
+		}
+		update.Current = cut(cleanName(update.Current), 100)
+		if update.Current == "unnamed" {
+			update.Current = ""
+		}
+		list.Updates = append(list.Updates, update)
+	}
+	return list, nil
+}
+
+// FetchLists asks a server to fetch its package lists again.
+func (s *Service) FetchLists(ctx context.Context, id int64, user string) (Job, error) {
+	return s.start(ctx, id, user, RefreshLists, "", ops.Request{Op: ops.UpdatesRefresh})
+}
+
+// InstallUpdates asks a server to install exactly these versions, which a
+// person approved. The agent installs nothing if one is no longer on offer.
+func (s *Service) InstallUpdates(ctx context.Context, id int64, user string, packages []ops.Package) (Job, error) {
+	request := ops.InstallRequest{Packages: packages}
+	if request.Validate() != nil {
+		return Job{}, ErrPackages
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return Job{}, err
+	}
+	subject := fmt.Sprintf("%d packages", len(packages))
+	if len(packages) == 1 {
+		subject = packages[0].Name + " " + packages[0].Version
+	}
+	return s.start(ctx, id, user, InstallUpdates, subject, ops.Request{Op: ops.UpdatesInstall, Params: raw})
+}
+
+// RestartService asks a server to restart one of its services.
+func (s *Service) RestartService(ctx context.Context, id int64, user, unit string) (Job, error) {
+	request := ops.RestartRequest{Unit: unit}
+	if request.Validate() != nil {
+		return Job{}, ErrUnit
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return Job{}, err
+	}
+	return s.start(ctx, id, user, RestartService, unit, ops.Request{Op: ops.ServiceRestart, Params: raw})
+}

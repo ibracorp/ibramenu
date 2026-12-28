@@ -1,8 +1,11 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 )
@@ -96,4 +99,77 @@ func (s *server) hostServiceLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, log)
+}
+
+// hostUpdates asks a Linux server which package updates are waiting, now.
+func (s *server) hostUpdates(w http.ResponseWriter, r *http.Request) {
+	id, err := hostID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	updates, err := s.hosts.Updates(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updates)
+}
+
+// hostJobs lists the latest changes that were asked of a Linux server.
+func (s *server) hostJobs(w http.ResponseWriter, r *http.Request) {
+	id, err := hostID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	jobs, err := s.hosts.Jobs(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+}
+
+// changeHost starts a change on a Linux server. The audit log is written
+// where the change is saved, in the hosts package.
+func (s *server) changeHost(w http.ResponseWriter, r *http.Request, start func(id int64, user string) (any, error)) {
+	id, err := hostID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	job, err := start(id, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *server) fetchHostLists(w http.ResponseWriter, r *http.Request) {
+	s.changeHost(w, r, func(id int64, user string) (any, error) { return s.hosts.FetchLists(r.Context(), id, user) })
+}
+
+// installHostUpdates installs the exact versions that the person approved.
+func (s *server) installHostUpdates(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Packages []ops.Package `json:"packages"`
+	}
+	// A long list of packages is larger than other requests.
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, problem{"The request could not be read."})
+		return
+	}
+	s.changeHost(w, r, func(id int64, user string) (any, error) {
+		return s.hosts.InstallUpdates(r.Context(), id, user, in.Packages)
+	})
+}
+
+func (s *server) restartHostService(w http.ResponseWriter, r *http.Request) {
+	s.changeHost(w, r, func(id int64, user string) (any, error) {
+		return s.hosts.RestartService(r.Context(), id, user, r.PathValue("unit"))
+	})
 }

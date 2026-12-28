@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -208,6 +209,13 @@ func TestAddAServerAndReadItsFacts(t *testing.T) {
 // call makes one call to the agent port with a key, or with none.
 func (st *site) call(key []byte, path, body string) int {
 	st.t.Helper()
+	code, _ := st.callBody(key, path, body)
+	return code
+}
+
+// callBody is call, and returns what the server answered as well.
+func (st *site) callBody(key []byte, path, body string) (int, string) {
+	st.t.Helper()
 	config := &tls.Config{InsecureSkipVerify: true} // the test checks the server's side
 	if key != nil {
 		cert, err := trust.Certificate(key, "test")
@@ -222,8 +230,9 @@ func (st *site) call(key []byte, path, body string) int {
 	if err != nil {
 		st.t.Fatal(err)
 	}
-	resp.Body.Close()
-	return resp.StatusCode
+	defer resp.Body.Close()
+	answer, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(answer)
 }
 
 func TestStrangersGetNothing(t *testing.T) {

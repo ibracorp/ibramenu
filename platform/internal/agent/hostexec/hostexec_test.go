@@ -157,3 +157,194 @@ func TestServicesListFailsWithoutSystemd(t *testing.T) {
 		t.Errorf("got %+v", res)
 	}
 }
+
+const simulation = `NOTE: This is only a simulation!
+Reading package lists...
+Building dependency tree...
+Calculating upgrade...
+The following NEW packages will be installed:
+  linux-image-6.1.0-28-amd64
+The following packages will be upgraded:
+  libssl3 nginx
+Inst libssl3 [3.0.11-1~deb12u2] (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])
+Inst linux-image-6.1.0-28-amd64 (6.1.119-1 Debian:12.8/stable [amd64])
+Inst nginx [1.22.1-9] (1.22.1-9+deb12u1 Debian:12.8/stable [amd64]) []
+Conf libssl3 (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])
+Remv oldthing [1.0]
+`
+
+// withApt makes the stand-in programs answer like a Debian host.
+func withApt(e *Executor, ran *[]string, fail string) {
+	e.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		line := strings.Join(append([]string{name}, args...), " ")
+		*ran = append(*ran, line)
+		if fail != "" && strings.Contains(line, fail) {
+			return []byte("E: something broke\n"), os.ErrInvalid
+		}
+		switch {
+		case strings.HasPrefix(line, "apt-get --simulate"):
+			return []byte(simulation), nil
+		case strings.HasPrefix(line, "systemctl is-active"):
+			return []byte("active\n"), nil
+		}
+		return []byte("done\n"), nil
+	}
+}
+
+func do(t *testing.T, e *Executor, op, params string) ops.Result {
+	t.Helper()
+	req := ops.Request{Op: op}
+	if params != "" {
+		req.Params = json.RawMessage(params)
+	}
+	return e.Do(t.Context(), req)
+}
+
+func TestUpdatesList(t *testing.T) {
+	e, ran := executor(t, "")
+	withApt(e, ran, "")
+	lists := filepath.Join(e.Root, "/var/lib/apt/lists")
+	os.MkdirAll(lists, 0o755)
+	os.WriteFile(filepath.Join(lists, "deb.debian.org_dists_bookworm_InRelease"), nil, 0o644)
+	os.MkdirAll(filepath.Join(e.Root, "run"), 0o755)
+	os.WriteFile(filepath.Join(e.Root, "run/reboot-required"), nil, 0o644)
+
+	res := do(t, e, ops.UpdatesList, "")
+	var list ops.UpdateList
+	if !res.OK || json.Unmarshal(res.Data, &list) != nil {
+		t.Fatalf("got %+v", res)
+	}
+	want := []ops.Update{
+		{Name: "libssl3", Current: "3.0.11-1~deb12u2", New: "3.0.15-1~deb12u1", Security: true},
+		{Name: "linux-image-6.1.0-28-amd64", New: "6.1.119-1"},
+		{Name: "nginx", Current: "1.22.1-9", New: "1.22.1-9+deb12u1"},
+	}
+	if len(list.Updates) != len(want) {
+		t.Fatalf("updates: %+v", list.Updates)
+	}
+	for i := range want {
+		if list.Updates[i] != want[i] {
+			t.Errorf("update %d: got %+v, want %+v", i, list.Updates[i], want[i])
+		}
+	}
+	if !list.RebootRequired || list.ListsAt == 0 {
+		t.Errorf("got %+v", list)
+	}
+	// Listing changes nothing: only the simulation ran.
+	if len(*ran) != 1 || (*ran)[0] != "apt-get --simulate --quiet upgrade --with-new-pkgs" {
+		t.Errorf("it ran %v", *ran)
+	}
+}
+
+func TestChangesNeedManage(t *testing.T) {
+	for _, test := range []struct{ policy, op, params string }{
+		{"", ops.UpdatesRefresh, ""},
+		{"", ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`},
+		{"", ops.ServiceRestart, `{"unit":"nginx.service"}`},
+		// One area's limit does not open another.
+		{`{"system":"manage","services":"read-only"}`, ops.ServiceRestart, `{"unit":"nginx.service"}`},
+		{`{"system":"read-only","services":"manage"}`, ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`},
+	} {
+		e, ran := executor(t, test.policy)
+		withApt(e, ran, "")
+		res := do(t, e, test.op, test.params)
+		if res.OK || res.Code != ops.CodeRefused || len(*ran) != 0 {
+			t.Errorf("%s with policy %q: %+v, ran %v", test.op, test.policy, res, *ran)
+		}
+	}
+}
+
+const manage = `{"system":"manage","services":"manage"}`
+
+func TestInstallOnlyWhatWasApproved(t *testing.T) {
+	e, ran := executor(t, manage)
+	withApt(e, ran, "")
+	res := do(t, e, ops.UpdatesInstall, `{"packages":[
+		{"name":"nginx","version":"1.22.1-9+deb12u1"},
+		{"name":"linux-image-6.1.0-28-amd64","version":"6.1.119-1"},
+		{"name":"libssl3","version":"3.0.15-1~deb12u1"}]}`)
+	if !res.OK {
+		t.Fatalf("got %+v", res)
+	}
+	// The new package is not named: it comes along with what needs it.
+	want := "apt-get install --yes --quiet --only-upgrade --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- nginx=1.22.1-9+deb12u1 libssl3=3.0.15-1~deb12u1"
+	if len(*ran) != 2 || (*ran)[1] != want {
+		t.Errorf("it ran %q", *ran)
+	}
+	var outcome ops.Outcome
+	if json.Unmarshal(res.Data, &outcome) != nil || outcome.Output != "done\n" {
+		t.Errorf("outcome: %s", res.Data)
+	}
+}
+
+func TestInstallRefusals(t *testing.T) {
+	for _, test := range []struct{ name, params, code string }{
+		{"a version that is no longer the one offered", `{"packages":[{"name":"nginx","version":"1.22.1-9"}]}`, ops.CodeRefused},
+		{"one of several is not offered", `{"packages":[{"name":"libssl3","version":"3.0.15-1~deb12u1"},{"name":"netcat","version":"1.10"}]}`, ops.CodeRefused},
+		{"only a package that is not installed", `{"packages":[{"name":"linux-image-6.1.0-28-amd64","version":"6.1.119-1"}]}`, ops.CodeRefused},
+		{"no packages", `{"packages":[]}`, ops.CodeInvalid},
+		{"a name that is an option", `{"packages":[{"name":"--reinstall","version":"1"}]}`, ops.CodeInvalid},
+		{"a name with a path", `{"packages":[{"name":"./evil.deb","version":"1"}]}`, ops.CodeInvalid},
+		{"a version with an option in it", `{"packages":[{"name":"nginx","version":"1 -o APT::Update::Pre-Invoke::=id"}]}`, ops.CodeInvalid},
+		{"the same package twice", `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"},{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`, ops.CodeInvalid},
+		{"something else beside the packages", `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}],"options":["--allow-downgrades"]}`, ops.CodeInvalid},
+	} {
+		e, ran := executor(t, manage)
+		withApt(e, ran, "")
+		res := do(t, e, ops.UpdatesInstall, test.params)
+		if res.OK || res.Code != test.code {
+			t.Errorf("%s: got %+v", test.name, res)
+		}
+		for _, line := range *ran {
+			if !strings.HasPrefix(line, "apt-get --simulate") {
+				t.Errorf("%s: it ran %q", test.name, line)
+			}
+		}
+	}
+}
+
+func TestAFailedInstallKeepsItsOutput(t *testing.T) {
+	e, ran := executor(t, manage)
+	withApt(e, ran, "apt-get install")
+	res := do(t, e, ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`)
+	var outcome ops.Outcome
+	if res.OK || res.Code != ops.CodeFailed || json.Unmarshal(res.Data, &outcome) != nil || outcome.Output != "E: something broke\n" {
+		t.Errorf("got %+v", res)
+	}
+}
+
+func TestRestartAService(t *testing.T) {
+	e, ran := executor(t, manage)
+	withApt(e, ran, "")
+	if res := do(t, e, ops.ServiceRestart, `{"unit":"nginx.service"}`); !res.OK {
+		t.Fatalf("got %+v", res)
+	}
+	if got := strings.Join(*ran, "; "); got != "systemctl restart -- nginx.service; systemctl is-active -- nginx.service" {
+		t.Errorf("it ran %q", got)
+	}
+
+	for _, test := range []struct{ name, params, code string }{
+		{"the agent itself", `{"unit":"ibramenu-agent.service"}`, ops.CodeRefused},
+		{"an option", `{"unit":"--force.service"}`, ops.CodeInvalid},
+		{"not a service", `{"unit":"dev-sda1.device"}`, ops.CodeInvalid},
+		{"two names", `{"unit":"a.service b.service"}`, ops.CodeInvalid},
+	} {
+		e, ran := executor(t, manage)
+		withApt(e, ran, "")
+		if res := do(t, e, ops.ServiceRestart, test.params); res.OK || res.Code != test.code || len(*ran) != 0 {
+			t.Errorf("%s: got %+v, ran %v", test.name, res, *ran)
+		}
+	}
+
+	// A service that fails to come back is a failure.
+	e, ran = executor(t, manage)
+	e.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		if args[0] == "is-active" {
+			return []byte("failed\n"), os.ErrInvalid
+		}
+		return nil, nil
+	}
+	if res := do(t, e, ops.ServiceRestart, `{"unit":"nginx.service"}`); res.OK || !strings.Contains(res.Error, `is now "failed"`) {
+		t.Errorf("got %+v", res)
+	}
+}

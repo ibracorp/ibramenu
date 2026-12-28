@@ -107,11 +107,11 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 
 ## Add a Linux server
 
-IBRAMENU reaches a Linux server through a small agent that you install on it. So far it only
-reads: the server appears under **Linux servers** with its system, uptime, memory, disk and load.
+IBRAMENU reaches a Linux server through a small agent that you install on it. The server appears
+under **Linux servers** with its system, uptime, memory, disk and load.
 **Services** on a server lists its systemd services, the failed ones first, and shows the latest log
-lines of any of them. Updates come in a later step. The agent is tested on Debian and Ubuntu, and needs
-systemd and `curl`.
+lines of any of them. **Updates** lists the package updates that wait on it. The agent is tested on
+Debian and Ubuntu, and needs systemd and `curl`.
 
 1. Open **Linux servers**, check the address under "Add a Linux server", and press **Show the
    command**. The address is how the Linux server reaches IBRAMENU, on port 8443.
@@ -122,9 +122,33 @@ The command ends with what the server allows: `--system read-only --services rea
 read-only`. Change a word to `off` before you run it, and IBRAMENU cannot even look at that part.
 A log can hold what a service printed by mistake, such as a password. If that worries you for a
 server, set its `services` to `off`.
-`manage` is for changes that later steps bring, such as installing updates that you approve. Nothing
-uses it yet. Afterwards only root on that server can change it, in `/etc/ibramenu-agent/policy.json`,
-and a change counts at once. `ibramenu-agent status` shows it.
+`manage` allows changes: for `system`, installing updates that you approve, and for `services`,
+restarting a service. Afterwards only root on that server can change it, in
+`/etc/ibramenu-agent/policy.json`, and a change counts at once. `ibramenu-agent status` shows it.
+
+### Install updates and restart a service
+
+A server that was added with the command as shown only lets IBRAMENU read. To let it change things,
+root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
+
+```json
+{"system": "manage", "services": "manage", "docker": "off"}
+```
+
+- **Updates** shows each waiting package with its installed and its new version, and marks security
+  updates. Untick what you want to leave out, press **Install**, and confirm. The server installs
+  exactly the versions you saw. If one of them is no longer on offer by then, it installs nothing,
+  and you look at the list again. It never removes a package, never installs one that has no
+  update waiting, and keeps the settings files that are on the server.
+- **Fetch package lists** makes the server look for newer updates (`apt-get update`). IBRAMENU says
+  when that last happened.
+- **Restart** beside a service stops and starts it, after you confirm.
+- One change runs on a server at a time. Each one is listed under "Latest changes" with who asked,
+  how it ended and what the server printed, and is in the audit log. It is saved before the server
+  is asked, so IBRAMENU can restart in the middle without losing track.
+- A change is sent to a server once. If the server never answers, the change is shown as "Outcome
+  unknown" after 70 minutes instead of being sent again. Check on the server what happened.
+- IBRAMENU does not restart the server. It says when an installed update needs a restart.
 
 The agent calls IBRAMENU, so the Linux server opens no port. To take the agent off a server again,
 run `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there, and remove the server in the
@@ -249,9 +273,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   later milestones.
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
-- For Linux servers it only reads so far: the system, services and their logs. No updates, and no
-  restarting of services yet. The agent
+- On Linux servers it installs updates and restarts services one server at a time. It cannot yet
+  patch several servers in a row, start or stop a service, or restart a server. The agent
   cannot update itself yet, so a newer agent means running the command again after `uninstall`.
+- Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
   container that does not matter first.
 - One administrator, no other roles, no two-factor codes, no single sign-on.
@@ -313,7 +338,16 @@ instead.
 - The agent only carries out operations from a fixed list in `internal/agent/ops`. So far that is
   `agent.info` (its version and what the server allows), `system.info` (a chosen set of facts
   about the system), `services.list` and `service.logs` (the latest lines of one service, at most
-  1000 lines and 200 KB). It never runs a command that IBRAMENU sends, and never uses a shell.
+  1000 lines and 200 KB), `updates.list`, and three that need `manage`: `updates.refresh`,
+  `updates.install` and `service.restart`. It never runs a command that IBRAMENU sends, and never
+  uses a shell.
+- `updates.install` takes package names and versions, and checks them against what the server's own
+  package manager offers at that moment. Only an upgrade of an installed package to exactly the
+  offered version passes. So it cannot be used to install another package, to downgrade one, or to
+  pass an option to `apt-get`.
+- Changes are saved in the table `linux_jobs` before the agent is asked, and are handed to the agent
+  once. The agent keeps calling IBRAMENU while a change runs, and delivers the outcome when it can.
+- The agent does not restart its own service.
 - A server is added with a single-use code. IBRAMENU keeps only the hash of the code. The agent
   makes its own key on the server, checks the key of IBRAMENU before it sends the code, and from then
   on each side recognises the other by its key alone. There is no certificate authority.

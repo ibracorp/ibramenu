@@ -9,10 +9,12 @@ package hostexec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -45,7 +47,28 @@ func RunCommand(ctx context.Context, name string, args ...string) ([]byte, error
 		"LANG=C", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
 	}
 	cmd.WaitDelay = 5 * time.Second
-	return cmd.Output()
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		// What the program said about its failure, for the person.
+		if said := lastLines(exit.Stderr, 3); said != "" {
+			return out, fmt.Errorf("%w: %s", err, said)
+		}
+	}
+	return out, err
+}
+
+// lastLines returns the last lines of a program's output, as one line.
+func lastLines(out []byte, count int) string {
+	lines := strings.Split(strings.TrimSpace(strings.ToValidUTF8(string(out), "\uFFFD")), "\n")
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	text := strings.Join(lines, " / ")
+	if len(text) > 600 {
+		text = text[len(text)-600:]
+	}
+	return text
 }
 
 func refused(format string, a ...any) ops.Result {
@@ -58,6 +81,14 @@ func invalid(err error) ops.Result {
 
 func failed(err error) ops.Result {
 	return ops.Result{Code: ops.CodeFailed, Error: err.Error()}
+}
+
+// failedWith is a failure that still has something to show, such as what
+// the package manager printed before it stopped.
+func failedWith(err error, data any) ops.Result {
+	res := failed(err)
+	res.Data, _ = json.Marshal(data)
+	return res
 }
 
 func done(data any) ops.Result {
@@ -107,6 +138,28 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.serviceLogs(ctx, p)
+	case ops.UpdatesList:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		return e.updatesList(ctx)
+	case ops.UpdatesRefresh:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		return e.updatesRefresh(ctx)
+	case ops.UpdatesInstall:
+		var p ops.InstallRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		return e.updatesInstall(ctx, p)
+	case ops.ServiceRestart:
+		var p ops.RestartRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		return e.serviceRestart(ctx, p)
 	}
 	return refused("%s is planned and not built yet", req.Op)
 }
@@ -238,4 +291,153 @@ func (e *Executor) serviceLogs(ctx context.Context, p ops.LogRequest) ops.Result
 	}
 	log.Text = strings.ToValidUTF8(string(out), "\uFFFD")
 	return done(log)
+}
+
+// ---- updates ----
+
+// "Inst libssl3 [3.0.11-1] (3.0.13-1 Debian-Security:12/stable-security [amd64])"
+// The version in square brackets is missing for a package that is new.
+var instRE = regexp.MustCompile(`^Inst (\S+) (?:\[(\S+)\] )?\((\S+) ([^)]*)\)`)
+
+// ParseUpgrades reads the "Inst" lines of an apt-get simulation.
+func ParseUpgrades(out []byte) []ops.Update {
+	list := []ops.Update{}
+	for _, line := range strings.Split(string(out), "\n") {
+		m := instRE.FindStringSubmatch(line)
+		if m == nil || len(list) == ops.MaxPackages {
+			continue
+		}
+		list = append(list, ops.Update{
+			Name: m[1], Current: m[2], New: m[3],
+			Security: strings.Contains(strings.ToLower(m[4]), "security"),
+		})
+	}
+	return list
+}
+
+// simulate asks apt what an upgrade would do, and changes nothing. Such an
+// upgrade installs new packages where an update needs them, and never
+// removes one.
+func (e *Executor) simulate(ctx context.Context) ([]ops.Update, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	out, err := e.Run(ctx, "apt-get", "--simulate", "--quiet", "upgrade", "--with-new-pkgs")
+	if err != nil {
+		return nil, fmt.Errorf("the package manager could not work out the updates: %w", err)
+	}
+	return ParseUpgrades(out), nil
+}
+
+func (e *Executor) rebootRequired() bool {
+	_, err := os.Stat(filepath.Join(e.Root, "/run/reboot-required"))
+	return err == nil
+}
+
+func (e *Executor) updatesList(ctx context.Context) ops.Result {
+	updates, err := e.simulate(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	list := ops.UpdateList{Updates: updates, RebootRequired: e.rebootRequired()}
+	// The newest file among the package lists says when they were fetched.
+	dir := filepath.Join(e.Root, "/var/lib/apt/lists")
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && info.Name() != "lock" && info.ModTime().Unix() > list.ListsAt {
+				list.ListsAt = info.ModTime().Unix()
+			}
+		}
+	}
+	return done(list)
+}
+
+// maxOutput is the most program output that is sent back, in bytes.
+const maxOutput = 100 << 10
+
+// outcome keeps the end of what a program printed.
+func (e *Executor) outcome(out []byte) ops.Outcome {
+	if len(out) > maxOutput {
+		out = out[len(out)-maxOutput:]
+		if i := strings.IndexByte(string(out), '\n'); i >= 0 {
+			out = out[i+1:]
+		}
+	}
+	return ops.Outcome{Output: strings.ToValidUTF8(string(out), "\uFFFD"), RebootRequired: e.rebootRequired()}
+}
+
+func (e *Executor) updatesRefresh(ctx context.Context) ops.Result {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	out, err := e.Run(ctx, "apt-get", "update", "--quiet")
+	if err != nil {
+		return failedWith(fmt.Errorf("the package lists could not be fetched: %w", err), e.outcome(out))
+	}
+	return done(e.outcome(out))
+}
+
+func (e *Executor) updatesInstall(ctx context.Context, p ops.InstallRequest) ops.Result {
+	// Only what this host's own package manager wants to upgrade can be
+	// installed, and only at the version that was approved. So this cannot
+	// be used to install any other package, or an older or newer version.
+	offered, err := e.simulate(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	now := map[string]ops.Update{}
+	for _, update := range offered {
+		now[update.Name] = update
+	}
+	args := []string{
+		"install", "--yes", "--quiet", "--only-upgrade", "--no-remove",
+		// Keep the settings files that are on the host, without asking.
+		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "--",
+	}
+	upgrades := 0
+	for _, pkg := range p.Packages {
+		update, ok := now[pkg.Name]
+		if !ok || update.New != pkg.Version {
+			return refused("%s is no longer offered at the approved version %s, so nothing was installed", pkg.Name, pkg.Version)
+		}
+		// A package that is not installed yet comes along with the update
+		// that needs it. Asking for it by name would mark it as chosen by hand.
+		if update.Current != "" {
+			args = append(args, pkg.Name+"="+pkg.Version)
+			upgrades++
+		}
+	}
+	if upgrades == 0 {
+		return refused("none of these packages is installed on this host yet, so there is nothing to update")
+	}
+	// Long, because stopping the package manager halfway is worse than waiting.
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
+	defer cancel()
+	out, err := e.Run(ctx, "apt-get", args...)
+	if err != nil {
+		return failedWith(fmt.Errorf("the updates were not all installed: %w", err), e.outcome(out))
+	}
+	return done(e.outcome(out))
+}
+
+// ---- restarting a service ----
+
+// ownUnit is the agent's service. Restarting it would cut off the answer.
+const ownUnit = "ibramenu-agent.service"
+
+func (e *Executor) serviceRestart(ctx context.Context, p ops.RestartRequest) ops.Result {
+	if p.Unit == ownUnit {
+		return refused("the agent does not restart itself")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	// "--" ends the options, so the name cannot be taken for one.
+	if out, err := e.Run(ctx, "systemctl", "restart", "--", p.Unit); err != nil {
+		return failedWith(fmt.Errorf("%s was not restarted: %w", p.Unit, err), e.outcome(out))
+	}
+	out, _ := e.Run(ctx, "systemctl", "is-active", "--", p.Unit)
+	state := strings.TrimSpace(string(out))
+	// A service that does one thing and ends is "inactive" afterwards.
+	if state != "active" && state != "inactive" && state != "activating" && state != "reloading" {
+		return failedWith(fmt.Errorf("%s was restarted and is now %q", p.Unit, state), e.outcome(out))
+	}
+	return done(e.outcome([]byte(p.Unit + " was restarted and is now " + state + ".\n")))
 }

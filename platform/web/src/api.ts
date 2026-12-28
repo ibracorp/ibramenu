@@ -322,3 +322,54 @@ export interface ServiceLog {
 
 export const getServiceLog = (id: number, unit: string, lines: number) =>
   send<ServiceLog>("GET", `/hosts/${id}/services/${encodeURIComponent(unit)}/log?lines=${lines}`);
+
+/** One package update that a Linux server's package manager offers. */
+export interface Update {
+  name: string;
+  /** Empty for a package that an update brings along as new. */
+  current?: string;
+  new: string;
+  /** True if it comes from the security updates. */
+  security?: boolean;
+}
+
+export interface UpdateList {
+  updates: Update[];
+  rebootRequired?: boolean;
+  /** Unix time at which the server last fetched its package lists, or 0. */
+  listsAt?: number;
+}
+
+/** Asks the server's agent now. Nothing changes on the server. */
+export const getUpdates = (id: number, signal?: AbortSignal) =>
+  send<UpdateList>("GET", `/hosts/${id}/updates`, undefined, signal);
+
+/** A change that IBRAMENU asked a Linux server for. */
+export interface HostJob {
+  id: number;
+  hostId: number;
+  hostName: string;
+  user: string;
+  action: "install-updates" | "refresh-lists" | "restart-service";
+  subject?: string;
+  /** "unknown" means that IBRAMENU could not find out how it ended. */
+  state: "queued" | "running" | "ok" | "failed" | "unknown";
+  detail?: string;
+  /** What the programs on the server printed. */
+  output?: string;
+  rebootRequired?: boolean;
+  startedAt: number;
+  finishedAt?: number;
+}
+
+export const getHostJobs = async (id: number, signal?: AbortSignal) =>
+  (await send<{ jobs: HostJob[] }>("GET", `/hosts/${id}/jobs`, undefined, signal)).jobs;
+
+export const fetchPackageLists = (id: number) => send<HostJob>("POST", `/hosts/${id}/updates/fetch`, {});
+
+/** Installs exactly these versions. The server installs nothing if one is no longer on offer. */
+export const installUpdates = (id: number, packages: { name: string; version: string }[]) =>
+  send<HostJob>("POST", `/hosts/${id}/updates/install`, { packages });
+
+export const restartService = (id: number, unit: string) =>
+  send<HostJob>("POST", `/hosts/${id}/services/${encodeURIComponent(unit)}/restart`, {});

@@ -145,7 +145,7 @@ func (l *Link) Run(ctx context.Context) error {
 		}
 		return true
 	}
-	post := func(path string, in any) (*http.Response, error) {
+	postCtx := func(ctx context.Context, path string, in any) (*http.Response, error) {
 		body, _ := json.Marshal(in)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.Server+path, bytes.NewReader(body))
 		if err != nil {
@@ -154,10 +154,23 @@ func (l *Link) Run(ctx context.Context) error {
 		req.Header.Set("Content-Type", "application/json")
 		return c.Do(req)
 	}
+	post := func(path string, in any) (*http.Response, error) { return postCtx(ctx, path, in) }
 
 	var pending []answer
 	connected := false
+	// A change can take long, such as installing updates. It runs beside
+	// the calls, so that the server keeps seeing this host meanwhile.
+	changed := make(chan answer, 16)
+	kick := make(chan struct{}, 1)
 	for ctx.Err() == nil {
+		for more := true; more; {
+			select {
+			case done := <-changed:
+				pending = append(pending, done)
+			default:
+				more = false
+			}
+		}
 		// Answers that could not be delivered are sent first.
 		for len(pending) > 0 {
 			resp, err := post("/agent/v1/result", pending[0])
@@ -189,7 +202,26 @@ func (l *Link) Run(ctx context.Context) error {
 				in.Limits = facts.Limits
 			}
 		}
-		resp, err := post("/agent/v1/poll", in)
+		// The wait for work ends early when a change has finished.
+		pollCtx, endPoll := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-kick:
+				endPoll()
+			case <-pollCtx.Done():
+			}
+		}()
+		resp, err := postCtx(pollCtx, "/agent/v1/poll", in)
+		var body []byte
+		if err == nil {
+			body, err = io.ReadAll(io.LimitReader(resp.Body, maxRequest))
+			resp.Body.Close()
+		}
+		ended := pollCtx.Err() != nil
+		endPoll()
+		if err != nil && ended && ctx.Err() == nil {
+			continue // a change has finished, and its answer goes first
+		}
 		if err != nil {
 			connected = false
 			if ctx.Err() != nil || !pause("cannot reach the server") {
@@ -199,24 +231,29 @@ func (l *Link) Run(ctx context.Context) error {
 		}
 		switch resp.StatusCode {
 		case http.StatusNoContent:
-			resp.Body.Close()
 		case http.StatusOK:
 			var job struct {
 				ID      string      `json:"id"`
 				Request ops.Request `json:"request"`
 			}
-			err := json.NewDecoder(io.LimitReader(resp.Body, maxRequest)).Decode(&job)
-			resp.Body.Close()
-			if err != nil || job.ID == "" {
+			if json.Unmarshal(body, &job) != nil || job.ID == "" {
 				if !pause("the server sent something unreadable") {
 					return nil
 				}
 				continue
 			}
-			pending = append(pending, answer{ID: job.ID, Result: l.Ask(job.Request)})
+			if ops.Changes(job.Request.Op) {
+				go func() {
+					changed <- answer{ID: job.ID, Result: l.Ask(job.Request)}
+					select {
+					case kick <- struct{}{}:
+					default:
+					}
+				}()
+			} else {
+				pending = append(pending, answer{ID: job.ID, Result: l.Ask(job.Request)})
+			}
 		default:
-			io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-			resp.Body.Close()
 			connected = false
 			if !pause(fmt.Sprintf("the server does not accept this host (%s)", resp.Status)) {
 				return nil

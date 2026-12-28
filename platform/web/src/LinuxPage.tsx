@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listHosts, newHostCode, removeHost, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { Field, Form } from "./Form";
 import { ServicesPanel } from "./ServicesPanel";
+import { UpdatesPanel } from "./UpdatesPanel";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 10_000; // milliseconds
@@ -58,6 +59,7 @@ const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only"
 function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const [services, setServices] = useState(false);
+  const [updates, setUpdates] = useState(false);
   const [problem, setProblem] = useState("");
   const { facts, limits } = host;
 
@@ -77,6 +79,11 @@ function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<vo
         {host.connected && limits && limits.services !== "off" && (
           <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => setServices(!services)}>
             Services
+          </button>
+        )}
+        {host.connected && limits && limits.system !== "off" && (
+          <button type="button" aria-label={`Updates for ${host.name}`} aria-expanded={updates} onClick={() => setUpdates(!updates)}>
+            Updates
           </button>
         )}
         {!asking && (
@@ -123,7 +130,10 @@ function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<vo
           <code>/etc/ibramenu-agent/policy.json</code>.
         </p>
       )}
-      {services && host.connected && <ServicesPanel id={host.id} name={host.name} />}
+      {services && host.connected && (
+        <ServicesPanel id={host.id} name={host.name} canManage={limits?.services === "manage"} />
+      )}
+      {updates && host.connected && <UpdatesPanel id={host.id} name={host.name} canManage={limits?.system === "manage"} />}
       {asking && (
         <>
           <p>

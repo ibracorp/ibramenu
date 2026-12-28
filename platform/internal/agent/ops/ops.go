@@ -95,7 +95,18 @@ const (
 	SystemInfo   = "system.info"
 	ServicesList = "services.list"
 	ServiceLogs  = "service.logs"
+
+	UpdatesList    = "updates.list"
+	UpdatesRefresh = "updates.refresh"
+	UpdatesInstall = "updates.install"
+	ServiceRestart = "service.restart"
 )
+
+// Changes reports whether an operation changes the host. IBRAMENU saves such
+// a request before it is sent, and sends it once.
+func Changes(op string) bool {
+	return Catalogue[op].Min >= Manage
+}
 
 // Catalogue is the fixed list. A request for anything else is refused.
 var Catalogue = map[string]Spec{
@@ -107,6 +118,12 @@ var Catalogue = map[string]Spec{
 	// A host that minds turns its services area off.
 	ServicesList: {Area: Services, Min: ReadOnly},
 	ServiceLogs:  {Area: Services, Min: ReadOnly},
+
+	UpdatesList: {Area: System, Min: ReadOnly},
+	// Fetching the package lists writes to the host and uses its network.
+	UpdatesRefresh: {Area: System, Min: Manage},
+	UpdatesInstall: {Area: System, Min: Manage},
+	ServiceRestart: {Area: Services, Min: Manage},
 }
 
 // AgentFacts is the answer to agent.info.
@@ -186,6 +203,83 @@ type ServiceLog struct {
 	Text string `json:"text"`
 	// Cut is true if the start was left out because the text was too long.
 	Cut bool `json:"cut"`
+}
+
+// Update is one package that the host's package manager would upgrade.
+type Update struct {
+	Name string `json:"name"`
+	// Current is empty for a package that an upgrade would newly install.
+	Current  string `json:"current,omitempty"`
+	New      string `json:"new"`
+	Security bool   `json:"security"`
+}
+
+// UpdateList is the answer to updates.list.
+type UpdateList struct {
+	Updates        []Update `json:"updates"`
+	RebootRequired bool     `json:"rebootRequired"`
+	// ListsAt is when the host last fetched its package lists, as Unix time.
+	// 0 if that cannot be told.
+	ListsAt int64 `json:"listsAt"`
+}
+
+// Package is one package at one exact version.
+type Package struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// InstallRequest lists the exact versions that a person approved.
+type InstallRequest struct {
+	Packages []Package `json:"packages"`
+}
+
+// MaxPackages is the most packages that one request may install.
+const MaxPackages = 2000
+
+var (
+	pkgNameRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,100}(:[a-z0-9-]{1,20})?$`)
+	pkgVersionRE = regexp.MustCompile(`^[0-9][A-Za-z0-9.+:~-]{0,100}$`)
+)
+
+func (p InstallRequest) Validate() error {
+	if len(p.Packages) == 0 || len(p.Packages) > MaxPackages {
+		return fmt.Errorf("the list needs 1 to %d packages", MaxPackages)
+	}
+	seen := map[string]bool{}
+	for _, pkg := range p.Packages {
+		if !pkgNameRE.MatchString(pkg.Name) {
+			return fmt.Errorf("%q is not the name of a package", pkg.Name)
+		}
+		if !pkgVersionRE.MatchString(pkg.Version) {
+			return fmt.Errorf("%q is not the version of a package", pkg.Version)
+		}
+		if seen[pkg.Name] {
+			return fmt.Errorf("%s is in the list twice", pkg.Name)
+		}
+		seen[pkg.Name] = true
+	}
+	return nil
+}
+
+// RestartRequest names one service to restart.
+type RestartRequest struct {
+	Unit string `json:"unit"`
+}
+
+func (p RestartRequest) Validate() error {
+	if !ValidUnit(p.Unit) {
+		return fmt.Errorf("%q is not the name of a service", p.Unit)
+	}
+	return nil
+}
+
+// Outcome is the answer to an operation that changed the host: what the
+// programs printed, for the person to read.
+type Outcome struct {
+	Output string `json:"output"`
+	// RebootRequired says whether the host now needs a restart.
+	RebootRequired bool `json:"rebootRequired"`
 }
 
 // Decode reads params into a typed value. Unknown fields and trailing data

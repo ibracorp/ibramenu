@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { getServiceLog, getServices, type Service, type ServiceLog } from "./api";
+import { getServiceLog, getServices, restartService, type Service, type ServiceLog } from "./api";
+import { HostJobList, useHostJobs } from "./HostJobs";
 
 const logLines = 200;
 
@@ -12,7 +13,7 @@ function stateWords(service: Service): string {
 }
 
 /** The services of one Linux server, and the log of one of them. */
-export function ServicesPanel({ id, name }: { id: number; name: string }) {
+export function ServicesPanel({ id, name, canManage }: { id: number; name: string; canManage: boolean }) {
   const [services, setServices] = useState<Service[]>();
   const [problem, setProblem] = useState("");
   const [all, setAll] = useState(false);
@@ -20,6 +21,9 @@ export function ServicesPanel({ id, name }: { id: number; name: string }) {
   const [log, setLog] = useState<ServiceLog>();
   const [logProblem, setLogProblem] = useState("");
   const [reading, setReading] = useState("");
+  /** The service that the person is asked about before it is restarted. */
+  const [asking, setAsking] = useState("");
+  const [restartProblem, setRestartProblem] = useState("");
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -40,6 +44,18 @@ export function ServicesPanel({ id, name }: { id: number; name: string }) {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  const { jobs, problem: jobsProblem, busy, started } = useHostJobs(id, () => void load());
+
+  async function restart(unit: string) {
+    setRestartProblem("");
+    try {
+      started(await restartService(id, unit));
+      setAsking("");
+    } catch (error) {
+      setRestartProblem((error as Error).message);
+    }
+  }
 
   async function readLog(unit: string) {
     setReading(unit);
@@ -106,7 +122,7 @@ export function ServicesPanel({ id, name }: { id: number; name: string }) {
                   <th scope="col">State</th>
                   <th scope="col">What it is</th>
                   <th scope="col">
-                    <span className="hidden">Log</span>
+                    <span className="hidden">Log{canManage ? " and restart" : ""}</span>
                   </th>
                 </tr>
               </thead>
@@ -125,6 +141,16 @@ export function ServicesPanel({ id, name }: { id: number; name: string }) {
                       >
                         Log
                       </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          aria-label={`Restart ${service.unit.replace(/\.service$/, "")}`}
+                          aria-disabled={busy}
+                          onClick={() => !busy && setAsking(service.unit)}
+                        >
+                          Restart
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -134,6 +160,28 @@ export function ServicesPanel({ id, name }: { id: number; name: string }) {
           {shown.length === 0 && <p className="muted">No service matches.</p>}
         </>
       )}
+      {asking && (
+        <>
+          <p>
+            Restart {asking.replace(/\.service$/, "")} on {name}? It stops and starts again, so what it serves is away for
+            a moment.
+          </p>
+          <div className="row">
+            <button type="button" onClick={() => void restart(asking)}>
+              Yes, restart
+            </button>
+            <button type="button" onClick={() => setAsking("")}>
+              Not now
+            </button>
+          </div>
+        </>
+      )}
+      {restartProblem && (
+        <p role="alert" className="bad">
+          {restartProblem}
+        </p>
+      )}
+      <HostJobList jobs={jobs} problem={jobsProblem} />
       {logProblem && (
         <p role="alert" className="bad">
           {logProblem}
