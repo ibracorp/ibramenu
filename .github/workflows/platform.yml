@@ -51,4 +51,7 @@ jobs:
       - name: Build and test the container image
         run: platform/test-image.sh
       - name: Check the compose file
-        run: docker compose -f platform/compose.yaml config -q
+        run: |
+          cd platform
+          docker compose config | grep 'host_ip: 127.0.0.1'
+          IBRAMENU_BIND=0.0.0.0 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 0.0.0.0' | grep 'published: "9000"' 

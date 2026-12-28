@@ -64,9 +64,24 @@ Only the machine itself can open IBRAMENU after installing. **IBRAMENU has no HT
 passwords would cross your network unencrypted. Put a reverse proxy with HTTPS in front of it, such
 as Caddy, Traefik or Nginx Proxy Manager, and let it pass requests on to port 8090.
 
-- With Docker, add the proxy to the same Docker network and remove the `ports` lines, or change
-  `127.0.0.1:8090:8090` if the proxy runs elsewhere.
+- With Docker, add the proxy to the same Docker network and remove the `ports` lines.
 - Without Docker, change `IBRAMENU_LISTEN` with `sudo systemctl edit ibramenu`.
+
+**For a quick test without a proxy**, on a network you trust and with a throwaway password, you can
+open it on the machine's own address. With Docker:
+
+```bash
+echo "IBRAMENU_BIND=0.0.0.0" >> .env
+docker compose up -d
+```
+
+Then open `http://<address of the machine>:8090`. `IBRAMENU_BIND` can also be one address of the
+machine, and `IBRAMENU_PORT` changes the port. Without Docker, set
+`Environment=IBRAMENU_LISTEN=0.0.0.0:8090` under `[Service]` with `sudo systemctl edit ibramenu`,
+and restart the service.
+
+Or leave it closed and open a tunnel from your own computer, which needs no change on the server:
+`ssh -L 8090:127.0.0.1:8090 <user>@<address of the machine>`, then open <http://127.0.0.1:8090>.
 
 Do not open it to the internet. It is made for your own network or a VPN.
 
