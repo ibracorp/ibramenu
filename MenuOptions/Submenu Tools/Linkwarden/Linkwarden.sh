@@ -17,13 +17,17 @@ saved_setting() {
 }
 
 # A database only starts with the Postgres version that created it, and only
-# opens with its own password. Keep both when installing again.
-postgres_version="$(cat /opt/appdata/Linkwarden/pgdata/PG_VERSION 2>/dev/null)"
-postgres_password=""
-if [ -n "$postgres_version" ]; then
-    postgres_password="$(saved_setting POSTGRES_PASSWORD)"
+# opens with its own password. Keep both when installing again. Only root can
+# look inside the database folder.
+postgres_version="$(sudo cat /opt/appdata/Linkwarden/pgdata/PG_VERSION 2>/dev/null)"
+postgres_password="$(saved_setting POSTGRES_PASSWORD)"
+if [ -z "$postgres_version" ]; then
+    postgres_version=16
+    # No database yet. Characters such as @ do not work in its address.
+    if [[ "$postgres_password" == *[!A-Za-z0-9._~-]* ]]; then
+        postgres_password=""
+    fi
 fi
-postgres_version="${postgres_version:-16}"
 
 # Nobody has to type these, so create the ones that are missing
 postgres_password="${postgres_password:-$(openssl rand -hex 24)}"

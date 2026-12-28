@@ -38,5 +38,16 @@ check "installing again changes the database password" 'POSTGRES_PASSWORD: old-p
 check "installing again changes the secret" 'NEXTAUTH_SECRET: old-secret$'
 check "installing again changes the address" 'NEXTAUTH_URL: https://links.example.test/api/v1/auth$'
 
+# An install whose database never started.
+reset_appdata
+mkdir -p "$folder/pgdata"
+echo 'POSTGRES_PASSWORD=saved-password' >"$folder/.env"
+config="$(resolved_config "$script" '')"
+check "a usable password is replaced" 'POSTGRES_PASSWORD: saved-password$'
+echo 'POSTGRES_PASSWORD=p@ss/word' >"$folder/.env"
+rm "$folder/compose.yaml"
+config="$(resolved_config "$script" '')"
+check "a password that breaks the database address is kept" 'POSTGRES_PASSWORD: [0-9a-f]{48}$'
+
 [ "$failed" -eq 0 ] && echo "ok    Linkwarden can reach its database and keeps its settings"
 exit "$failed"
