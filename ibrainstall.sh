@@ -19,6 +19,30 @@ skip_motd="${IBRAMENU_SKIP_MOTD:-0}"
 profile_alias_file="/etc/profile.d/ibramenu.sh"
 launcher_dir="${IBRAMENU_LAUNCHER_DIR:-/usr/local/bin}"
 
+# Docker has separate packages for Ubuntu and Debian. Prints which ones this
+# system needs, for example "debian trixie". Mint and similar systems use the
+# packages of the Ubuntu or Debian release they are based on.
+docker_packages_for() {
+  (
+    . /etc/os-release
+    case " ${ID:-} ${ID_LIKE:-} " in
+      *" ubuntu "*) echo "ubuntu ${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" ;;
+      *" debian "*) echo "debian ${DEBIAN_CODENAME:-${VERSION_CODENAME:-}}" ;;
+    esac
+  )
+}
+
+# Check this before changing anything
+install_docker=0
+if [ "$skip_packages" -ne 1 ] && ! command -v docker >/dev/null 2>&1; then
+  install_docker=1
+  read -r docker_distro docker_release <<<"$(docker_packages_for)"
+  if [ -z "$docker_release" ]; then
+    echo "Docker has no packages for this system. Install Docker yourself, then run this again."
+    exit 1
+  fi
+fi
+
 # Check for existing ibramenu folder and clean up if needed
 if [ -d "$ifolder" ]; then
   rm -rf "$ifolder"
@@ -27,16 +51,28 @@ mkdir -p "$ifolder"
 
 # Clone ibramenu
 if [ "$skip_packages" -ne 1 ]; then
+  if [ "$install_docker" -eq 1 ]; then
+    # An entry left by an earlier failed attempt would make apt update fail
+    rm -f /etc/apt/sources.list.d/docker.list /etc/apt/sources.list.d/docker.sources
+  fi
   apt update
   apt install sudo curl git ruby ruby-dev build-essential -y
   gem install mdless --no-document
 
   # Install Docker if not already present
-  if ! command -v docker >/dev/null 2>&1; then
-    apt-get install ca-certificates curl gnupg lsb-release -y
-    sudo rm -f /usr/share/keyrings/docker-archive-keyring.gpg
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+  if [ "$install_docker" -eq 1 ]; then
+    apt-get install ca-certificates curl lsb-release -y
+    mkdir -p /etc/apt/keyrings
+    curl -fsSL "https://download.docker.com/linux/$docker_distro/gpg" -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    cat >/etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/$docker_distro
+Suites: $docker_release
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
     apt-get update
     apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin -y
     groupadd docker 2>/dev/null || true

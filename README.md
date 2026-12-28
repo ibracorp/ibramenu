@@ -78,7 +78,7 @@ Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
 |---|---|
 | Ubuntu 22.04 | Recommended |
 | Ubuntu 20.04 | Works, but standard Ubuntu support has ended |
-| Debian | Experimental, and last checked on versions 10 and 11. Install [Docker for Debian](https://docs.docker.com/engine/install/debian/) first, because the IBRAMENU installer uses Ubuntu's Docker packages |
+| Debian 12 and 13 | Experimental. Installing IBRAMENU and Docker is tested automatically, but most apps are not |
 | Other versions | Untested. The installer asks before it continues |
 | Unraid and others | Not supported. The [container](#run-it-in-a-container) may work |
 
