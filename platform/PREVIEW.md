@@ -1,10 +1,5 @@
 # IBRAMENU 3.0 early preview
 
-> [!NOTE]
-> **The first preview is not published yet.** This page is ready for it. Until it is announced on
-> [Discord](https://discord.gg/VWAG7rZ), the image below does not exist, and the only way to try
-> 3.0 is to [build it from the code](README.md#install).
-
 Thank you for trying IBRAMENU 3.0 early. It is the web platform that will follow the Bash menu:
 one page for your Proxmox VE servers, Linux servers, Docker and apps. A preview is for finding
 problems, so please expect some, and tell us about them.
@@ -111,9 +106,9 @@ is published as an image only.
 
 Tried on a real server with Proxmox VE 9:
 
-- **Proxmox:** overview of nodes, guests, storage and backup jobs, and what needs attention.
-  Start, shut down, restart and stop guests. Take, roll back to and delete snapshots. Back up a
-  guest.
+- **Proxmox:** connect a server with one command that sets up its accounts. Overview of nodes,
+  guests, storage and backup jobs, and what needs attention. Start, shut down, restart and stop
+  guests. Take, roll back to and delete snapshots. Back up a guest.
 - **Create:** a container or a virtual machine from a template, and set it up as a server that
   IBRAMENU manages, with Docker if you want.
 - **Linux servers** (Debian and Ubuntu): system facts, services and logs, package updates that
@@ -140,8 +135,6 @@ Tried on a real server with Proxmox VE 9:
   are kept in `/var/lib/ibramenu-apps/<app>/version-2/`.
 - **Traefik, SWAG and Cloudflare Tunnel.** The Apps page marks them "not tested yet", because
   nobody has run them with a real domain.
-- **The one-command Proxmox setup is new.** It was added after the test on a real server and has
-  only run in the tests. If it fails, "Enter a token manually instead" is the way that was tested.
 - **Not tried on real machines yet:** Proxmox VE 8, clusters, a node that is off, and ARM servers.
   They work in the tests. Reports from these are especially welcome.
 - **Things can change between previews.** Read the release notes before you update.
