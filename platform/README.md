@@ -97,6 +97,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - **Backups** on a guest lists its backups, newest first, and makes one now on a storage that allows
   backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
   older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
+- The **Activity** page lists every action on every server, and the audit log: who did what, to
+  which system, and the result, including what was refused.
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
@@ -215,7 +217,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
 - One administrator, no other roles, no two-factor codes, no single sign-on.
-- No page for the audit log, and no history or charts.
+- No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too.
 - It has been tried on one real server with Proxmox VE 9. Proxmox VE 8, clusters and a node that is

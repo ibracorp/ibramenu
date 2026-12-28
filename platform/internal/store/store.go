@@ -7,6 +7,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -108,4 +109,37 @@ func Record(ctx context.Context, db *sql.DB, user, action, target, result string
 	_, err := db.ExecContext(ctx, "INSERT INTO audit_log (at, user, action, target, result) VALUES (?, ?, ?, ?, ?)",
 		time.Now().Unix(), user, action, target, result)
 	return err
+}
+
+// Entry is one line of the audit log.
+type Entry struct {
+	ID int64 `json:"id"`
+	// At is a Unix time.
+	At     int64  `json:"at"`
+	User   string `json:"user"`
+	Action string `json:"action"`
+	Target string `json:"target"`
+	Result string `json:"result"`
+}
+
+// AuditLog returns lines of the audit log, newest first. before is the ID of
+// the oldest line the person has already seen, or 0 to start with the newest.
+func AuditLog(ctx context.Context, db *sql.DB, before int64, limit int) ([]Entry, error) {
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id, at, user, action, target, result FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT ?", before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	entries := []Entry{}
+	for rows.Next() {
+		var e Entry
+		if err := rows.Scan(&e.ID, &e.At, &e.User, &e.Action, &e.Target, &e.Result); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
 }

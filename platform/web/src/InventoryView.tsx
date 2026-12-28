@@ -17,7 +17,7 @@ const refreshEvery = 30_000; // milliseconds
 const jobsEvery = 2_000; // while an action runs
 
 /** What each action is called, and what the person is told before it happens. */
-const actionWords: Record<Action, { button: string; done: string; warning?: string }> = {
+export const actionWords: Record<Action, { button: string; done: string; warning?: string }> = {
   start: { button: "Start", done: "Start" },
   shutdown: {
     button: "Shut down",
@@ -365,7 +365,8 @@ function possible(guest: Guest): ("start" | "shutdown" | "reboot" | "stop")[] {
   return guest.status === "stopped" ? ["start"] : [];
 }
 
-function result(job: Job): string {
+/** Says how a job ended, in words. */
+export function result(job: Job): string {
   switch (job.state) {
     case "running":
       return "Running…";

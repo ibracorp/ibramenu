@@ -305,3 +305,18 @@ td.wrap {
 .confirm p {
   margin: 0 0 0.75rem;
 }
+
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
