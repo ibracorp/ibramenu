@@ -25,7 +25,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
   const label = guest.name ? `${guest.name} (${guest.id})` : String(guest.id);
   const field = (part: string) => `${part}-${id}-${guest.id}`;
 
-  // Read again when an action for the guest has finished.
+  // Refresh when an action for the guest has finished.
   useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
@@ -50,7 +50,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
         </button>
       </div>
       {problem && <p className="bad">{problem}</p>}
-      {!snapshots && !problem && <p role="status">Reading the snapshots…</p>}
+      {!snapshots && !problem && <p role="status">Loading snapshots…</p>}
       {snapshots?.length === 0 && <p className="muted">This guest has no snapshots.</p>}
       {snapshots && snapshots.length > 0 && (
         <div className="scroll" tabIndex={0} role="region" aria-label={`List of snapshots of ${label}`}>
@@ -125,15 +125,14 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
               <strong>
                 Roll back {label} to {risky.snapshot.name}?
               </strong>{" "}
-              Everything that changed in it since the snapshot was taken is lost, and cannot be brought back. If it is
-              running, it is stopped, and it stays off unless the snapshot holds its memory.
+              Everything that changed since the snapshot was taken will be lost for good. If it's running, it will be stopped, and it stays off unless the snapshot includes its memory.
             </p>
           ) : (
             <p>
               <strong>
                 Delete the snapshot {risky.snapshot.name} of {label}?
               </strong>{" "}
-              You cannot roll back to it afterwards. The guest itself does not change.
+              You won't be able to roll back to it afterwards. The guest itself isn't changed.
             </p>
           )}
           <Field
@@ -161,7 +160,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
           <Field
             name={field("snapshot")}
             label="Name of the new snapshot"
-            hint="Starts with a letter. Letters, digits, dashes and underscores, such as before-update. The memory of a running virtual machine is not included."
+            hint="Starts with a letter. Letters, digits, dashes and underscores, such as before-update. A running virtual machine's memory isn't included."
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

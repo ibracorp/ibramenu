@@ -15,6 +15,10 @@ services:
       # Where the agents of Linux servers call. This port encrypts by itself
       # and must be reached directly, not through a reverse proxy.
       - "${IBRAMENU_AGENT_BIND:-0.0.0.0}:${IBRAMENU_AGENT_PORT:-8443}:8443"
+    environment:
+      # The address or network that your reverse proxy calls from, if you
+      # use one, such as 172.18.0.0/16. See "Who can open it" in the guide.
+      IBRAMENU_TRUSTED_PROXIES: "${IBRAMENU_TRUSTED_PROXIES:-}"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

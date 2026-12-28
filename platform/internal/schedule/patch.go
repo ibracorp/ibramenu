@@ -64,9 +64,9 @@ func (s *Service) patch(ctx context.Context, run Run, sch Schedule) error {
 			return err
 		}
 		if len(targets) == 0 {
-			state, detail := "ok", "Nothing was installed: no server had an update waiting."
+			state, detail := "ok", "Nothing was installed: no server had pending updates."
 			if report.attention() > 0 {
-				state, detail = "attention", "Nothing was installed. "+count(report.attention(), "server was", "servers were")+" left out."
+				state, detail = "attention", "Nothing was installed. "+count(report.attention(), "server was", "servers were")+" skipped."
 			}
 			return s.finish(ctx, run, state, detail, &report)
 		}
@@ -106,7 +106,7 @@ func (s *Service) patch(ctx context.Context, run Run, sch Schedule) error {
 			}
 			if !errors.Is(err, hosts.ErrPatchRunning) {
 				if hosts.ForPerson(err) || errors.Is(err, hosts.ErrNotFound) {
-					return s.finish(ctx, run, "failed", "The updates could not be started. "+err.Error(), &report)
+					return s.finish(ctx, run, "failed", "Couldn't start the updates. "+err.Error(), &report)
 				}
 				return err
 			}
@@ -121,7 +121,7 @@ func (s *Service) patch(ctx context.Context, run Run, sch Schedule) error {
 	for {
 		current, err := s.patcher.PatchRunByID(ctx, patchRun)
 		if errors.Is(err, hosts.ErrNotFound) {
-			return s.finish(ctx, run, "failed", "The patch run of this window is gone.", nil)
+			return s.finish(ctx, run, "failed", "This window's patch run no longer exists.", nil)
 		}
 		if err != nil {
 			return err
@@ -181,9 +181,9 @@ func (s *Service) plan(ctx context.Context, sch Schedule, end time.Time) (Report
 		sys := System{Kind: "linux", Name: host.Name, Findings: []Finding{}}
 		switch {
 		case !s.now().Before(end):
-			sys.add(Attention, Patching, "Left out: the window ended before it was this server's turn.")
+			sys.add(Attention, Patching, "Skipped: the window ended before this server's turn.")
 		case len(targets) == hosts.MaxPatchServers:
-			sys.add(Attention, Patching, "Left out: one window patches at most %d servers.", hosts.MaxPatchServers)
+			sys.add(Attention, Patching, "Skipped: one window patches at most %d servers.", hosts.MaxPatchServers)
 		default:
 			packages, err := s.planHost(ctx, sch, host, &sys)
 			if err != nil {
@@ -212,11 +212,11 @@ func (s *Service) planHost(ctx context.Context, sch Schedule, host hosts.Host, s
 		if !sch.AllServers {
 			how = Attention
 		}
-		sys.add(how, Patching, "Left out: this server does not allow changes to its system.")
+		sys.add(how, Patching, "Skipped: system access on this server is read-only.")
 		return nil, nil
 	}
 	if !host.Connected {
-		sys.add(Attention, Patching, "Left out: its agent is not connected.")
+		sys.add(Attention, Patching, "Skipped: its agent is offline.")
 		return nil, nil
 	}
 	// The server only knows of updates that are on its lists, so it fetches them first.
@@ -236,13 +236,13 @@ func (s *Service) planHost(ctx context.Context, sch Schedule, host hosts.Host, s
 			}
 		}
 		if job.State != "ok" {
-			sys.add(Info, Patching, "Its package lists could not be fetched just now, so it may not know of the newest updates.")
+			sys.add(Info, Patching, "Couldn't refresh its package lists just now, so it may be missing the newest updates.")
 		}
 	case errors.Is(err, hosts.ErrBusy):
-		sys.add(Attention, Patching, "Left out: another change is under way on this server.")
+		sys.add(Attention, Patching, "Skipped: another change is in progress on this server.")
 		return nil, nil
 	case hosts.ForPerson(err) || errors.Is(err, hosts.ErrNotFound):
-		sys.add(Attention, Patching, "Left out: %s", err.Error())
+		sys.add(Attention, Patching, "Skipped: %s", err.Error())
 		return nil, nil
 	default:
 		return nil, err
@@ -255,11 +255,11 @@ func (s *Service) planHost(ctx context.Context, sch Schedule, host hosts.Host, s
 		if ctx.Err() != nil {
 			return nil, errStop
 		}
-		sys.add(Attention, Patching, "Left out: its updates could not be read. %s", problemText(err))
+		sys.add(Attention, Patching, "Skipped: couldn't read its updates. %s", problemText(err))
 		return nil, nil
 	}
 	if list.Busy {
-		sys.add(Attention, Patching, "Left out: another program is using the package manager on this server.")
+		sys.add(Attention, Patching, "Skipped: another process is using the package manager on this server.")
 		return nil, nil
 	}
 	packages := []ops.Package{}
@@ -273,15 +273,15 @@ func (s *Service) planHost(ctx context.Context, sch Schedule, host hosts.Host, s
 	}
 	switch {
 	case len(packages) > 0 && other > 0:
-		sys.add(Info, Patching, "%s to install. %s not, because this schedule installs security updates only.",
-			count(len(packages), "security update", "security updates"), count(other, "other update is", "other updates are"))
+		sys.add(Info, Patching, "%s to install. %s skipped, because this schedule only installs security updates.",
+			count(len(packages), "security update", "security updates"), count(other, "other update", "other updates"))
 	case len(packages) > 0:
 		sys.add(Info, Patching, "%s to install.", count(len(packages), "update", "updates"))
 	case other > 0:
-		sys.add(Fine, Patching, "No security update is waiting. %s not installed, because this schedule installs security updates only.",
-			count(other, "other update is", "other updates are"))
+		sys.add(Fine, Patching, "No pending security updates. %s not installed, because this schedule only installs security updates.",
+			count(other, "other update", "other updates"))
 	default:
-		sys.add(Fine, Patching, "No update is waiting.")
+		sys.add(Fine, Patching, "No pending updates.")
 	}
 	return packages, nil
 }
@@ -315,7 +315,7 @@ func (s *Service) finishPatch(ctx context.Context, run Run, patched hosts.PatchR
 		}
 		if step.RebootRequired {
 			restart++
-			sys.add(Attention, Patching, "It needs a restart to finish these updates. IBRAMENU does not restart a server by itself.")
+			sys.add(Attention, Patching, "It needs a reboot to finish these updates. IBRAMENU never reboots a server on its own.")
 		}
 	}
 	detail := "Updates installed on " + count(done, "server", "servers") + "."
@@ -325,12 +325,12 @@ func (s *Service) finishPatch(ctx context.Context, run Run, patched hosts.PatchR
 		state = "failed"
 		detail = patched.Detail + " " + detail
 	case patched.State == "stopped" && stopped != "":
-		detail += " Then " + stopped + ", so " + count(untouched, "server was", "servers were") + " not touched."
+		detail += " Then " + stopped + ", so " + count(untouched, "server was", "servers were") + " skipped."
 	case patched.State == "stopped":
 		detail += " " + patched.Detail
 	}
 	if restart > 0 {
-		detail += " " + count(restart, "server needs", "servers need") + " a restart."
+		detail += " " + count(restart, "server needs", "servers need") + " a reboot."
 	}
 	if state == "ok" && report.attention() > 0 {
 		state = "attention"

@@ -38,11 +38,11 @@ func init() {
 
 // These errors are written for the person.
 var (
-	errApp     = Refused{"The catalogue has no such app."}
+	errApp     = Refused{"That app isn't in the catalogue."}
 	errMode    = Refused{"Choose install, update or take over."}
-	errRecipe  = Refused{"The app's recipe has changed since this page was loaded. Load the page again and look at what the app needs before you go on."}
-	errValues  = Refused{"One of the settings cannot be used. A value is one line of at most 2000 characters."}
-	errNoAgent = Refused{"The agent on this server is older than this IBRAMENU and does not know the app catalogue. Update the agent first."}
+	errRecipe  = Refused{"The app's recipe has changed since this page was loaded. Reload the page and review what the app needs before you continue."}
+	errValues  = Refused{"One of the settings isn't valid. A value must be a single line of up to 2000 characters."}
+	errNoAgent = Refused{"The agent on this server is older than this IBRAMENU and doesn't support the app catalogue. Update the agent first."}
 )
 
 // sealedPrefix marks a saved request that is encrypted, because it can

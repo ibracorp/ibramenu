@@ -69,25 +69,25 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
           {problem}
         </p>
       )}
-      {!list && !problem && <p role="status">Asking the server…</p>}
+      {!list && !problem && <p role="status">Loading…</p>}
       {list && (
         <>
           <p className={security > 0 ? "bad" : "muted"}>
             {list.updates.length === 0
-              ? "No updates are waiting."
-              : `${list.updates.length} ${list.updates.length === 1 ? "update is" : "updates are"} waiting${
-                  security > 0 ? `, ${security} of them for security` : ""
+              ? "No pending updates."
+              : `${list.updates.length} ${list.updates.length === 1 ? "update is" : "updates are"} pending${
+                  security > 0 ? `, ${security} of them security updates` : ""
                 }.`}
           </p>
           <p className={list.listsAt && now - list.listsAt < staleAfter ? "muted" : "bad"}>
             {list.listsAt
-              ? `The server last fetched its package lists on ${formatTime(list.listsAt)}.`
-              : "The server has not fetched its package lists yet."}
-            {(!list.listsAt || now - list.listsAt >= staleAfter) && " Newer updates may exist."}
+              ? `The server last refreshed its package lists on ${formatTime(list.listsAt)}.`
+              : "The server hasn't refreshed its package lists yet."}
+            {(!list.listsAt || now - list.listsAt >= staleAfter) && " There may be newer updates."}
           </p>
-          {list.rebootRequired && <p className="bad">An installed update needs a restart of this server.</p>}
+          {list.rebootRequired && <p className="bad">This server needs a reboot to finish an installed update.</p>}
           {list.busy && (
-            <p className="bad">Another program is using the package manager on this server right now. Updates wait for it.</p>
+            <p className="bad">Another process is using the package manager on this server right now. Updates will wait for it to finish.</p>
           )}
           {list.updates.length > 0 && (
             <div className="scroll">
@@ -102,7 +102,7 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
                     <th scope="col">Package</th>
                     <th scope="col">Installed</th>
                     <th scope="col">Update</th>
-                    <th scope="col">Kind</th>
+                    <th scope="col">Type</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -119,7 +119,7 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
                         </td>
                       )}
                       <th scope="row">{update.name}</th>
-                      <td>{update.current || "New, needed by an update"}</td>
+                      <td>{update.current || "New dependency"}</td>
                       <td>{update.new}</td>
                       <td className={update.security ? "bad" : undefined}>{update.security ? "Security" : ""}</td>
                     </tr>
@@ -130,17 +130,16 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
           )}
           {!canManage && (
             <p className="muted">
-              This server only lets IBRAMENU read its system. To install updates from here, root on that server sets{" "}
-              <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code>.
+              System access is read-only on this server. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
             </p>
           )}
           <div className="row">
             <button type="button" onClick={() => void load()}>
-              Ask again
+              Refresh
             </button>
             {canManage && (
               <button type="button" aria-disabled={busy || sending} onClick={() => !busy && !sending && void change(() => fetchPackageLists(id))}>
-                Fetch package lists
+                Refresh package lists
               </button>
             )}
             {canManage && chosen.length > 0 && !asking && (
@@ -154,8 +153,7 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
               <p>
                 Install {chosen.length === 1 ? chosen.map((update) => `${update.name} ${update.new}`) : `these ${chosen.length} updates`}{" "}
                 on{" "}
-                {name}? The server installs exactly the versions listed here. If one is no longer on offer by then, it
-                installs nothing. Services that an update touches may restart. Settings files on the server are kept.
+                {name}? The server installs exactly the versions listed here. If one is no longer available by then, nothing is installed. Services affected by an update may restart. Config files on the server are kept.
               </p>
               <div className="row">
                 <button
@@ -174,7 +172,7 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
                   Yes, install
                 </button>
                 <button type="button" onClick={() => setAsking(false)}>
-                  Not now
+                  Cancel
                 </button>
               </div>
             </>

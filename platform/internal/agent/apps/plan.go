@@ -199,7 +199,7 @@ func (m *Manager) prepare(ctx context.Context, req ops.AppRequest, pol policy.Po
 		return nil, err
 	}
 	if print != req.Recipe {
-		return nil, fmt.Errorf("this agent's recipe of %s is not the one that was agreed to. The agent and IBRAMENU are of different versions: update the older one", recipe.Name)
+		return nil, fmt.Errorf("this agent's %s recipe doesn't match the one you reviewed. The agent and IBRAMENU are on different versions: update the older one", recipe.Name)
 	}
 	rec, err := m.load(req.App)
 	if err != nil {
@@ -219,19 +219,19 @@ func (m *Manager) prepare(ctx context.Context, req ops.AppRequest, pol policy.Po
 		case rec != nil:
 			w.folder = rec.Folder // again, where it was
 		case legacy:
-			return nil, fmt.Errorf("IBRAMENU 2 installed %s on this host, in %s. Take it over instead, so that its data is kept", recipe.Name, recipe.Legacy.Folder)
+			return nil, fmt.Errorf("IBRAMENU 2 installed %s on this host, in %s. Take it over instead, so its data is kept", recipe.Name, recipe.Legacy.Folder)
 		}
 	case ops.AppUpdate:
 		if rec == nil || rec.State != ops.AppInstalled {
-			return nil, fmt.Errorf("%s is not installed on this host, so it cannot be updated", recipe.Name)
+			return nil, fmt.Errorf("%s isn't installed on this host, so it can't be updated", recipe.Name)
 		}
 		w.folder = rec.Folder
 	case ops.AppAdopt:
 		if rec != nil {
-			return nil, fmt.Errorf("IBRAMENU already looks after %s on this host", recipe.Name)
+			return nil, fmt.Errorf("IBRAMENU already manages %s on this host", recipe.Name)
 		}
 		if !legacy {
-			return nil, fmt.Errorf("this host has no %s that IBRAMENU 2 installed", recipe.Name)
+			return nil, fmt.Errorf("there's no %s installed by IBRAMENU 2 on this host", recipe.Name)
 		}
 		w.folder = recipe.Legacy.Folder
 	}
@@ -316,7 +316,7 @@ func (m *Manager) given(w *work) (map[string]string, error) {
 		case secret[name] || storage[name]:
 			// The agent makes passwords and places storage. A request
 			// that tries to set them is not trusted with anything.
-			return nil, fmt.Errorf("%s is not a setting that can be chosen", name)
+			return nil, fmt.Errorf("%s isn't a setting you can change", name)
 		case builtIns[name] != nil, names[name]:
 			if given[name] != value || w.from[name] == "" {
 				keep(name, value, "chosen")
@@ -327,7 +327,7 @@ func (m *Manager) given(w *work) (map[string]string, error) {
 	}
 	for name, rule := range builtIns {
 		if value, ok := given[name]; ok && !rule.MatchString(value) {
-			return nil, fmt.Errorf("%q is not a usable value for %s", value, name)
+			return nil, fmt.Errorf("%q isn't a valid value for %s", value, name)
 		}
 	}
 	return given, nil
@@ -340,12 +340,12 @@ func (m *Manager) givenByVersion2(w *work, keep func(name, value, from string)) 
 	folder := m.path(legacy.Folder)
 	raw, err := os.ReadFile(filepath.Join(folder, "compose.yaml"))
 	if err != nil || len(raw) > 1<<20 {
-		return fmt.Errorf("the Compose file of IBRAMENU 2 in %s cannot be read", legacy.Folder)
+		return fmt.Errorf("couldn't read the IBRAMENU 2 Compose file in %s", legacy.Folder)
 	}
 	w.oldCompose = raw
 	var old oldFile
 	if err := yaml.Unmarshal(raw, &old); err != nil {
-		return fmt.Errorf("the Compose file of IBRAMENU 2 in %s cannot be understood, so the app is left alone", legacy.Folder)
+		return fmt.Errorf("couldn't parse the IBRAMENU 2 Compose file in %s, so the app was left alone", legacy.Folder)
 	}
 	env := readEnv(filepath.Join(folder, ".env"))
 	// IBRAMENU 2 kept these for all apps together.
@@ -378,7 +378,7 @@ func (m *Manager) givenByVersion2(w *work, keep func(name, value, from string)) 
 		}
 		for _, s := range w.recipe.Secrets {
 			if s.Name == name {
-				return fmt.Errorf("the %s of the install of IBRAMENU 2 was not found, and a new one would lock the app out of its own data. Nothing was changed", strings.ToLower(s.Label))
+				return fmt.Errorf("couldn't find the %s from the IBRAMENU 2 install, and a new one would lock the app out of its own data. Nothing was changed", strings.ToLower(s.Label))
 			}
 		}
 	}
@@ -414,20 +414,20 @@ func (m *Manager) givenByVersion2(w *work, keep func(name, value, from string)) 
 func (m *Manager) checkHost(ctx context.Context, w *work) {
 	r := w.recipe
 	if len(r.Architectures) > 0 && m.Arch != "" && !slices.Contains(r.Architectures, m.Arch) {
-		w.check(ops.CheckStop, "%s has no image for this host's processor (%s).", r.Name, m.Arch)
+		w.check(ops.CheckStop, "%s has no image for this host's CPU architecture (%s).", r.Name, m.Arch)
 	}
 	if need, have := r.Requires.MemoryMB, m.MemoryMB(); need > 0 && have > 0 && have < need {
-		w.check(ops.CheckWarn, "%s asks for %d MB of memory, and this host has %d MB.", r.Name, need, have)
+		w.check(ops.CheckWarn, "%s recommends %d MB of memory, but this host only has %d MB.", r.Name, need, have)
 	}
 	var out strings.Builder
 	if err := m.Run(ctx, &out, "compose", "version", "--short"); err != nil {
-		w.check(ops.CheckStop, "Docker with its Compose plugin is needed on this host, and \"docker compose\" does not work there.")
+		w.check(ops.CheckStop, "This host needs Docker with the Compose plugin, but \"docker compose\" isn't working there.")
 	} else {
 		w.check(ops.CheckOK, "Docker Compose %s is installed.", strings.TrimSpace(out.String()))
 	}
 	for _, needed := range r.Requires.Apps {
 		if rec, _ := m.load(needed); rec == nil || rec.State != ops.AppInstalled {
-			w.check(ops.CheckStop, "%s needs the app %s, which is not installed on this host.", r.Name, needed)
+			w.check(ops.CheckStop, "%s needs %s, which isn't installed on this host.", r.Name, needed)
 		}
 	}
 }
@@ -439,10 +439,10 @@ func (m *Manager) checkAccess(w *work, pol policy.Policy) {
 			name += ":" + access.Value
 		}
 		if pol.AllowsAccess(access.Type, access.Value) {
-			w.check(ops.CheckOK, "This host allows apps the access %q.", name)
+			w.check(ops.CheckOK, "This host allows apps %q access.", name)
 			continue
 		}
-		w.check(ops.CheckStop, "%s needs the access %q, and this host does not allow it to apps. To allow it, root on that host adds %q to \"app_access\" in %s.",
+		w.check(ops.CheckStop, "%s needs %q access, which this host doesn't allow for apps. To allow it, add %q to \"app_access\" in %s on that host, as root.",
 			w.recipe.Name, name, name, policy.Path)
 	}
 }
@@ -469,7 +469,7 @@ func (m *Manager) checkFolders(w *work, pol policy.Policy) {
 		value := w.value(in.Name)
 		clean := filepath.Clean(value)
 		if !filepath.IsAbs(value) || !inside(clean, allowed) {
-			w.check(ops.CheckStop, "%s: %s is not in a folder that this host allows apps to use (%s). To allow another, root on that host adds it to \"app_folders\" in %s.",
+			w.check(ops.CheckStop, "%s: %s isn't in a folder this host allows apps to use (%s). To allow another, add it to \"app_folders\" in %s on that host, as root.",
 				in.Label, value, strings.Join(allowed, ", "), policy.Path)
 			continue
 		}
@@ -484,7 +484,7 @@ func (m *Manager) checkFolders(w *work, pol policy.Policy) {
 		}
 		real, err := filepath.EvalSymlinks(m.path(exists))
 		if err != nil {
-			w.check(ops.CheckStop, "%s: %s cannot be read.", in.Label, value)
+			w.check(ops.CheckStop, "%s: couldn't read %s.", in.Label, value)
 			continue
 		}
 		if m.Root != "" {
@@ -494,13 +494,13 @@ func (m *Manager) checkFolders(w *work, pol policy.Policy) {
 		// Above the allowed folders nothing is a link worth following:
 		// "/mnt/media" may be new below an existing "/mnt" or "/".
 		if !inside(real, allowed) && !slices.ContainsFunc(allowed, func(a string) bool { return real == "/" || strings.HasPrefix(a, real+"/") }) {
-			w.check(ops.CheckStop, "%s: %s leads to %s, which is not in a folder that this host allows apps to use.", in.Label, value, real)
+			w.check(ops.CheckStop, "%s: %s points to %s, which isn't in a folder this host allows apps to use.", in.Label, value, real)
 			continue
 		}
 		if exists != clean {
-			w.check(ops.CheckWarn, "%s: %s does not exist yet. It will be created.", in.Label, value)
+			w.check(ops.CheckWarn, "%s: %s doesn't exist yet. It will be created.", in.Label, value)
 		} else if info, err := os.Stat(m.path(clean)); err != nil || !info.IsDir() {
-			w.check(ops.CheckStop, "%s: %s is not a folder.", in.Label, value)
+			w.check(ops.CheckStop, "%s: %s isn't a folder.", in.Label, value)
 		}
 	}
 
@@ -509,10 +509,10 @@ func (m *Manager) checkFolders(w *work, pol policy.Policy) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil || !info.IsDir():
-		w.check(ops.CheckStop, "%s is in the way: it is not a folder.", w.folder)
+		w.check(ops.CheckStop, "%s already exists and isn't a folder.", w.folder)
 	case w.rec == nil && w.req.Mode == ops.AppInstall:
 		if entries, err := os.ReadDir(m.path(w.folder)); err != nil || len(entries) > 0 {
-			w.check(ops.CheckStop, "%s already holds files that IBRAMENU did not put there. Nothing is overwritten: move the folder away, or empty it, and try again.", w.folder)
+			w.check(ops.CheckStop, "%s already contains files that IBRAMENU didn't create. Nothing will be overwritten: move or empty the folder, then try again.", w.folder)
 		}
 	}
 }
@@ -535,7 +535,7 @@ func (m *Manager) checkPorts(w *work) {
 			return
 		}
 		if other := seen[value]; other != "" {
-			w.check(ops.CheckStop, "%s and %s cannot both use port %d.", other, label, port)
+			w.check(ops.CheckStop, "%s and %s can't both use port %d.", other, label, port)
 			return
 		}
 		seen[value] = label
@@ -565,7 +565,7 @@ func (m *Manager) checkPorts(w *work) {
 func (m *Manager) checkOthers(ctx context.Context, w *work) {
 	containers, err := m.Containers(ctx)
 	if err != nil {
-		w.check(ops.CheckStop, "The Docker service of this host does not answer: %v.", err)
+		w.check(ops.CheckStop, "The Docker service on this host isn't responding: %v.", err)
 		return
 	}
 	names := containerNames(w.compose)
@@ -581,7 +581,7 @@ func (m *Manager) checkOthers(ctx context.Context, w *work) {
 			continue
 		}
 		if slices.Contains(names, c.Name) {
-			w.check(ops.CheckStop, "A container named %s already exists on this host and is not part of this app. Remove or rename it first.", c.Name)
+			w.check(ops.CheckStop, "A container named %s already exists on this host and isn't part of this app. Remove or rename it first.", c.Name)
 		}
 	}
 }
@@ -602,7 +602,7 @@ func (m *Manager) checkConflicts(ctx context.Context, w *work) {
 			continue
 		}
 		if slices.Contains(w.recipe.Conflicts, other.ID) || slices.Contains(theirs.Conflicts, w.recipe.ID) {
-			w.check(ops.CheckStop, "%s cannot be on a host together with %s, which is in %s. Remove that one first.", w.recipe.Name, theirs.Name, other.Folder)
+			w.check(ops.CheckStop, "%s can't run on the same host as %s, which is in %s. Remove that one first.", w.recipe.Name, theirs.Name, other.Folder)
 		}
 	}
 }
@@ -615,7 +615,7 @@ func (m *Manager) describe(w *work) {
 	}
 	after := images(w.compose, values)
 	say := func(format string, args ...any) { w.plan.Steps = append(w.plan.Steps, fmt.Sprintf(format, args...)) }
-	health := "Wait until the app answers"
+	health := "Wait for the app to respond"
 	if h := w.recipe.Health; h != nil && h.Running {
 		health = "Check that its containers keep running"
 	}
@@ -625,28 +625,28 @@ func (m *Manager) describe(w *work) {
 		say("Download %s", strings.Join(after, ", "))
 		say("Start the app")
 		say("%s", health)
-		say("If something fails, everything stays as it is for you to look at. Nothing is deleted.")
+		say("If something fails, everything is left in place for you to inspect. Nothing is deleted.")
 	case ops.AppUpdate:
 		kept := readEnv(filepath.Join(m.stateDir(w.recipe.ID), ".env"))
 		w.plan.Images = changes(images(readFile(filepath.Join(m.stateDir(w.recipe.ID), "compose.yaml")), kept), after)
-		say("Keep a copy of the app's files as they are now")
+		say("Back up the app's current files")
 		say("Write the new files to %s", w.folder)
 		say("Download %s", strings.Join(after, ", "))
-		say("Make the app's containers again. Its data stays where it is")
+		say("Recreate the app's containers. Its data stays where it is")
 		say("%s", health)
-		say("If it does not work, the files as they are now are put back and the app is started from them. Data that a newer version has already converted is not converted back.")
+		say("If it doesn't work, the current files are restored and the app is started from them. Data that a newer version has already migrated isn't migrated back.")
 	case ops.AppAdopt:
 		w.plan.Images = changes(w.plan.Images, after)
-		say("Keep a copy of the files of IBRAMENU 2, where only root can read them")
+		say("Back up the IBRAMENU 2 files, where only root can read them")
 		say("Write the new compose.yaml and .env to %s, pointing at the same data", w.folder)
 		say("Download %s", strings.Join(after, ", "))
-		say("Stop and remove the containers of IBRAMENU 2. The data in %s is not moved, copied or deleted", w.folder)
+		say("Stop and remove the IBRAMENU 2 containers. The data in %s isn't moved, copied or deleted", w.folder)
 		say("Start the app")
 		say("%s", health)
-		say("If it does not work, the files of IBRAMENU 2 are put back and its containers are started again.")
+		say("If it doesn't work, the IBRAMENU 2 files are restored and its containers are started again.")
 	}
 	if len(w.plan.Checks) == 0 {
-		w.check(ops.CheckOK, "Nothing stands in the way.")
+		w.check(ops.CheckOK, "Ready to go.")
 	}
 }
 

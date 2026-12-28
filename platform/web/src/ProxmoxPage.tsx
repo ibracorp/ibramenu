@@ -42,7 +42,7 @@ export function ProxmoxPage() {
         </p>
       )}
       {!connections && !problem && <p role="status">Loading…</p>}
-      {connections?.length === 0 && <p className="empty">No Proxmox server is connected yet.</p>}
+      {connections?.length === 0 && <p className="empty">No Proxmox servers connected yet.</p>}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (
@@ -100,7 +100,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
           <p className="muted grow">
             {connection.actionTokenId
               ? `Actions are on, with token ${connection.actionTokenId}.`
-              : "Actions are off: IBRAMENU can only read this server."}
+              : "Actions are off: IBRAMENU has read-only access to this server."}
           </p>
           {connection.actionTokenId ? (
             <button type="button" aria-label={`Turn off actions for ${name}`} onClick={() => void turnOff()}>
@@ -180,9 +180,8 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
     return (
       <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
         <p>
-          <strong>This token can do more than IBRAMENU needs.</strong> IBRAMENU only uses the rights VM.PowerMgmt,
-          VM.Snapshot, VM.Snapshot.Rollback, VM.Backup and Datastore.AllocateSpace. A token with less is safer if it ever gets into the wrong hands. It also
-          has these rights:
+          <strong>This token can do more than IBRAMENU needs.</strong> IBRAMENU only uses the privileges VM.PowerMgmt,
+          VM.Snapshot, VM.Snapshot.Rollback, VM.Backup and Datastore.AllocateSpace. A more limited token is safer if it ever falls into the wrong hands. It also has these privileges:
         </p>
         <p>
           <code className="wrap">{more.join(", ")}</code>
@@ -199,8 +198,8 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
     >
       <p>
         With a second token, IBRAMENU can start, shut down, restart and stop virtual machines and containers, take
-        snapshots of them, roll back to one and delete one, and back them up. The first token stays read-only and is still used for
-        everything else. Every action is recorded with your name.
+        snapshots of them, roll them back, delete snapshots, and back them up. The first token stays read-only and is still used for
+        everything else. Every action is logged with your name.
       </p>
       <Field
         name={`actionTokenId-${id}`}
@@ -220,9 +219,7 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
       <details>
         <summary>How do I create this token?</summary>
         <p>
-          Run these commands on the Proxmox server, as root. They make a role that can only start and stop guests,
-          work with their snapshots and back them up. The last one shows the secret. Leave a right out, and IBRAMENU
-          cannot do that part.
+          Run these commands on the Proxmox server, as root. They create a role that can only start and stop guests, manage their snapshots and back them up. The last one prints the secret. If you leave a privilege out, IBRAMENU can't do that part.
         </p>
         <pre>
           {'pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"\n' +
@@ -232,13 +229,10 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
             "pveum user token add ibramenu-actions@pve actions --privsep 0"}
         </pre>
         <p>
-          To let IBRAMENU control only some guests, give the role on a path such as <code>/vms/105</code> for each of
-          them, in place of <code>/vms</code>. The line with <code>/storage</code> is only for backups: it lets the
-          token use space on your storage. To allow only one storage, use a path such as <code>/storage/backups</code>.
+          To limit IBRAMENU to certain guests, assign the role on a path such as <code>/vms/105</code> for each of them, instead of <code>/vms</code>. The <code>/storage</code> line is only for backups: it lets the token use space on your storage. To allow only one storage, use a path such as <code>/storage/backups</code>.
         </p>
         <p>
-          If you made the role for an earlier version, add the new rights with the two commands below. The token itself
-          stays as it is.
+          If you created the role for an earlier version, add the new privileges with the two commands below. The token itself stays the same.
         </p>
         <pre>
           {'pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"\n' +
@@ -283,8 +277,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
       {confirm?.state === "confirm-certificate" && request && (
         <Form button="Yes, this is my server" onSend={() => send({ ...request, fingerprint: confirm.fingerprint })} extra={cancel}>
           <p>
-            <strong>Is this your server?</strong> Proxmox makes its own certificate, which IBRAMENU cannot check by
-            itself. Compare this fingerprint with the one that Proxmox shows for <code>pve-ssl.pem</code> under your
+            <strong>Is this your server?</strong> Proxmox uses a self-signed certificate, which IBRAMENU can't verify on its own. Compare this fingerprint with the one Proxmox shows for <code>pve-ssl.pem</code> under your
             node, System, Certificates.
           </p>
           <p>
@@ -297,9 +290,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
       {confirm?.state === "confirm-rights" && request && (
         <Form button="Connect anyway" onSend={() => send({ ...request, allowChanges: true })} extra={cancel}>
           <p>
-            <strong>This token can do more than read.</strong> IBRAMENU only reads with this token, so a read-only one
-            is safer if it ever gets into the wrong hands. To start and stop guests, you add a second token later.
-            Beyond reading, it has these rights:
+            <strong>This token can do more than read.</strong> IBRAMENU only reads with this token, so a read-only one is safer if it ever falls into the wrong hands. To start and stop guests, you add a second token later. Beyond read access, it has these privileges:
           </p>
           <p>
             <code className="wrap">{confirm.rights.join(", ")}</code>
@@ -323,7 +314,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
           <Field
             name="address"
             label="Address"
-            hint="For example pve.example.net or 192.0.2.10. Port 8006 is used unless you add another."
+            hint="For example pve.example.net or 192.0.2.10. Port 8006 is used unless you specify another."
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -345,7 +336,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
           />
           <details>
             <summary>How do I create a read-only token?</summary>
-            <p>Run these commands on the Proxmox server, as root. The last one shows the secret.</p>
+            <p>Run these commands on the Proxmox server, as root. The last one prints the secret.</p>
             <pre>
               {"pveum user add ibramenu@pve\n" +
                 "pveum acl modify / --users ibramenu@pve --roles PVEAuditor\n" +

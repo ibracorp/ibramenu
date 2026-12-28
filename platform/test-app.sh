@@ -132,7 +132,7 @@ expect "take a snapshot" '"subject":"before-test"' "$(send POST proxmox/1/guests
 wait_for_job '"action":"snapshot","subject":"before-test"[^}]*"state":"ok"'
 expect "the new snapshot" '"name":"before-test"' "$(get_any /api/v1/proxmox/1/guests/101/snapshots -b "$work/cookies")"
 rollback='{"action":"rollback","snapshot":"before-test","confirm":"windows-test","password":'
-expect "roll back with a wrong password" 'The password is not right' "$(send POST proxmox/1/guests/101/actions "$rollback\"wrong\"}")"
+expect "roll back with a wrong password" 'Incorrect password' "$(send POST proxmox/1/guests/101/actions "$rollback\"wrong\"}")"
 expect "roll back" '"action":"rollback"' "$(send POST proxmox/1/guests/101/actions "$rollback\"$new_password\"}")"
 wait_for_job '"action":"rollback","subject":"before-test"[^}]*"state":"ok"'
 
@@ -145,7 +145,7 @@ expect "the new backup" '"storage":"backups"' "$(get_any /api/v1/proxmox/1/guest
 # A scheduled check of Proxmox: saved, run now, and still there after a restart.
 # The program has the time zones in it, so it needs none from this computer.
 check='{"name":"Nightly","kind":"check","enabled":true,"days":[0,1,2,3,4,5,6],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}'
-expect "a schedule in an unknown time zone" 'not the name of a time zone' "$(TZ=UTC send POST schedules "${check/Australia\/Sydney/Mars\/Olympus}")"
+expect "a schedule in an unknown time zone" 'valid time zone' "$(TZ=UTC send POST schedules "${check/Australia\/Sydney/Mars\/Olympus}")"
 expect "add a schedule" '"nextDue":' "$(send POST schedules "$check")"
 expect "run the check now" '"state":"running"' "$(send POST schedules/1/run '{}')"
 for _ in $(seq 100); do

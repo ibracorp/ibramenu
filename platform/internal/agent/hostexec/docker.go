@@ -50,7 +50,7 @@ const (
 // IBRAMENU takes no more than 1 MiB from an agent.
 const maxAnswer = 900 << 10
 
-var errNoDocker = errors.New("Docker is not installed on this host, or it uses another socket than " + DockerSocket)
+var errNoDocker = errors.New("Docker isn't installed on this host, or it isn't using the socket " + DockerSocket)
 
 // dockerError is what the Docker service said when it refused something.
 type dockerError struct {
@@ -784,18 +784,18 @@ func (e *Executor) localDigests(ctx context.Context, imageID string) ([]string, 
 // checkImage compares one image of this host with its registry.
 func (e *Executor) checkImage(ctx context.Context, name, imageID string) (state, detail, digest string) {
 	if !ops.ValidImage(name) {
-		return "unknown", "It is pinned to exact content or has an unusual name, so there is nothing to compare.", ""
+		return "unknown", "It's pinned to a digest or has an unusual name, so there's nothing to compare.", ""
 	}
 	local, err := e.localDigests(ctx, imageID)
 	if err != nil {
 		return "unknown", "The image is no longer on this server.", ""
 	}
 	if len(local) == 0 {
-		return "unknown", "It was built on this server or loaded from a file, so no registry is known for it.", ""
+		return "unknown", "It was built on this server or loaded from a file, so it has no known registry.", ""
 	}
 	remote, err := e.remoteDigest(ctx, name)
 	if err != nil {
-		return "unknown", "The registry could not be asked: " + short(err.Error(), 300), ""
+		return "unknown", "Couldn't reach the registry: " + short(err.Error(), 300), ""
 	}
 	if slices.Contains(local, remote) {
 		return "current", "", remote
@@ -891,7 +891,7 @@ func (e *Executor) act(ctx context.Context, id, action string) error {
 func (e *Executor) stateLine(ctx context.Context, id string) (line string, running bool) {
 	raw, err := e.inspect(ctx, id)
 	if err != nil {
-		return short(id, 12) + ": its state could not be read afterwards", false
+		return short(id, 12) + ": couldn't read its state afterwards", false
 	}
 	name := short(strings.TrimPrefix(raw.Name, "/"), 200)
 	line = name + " is now " + short(raw.State.Status, 20)
@@ -915,7 +915,7 @@ func (e *Executor) dockerContainerAct(ctx context.Context, p ops.ContainerActReq
 	}
 	name := short(strings.TrimPrefix(raw.Name, "/"), 200)
 	if err := e.act(ctx, raw.ID, p.Action); err != nil {
-		return failedWith(fmt.Errorf("%s was not %s: %w", name, actWords[p.Action], err), said(nil))
+		return failedWith(fmt.Errorf("%s wasn't %s: %w", name, actWords[p.Action], err), said(nil))
 	}
 	line, running := e.stateLine(ctx, raw.ID)
 	if running == (p.Action == ops.ActStop) {
@@ -962,7 +962,7 @@ func (e *Executor) dockerProjectAct(ctx context.Context, p ops.ProjectActRequest
 	for _, c := range containers {
 		if err := e.act(ctx, c.ID, p.Action); err != nil {
 			problems++
-			fmt.Fprintf(&out, "%s was not %s: %v\n", c.name(), actWords[p.Action], err)
+			fmt.Fprintf(&out, "%s wasn't %s: %v\n", c.name(), actWords[p.Action], err)
 			continue
 		}
 		line, running := e.stateLine(ctx, c.ID)
@@ -973,7 +973,7 @@ func (e *Executor) dockerProjectAct(ctx context.Context, p ops.ProjectActRequest
 		fmt.Fprintln(&out, line)
 	}
 	if problems > 0 {
-		return failedWith(fmt.Errorf("%d of the %d containers of %s could not be %s", problems, len(containers), p.Project, actWords[p.Action]),
+		return failedWith(fmt.Errorf("%d of the %d containers in %s couldn't be %s", problems, len(containers), p.Project, actWords[p.Action]),
 			said(out.Bytes()))
 	}
 	return done(said(out.Bytes()))
@@ -1047,7 +1047,7 @@ func (e *Executor) dockerProjectUpdate(ctx context.Context, p ops.ProjectUpdateR
 	}
 	args, err := composeArgs(p.Project, containers)
 	if err != nil {
-		return refused("%s cannot be updated from here: %v", p.Project, err)
+		return refused("%s can't be updated from here: %v", p.Project, err)
 	}
 	// Only images that this project's containers use can be updated, and
 	// only while the registry still has exactly what was approved. So this
