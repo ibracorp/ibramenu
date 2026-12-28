@@ -41,6 +41,11 @@ These are grouped by impact and effort so contributors can pick quick wins or bi
 - **Extensible plugin system:** allow community extensions without touching core scripts.
 - **CI quality gates:** ShellCheck, linting, and minimal integration tests for compose generation.
 
+## Security Notices
+
+- [Cloudflare token shared with other apps](docs/security-traefik-token.md): affects anyone who
+  installed Traefik from version 2.4 or earlier. Updating alone does not fix apps already installed.
+
 ## Maintenance Status
 
 Development has begun again, with ongoing updates focused on reliability and usability. If you're

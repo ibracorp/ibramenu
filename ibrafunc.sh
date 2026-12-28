@@ -270,7 +270,6 @@ services:
     env_file:
       - /opt/appdata/.id.env
       - /opt/appdata/.timezone.env
-      - /opt/appdata/.traefik.env
 EOF
   if [ ! -z "$tp_app" ]; then
     echo "      - /opt/appdata/.themepark.env" >>compose.yaml
