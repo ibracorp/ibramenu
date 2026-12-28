@@ -135,6 +135,21 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 		}
 		send(w, list)
 	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/lxc/{id}/interfaces", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := []map[string]any{{"name": "lo", "inet": "127.0.0.1/8", "hwaddr": "00:00:00:00:00:00"}}
+		if address := s.Addresses[id]; address != "" {
+			list = append(list, map[string]any{"name": "eth0", "inet": address + "/24", "hwaddr": mac(id)})
+		} else {
+			list = append(list, map[string]any{"name": "eth0", "hwaddr": mac(id)})
+		}
+		send(w, list)
+	})
 	mux.HandleFunc("POST /api2/json/nodes/{node}/lxc", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.PostFormValue("vmid"))
 		storage, _, _ := strings.Cut(r.PostFormValue("rootfs"), ":")
