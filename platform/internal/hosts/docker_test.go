@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -212,3 +213,17 @@ func TestDockerChanges(t *testing.T) {
 }
 
 func removeSocket(fake *dockertest.Fake) error { return os.Remove(fake.Socket) }
+
+// The web interface reads these lists without checking that they are there.
+func TestDockerListsAreNeverMissing(t *testing.T) {
+	st := newSite(t)
+	host, _, _ := dockerHost(t, st, "read-only")
+	check, err := st.s.DockerImageCheck(t.Context(), host.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(check)
+	if strings.Contains(string(raw), "null") || !strings.Contains(string(raw), `"projects":[]`) {
+		t.Errorf("got %s", raw)
+	}
+}

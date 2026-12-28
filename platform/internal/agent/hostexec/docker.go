@@ -860,6 +860,18 @@ func (e *Executor) dockerImageCheck(ctx context.Context) (ops.ImageCheck, error)
 
 // ---- changes ----
 
+// said is what a change to Docker printed, for the person. A restart that
+// the host itself may be waiting for has nothing to do with it.
+func said(out []byte) ops.Outcome {
+	if len(out) > maxOutput {
+		out = out[len(out)-maxOutput:]
+		if i := bytes.IndexByte(out, '\n'); i >= 0 {
+			out = out[i+1:]
+		}
+	}
+	return ops.Outcome{Output: strings.ToValidUTF8(string(out), "\uFFFD")}
+}
+
 // actWords says what an action has done, for the person.
 var actWords = map[string]string{ops.ActStart: "started", ops.ActStop: "stopped", ops.ActRestart: "restarted"}
 
@@ -903,13 +915,13 @@ func (e *Executor) dockerContainerAct(ctx context.Context, p ops.ContainerActReq
 	}
 	name := short(strings.TrimPrefix(raw.Name, "/"), 200)
 	if err := e.act(ctx, raw.ID, p.Action); err != nil {
-		return failedWith(fmt.Errorf("%s was not %s: %w", name, actWords[p.Action], err), e.outcome(nil))
+		return failedWith(fmt.Errorf("%s was not %s: %w", name, actWords[p.Action], err), said(nil))
 	}
 	line, running := e.stateLine(ctx, raw.ID)
 	if running == (p.Action == ops.ActStop) {
-		return failedWith(fmt.Errorf("%s was asked to be %s, and %s", name, actWords[p.Action], line), e.outcome([]byte(line+"\n")))
+		return failedWith(fmt.Errorf("%s was asked to be %s, and %s", name, actWords[p.Action], line), said([]byte(line+"\n")))
 	}
-	return done(e.outcome([]byte(name + " was " + actWords[p.Action] + ". " + line + ".\n")))
+	return done(said([]byte(name + " was " + actWords[p.Action] + ". " + line + ".\n")))
 }
 
 // projectContainers returns the containers that a Compose project made,
@@ -925,6 +937,8 @@ func (e *Executor) projectContainers(ctx context.Context, project string) ([]raw
 	list = slices.DeleteFunc(list, func(c rawContainer) bool {
 		return c.Labels[labelProject] != project || !ops.ValidContainerID(c.ID)
 	})
+	// Docker lists the newest first, and counts in whole seconds.
+	slices.Reverse(list)
 	slices.SortStableFunc(list, func(a, b rawContainer) int { return int(a.Created - b.Created) })
 	return list, nil
 }
@@ -960,9 +974,9 @@ func (e *Executor) dockerProjectAct(ctx context.Context, p ops.ProjectActRequest
 	}
 	if problems > 0 {
 		return failedWith(fmt.Errorf("%d of the %d containers of %s could not be %s", problems, len(containers), p.Project, actWords[p.Action]),
-			e.outcome(out.Bytes()))
+			said(out.Bytes()))
 	}
-	return done(e.outcome(out.Bytes()))
+	return done(said(out.Bytes()))
 }
 
 // RunDocker starts the docker program and returns everything it printed,
@@ -1068,13 +1082,13 @@ func (e *Executor) dockerProjectUpdate(ctx context.Context, p ops.ProjectUpdateR
 	out.Write(pull)
 	if err != nil {
 		return failedWith(fmt.Errorf("the images of %s could not be downloaded, so its containers were left as they are: %w", p.Project, err),
-			e.outcome(out.Bytes()))
+			said(out.Bytes()))
 	}
 	up, err := e.runDocker(ctx, append(append(slices.Clone(args), "up", "--detach", "--"), services...)...)
 	out.Write(up)
 	if err != nil {
 		return failedWith(fmt.Errorf("the new images of %s are downloaded, and its containers could not all be made again: %w", p.Project, err),
-			e.outcome(out.Bytes()))
+			said(out.Bytes()))
 	}
-	return done(e.outcome(out.Bytes()))
+	return done(said(out.Bytes()))
 }

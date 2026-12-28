@@ -253,7 +253,7 @@ type ImageState struct {
 	// Containers names the containers that use the image, and Projects the
 	// Compose projects among them.
 	Containers []string `json:"containers"`
-	Projects   []string `json:"projects,omitempty"`
+	Projects   []string `json:"projects"`
 }
 
 // MaxChecked is the most images that one check asks the registries about.

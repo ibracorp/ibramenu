@@ -48,14 +48,8 @@ type DockerView struct {
 	Cut bool `json:"cut,omitempty"`
 }
 
-// clean makes text from a server safe to save and show, and empty if there
-// was none.
-func clean(text string, max int) string {
-	if text = cut(cleanName(text), max); text == "unnamed" {
-		return ""
-	}
-	return text
-}
+// clean makes text from a server safe to save and show.
+func clean(text string, max int) string { return cleanLine(text, max) }
 
 func cleanList(list []string, max int) []string {
 	out := []string{}

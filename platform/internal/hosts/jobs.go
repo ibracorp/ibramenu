@@ -214,7 +214,7 @@ func (s *Service) jobResult(ctx context.Context, host int64, token string, resul
 	json.Unmarshal(result.Data, &outcome) // also sent with some failures
 	state, detail := "ok", ""
 	if !result.OK {
-		state, detail = "failed", cut(cleanName(result.Error), 600)
+		state, detail = "failed", cleanLine(result.Error, 600)
 		if result.Code == ops.CodeRefused {
 			detail = "The server refused: " + detail
 		}

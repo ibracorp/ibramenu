@@ -9,6 +9,13 @@ const actionWords: Record<HostJob["action"], string> = {
   "refresh-lists": "Fetch package lists",
   "restart-service": "Restart",
   "update-agent": "Update the agent",
+  "docker-start": "Start container",
+  "docker-stop": "Stop container",
+  "docker-restart": "Restart container",
+  "docker-project-start": "Start project",
+  "docker-project-stop": "Stop project",
+  "docker-project-restart": "Restart project",
+  "docker-project-update": "Update images of",
 };
 
 const stateWords: Record<HostJob["state"], string> = {
