@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -36,6 +38,13 @@ type Executor struct {
 	Root string
 	// Run starts a program and returns its output. Tests replace it.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+	// DockerSocket is where the host's Docker service listens. Empty means
+	// the usual place. RunDocker starts the docker program. Tests replace both.
+	DockerSocket string
+	RunDocker    func(ctx context.Context, args ...string) ([]byte, error)
+	dockerOnce   sync.Once
+	dockerHTTP   *http.Client
 
 	// Update lets the agent replace itself. Nil means that it cannot.
 	Update *Updater
@@ -174,6 +183,9 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.serviceRestart(ctx, p)
+	}
+	if spec.Area == ops.Docker {
+		return e.docker(ctx, req)
 	}
 	return refused("%s is planned and not built yet", req.Op)
 }

@@ -420,7 +420,18 @@ export interface HostJob {
   hostId: number;
   hostName: string;
   user: string;
-  action: "install-updates" | "refresh-lists" | "restart-service" | "update-agent";
+  action:
+    | "install-updates"
+    | "refresh-lists"
+    | "restart-service"
+    | "update-agent"
+    | "docker-start"
+    | "docker-stop"
+    | "docker-restart"
+    | "docker-project-start"
+    | "docker-project-stop"
+    | "docker-project-restart"
+    | "docker-project-update";
   subject?: string;
   /** "unknown" means that IBRAMENU could not find out how it ended. */
   state: "queued" | "running" | "ok" | "failed" | "unknown";
@@ -456,3 +467,159 @@ export const stopPatchRun = (id: number) => send<object>("POST", `/patch-runs/${
  * hands out. The agent takes it only if the project signed it and it is newer.
  */
 export const updateAgent = (id: number) => send<HostJob>("POST", `/hosts/${id}/agent/update`, {});
+
+/** What a Linux server's Docker service is. */
+export interface DockerFacts {
+  /** False when the server has no Docker socket. */
+  installed: boolean;
+  /** False when there is a socket and nothing answers on it. */
+  running: boolean;
+  version?: string;
+  storageDriver?: string;
+  rootDir?: string;
+  /** The version of the Compose plugin. Without it, images cannot be updated from here. */
+  compose?: string;
+  containers: number;
+  containersRunning: number;
+  images: number;
+}
+
+export interface ContainerPort {
+  /** Empty and 0 for a port that is not published. */
+  hostIp?: string;
+  public?: number;
+  private: number;
+  type: string;
+}
+
+export interface Container {
+  id: string;
+  name: string;
+  /** As it was asked for, such as "nginx:1.27". */
+  image: string;
+  state: "running" | "exited" | "created" | "paused" | "restarting" | "removing" | "dead" | "unknown";
+  /** Docker's own words, such as "Up 3 hours (healthy)". */
+  status: string;
+  /** Missing for a container without a health check. */
+  health?: "healthy" | "unhealthy" | "starting";
+  /** Unix time. */
+  created: number;
+  ports?: ContainerPort[];
+  networks?: string[];
+  /** The Compose project that made it, if one did, and its service there. */
+  project?: string;
+  service?: string;
+  projectDir?: string;
+  projectFiles?: string;
+}
+
+export interface DockerView {
+  facts: DockerFacts;
+  /** Projects first and by name, then the containers without one. */
+  containers: Container[];
+  /** True if the server has more containers than are listed. */
+  cut?: boolean;
+}
+
+/** One container in detail. Its environment and command are never read. */
+export interface ContainerDetail extends Container {
+  exitCode: number;
+  error?: string;
+  oomKilled?: boolean;
+  /** Times as Docker writes them. */
+  startedAt?: string;
+  finishedAt?: string;
+  restarts: number;
+  restartPolicy?: string;
+  failingChecks?: number;
+  healthOutput?: string;
+  privileged?: boolean;
+  /** True if the container can reach the server's Docker socket. */
+  dockerSocket?: boolean;
+  networkMode?: string;
+  mounts?: { type: string; source: string; destination: string; readOnly?: boolean }[];
+  attachments?: { network: string; ip?: string }[];
+}
+
+export interface ContainerLog {
+  id: string;
+  /** The latest lines, oldest first, each with its time in front. */
+  text: string;
+  cut: boolean;
+}
+
+export interface DockerImage {
+  id: string;
+  /** Missing for an image that is left over from a build or an update. */
+  tags?: string[];
+  /** Bytes. */
+  size: number;
+  created: number;
+  usedBy?: string[];
+}
+
+export interface DockerNetwork {
+  id: string;
+  name: string;
+  driver: string;
+  internal?: boolean;
+  subnets?: string[];
+  usedBy?: string[];
+}
+
+export interface DockerVolume {
+  name: string;
+  driver: string;
+  mountpoint?: string;
+  usedBy?: string[];
+}
+
+/** Whether a registry has other content under the name of an image. */
+export interface ImageState {
+  image: string;
+  state: "current" | "update" | "unknown";
+  /** Why it is unknown. */
+  detail?: string;
+  /** What the registry has now. An update is approved for exactly this. */
+  digest?: string;
+  containers: string[];
+  projects: string[];
+}
+
+export type ContainerAction = "start" | "stop" | "restart";
+
+/** Asks the server's agent now. */
+export const getDocker = (id: number, signal?: AbortSignal) => send<DockerView>("GET", `/hosts/${id}/docker`, undefined, signal);
+
+export const getContainer = (id: number, container: string) =>
+  send<ContainerDetail>("GET", `/hosts/${id}/docker/containers/${encodeURIComponent(container)}`);
+
+export const getContainerLog = (id: number, container: string, lines: number) =>
+  send<ContainerLog>("GET", `/hosts/${id}/docker/containers/${encodeURIComponent(container)}/log?lines=${lines}`);
+
+export const getDockerImages = async (id: number) =>
+  (await send<{ images: DockerImage[] }>("GET", `/hosts/${id}/docker/images`)).images;
+
+export const getDockerNetworks = async (id: number) =>
+  (await send<{ networks: DockerNetwork[] }>("GET", `/hosts/${id}/docker/networks`)).networks;
+
+export const getDockerVolumes = async (id: number) =>
+  (await send<{ volumes: DockerVolume[] }>("GET", `/hosts/${id}/docker/volumes`)).volumes;
+
+/** Lets the server ask the registries. Nothing is downloaded or changed. Updates come first. */
+export const checkImages = async (id: number) =>
+  (await send<{ images: ImageState[] }>("GET", `/hosts/${id}/docker/image-updates`)).images;
+
+export const actOnContainer = (id: number, container: string, action: ContainerAction) =>
+  send<HostJob>("POST", `/hosts/${id}/docker/containers/${encodeURIComponent(container)}/actions`, { action });
+
+/** Starts, stops or restarts every container of one Compose project. */
+export const actOnProject = (id: number, project: string, action: ContainerAction) =>
+  send<HostJob>("POST", `/hosts/${id}/docker/projects/${encodeURIComponent(project)}/actions`, { action });
+
+/**
+ * Downloads exactly these images and makes the project's containers again
+ * from them. The server changes nothing if a registry has something else by then.
+ */
+export const updateProject = (id: number, project: string, images: { image: string; digest: string }[]) =>
+  send<HostJob>("POST", `/hosts/${id}/docker/projects/${encodeURIComponent(project)}/update`, { images });
