@@ -104,8 +104,8 @@ type Server struct {
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
-	// Addresses are the addresses that running containers got from the
-	// network, by their ID.
+	// Addresses are the addresses that running guests got from the network,
+	// by their ID. A virtual machine with one runs the QEMU guest agent.
 	Addresses map[int]string
 	mu        sync.Mutex
 	tasks     []*Task

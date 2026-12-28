@@ -765,6 +765,8 @@ export interface CreateRun {
   setup?: CreateSetup;
   /** Where the new server was found on the network. */
   hostAddress?: string;
+  /** The person may have to say where the new server is, and can correct it. */
+  asksAddress?: boolean;
   startedAt: number;
   finishedAt?: number;
   steps: CreateStep[];
@@ -776,6 +778,10 @@ export const getCreateRuns = (signal?: AbortSignal) =>
 
 export const startCreateRun = (connectionId: number, spec: GuestSpec, setup?: CreateSetup) =>
   send<CreateRun>("POST", "/create-runs", { connectionId, ...spec, setup });
+
+/** Says where a new virtual machine is on the network, and lets its run go on. */
+export const addressCreateRun = (id: number, address: string) =>
+  send<CreateRun>("POST", `/create-runs/${id}/address`, { address });
 
 /** Ends a run that stopped, and leaves the guest as it is. */
 export const keepCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/keep`);

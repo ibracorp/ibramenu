@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   getCreateOptions,
+  addressCreateRun,
   getCreateRuns,
   keepCreateRun,
   listProxmox,
@@ -364,6 +365,16 @@ function choices(node: CreateNode | undefined, kind: GuestSpec["kind"]) {
   return { templates, storage: (kind === "vm" ? node?.vmStorage : node?.containerStorage) ?? [] };
 }
 
+/** The commands that make a template for virtual machines from Debian's cloud image. */
+const templateCommands = (storage: string, bridge: string) =>
+  [
+    "wget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
+    `qm create 9000 --name debian-13-template --memory 2048 --cores 2 --net0 virtio,bridge=${bridge} --scsihw virtio-scsi-single`,
+    `qm set 9000 --scsi0 ${storage}:0,import-from=$PWD/debian-13-genericcloud-amd64.qcow2`,
+    `qm set 9000 --ide2 ${storage}:cloudinit --boot order=scsi0 --serial0 socket --vga serial0`,
+    "qm template 9000",
+  ].join("\n");
+
 /** The guided form for one new guest. */
 function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [options, setOptions] = useState<CreateOptions>();
@@ -371,6 +382,8 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [typed, setTyped] = useState<Typed>();
   const [review, setReview] = useState<Review>();
   const [sending, setSending] = useState(false);
+  const [keyHelp, setKeyHelp] = useState(false);
+  const [templateHelp, setTemplateHelp] = useState(false);
   const field = (name: string) => `create-${name}-${connection.id}`;
 
   useEffect(() => {
@@ -427,6 +440,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const { templates, storage } = choices(node, typed.kind);
   const vmTemplate = typed.kind === "vm" ? node?.vmTemplates.find((t) => String(t.id) === typed.template) : undefined;
 
+  const usable = templates.some((t) => t.usable);
   const set = (change: Partial<Typed>) => setTyped({ ...typed, ...change });
   /** Another kind or node has other templates and storage. */
   function move(kind: GuestSpec["kind"], nodeName: string) {
@@ -503,7 +517,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
     if (!spec.template) {
       throw new Error(
         spec.kind === "vm"
-          ? "This node has no template for virtual machines. Make one in Proxmox first: the guide says how."
+          ? "This node has no template for virtual machines. Make one first: the steps are under \"How do I make a template?\"."
           : "This node has no container template. Download one in Proxmox first: open a storage, CT Templates, Templates.",
       );
     }
@@ -515,11 +529,6 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       if (!server) {
         throw new Error(
           "Enter the address of this IBRAMENU as the new server reaches it: a name or an IP address, such as 192.0.2.10.",
-        );
-      }
-      if (spec.kind === "vm" && spec.address === "dhcp") {
-        throw new Error(
-          "To set up a virtual machine, IBRAMENU has to know its address. Choose \"I enter one\" under Network, or choose \"Only create it\".",
         );
       }
       setup = { level: typed!.setup, docker: typed!.setup === "manage" && typed!.docker, server };
@@ -567,7 +576,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
             : `IBRAMENU makes the container from ${spec.template.split("/").pop()} and starts it. It is never a privileged container.` +
               (spec.sshKey
                 ? " You sign in as root with your SSH key."
-                : " Without a key, you sign in through its console in Proxmox.")}
+                : " It has no password and no key, so the only way in is the node's shell, with the command pct enter and its ID.")}
         </p>
         {setup ? (
           <>
@@ -578,6 +587,13 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
               {setup.server}. At the end the key is removed from the server and destroyed, and IBRAMENU checks whether a
               backup job covers the new server.
             </p>
+            {spec.kind === "vm" && spec.address === "dhcp" && (
+              <p>
+                <strong>You may be asked for the machine's address.</strong> Proxmox cannot tell IBRAMENU which address
+                your network gave a virtual machine, unless the template has the QEMU guest agent. Without it, the run
+                pauses after the start and asks you. Entering a fixed address under Network avoids that.
+              </p>
+            )}
             {setup.docker && spec.kind === "container" && (
               <p>
                 <strong>Docker in a container needs one setting that only root on the node may change.</strong> The run
@@ -640,6 +656,44 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           ? "A template is a virtual machine that was prepared once and is copied from then on. It needs a Cloud-Init drive, which is how Proxmox gives the copy its name, address and key."
           : "Templates are downloaded in Proxmox: open a storage, CT Templates, Templates.",
       )}
+      {typed.kind === "vm" && (
+        <>
+          <button type="button" className="quiet" aria-expanded={templateHelp || !usable} onClick={() => setTemplateHelp(!templateHelp)}>
+            How do I make a template?
+          </button>
+          {(templateHelp || !usable) && (
+            <div className="confirm">
+              <p>
+                {usable
+                  ? "You make a template once, in Proxmox, and IBRAMENU copies it for every new virtual machine."
+                  : "This node has no template that IBRAMENU can copy yet. You make one once, in Proxmox, and IBRAMENU copies it for every new virtual machine."}{" "}
+                Open the shell of node {typed.node} in Proxmox and run these five commands. They download Debian 13 as
+                its makers publish it for this purpose, and turn it into a template with a Cloud-Init drive.
+              </p>
+              <pre className="wrap">{templateCommands(typed.storage || "local-lvm", typed.bridge || "vmbr0")}</pre>
+              <p>Three things may differ on your server:</p>
+              <ul>
+                <li>
+                  <strong>9000</strong> is the template's ID, five times. Use any ID that is free. A high number keeps
+                  templates apart from your servers.
+                </li>
+                <li>
+                  <strong>{typed.storage || "local-lvm"}</strong> is the storage for its disk, twice. It is the one
+                  chosen under "Storage for the disk" below, so choose another there to change it here.
+                </li>
+                <li>
+                  <strong>{typed.bridge || "vmbr0"}</strong> is the network of the node, as chosen under Network below.
+                </li>
+              </ul>
+              <p>
+                For Ubuntu, download a file that ends in -cloudimg-amd64.img from cloud-images.ubuntu.com instead, and
+                use its name in the third command. Then close this form and open it again: the template is in the
+                list.
+              </p>
+            </div>
+          )}
+        </>
+      )}
       {input("name", "Name", "Also its name on the network. Small letters, digits and dashes, such as media-1.", {
         maxLength: 63,
       })}
@@ -689,7 +743,11 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       )}
       {typed.network === "fixed" && (
         <>
-          {input("address", "Address with network size", "For example 192.0.2.50/24.")}
+          {input(
+            "address",
+            "Address with network size",
+            "A free address on the network chosen above, such as 192.0.2.50/24. To set the server up, this IBRAMENU must be able to reach it there.",
+          )}
           {input("gateway", "Gateway", "Usually the address of your router, such as 192.0.2.1.")}
         </>
       )}
@@ -701,9 +759,38 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         "sshKey",
         "Your public SSH key",
         typed.kind === "vm"
-          ? "One line from a file such as id_ed25519.pub. It is the only way to sign in to the new machine."
-          : "One line from a file such as id_ed25519.pub. Leave empty to sign in through the console in Proxmox only.",
+          ? "One line that starts with ssh-ed25519 or ssh-rsa. No password is set, so this key is the only way to sign in: the console in Proxmox will not let you in."
+          : "One line that starts with ssh-ed25519 or ssh-rsa. No password is set. Without a key, the only way in is the node's shell, with the command pct enter and the ID.",
         { required: typed.kind === "vm" },
+      )}
+      <button type="button" className="quiet" aria-expanded={keyHelp} onClick={() => setKeyHelp(!keyHelp)}>
+        Where do I get this key?
+      </button>
+      {keyHelp && (
+        <div className="confirm">
+          <p>
+            The key belongs to the computer you will sign in <em>from</em>. That can be your own computer, or the
+            Proxmox server itself if you work in its shell. Only ever give out the public half, the file that ends in
+            .pub.
+          </p>
+          <p>
+            <strong>On Windows</strong>, in PowerShell, show the key you have:
+          </p>
+          <pre className="wrap">type $env:USERPROFILE\.ssh\id_ed25519.pub</pre>
+          <p>
+            <strong>On a Mac, on Linux, or in the shell of the Proxmox server:</strong>
+          </p>
+          <pre className="wrap">cat ~/.ssh/id_ed25519.pub</pre>
+          <p>
+            If it says there is no such file, try id_rsa.pub in the same folder, which older setups and many Proxmox
+            servers have. If there is neither, make a key, press Enter at each question, and show it again:
+          </p>
+          <pre className="wrap">ssh-keygen -t ed25519</pre>
+          <p>
+            Copy the whole line into the field above. When the new server runs, sign in from that same computer with{" "}
+            <code>ssh {typed.kind === "vm" ? typed.login.trim() || "your-name" : "root"}@its-address</code>.
+          </p>
+        </div>
       )}
       <label>
         <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start
@@ -904,7 +991,36 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           were not taken.
         </p>
       )}
-      {run.state === "paused" && question && !asking && (
+      {run.state === "paused" && question?.name === "address" && !asking && (
+        <div className="confirm ask">
+          <p>
+            <strong>One step is yours.</strong> The machine is running and got its address from your network. Proxmox
+            cannot tell IBRAMENU which one, so enter it here and the run goes on.
+          </p>
+          <Form
+            button={"Go on"}
+            onSend={async (values) => onChanged(await addressCreateRun(run.id, String(values.get(`address-${run.id}`))))}
+          >
+            <Field
+              name={`address-${run.id}`}
+              label={`Address of ${run.name}`}
+              hint="For example 192.0.2.50. Your router lists it among the devices it gave an address to, under the machine's name. The machine also prints it on its console in Proxmox while it starts."
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Form>
+          <div className="row">
+            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
+              Keep it as it is
+            </button>
+            <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
+              Remove what was created
+            </button>
+          </div>
+        </div>
+      )}
+      {run.state === "paused" && question && question.name !== "address" && !asking && (
         <div className="confirm ask">
           <p>
             <strong>One step is yours.</strong> Docker in a container needs a setting that Proxmox lets only root on
@@ -952,6 +1068,24 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
               </button>
             )}
           </div>
+        </div>
+      )}
+      {run.state === "failed" && run.asksAddress && !removal && !asking && run.steps.some((s) => s.name === "agent" && s.state === "failed") && (
+        <div className="confirm">
+          <p>If the address{run.hostAddress ? ` ${run.hostAddress}` : ""} was not the machine's, enter the right one to try again there.</p>
+          <Form
+            button={"Try at this address"}
+            onSend={async (values) => onChanged(await addressCreateRun(run.id, String(values.get(`address-${run.id}`))))}
+          >
+            <Field
+              name={`address-${run.id}`}
+              label={`Address of ${run.name}`}
+              hint="For example 192.0.2.50. Your router lists it among the devices it gave an address to, under the machine's name. The machine also prints it on its console in Proxmox while it starts."
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Form>
         </div>
       )}
       {asking && stopped && (
