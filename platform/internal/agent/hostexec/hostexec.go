@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -253,6 +254,8 @@ func (e *Executor) systemInfo(ctx context.Context) ops.SystemFacts {
 	_, err := os.Stat(filepath.Join(e.Root, "/run/reboot-required"))
 	facts.RebootRequired = err == nil
 
+	facts.MACs = e.macs()
+
 	// It ends with an error and the word "none" on a physical machine.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -261,6 +264,31 @@ func (e *Executor) systemInfo(ctx context.Context) ops.SystemFacts {
 		facts.Virtualization = virt
 	}
 	return facts
+}
+
+// Interfaces that Docker, a bridge or a firewall made on the host. Their
+// addresses say nothing about which machine this is.
+var madeUp = []string{"lo", "veth", "docker", "br-", "virbr", "tap", "fwbr", "fwpr", "fwln", "cni", "flannel", "tailscale", "wg", "tun"}
+
+// macs returns the hardware addresses of the host's own network interfaces.
+func (e *Executor) macs() []string {
+	entries, err := os.ReadDir(filepath.Join(e.Root, "/sys/class/net"))
+	if err != nil {
+		return nil
+	}
+	var list []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if slices.ContainsFunc(madeUp, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
+			continue
+		}
+		mac := strings.ToLower(strings.TrimSpace(e.read("/sys/class/net/" + name + "/address")))
+		if ops.ValidMAC(mac) && !slices.Contains(list, mac) && len(list) < ops.MaxMACs {
+			list = append(list, mac)
+		}
+	}
+	slices.Sort(list)
+	return list
 }
 
 // maxServices is the most services that are listed.

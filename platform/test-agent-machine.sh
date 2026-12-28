@@ -83,6 +83,9 @@ if wait_for '.connected and .facts != null'; then
 else fail "this machine appears in IBRAMENU" "$(host) $(sudo journalctl -u ibramenu-agent.service --no-pager | tail -20)"; fi
 check "it shows this machine's own system and name" [ "$(host | jq -r '.facts.os + "|" + .name')" = "$name|$(hostname)" ]
 check "it shows what the command allowed" [ "$(host | jq -c .limits)" = '{"system":"read-only","services":"read-only","docker":"read-only"}' ]
+# The address that links a Linux server to its Proxmox guest: this machine's own, read from /sys.
+own=$(cat "/sys/class/net/$(ip -o route show default | awk '{print $5; exit}')/address")
+check "it reports the hardware address of this machine's network interface" [ "$(host | jq --arg own "$own" '.facts.macs | index($own) != null')" = true ]
 lp="$(link_pid)"
 if [ -n "$lp" ] && [ "$(awk '/^Uid:/{print $2}' "/proc/$lp/status")" != 0 ] && [ "$(awk '/^CapEff:/{print $2}' "/proc/$lp/status")" = 0000000000000000 ]; then
     pass "under systemd the network half runs without root and without capabilities"

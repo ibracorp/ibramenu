@@ -1,0 +1,127 @@
+package server
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+)
+
+// A Linux server and a Proxmox guest are the same machine when they share a
+// hardware address of a network interface. The agent reports the server's,
+// and Proxmox keeps the guest's in its settings. Nothing is saved for this:
+// a guest is linked as soon as its agent has called, and unlinked when
+// either side is removed.
+
+// How long the guests of all Proxmox servers are remembered for the list of
+// Linux servers, which a page asks for every few seconds.
+const (
+	guestIndexLife  = time.Minute
+	guestIndexFresh = 15 * time.Second
+)
+
+// guestIndex remembers the guests of all Proxmox servers with their
+// hardware addresses.
+type guestIndex struct {
+	mu     sync.Mutex
+	at     time.Time
+	guests []proxmox.GuestAddresses
+}
+
+// allGuests returns every guest that has a hardware address. fresh asks
+// Proxmox again if the answer is older than a few seconds.
+func (s *server) allGuests(ctx context.Context, fresh bool) []proxmox.GuestAddresses {
+	s.guests.mu.Lock()
+	defer s.guests.mu.Unlock()
+	life := guestIndexLife
+	if fresh {
+		life = guestIndexFresh
+	}
+	if s.guests.at.IsZero() || time.Since(s.guests.at) >= life {
+		s.guests.guests, s.guests.at = s.proxmox.AllGuestAddresses(ctx, fresh), time.Now()
+	}
+	return s.guests.guests
+}
+
+func hasMACs(host hosts.Host) bool { return host.Facts != nil && len(host.Facts.MACs) > 0 }
+
+// sharesMAC reports whether a Linux server has one of these addresses.
+func sharesMAC(host hosts.Host, macs []string) bool {
+	return hasMACs(host) && slices.ContainsFunc(macs, func(mac string) bool { return slices.Contains(host.Facts.MACs, mac) })
+}
+
+// linkHosts names, on each Linux server, the Proxmox guest that it is. A
+// Proxmox server that does not answer leaves its guests unnamed, and never
+// keeps the list of Linux servers from showing.
+func (s *server) linkHosts(ctx context.Context, list []hosts.Host) {
+	if !slices.ContainsFunc(list, hasMACs) {
+		return // no server could match, so Proxmox is not asked
+	}
+	match := func(fresh bool) (all bool) {
+		guests := s.allGuests(ctx, fresh)
+		all = true
+		for i := range list {
+			for _, g := range guests {
+				if sharesMAC(list[i], g.MACs) {
+					list[i].Guest = &hosts.GuestRef{ConnectionID: g.Connection, Node: g.Guest.Node, ID: g.Guest.ID, Kind: g.Guest.Kind, Name: g.Guest.Name}
+					break
+				}
+			}
+			// A physical machine reports no kind of virtual machine, and
+			// is not expected to be a guest.
+			if list[i].Guest == nil && hasMACs(list[i]) && list[i].Facts.Virtualization != "" {
+				all = false
+			}
+		}
+		return all
+	}
+	// A server that matches nothing may be a guest that was made since
+	// Proxmox was asked. Ask again, at most every few seconds.
+	if !match(false) {
+		match(true)
+	}
+}
+
+// linkGuests names, on each guest of a connection, the Linux server that
+// it is.
+func (s *server) linkGuests(ctx context.Context, connection int64, guests []proxmox.Guest) {
+	list, err := s.hosts.List(ctx)
+	if err != nil || !slices.ContainsFunc(list, hasMACs) {
+		return
+	}
+	macs := s.proxmox.GuestMACs(ctx, connection, guests, false)
+	for i := range guests {
+		for _, host := range list {
+			if sharesMAC(host, macs[guests[i].ID]) {
+				guests[i].HostID, guests[i].HostName = host.ID, host.Name
+				break
+			}
+		}
+	}
+}
+
+// linkedHost returns the Linux server that a guest is, or false if no
+// server with one of the guest's hardware addresses has been added. It asks
+// Proxmox for the guest's addresses now, so it is right for a guest that was
+// just made.
+func (s *server) linkedHost(ctx context.Context, connection int64, guest int) (hosts.Host, bool) {
+	list, err := s.hosts.List(ctx)
+	if err != nil {
+		return hosts.Host{}, false
+	}
+	s.proxmox.ForgetGuestNets(connection)
+	for _, g := range s.proxmox.AllGuestAddresses(ctx, true) {
+		if g.Connection != connection || g.Guest.ID != guest {
+			continue
+		}
+		for _, host := range list {
+			if sharesMAC(host, g.MACs) {
+				return host, true
+			}
+		}
+	}
+	return hosts.Host{}, false
+}

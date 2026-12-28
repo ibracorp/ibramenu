@@ -32,6 +32,7 @@ type testSite struct {
 	setupCode string
 	breakDB   func() error
 	db        *sql.DB
+	server    *server
 }
 
 func newSite(t *testing.T, files fstest.MapFS) testSite {
@@ -55,7 +56,8 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 		t.Fatal(err)
 	}
 	proxmoxService := proxmox.NewService(db, box)
-	return testSite{t, New("9.9.9", db, service, proxmoxService, hostService, schedule.New(db, hostService, proxmoxService), "8443", files), service.SetupCode(), db.Close, db}
+	srv, handler := build("9.9.9", db, service, proxmoxService, hostService, schedule.New(db, hostService, proxmoxService), "8443", files)
+	return testSite{t, handler, service.SetupCode(), db.Close, db, srv}
 }
 
 // send makes a request the way the web interface does. change can adjust it.
@@ -436,7 +438,7 @@ func TestActivity(t *testing.T) {
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
 	s.expect(s.send("GET", "/api/v1/activity/jobs", ""), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("GET", "/api/v1/activity/audit", ""), 401, `{"error":"Sign in first."}`)
-	s.expect(s.send("GET", "/api/v1/activity/jobs", "", signedIn), 200, `{"jobs":[],"more":false}`)
+	s.expect(s.send("GET", "/api/v1/activity/jobs", "", signedIn), 200, `{"hostJobs":[],"jobs":[],"more":false,"moreHostJobs":false}`)
 
 	// 60 jobs and 60 lines of the audit log, beside the sign-in.
 	for i := 1; i <= 60; i++ {

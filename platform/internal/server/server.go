@@ -26,6 +26,9 @@ type server struct {
 	schedules *schedule.Service
 	// agentPort is the port number that agents call. Empty: turned off.
 	agentPort string
+	// guests remembers the guests of all Proxmox servers, to say which
+	// Linux server is which guest.
+	guests guestIndex
 }
 
 // New returns the handler for the whole site. files is the built web interface.
@@ -33,6 +36,13 @@ type server struct {
 // empty if that port is turned off.
 func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
 	hostService *hosts.Service, schedules *schedule.Service, agentPort string, files fs.FS) http.Handler {
+	_, handler := build(version, db, authService, proxmoxService, hostService, schedules, agentPort, files)
+	return handler
+}
+
+// build is New, and also returns the server behind the handler, for tests.
+func build(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
+	hostService *hosts.Service, schedules *schedule.Service, agentPort string, files fs.FS) (*server, http.Handler) {
 	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, schedules: schedules, agentPort: agentPort}
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
@@ -54,6 +64,7 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 	private.HandleFunc("GET /api/v1/proxmox/{id}/guests/{guest}/backups", s.guestBackups)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/jobs", s.proxmoxJobs)
 	private.HandleFunc("GET /api/v1/activity/jobs", s.jobHistory)
+	private.HandleFunc("GET /api/v1/activity/host-jobs", s.hostJobHistory)
 	private.HandleFunc("GET /api/v1/activity/audit", s.auditLog)
 	private.HandleFunc("GET /api/v1/hosts", s.listHosts)
 	private.HandleFunc("POST /api/v1/hosts/codes", s.newHostCode)
@@ -100,7 +111,7 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 	mux.Handle("/", webInterface(files))
 
 	// Refuse changes that another website asks for in this person's browser.
-	return secure(http.NewCrossOriginProtection().Handler(mux))
+	return s, secure(http.NewCrossOriginProtection().Handler(mux))
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {

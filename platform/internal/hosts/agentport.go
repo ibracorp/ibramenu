@@ -294,6 +294,10 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 		if parsed.Virtualization != "" {
 			parsed.Virtualization = cleanName(parsed.Virtualization)
 		}
+		parsed.MACs = slices.DeleteFunc(parsed.MACs, func(mac string) bool { return !ops.ValidMAC(mac) })
+		if len(parsed.MACs) > ops.MaxMACs {
+			parsed.MACs = parsed.MACs[:ops.MaxMACs]
+		}
 		raw, _ := json.Marshal(parsed)
 		facts = string(raw)
 	case in.Result.Code == ops.CodeRefused:
