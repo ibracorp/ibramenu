@@ -27,6 +27,7 @@ stop() {
     pid=""
 }
 get() { curl -sf --noproxy 127.0.0.1 "http://$address$1"; }
+get_any() { curl -s --noproxy 127.0.0.1 "http://$address$1" "${@:2}"; } # also prints the answer to a refused request
 # post PATH JSON: sends the JSON, keeps the cookie and prints the answer.
 post() {
     curl -s --noproxy 127.0.0.1 -c "$work/cookies" -H 'Content-Type: application/json' \
@@ -50,6 +51,9 @@ code="$(sed -n 's/.*"setup code"=//p' "$work/log")"
 password="correct horse battery"
 expect "wrong setup code" '"error"' "$(post setup "{\"code\":\"wrong\",\"name\":\"ada\",\"password\":\"$password\"}")"
 expect "setup" '"signed-in"' "$(post setup "{\"code\":\"$code\",\"name\":\"ada\",\"password\":\"$password\"}")"
+[ "$(stat -c %a "$work/data/secret.key")" = 600 ] || { echo "FAIL  other users can read the key file"; exit 1; }
+expect "Proxmox servers, signed out" 'Sign in first' "$(get_any /api/v1/proxmox)"
+expect "Proxmox servers" '{"connections":[]}' "$(get_any /api/v1/proxmox -b "$work/cookies")"
 echo "memory in use: $(($(awk '/VmRSS/ {print $2}' "/proc/$pid/status") / 1024)) MB, program size: $(du -m bin/ibramenu | cut -f1) MB"
 stop
 

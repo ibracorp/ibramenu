@@ -1,13 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 )
 
 const sessionCookie = "ibramenu_session"
@@ -58,7 +61,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request, user auth.User
 		writeError(w, r, err)
 		return
 	}
-	slog.Info("someone signed in", "address", r.RemoteAddr)
+	s.record(r, user.Name, "sign in", "IBRAMENU", "ok")
 	http.SetCookie(w, cookie(r, token, int(auth.SessionLength.Seconds())))
 	writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version})
 }
@@ -77,14 +80,35 @@ func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
 // signedInOnly protects everything in the API that is not public.
 func (s *server) signedInOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok, err := s.user(r); err != nil {
+		if user, ok, err := s.user(r); err != nil {
 			writeError(w, r, err)
 		} else if !ok {
 			writeJSON(w, http.StatusUnauthorized, problem{"Sign in first."})
 		} else {
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 		}
 	})
+}
+
+type userKey struct{}
+
+// signedInUser returns who makes a request that passed signedInOnly.
+func signedInUser(r *http.Request) auth.User {
+	user, _ := r.Context().Value(userKey{}).(auth.User)
+	return user
+}
+
+// record adds a line to the audit log: who did what, to which system, and the result.
+func (s *server) record(r *http.Request, user, action, target, result string) {
+	slog.Info("audit", "user", user, "action", action, "target", target, "result", result, "address", r.RemoteAddr)
+	// The request may be over before this is saved, so it gets time of its own.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	_, err := s.db.ExecContext(ctx, "INSERT INTO audit_log (at, user, action, target, result) VALUES (?, ?, ?, ?, ?)",
+		time.Now().Unix(), user, action, target, result)
+	if err != nil {
+		slog.Error("the audit log could not be written", "error", err)
+	}
 }
 
 func (s *server) user(r *http.Request) (auth.User, bool, error) {
@@ -138,6 +162,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		slog.Warn("someone failed to sign in", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
 	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
+		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
+	case errors.Is(err, proxmox.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, problem{err.Error()})
+	case proxmox.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, auth.ErrAlreadySetUp):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})

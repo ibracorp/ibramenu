@@ -1,13 +1,18 @@
 package server
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
 
@@ -21,11 +26,17 @@ type testSite struct {
 	handler   http.Handler
 	setupCode string
 	breakDB   func() error
+	db        *sql.DB
 }
 
 func newSite(t *testing.T, files fstest.MapFS) testSite {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
+	dir := t.TempDir()
+	db, err := store.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.Load(filepath.Join(dir, "secret.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +45,7 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return testSite{t, New("9.9.9", db, service, files), service.SetupCode(), db.Close}
+	return testSite{t, New("9.9.9", db, service, proxmox.NewService(db, box), files), service.SetupCode(), db.Close, db}
 }
 
 // send makes a request the way the web interface does. change can adjust it.
@@ -87,7 +98,7 @@ func TestPages(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := s.send(tt.method, tt.path, "")
-			testSite{t: t}.expect(w, tt.code, tt.body)
+			s.expect(w, tt.code, tt.body)
 			if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 				t.Error("the security headers are missing")
 			}
@@ -173,4 +184,59 @@ func TestErrorsStayPrivate(t *testing.T) {
 	s.breakDB()
 	s.expect(s.send("POST", "/api/v1/session", `{"name":"Ada","password":"x"}`),
 		500, `{"error":"Something went wrong. The server's log has the details."}`)
+}
+
+func TestProxmoxConnections(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	request := `{"address":"` + fake.Address() + `","tokenId":"` + proxmoxtest.TokenID + `","secret":"` + proxmoxtest.Secret + `"`
+
+	s.expect(s.send("GET", "/api/v1/proxmox", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("POST", "/api/v1/proxmox", request+"}"), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("DELETE", "/api/v1/proxmox/1", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/proxmox", "", signedIn), 200, `{"connections":[]}`)
+
+	s.expect(s.send("POST", "/api/v1/proxmox", request+"}", signedIn),
+		200, `{"state":"confirm-certificate","fingerprint":"`+fake.Fingerprint()+`"}`)
+	request += `,"fingerprint":"` + fake.Fingerprint() + `"`
+	fake.Rights = map[string]map[string]int{"/": {"VM.Audit": 1, "VM.PowerMgmt": 1}}
+	s.expect(s.send("POST", "/api/v1/proxmox", request+"}", signedIn), 200, `{"state":"confirm-rights","rights":["VM.PowerMgmt"]}`)
+	connection := `{"id":1,"address":"https://` + fake.Address() + `","tokenId":"` + proxmoxtest.TokenID + `","fingerprint":"` + fake.Fingerprint() + `","version":"8.4.1"}`
+	s.expect(s.send("POST", "/api/v1/proxmox", request+`,"allowChanges":true}`, signedIn), 200, `{"state":"connected","connection":`+connection+`}`)
+	s.expect(s.send("POST", "/api/v1/proxmox", request+`,"allowChanges":true}`, signedIn), 422, `{"error":"`+proxmox.ErrExists.Error()+`"}`)
+
+	list := s.send("GET", "/api/v1/proxmox", "", signedIn)
+	s.expect(list, 200, `{"connections":[`+connection+`]}`)
+
+	s.expect(s.send("DELETE", "/api/v1/proxmox/x", "", signedIn), 404, `{"error":"`+proxmox.ErrNotFound.Error()+`"}`)
+	s.expect(s.send("DELETE", "/api/v1/proxmox/1", "", signedIn), 200, `{}`)
+	s.expect(s.send("GET", "/api/v1/proxmox", "", signedIn), 200, `{"connections":[]}`)
+
+	// The audit log says who did what, to which system, and the result.
+	rows, err := s.db.Query("SELECT user || ' | ' || action || ' | ' || target || ' | ' || result FROM audit_log ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var log []string
+	for rows.Next() {
+		var line string
+		rows.Scan(&line)
+		log = append(log, line)
+	}
+	want := []string{
+		"Ada | sign in | IBRAMENU | ok",
+		"Ada | connect Proxmox | https://" + fake.Address() + " | ok",
+		"Ada | connect Proxmox |  | failed: " + proxmox.ErrExists.Error(),
+		"Ada | remove Proxmox | https://" + fake.Address() + " | ok",
+	}
+	if strings.Join(log, "\n") != strings.Join(want, "\n") {
+		t.Errorf("audit log:\n%s\nwant:\n%s", strings.Join(log, "\n"), strings.Join(want, "\n"))
+	}
+	if strings.Contains(strings.Join(log, " "), proxmoxtest.Secret) {
+		t.Error("the audit log has the secret")
+	}
 }

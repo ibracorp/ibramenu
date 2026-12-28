@@ -1,0 +1,231 @@
+// Package proxmox connects IBRAMENU to Proxmox VE servers through their API.
+package proxmox
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// These errors are written for the person who is connecting a server.
+var (
+	ErrAddress     = errors.New("Enter the address of the Proxmox server, such as pve.example.net or https://192.0.2.10:8006.")
+	ErrTokenID     = errors.New("The token ID must look like user@realm!name, for example ibramenu@pve!ibramenu.")
+	ErrSecret      = errors.New("Enter the secret of the token. Proxmox showed it once, when the token was created.")
+	ErrRefused     = errors.New("Proxmox refused the token. Check the token ID and the secret.")
+	ErrNoRights    = errors.New("The token works, but it has no rights, so it cannot see anything. Give it the PVEAuditor role on the path /.")
+	ErrNotProxmox  = errors.New("The server at this address does not answer like Proxmox VE.")
+	ErrCertChanged = errors.New("The certificate of this server is not the one you confirmed. If you replaced it, remove the connection and add it again.")
+)
+
+// Unreachable says that no connection could be made.
+type Unreachable struct {
+	Address string
+	Err     error
+}
+
+func (e Unreachable) Error() string {
+	return fmt.Sprintf("Could not reach %s. Check the address, and that this server can connect to it.", e.Address)
+}
+func (e Unreachable) Unwrap() error { return e.Err }
+
+// Untrusted says that the certificate of the server is not one the system
+// trusts, which is normal for Proxmox. The person can confirm its fingerprint.
+type Untrusted struct{ Fingerprint string }
+
+func (e Untrusted) Error() string { return "The certificate of this server has to be confirmed first." }
+
+var tokenIDPattern = regexp.MustCompile(`^[^\s!@/]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+$`)
+
+// CleanAddress turns what a person typed into https://host:port.
+func CleanAddress(typed string) (string, error) {
+	typed = strings.TrimSpace(typed)
+	if !strings.Contains(typed, "://") {
+		typed = "https://" + typed
+	}
+	u, err := url.Parse(typed)
+	// Only HTTPS, because the token must not cross the network unencrypted.
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return "", ErrAddress
+	}
+	port := u.Port()
+	if port == "" {
+		port = "8006"
+	}
+	return "https://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port), nil
+}
+
+// Client talks to one Proxmox server with an API token.
+type Client struct {
+	address string
+	token   string
+	http    *http.Client
+}
+
+// NewClient returns a client. If fingerprint is not empty, only a server with
+// exactly that certificate is accepted. Otherwise the system decides.
+func NewClient(address, tokenID, secret, fingerprint string) *Client {
+	config := &tls.Config{MinVersion: tls.VersionTLS12}
+	if fingerprint != "" {
+		// The usual check is replaced by a stricter one: this certificate only.
+		config.InsecureSkipVerify = true
+		config.VerifyConnection = func(state tls.ConnectionState) error {
+			if subtle.ConstantTimeCompare([]byte(fingerprintOf(state)), []byte(fingerprint)) != 1 {
+				return ErrCertChanged
+			}
+			return nil
+		}
+	}
+	return &Client{
+		address: address,
+		token:   "PVEAPIToken=" + tokenID + "=" + secret,
+		http: &http.Client{
+			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				TLSClientConfig:     config,
+				TLSHandshakeTimeout: 5 * time.Second,
+				MaxIdleConns:        1,
+				IdleConnTimeout:     30 * time.Second,
+			},
+			// A redirect could send the token to another server.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+// Close ends the connections of the client.
+func (c *Client) Close() { c.http.CloseIdleConnections() }
+
+func fingerprintOf(state tls.ConnectionState) string {
+	if len(state.PeerCertificates) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(state.PeerCertificates[0].Raw)
+	parts := make([]string, len(sum))
+	for i, b := range sum {
+		parts[i] = fmt.Sprintf("%02X", b)
+	}
+	return strings.Join(parts, ":") // the form in which Proxmox shows it
+}
+
+// get reads one address of the API into into.
+func (c *Client) get(ctx context.Context, path string, into any) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.address+"/api2/json"+path, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", c.token)
+	response, err := c.http.Do(request)
+	if err != nil {
+		return c.explain(ctx, err)
+	}
+	defer response.Body.Close()
+	switch {
+	case response.StatusCode == http.StatusUnauthorized:
+		return ErrRefused
+	case response.StatusCode != http.StatusOK:
+		return fmt.Errorf("%w (code %d for %s)", ErrNotProxmox, response.StatusCode, path)
+	}
+	var answer struct{ Data json.RawMessage }
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&answer); err != nil || answer.Data == nil {
+		return ErrNotProxmox
+	}
+	if err := json.Unmarshal(answer.Data, into); err != nil {
+		return ErrNotProxmox
+	}
+	return nil
+}
+
+// explain turns a failed connection into an error for the person. The original
+// error can name the token, so it is not passed on.
+func (c *Client) explain(ctx context.Context, err error) error {
+	if errors.Is(err, ErrCertChanged) {
+		return ErrCertChanged
+	}
+	var untrusted *tls.CertificateVerificationError
+	if errors.As(err, &untrusted) {
+		if fingerprint, err := fetchFingerprint(ctx, c.address); err == nil {
+			return Untrusted{fingerprint}
+		}
+	}
+	var cause error = errors.New("no connection")
+	var network net.Error
+	if errors.As(err, &network) {
+		cause = network
+	}
+	return Unreachable{c.address, cause}
+}
+
+// fetchFingerprint connects without sending anything, to read the certificate.
+func fetchFingerprint(ctx context.Context, address string) (string, error) {
+	dialer := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := dialer.DialContext(ctx, "tcp", strings.TrimPrefix(address, "https://"))
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	return fingerprintOf(conn.(*tls.Conn).ConnectionState()), nil
+}
+
+// Version asks the server for its Proxmox VE version, such as "8.4.1".
+func (c *Client) Version(ctx context.Context) (string, error) {
+	var answer struct{ Version string }
+	if err := c.get(ctx, "/version", &answer); err != nil {
+		return "", err
+	}
+	if answer.Version == "" {
+		return "", ErrNotProxmox
+	}
+	return answer.Version, nil
+}
+
+// Rights returns what the token may do, in two sorted lists: rights that only
+// read, and all others. IBRAMENU only needs the first kind for now.
+func (c *Client) Rights(ctx context.Context) (reading, changing []string, err error) {
+	// Proxmox answers with path -> right -> whether it is passed on to paths
+	// below. With no rights at all, some versions answer with an empty list.
+	var raw json.RawMessage
+	if err := c.get(ctx, "/access/permissions", &raw); err != nil {
+		return nil, nil, err
+	}
+	var paths map[string]map[string]any
+	if err := json.Unmarshal(raw, &paths); err != nil {
+		var list []any
+		if json.Unmarshal(raw, &list) != nil || len(list) != 0 {
+			return nil, nil, ErrNotProxmox
+		}
+	}
+	for _, rights := range paths {
+		for right := range rights {
+			// Every right of Proxmox that only reads ends in ".Audit".
+			if strings.HasSuffix(right, ".Audit") {
+				reading = add(reading, right)
+			} else {
+				changing = add(changing, right)
+			}
+		}
+	}
+	return reading, changing, nil
+}
+
+func add(sorted []string, value string) []string {
+	if i, found := slices.BinarySearch(sorted, value); !found {
+		return slices.Insert(sorted, i, value)
+	}
+	return sorted
+}

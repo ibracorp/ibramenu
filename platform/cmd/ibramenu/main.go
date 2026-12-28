@@ -15,6 +15,8 @@ import (
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/server"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 	"github.com/ibracorp/ibramenu/platform/web"
@@ -62,12 +64,17 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 
+	box, err := secrets.Load(cfg.KeyFile)
+	if err != nil {
+		return fmt.Errorf("open the key file: %w", err)
+	}
+
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           server.New(version, db, authService, web.Files()),
+		Handler:           server.New(version, db, authService, proxmox.NewService(db, box), web.Files()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
