@@ -1,7 +1,8 @@
 import { PageLink } from "./PageLink";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { DockerPanel } from "./DockerPanel";
+import { copyText, selectText } from "./copyText";
 import { Field, Form } from "./Form";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
@@ -274,7 +275,8 @@ export function agentAddress(typed: string, port: string): string | undefined {
 
 function AddHost({ port }: { port?: AgentPort }) {
   const [command, setCommand] = useState<{ text: string; expiresAt: number }>();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const commandText = useRef<HTMLPreElement>(null);
 
   if (!port) {
     return (
@@ -292,18 +294,19 @@ function AddHost({ port }: { port?: AgentPort }) {
     const address = agentAddress(String(values.get("agentAddress")), port!.port);
     if (!address) throw new Error("Type the name or IP address of this IBRAMENU server, such as 192.0.2.20.");
     const { code, expiresAt } = await newHostCode();
-    setCopied(false);
+    setCopied("");
     setCommand({ text: installCommand(address, port!.pin, code), expiresAt });
   }
 
   async function copy() {
     if (!command) return;
-    try {
-      await navigator.clipboard.writeText(command.text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
+    if (await copyText(command.text)) {
+      setCopied("yes");
+      return;
     }
+    // The browser did not allow it: mark the command, so one key press copies it.
+    selectText(commandText.current);
+    setCopied("no");
   }
 
   return (
@@ -337,13 +340,18 @@ function AddHost({ port }: { port?: AgentPort }) {
             <code>sudo</code> only where that is installed. It works once, until{" "}
             {formatTime(command.expiresAt)}.
           </p>
-          <pre className="wrap" data-testid="install-command">
+          <pre className="wrap" data-testid="install-command" ref={commandText}>
             {command.text}
           </pre>
           <div className="row">
             <button type="button" onClick={() => void copy()}>
-              {copied ? "Copied" : "Copy the command"}
+              {copied === "yes" ? "Copied" : "Copy the command"}
             </button>
+            <span role="status" className={copied === "no" ? "bad" : "muted"}>
+              {copied === "yes" && "The command is on the clipboard."}
+              {copied === "no" &&
+                "This browser did not allow the copy. The command is selected: press Ctrl+C, or Cmd+C on a Mac."}
+            </span>
           </div>
           <p className="muted">
             The last three words say what the server allows. It starts read-only: IBRAMENU can look, and cannot change
