@@ -32,6 +32,8 @@ var (
 	ErrNoSnapshot     = errors.New("This guest has no snapshot with this name any more.")
 	ErrSnapshotExists = errors.New("This guest already has a snapshot with this name.")
 	ErrConfirm        = errors.New("To confirm, type the name of the guest exactly as it is shown.")
+	ErrNoStorage      = errors.New("This storage cannot take a backup of this guest. Choose one that allows backups and is available on the guest's node.")
+	ErrBackupMode     = errors.New("Choose how the backup is made: while the guest runs, or with the guest stopped.")
 	ErrNodeOff        = errors.New("The node of this guest does not answer, so nothing can be done with it now.")
 )
 
@@ -40,6 +42,10 @@ var (
 type MissingRight struct{ Right string }
 
 func (e MissingRight) Error() string {
+	if e.Right == "VM.Backup" {
+		return "Proxmox does not let the action token do this. Give it the right VM.Backup on this guest, or on the path /vms, " +
+			"and the right Datastore.AllocateSpace on the storage, or on the path /storage."
+	}
 	return "Proxmox does not let the action token do this. Give it the right " + e.Right + " on this guest, or on the path /vms."
 }
 
@@ -60,6 +66,8 @@ type action struct {
 	// snapshot says that the action is about a snapshot, and exists says that
 	// the snapshot must exist already.
 	snapshot, exists bool
+	// backup says that the action makes a backup on a storage.
+	backup bool
 	// risky actions cannot be undone. The person types the name of the guest,
 	// and the server asks for their password again.
 	risky bool
@@ -73,6 +81,7 @@ var actions = map[string]action{
 	"snapshot":        {audit: "take snapshot", right: "VM.Snapshot", snapshot: true},
 	"rollback":        {audit: "roll back to snapshot", right: "VM.Snapshot.Rollback", snapshot: true, exists: true, risky: true},
 	"delete-snapshot": {audit: "delete snapshot", right: "VM.Snapshot", snapshot: true, exists: true, risky: true},
+	"backup":          {audit: "back up guest", right: "VM.Backup", backup: true},
 }
 
 // Risky reports whether an action cannot be undone.
@@ -80,13 +89,16 @@ func Risky(name string) bool { return actions[name].risky }
 
 // actionRights is everything the action token can need. More rights than
 // these are only accepted after a warning.
-var actionRights = []string{"VM.PowerMgmt", "VM.Snapshot", "VM.Snapshot.Rollback"}
+var actionRights = []string{"VM.PowerMgmt", "VM.Snapshot", "VM.Snapshot.Rollback", "VM.Backup", "Datastore.AllocateSpace"}
 
 // Order is what a person asks for.
 type Order struct {
-	// Action is "start", "shutdown", "reboot", "stop", "snapshot", "rollback"
-	// or "delete-snapshot".
+	// Action is "start", "shutdown", "reboot", "stop", "snapshot", "rollback",
+	// "delete-snapshot" or "backup".
 	Action string
+	// Storage is where a backup goes. Mode is how it is made: "snapshot"
+	// while the guest keeps running, or "stop" with the guest off meanwhile.
+	Storage, Mode string
 	// Snapshot and Description are for the actions about snapshots.
 	Snapshot, Description string
 	// Confirm is the name of the guest as the person typed it, for risky actions.
@@ -224,6 +236,16 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 			return Job{}, ErrSnapshotName
 		}
 	}
+	subject := snapshot
+	if kind.backup {
+		subject = order.Storage
+		if !storagePattern.MatchString(subject) {
+			return Job{}, ErrNoStorage
+		}
+		if order.Mode != "snapshot" && order.Mode != "stop" {
+			return Job{}, ErrBackupMode
+		}
+	}
 	description := strings.TrimSpace(order.Description)
 	if len(description) > 200 || description != clean(description) {
 		return Job{}, ErrDescription
@@ -232,7 +254,7 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 	if err != nil {
 		return Job{}, err
 	}
-	target := target(c.Address, "guest", guestID, "", snapshot)
+	target := targetText(c.Address, "guest", guestID, "", order.Action, subject)
 	refuse := func(err error) (Job, error) {
 		s.audit(ctx, user, kind.audit, target, "refused: "+forLog(err))
 		return Job{}, err
@@ -256,7 +278,7 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 	if err != nil {
 		return refuse(saved(err))
 	}
-	target = targetOf(c.Address, guest, snapshot)
+	target = targetText(c.Address, guest.Kind, guest.ID, guest.Name, order.Action, subject)
 	switch {
 	case guest.Template:
 		return refuse(ErrTemplate)
@@ -286,16 +308,22 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 		}
 	}
 
+	if kind.backup {
+		if err := reading.backupStorage(ctx, subject, guest.Node); err != nil {
+			return refuse(saved(err))
+		}
+	}
+
 	// From here on the job is finished even if the person's browser goes away.
 	ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	job := Job{ConnectionID: id, User: user, Action: order.Action, Subject: snapshot, GuestID: guest.ID, GuestName: guest.Name,
+	job := Job{ConnectionID: id, User: user, Action: order.Action, Subject: subject, GuestID: guest.ID, GuestName: guest.Name,
 		GuestKind: guest.Kind, State: "running", StartedAt: time.Now().Unix()}
 	// Saved before Proxmox is asked, and only if the guest has no other job.
 	result, err := s.db.ExecContext(ctx, `INSERT INTO jobs (connection_id, address, user, action, subject, guest_id, guest_name, guest_kind, node, state, started_at)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?
 		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE connection_id = ? AND guest_id = ? AND state IN ('starting', 'running'))`,
-		id, c.Address, user, order.Action, snapshot, guest.ID, guest.Name, guest.Kind, guest.Node, job.StartedAt, id, guest.ID)
+		id, c.Address, user, order.Action, subject, guest.ID, guest.Name, guest.Kind, guest.Node, job.StartedAt, id, guest.ID)
 	if err != nil {
 		return Job{}, err
 	}
@@ -320,6 +348,12 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 		err = acting.change(ctx, http.MethodPost, api+"/snapshot/"+snapshot+"/rollback", nil, &upid)
 	case "delete-snapshot":
 		err = acting.change(ctx, http.MethodDelete, api+"/snapshot/"+snapshot, nil, &upid)
+	case "backup":
+		// "remove" is 0 so that no older backup is ever deleted to make room,
+		// whatever the storage is set to keep.
+		parameters := url.Values{"vmid": {strconv.Itoa(guest.ID)}, "storage": {subject}, "mode": {order.Mode},
+			"compress": {"zstd"}, "remove": {"0"}}
+		err = acting.change(ctx, http.MethodPost, "/nodes/"+url.PathEscape(guest.Node)+"/vzdump", parameters, &upid)
 	default:
 		err = acting.change(ctx, http.MethodPost, api+"/status/"+order.Action, nil, &upid)
 	}
@@ -358,20 +392,92 @@ func confirmName(guest Guest) string {
 	return guest.Name
 }
 
-// target is how the audit log names what an action was about.
-func target(address, kind string, id int, name, snapshot string) string {
+// storagePattern is the form of the name of a storage in Proxmox.
+var storagePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,98}[A-Za-z0-9]$`)
+
+// backupStorage checks that a storage can take a backup of a guest on node.
+func (c *Client) backupStorage(ctx context.Context, name, node string) error {
+	var resources []resource
+	if err := c.get(ctx, "/cluster/resources?type=storage", &resources); err != nil {
+		return err
+	}
+	// Proxmox lists a storage once for every node that can use it.
+	for _, r := range resources {
+		if r.Type == "storage" && r.Storage == name && r.Node == node && r.Status == "available" && r.holdsBackups() {
+			return nil
+		}
+	}
+	return ErrNoStorage
+}
+
+// targetText is how the audit log names what an action was about. kind is
+// "guest" as long as nothing is known about the guest but its ID.
+func targetText(address, kind string, id int, name, action, subject string) string {
 	text := fmt.Sprintf("%s %s %d", address, kind, id)
 	if kind != "guest" {
 		text += " (" + name + ")"
 	}
-	if snapshot != "" {
-		text += " snapshot " + snapshot
+	switch {
+	case subject == "":
+	case actions[action].backup:
+		text += " to storage " + subject
+	default:
+		text += " snapshot " + subject
 	}
 	return text
 }
 
-func targetOf(address string, guest Guest, snapshot string) string {
-	return target(address, guest.Kind, guest.ID, guest.Name, snapshot)
+// Backup is a backup of a guest on a storage.
+type Backup struct {
+	Storage string `json:"storage"`
+	// Time is the Unix time at which it was made.
+	Time  int64  `json:"time"`
+	Size  int64  `json:"size"` // bytes
+	Notes string `json:"notes"`
+	// Protected backups are kept when older ones are cleared away.
+	Protected bool `json:"protected"`
+}
+
+// Backups lists the backups of a guest on the storage its node can reach,
+// newest first. It only reads.
+func (s *Service) Backups(ctx context.Context, id int64, guestID int) ([]Backup, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	guest, err := client.guest(ctx, guestID)
+	if err != nil {
+		return nil, saved(err)
+	}
+	if guest.Node == "" || guest.Status == "unknown" {
+		return nil, ErrNodeOff
+	}
+	var resources []resource
+	if err := client.get(ctx, "/cluster/resources?type=storage", &resources); err != nil {
+		return nil, saved(err)
+	}
+	backups := []Backup{}
+	for _, r := range resources {
+		if r.Type != "storage" || r.Node != guest.Node || r.Status != "available" || !r.holdsBackups() || !storagePattern.MatchString(r.Storage) {
+			continue
+		}
+		var list []struct {
+			Notes                  string
+			CTime, Size, Protected number
+		}
+		path := fmt.Sprintf("/nodes/%s/storage/%s/content?content=backup&vmid=%d", url.PathEscape(guest.Node), r.Storage, guest.ID)
+		if err := client.get(ctx, path, &list); err != nil {
+			return nil, saved(err)
+		}
+		for _, entry := range list {
+			backups = append(backups, Backup{r.Storage, int64(entry.CTime), int64(entry.Size), clean(entry.Notes), entry.Protected != 0})
+		}
+	}
+	slices.SortStableFunc(backups, func(a, b Backup) int { return cmp.Compare(b.Time, a.Time) })
+	return backups, nil
 }
 
 // Snapshot is a saved state of a guest that it can be rolled back to.
@@ -621,5 +727,5 @@ func (s *Service) finish(ctx context.Context, id int64, from, state, detail stri
 	if detail != "" {
 		result += ": " + detail
 	}
-	s.audit(ctx, user, actions[action].audit, target(address, kind, guest, name, subject), result)
+	s.audit(ctx, user, actions[action].audit, targetText(address, kind, guest, name, action, subject), result)
 }

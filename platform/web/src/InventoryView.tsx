@@ -9,6 +9,7 @@ import {
   type Inventory,
   type Job,
 } from "./api";
+import { BackupsPanel } from "./BackupsPanel";
 import { SnapshotsPanel } from "./SnapshotsPanel";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
@@ -33,6 +34,7 @@ const actionWords: Record<Action, { button: string; done: string; warning?: stri
   snapshot: { button: "Take snapshot", done: "Take snapshot" },
   rollback: { button: "Roll back", done: "Roll back to" },
   "delete-snapshot": { button: "Delete", done: "Delete snapshot" },
+  backup: { button: "Back up now", done: "Back up to" },
 };
 
 interface InventoryProps {
@@ -47,8 +49,8 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [asking, setAsking] = useState<{ guest: Guest; action: Action }>();
-  // The ID of the guest whose snapshots are shown.
-  const [snapshotsOf, setSnapshotsOf] = useState<number>();
+  // The guest whose snapshots or backups are shown.
+  const [panel, setPanel] = useState<{ guest: number; kind: "snapshots" | "backups" }>();
   const [actionProblem, setActionProblem] = useState("");
   // Counts up to read the inventory again, after an action has finished.
   const [round, setRound] = useState(0);
@@ -124,7 +126,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
 
   const { nodes, guests, storage, backupJobs, backupProblem } = inventory;
   const busy = (guest: Guest) => jobs.some((job) => job.state === "running" && job.guestId === guest.id);
-  const shown = canAct ? guests.find((guest) => guest.id === snapshotsOf) : undefined;
+  const shown = canAct ? guests.find((guest) => guest.id === panel?.guest) : undefined;
   const attention = needsAttention(inventory);
   const real = guests.filter((guest) => !guest.template);
   const count = (kind: Guest["kind"]) => {
@@ -188,14 +190,28 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
           {actionProblem}
         </p>
       )}
-      {shown && (
+      {shown && panel?.kind === "snapshots" && (
         <SnapshotsPanel
           key={shown.id}
           id={id}
           guest={shown}
           busy={busy(shown)}
           onOrder={(action, details) => order(shown, action, details)}
-          onClose={() => setSnapshotsOf(undefined)}
+          onClose={() => setPanel(undefined)}
+        />
+      )}
+      {shown && panel?.kind === "backups" && (
+        <BackupsPanel
+          key={shown.id}
+          id={id}
+          guest={shown}
+          busy={busy(shown)}
+          // Storage that allows backups and that the node of the guest can use.
+          storage={storage
+            .filter((place) => place.backups && place.active && (place.node === "" || place.node === shown.node))
+            .map((place) => place.name)}
+          onOrder={(action, details) => order(shown, action, details)}
+          onClose={() => setPanel(undefined)}
         />
       )}
 
@@ -237,16 +253,22 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
                           {actionWords[action].button}
                         </button>
                       ))}
-                      {!guest.template && guest.status !== "unknown" && (
-                        <button
-                          type="button"
-                          aria-label={`Snapshots of ${guest.name || guest.id}`}
-                          aria-expanded={snapshotsOf === guest.id}
-                          onClick={() => setSnapshotsOf(snapshotsOf === guest.id ? undefined : guest.id)}
-                        >
-                          Snapshots
-                        </button>
-                      )}
+                      {!guest.template &&
+                        guest.status !== "unknown" &&
+                        (["snapshots", "backups"] as const).map((kind) => {
+                          const open = panel?.guest === guest.id && panel.kind === kind;
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              aria-label={`${capital(kind)} of ${guest.name || guest.id}`}
+                              aria-expanded={open}
+                              onClick={() => setPanel(open ? undefined : { guest: guest.id, kind })}
+                            >
+                              {capital(kind)}
+                            </button>
+                          );
+                        })}
                     </span>
                   )}
                 </td>

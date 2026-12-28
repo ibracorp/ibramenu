@@ -307,8 +307,8 @@ test("starts a guest at once, and asks before stopping one", async () => {
 
   // Each guest only offers what fits its state, and a template offers nothing.
   const buttons = (name: string) => Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("button") ?? []).map((b) => b.textContent);
-  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "Snapshots"]);
-  expect(buttons("windows-test")).toEqual(["Start", "Snapshots"]);
+  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups"]);
+  expect(buttons("windows-test")).toEqual(["Start", "Snapshots", "Backups"]);
   expect(buttons("debian")).toEqual([]);
 
   // Stopping asks first, and Cancel sends nothing.
@@ -330,7 +330,7 @@ test("starts a guest at once, and asks before stopping one", async () => {
   // Proxmox finishes it, and the next look shows the result.
   jobs = [{ ...jobs[0], state: "failed", detail: "the container is locked" }];
   expect(await screen.findByText("Failed: the container is locked", {}, { timeout: 4000 })).toBeTruthy();
-  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots"]);
+  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups"]);
 
   // Starting needs no second click. A refusal of the server is shown.
   answer = [409, { error: "Another action for this guest is still running." }];
@@ -395,4 +395,47 @@ test("takes a snapshot, and asks for the guest's name and the password before ro
   expect(sent().at(-1)).toEqual({ action: "rollback", snapshot: "clean-install", confirm: "docker", password: "correct horse battery" });
   // The form with the password is gone.
   expect(screen.queryByLabelText("Your password")).toBeNull();
+});
+
+test("shows the backups of a guest, and makes one now", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  let backups = [{ storage: "backups", time: 1798425000, size: 21 * gib, notes: "docker", protected: false }];
+  let jobs: object[] = [];
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [connection] }],
+    // Only the shared storage allows backups.
+    "GET /proxmox/3/inventory": () => [
+      200,
+      { ...inventory, storage: inventory.storage.map((place) => ({ ...place, backups: place.name === "backups" })) },
+    ],
+    "GET /proxmox/3/jobs": () => [200, { jobs }],
+    "GET /proxmox/3/guests/100/backups": () => [200, { backups }],
+    "POST /proxmox/3/guests/100/actions": () => {
+      jobs = [{ id: 1, user: "Ada", guestId: 100, guestName: "docker", state: "running", startedAt: 1798511400, action: "backup", subject: "backups" }];
+      return [202, jobs[0] as object];
+    },
+  });
+  render(<App />);
+  await screen.findByRole("button", { name: "Backups of docker" });
+  press("Backups of docker");
+  expect(await screen.findByText("21.0 GiB")).toBeTruthy();
+  // Only storage that allows backups is offered.
+  const options = Array.from(screen.getByLabelText("Storage for the backup").querySelectorAll("option")).map((option) => option.textContent);
+  expect(options).toEqual(["backups"]);
+
+  fireEvent.change(screen.getByLabelText("How to back up"), { target: { value: "stop" } });
+  press("Back up now");
+  expect(await screen.findByText("Back up to backups")).toBeTruthy();
+  expect(requests.filter((request) => request.route.startsWith("POST")).map((request) => request.body)).toEqual([
+    { action: "backup", storage: "backups", mode: "stop" },
+  ]);
+  // While it runs, a second backup cannot be asked for.
+  expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+
+  // When it is done, the list is read again.
+  backups = [{ storage: "backups", time: 1798511400, size: 22 * gib, notes: "", protected: false }, ...backups];
+  jobs = [{ ...jobs[0], state: "ok" }];
+  expect(await screen.findByText("22.0 GiB", {}, { timeout: 4000 })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Back up now" })).toBeTruthy();
 });

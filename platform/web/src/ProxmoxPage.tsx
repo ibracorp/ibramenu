@@ -181,7 +181,7 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
       <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
         <p>
           <strong>This token can do more than IBRAMENU needs.</strong> IBRAMENU only uses the rights VM.PowerMgmt,
-          VM.Snapshot and VM.Snapshot.Rollback. A token with less is safer if it ever gets into the wrong hands. It also
+          VM.Snapshot, VM.Snapshot.Rollback, VM.Backup and Datastore.AllocateSpace. A token with less is safer if it ever gets into the wrong hands. It also
           has these rights:
         </p>
         <p>
@@ -198,8 +198,8 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
       extra={cancel}
     >
       <p>
-        With a second token, IBRAMENU can start, shut down, restart and stop virtual machines and containers, and take
-        snapshots of them, roll back to one and delete one. The first token stays read-only and is still used for
+        With a second token, IBRAMENU can start, shut down, restart and stop virtual machines and containers, take
+        snapshots of them, roll back to one and delete one, and back them up. The first token stays read-only and is still used for
         everything else. Every action is recorded with your name.
       </p>
       <Field
@@ -220,26 +220,30 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
       <details>
         <summary>How do I create this token?</summary>
         <p>
-          Run these commands on the Proxmox server, as root. They make a role that can only start and stop guests and
-          work with their snapshots. The last one shows the secret. Leave a right out, and IBRAMENU cannot do that part.
+          Run these commands on the Proxmox server, as root. They make a role that can only start and stop guests,
+          work with their snapshots and back them up. The last one shows the secret. Leave a right out, and IBRAMENU
+          cannot do that part.
         </p>
         <pre>
-          {'pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback"\n' +
+          {'pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"\n' +
             "pveum user add ibramenu-actions@pve\n" +
             "pveum acl modify /vms --users ibramenu-actions@pve --roles IbramenuPower\n" +
+            "pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower\n" +
             "pveum user token add ibramenu-actions@pve actions --privsep 0"}
         </pre>
         <p>
           To let IBRAMENU control only some guests, give the role on a path such as <code>/vms/105</code> for each of
-          them, in place of <code>/vms</code>.
+          them, in place of <code>/vms</code>. The line with <code>/storage</code> is only for backups: it lets the
+          token use space on your storage. To allow only one storage, use a path such as <code>/storage/backups</code>.
         </p>
         <p>
-          If you made the role before IBRAMENU had snapshots, add the new rights with{" "}
-          <code className="wrap">
-            pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback"
-          </code>
-          . The token itself stays as it is.
+          If you made the role for an earlier version, add the new rights with the two commands below. The token itself
+          stays as it is.
         </p>
+        <pre>
+          {'pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"\n' +
+            "pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower"}
+        </pre>
       </details>
     </Form>
   );

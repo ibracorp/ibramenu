@@ -4,7 +4,7 @@ The web platform that will follow the Bash menu. **This is an early development 
 create an account, sign in, connect Proxmox VE servers and see their nodes, virtual machines,
 containers, storage and backup jobs, and what needs attention. It only reads, until you turn on
 actions for a server. Then it can also start, shut down, restart and stop virtual machines and containers,
-and take, roll back to and delete their snapshots.
+take, roll back to and delete their snapshots, and back them up.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs. There is no release to download yet, so both ways to install
@@ -60,27 +60,31 @@ The service runs as its own user without any rights, and keeps its data in `/var
 4. Compare the certificate fingerprint on the page with the one Proxmox shows for `pve-ssl.pem`
    under your node, System, Certificates. Then confirm.
 
-## Start, stop and snapshot guests
+## Start, stop, snapshot and back up guests
 
 After connecting, IBRAMENU can only read a server. To let it start, shut down, restart and stop
-virtual machines and containers, and work with their snapshots, press "Turn on actions" on the server
+virtual machines and containers, work with their snapshots and back them up, press "Turn on actions" on the server
 and enter a second API token. The page shows the commands that create one that can do nothing else:
 
 ```bash
-pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback"
+pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"
 pveum user add ibramenu-actions@pve
 pveum acl modify /vms --users ibramenu-actions@pve --roles IbramenuPower
+pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 pveum user token add ibramenu-actions@pve actions --privsep 0
 ```
 
 To let IBRAMENU control only some guests, give the role on a path such as `/vms/105` for each of
 them, in place of `/vms`. Leave a right out of the role, and IBRAMENU cannot do that part: without
-`VM.Snapshot.Rollback`, for example, it can take snapshots but never roll back.
+`VM.Snapshot.Rollback`, for example, it can take snapshots but never roll back. The line with
+`/storage` is only for backups: it lets the token use space on your storage. To allow only one
+storage, use a path such as `/storage/backups`.
 
-If you made the role before IBRAMENU had snapshots, add the new rights. The token stays as it is.
+If you made the role for an earlier version, add the new rights. The token stays as it is.
 
 ```bash
-pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback"
+pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"
+pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 ```
 
 - **Start** happens at once. **Shut down**, **Restart** and **Stop** ask first. Stop is like pulling
@@ -90,6 +94,9 @@ pveum role modify IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Ro
 - **Roll back** throws away everything that changed in the guest since the snapshot, and **Delete**
   removes a snapshot for good. Neither can be undone, so both ask you to type the name of the guest
   and your password.
+- **Backups** on a guest lists its backups, newest first, and makes one now on a storage that allows
+  backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
+  older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
@@ -203,9 +210,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 
 ## What it does not do yet
 
-- It cannot start backups, or create or change guests. That comes in later steps.
-- Starting, stopping and snapshots have only been tested against a fake Proxmox server. Try them on
-  a guest that does not matter first.
+- It cannot restore or delete backups, change backup jobs, or create or change guests. That comes in
+  later milestones.
+- Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
+  them on a guest that does not matter first.
 - One administrator, no other roles, no two-factor codes, no single sign-on.
 - No page for the audit log, and no history or charts.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
@@ -229,7 +237,7 @@ instead.
 - IBRAMENU reads Proxmox through its API with an API token. That token is only used to read, so it
   needs no more than the `PVEAuditor` role.
 - Actions use a second token, which is asked for separately and only needs the rights `VM.PowerMgmt`,
-  `VM.Snapshot` and `VM.Snapshot.Rollback`.
+  `VM.Snapshot`, `VM.Snapshot.Rollback`, `VM.Backup` and `Datastore.AllocateSpace`.
   One with more rights is only accepted after a warning that lists them. It is used for the action
   itself and to ask Proxmox how the task ended, and for nothing else.
 - Before an action, IBRAMENU asks Proxmox where the guest is and what state it is in. It refuses
@@ -237,6 +245,8 @@ instead.
 - Rolling back to a snapshot and deleting one check your password again on the server, with the same
   limit on wrong attempts as signing in, and compare the name you typed with the name Proxmox reports.
   Neither the password nor what you typed is saved.
+- A backup is asked for with `remove=0`, so Proxmox deletes nothing, and with zstd compression. The
+  storage is checked first: it must allow backups and be available on the node of the guest.
 - Every action is saved in the `jobs` table before Proxmox is asked, together with the name Proxmox
   gives its task. After a restart, IBRAMENU asks Proxmox about every job that was still running. A job
   that was cut off before Proxmox answered is shown as "Not known", with a hint to check in Proxmox.

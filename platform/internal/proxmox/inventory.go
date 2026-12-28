@@ -70,8 +70,10 @@ type Storage struct {
 	Node   string `json:"node"`
 	Kind   string `json:"kind"` // such as "dir", "lvmthin" or "zfspool"
 	Active bool   `json:"active"`
-	Used   int64  `json:"used"`
-	Total  int64  `json:"total"`
+	// Backups is true if the storage is allowed to hold backups.
+	Backups bool  `json:"backups"`
+	Used    int64 `json:"used"`
+	Total   int64 `json:"total"`
 }
 
 // number reads a number that Proxmox may write as a number or as text.
@@ -88,9 +90,14 @@ func (n *number) UnmarshalJSON(text []byte) error {
 
 // resource is one line of Proxmox's list of everything in a cluster.
 type resource struct {
-	Type, Node, Name, Status, Storage, PluginType string
-	VMID, CPU, MaxCPU, Mem, MaxMem, Disk, MaxDisk number
-	Uptime, Template, Shared                      number
+	Type, Node, Name, Status, Storage, PluginType, Content string
+	VMID, CPU, MaxCPU, Mem, MaxMem, Disk, MaxDisk          number
+	Uptime, Template, Shared                               number
+}
+
+// holdsBackups reports whether a storage is allowed to hold backups.
+func (r resource) holdsBackups() bool {
+	return slices.Contains(strings.Split(r.Content, ","), "backup")
 }
 
 func (r resource) guest() Guest {
@@ -133,7 +140,7 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 				node = ""
 			}
 			inventory.Storage = append(inventory.Storage, Storage{
-				Name: r.Storage, Node: node, Kind: r.PluginType, Active: r.Status == "available",
+				Name: r.Storage, Node: node, Kind: r.PluginType, Active: r.Status == "available", Backups: r.holdsBackups(),
 				Used: int64(r.Disk), Total: int64(r.MaxDisk),
 			})
 		}

@@ -155,7 +155,7 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, proxmox.ErrNoGuest)
 		return
 	}
-	var in struct{ Action, Snapshot, Description, Confirm, Password string }
+	var in struct{ Action, Snapshot, Description, Confirm, Password, Storage, Mode string }
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -169,7 +169,8 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	job, err := s.proxmox.Act(r.Context(), id, guest,
-		proxmox.Order{Action: in.Action, Snapshot: in.Snapshot, Description: in.Description, Confirm: in.Confirm}, user.Name)
+		proxmox.Order{Action: in.Action, Snapshot: in.Snapshot, Description: in.Description, Confirm: in.Confirm,
+			Storage: in.Storage, Mode: in.Mode}, user.Name)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -208,4 +209,23 @@ func (s *server) guestSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshots})
+}
+
+func (s *server) guestBackups(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	guest, err := strconv.Atoi(r.PathValue("guest"))
+	if err != nil || guest <= 0 {
+		writeError(w, r, proxmox.ErrNoGuest)
+		return
+	}
+	backups, err := s.proxmox.Backups(r.Context(), id, guest)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
 }
