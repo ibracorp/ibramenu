@@ -17,7 +17,8 @@ type Config struct {
 // Load reads the settings with getenv, normally os.Getenv.
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		// Only this computer can connect by default, because there is no sign-in yet.
+		// Only this computer can connect by default, because IBRAMENU
+		// has no HTTPS of its own to protect passwords on the network.
 		Listen:  "127.0.0.1:8090",
 		DataDir: "data",
 	}

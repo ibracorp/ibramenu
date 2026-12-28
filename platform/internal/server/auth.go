@@ -1,0 +1,149 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"mime"
+	"net/http"
+
+	"github.com/ibracorp/ibramenu/platform/internal/auth"
+)
+
+const sessionCookie = "ibramenu_session"
+
+// session is what the web interface knows about the person using it.
+type session struct {
+	// State is "setup", "signed-out" or "signed-in".
+	State string `json:"state"`
+	// Name and Version are only filled in for someone who is signed in.
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+}
+
+func (s *server) getSession(w http.ResponseWriter, r *http.Request) {
+	user, ok, err := s.user(r)
+	switch {
+	case err != nil:
+		writeError(w, r, err)
+	case ok:
+		writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version})
+	case s.auth.SetupCode() != "":
+		writeJSON(w, http.StatusOK, session{State: "setup"})
+	default:
+		writeJSON(w, http.StatusOK, session{State: "signed-out"})
+	}
+}
+
+func (s *server) setUp(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Code, Name, Password string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user, token, err := s.auth.SetUp(r.Context(), r.RemoteAddr, in.Code, in.Name, in.Password)
+	s.signedIn(w, r, user, token, err)
+}
+
+func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Name, Password string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user, token, err := s.auth.SignIn(r.Context(), r.RemoteAddr, in.Name, in.Password)
+	s.signedIn(w, r, user, token, err)
+}
+
+func (s *server) signedIn(w http.ResponseWriter, r *http.Request, user auth.User, token string, err error) {
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	slog.Info("someone signed in", "address", r.RemoteAddr)
+	http.SetCookie(w, cookie(r, token, int(auth.SessionLength.Seconds())))
+	writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version})
+}
+
+func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		if err := s.auth.SignOut(r.Context(), c.Value); err != nil {
+			writeError(w, r, err)
+			return
+		}
+	}
+	http.SetCookie(w, cookie(r, "", -1))
+	writeJSON(w, http.StatusOK, session{State: "signed-out"})
+}
+
+// signedInOnly protects everything in the API that is not public.
+func (s *server) signedInOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok, err := s.user(r); err != nil {
+			writeError(w, r, err)
+		} else if !ok {
+			writeJSON(w, http.StatusUnauthorized, problem{"Sign in first."})
+		} else {
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func (s *server) user(r *http.Request) (auth.User, bool, error) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return auth.User{}, false, nil
+	}
+	return s.auth.Session(r.Context(), c.Value)
+}
+
+func cookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true, // scripts in the page cannot read it
+		SameSite: http.SameSiteStrictMode,
+		// A reverse proxy with HTTPS says so in this header. If someone else
+		// sends it, the only effect is on their own cookie.
+		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	}
+}
+
+// problem is the answer when something went wrong. Error is shown to the person.
+type problem struct {
+	Error string `json:"error"`
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
+	if kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); kind != "application/json" {
+		writeJSON(w, http.StatusUnsupportedMediaType, problem{"The request must be JSON."})
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		writeJSON(w, http.StatusBadRequest, problem{"The request could not be read."})
+		return false
+	}
+	return true
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	var wait auth.TooManyAttempts
+	switch {
+	case errors.As(err, &wait):
+		slog.Warn("too many wrong attempts", "address", r.RemoteAddr)
+		writeJSON(w, http.StatusTooManyRequests, problem{err.Error()})
+	case errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongPassword):
+		slog.Warn("someone failed to sign in", "address", r.RemoteAddr)
+		writeJSON(w, http.StatusForbidden, problem{err.Error()})
+	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
+		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
+	case errors.Is(err, auth.ErrAlreadySetUp):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	default:
+		// The details may be private, so they only go to the log.
+		slog.Error("a request failed", "path", r.URL.Path, "error", err)
+		writeJSON(w, http.StatusInternalServerError, problem{"Something went wrong. The server's log has the details."})
+	}
+}
