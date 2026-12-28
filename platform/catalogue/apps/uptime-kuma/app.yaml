@@ -4,7 +4,7 @@ name: Uptime Kuma
 summary: Watches your websites and services and warns you when one is down.
 category: monitoring
 website: https://uptime.kuma.pet
-maintainers: [ibracorp-sycotix]
+maintainers: [Sycotix]
 credits: [Sycotix, DiscDuck, Taos15]
 architectures: [amd64, arm64]
 requires:

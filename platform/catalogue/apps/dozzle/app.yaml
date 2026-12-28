@@ -4,7 +4,7 @@ name: Dozzle
 summary: Shows the live logs of your Docker containers in the browser.
 category: monitoring
 website: https://dozzle.dev
-maintainers: [ibracorp-sycotix]
+maintainers: [Sycotix]
 credits: [Sycotix, DiscDuck, Taos15]
 architectures: [amd64, arm64]
 requires:

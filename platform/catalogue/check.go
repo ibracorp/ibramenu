@@ -94,7 +94,7 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 		c.add("website", "give the app's own website, starting with https://")
 	}
 	if len(r.Maintainers) == 0 {
-		c.add("maintainers", "name at least one GitHub user who looks after this recipe")
+		c.add("maintainers", "name at least one person who looks after this recipe")
 	}
 	if len(r.Architectures) == 0 {
 		c.add("architectures", "list the processor types the image exists for: %s", strings.Join(Architectures, ", "))

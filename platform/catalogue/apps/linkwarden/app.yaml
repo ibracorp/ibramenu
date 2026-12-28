@@ -4,7 +4,7 @@ name: Linkwarden
 summary: Saves, organises and archives your bookmarks, alone or as a team.
 category: productivity
 website: https://linkwarden.app
-maintainers: [ibracorp-sycotix]
+maintainers: [Sycotix]
 credits: [Sycotix, DiscDuck, Taos15]
 architectures: [amd64, arm64]
 requires:

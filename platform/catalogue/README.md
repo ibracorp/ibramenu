@@ -43,7 +43,7 @@ name: Sonarr
 summary: Finds, downloads and organises TV series.   # one line, at most 100 characters
 category: media
 website: https://sonarr.tv
-maintainers: [github-user]      # who looks after this recipe
+maintainers: [Sycotix]          # who looks after this recipe
 credits: [Sycotix, DiscDuck]    # authors of the version 2 installer, if there was one
 architectures: [amd64, arm64]
 requires:

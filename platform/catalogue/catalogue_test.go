@@ -81,7 +81,7 @@ func TestMistakesAreFound(t *testing.T) {
 		{"wrong format version", "sonarr", "app.yaml", "recipe: 1", "recipe: 2", "must be 1"},
 		{"id differs from folder", "sonarr", "app.yaml", "id: sonarr", "id: sonar", "same as the folder name"},
 		{"unknown category", "sonarr", "app.yaml", "category: media", "category: tv", "must be one of"},
-		{"no maintainer", "sonarr", "app.yaml", "maintainers: [ibracorp-sycotix]", "maintainers: []", "at least one GitHub user"},
+		{"no maintainer", "sonarr", "app.yaml", "maintainers: [Sycotix]", "maintainers: []", "at least one person"},
 		{"bad port", "sonarr", "app.yaml", "default: 8989", "default: 99999", "port number"},
 		{"relative path", "sonarr", "app.yaml", "default: /mnt/media", "default: media", "full path"},
 		{"input not used", "sonarr", "app.yaml", "inputs:", "inputs:\n  EXTRA:\n    type: text\n    label: Extra\n    default: x", "is not used in compose.yaml"},
