@@ -4,7 +4,8 @@
 // IBRAMENU: the key must never be on an IBRAMENU server, and never on GitHub.
 //
 //	ibramenu-release keygen KEYFILE            makes a key, prints its public half
-//	ibramenu-release keygen -                  makes a key, prints both halves and saves nothing
+//	ibramenu-release keygen - PUBLICFILE       makes a key, writes its public half to PUBLICFILE
+//	                                           and prints the private half, which it does not save
 //	ibramenu-release public KEYFILE            prints the public half again
 //	ibramenu-release sign KEYFILE VERSION ARCH PROGRAM   writes PROGRAM.sig
 //	ibramenu-release attach PUBLICFILE SIGDIR VERSION AGENTDIR
@@ -29,8 +30,8 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
 )
 
-const usage = `use: ibramenu-release keygen KEYFILE | public KEYFILE | sign KEYFILE VERSION ARCH PROGRAM |
-     attach PUBLICFILE SIGDIR VERSION AGENTDIR`
+const usage = `use: ibramenu-release keygen KEYFILE | keygen - PUBLICFILE | public KEYFILE |
+     sign KEYFILE VERSION ARCH PROGRAM | attach PUBLICFILE SIGDIR VERSION AGENTDIR`
 
 // KeyVariable holds the private key when it is not read from a file.
 const KeyVariable = "IBRAMENU_RELEASE_KEY"
@@ -42,13 +43,11 @@ func main() {
 	log.SetFlags(0)
 	args := os.Args[1:]
 	switch {
-	case len(args) == 2 && args[0] == "keygen":
+	case len(args) == 3 && args[0] == "keygen" && args[1] == "-":
+		must(projectKey(args[2]))
+	case len(args) == 2 && args[0] == "keygen" && args[1] != "-":
 		private, public, err := release.NewKey()
 		must(err)
-		if args[1] == "-" {
-			fmt.Printf("Private key. Save this line in your password manager, and nowhere else:\n%s\n\nPublic key. Not a secret:\n%s\n", private, public)
-			return
-		}
 		must(release.SaveKey(args[1], private))
 		fmt.Println(public)
 	case len(args) == 2 && args[0] == "public":
@@ -80,6 +79,41 @@ func readKey(path string) []byte {
 	key, err := release.PrivateKey(text)
 	must(err)
 	return key
+}
+
+// projectKey makes the project's release key. The public half goes into a
+// file, so that nobody has to copy it by hand and can pick the wrong line.
+// The private half is only shown.
+func projectKey(publicFile string) error {
+	if _, err := os.Stat(publicFile); err == nil {
+		return fmt.Errorf("%s exists already, so the project has a release key. Nothing was made. To replace a key, see \"When something goes wrong\" in release/README.md", publicFile)
+	}
+	private, public, err := release.NewKey()
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(publicFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteString(public + "\n"); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	fmt.Printf(`The PRIVATE key is the one line below. Copy the whole line into your password
+manager now. It is not saved anywhere, and it cannot be shown again.
+
+%s
+
+Never put that line in a file, on GitHub or in a chat.
+
+The public half is saved in %s. That file is not a secret, and is
+the only thing that goes to GitHub.
+`, private, publicFile)
+	return nil
 }
 
 // attach checks the signature of every agent program of a release, and puts

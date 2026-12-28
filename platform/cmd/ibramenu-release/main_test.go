@@ -131,3 +131,52 @@ func TestTheImageUsesTheSameGoAsTheSigningComputer(t *testing.T) {
 		t.Errorf("the Dockerfile does not build with %q", want)
 	}
 }
+
+func TestTheProjectKeyIsWrittenAsItsPublicHalfOnly(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "public-key")
+	if err := projectKey(file); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "PRIVATE") {
+		t.Fatal("the private key was written to the file")
+	}
+	if trusted, err := release.Trusted(publicKeys(string(raw))); err != nil || len(trusted) != 1 {
+		t.Fatalf("the file does not hold one public key: %v", err)
+	}
+	// A second key is never made over the first.
+	if err := projectKey(file); err == nil || !strings.Contains(err.Error(), "exists already") {
+		t.Errorf("got %v", err)
+	}
+	if again, _ := os.ReadFile(file); string(again) != string(raw) {
+		t.Error("the public key was replaced")
+	}
+}
+
+// The two halves of a key look alike. A private key in the place of the
+// public one must be refused loudly, never built into an agent.
+func TestAPrivateKeyIsRefusedWhereAPublicOneBelongs(t *testing.T) {
+	private, public, err := release.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(private, release.PrivatePrefix) || strings.HasPrefix(public, release.PrivatePrefix) {
+		t.Fatal("the halves of a new key cannot be told apart")
+	}
+	if _, err := release.Trusted(publicKeys(private + "\n")); err == nil || !strings.Contains(err.Error(), "PRIVATE") {
+		t.Errorf("got %v", err)
+	}
+	// A key from before the prefix existed still signs.
+	if _, err := release.PrivateKey(strings.TrimPrefix(private, release.PrivatePrefix)); err != nil {
+		t.Error(err)
+	}
+	// The project's own file, once it exists.
+	if raw, err := os.ReadFile("../../release/public-key"); err == nil {
+		if trusted, err := release.Trusted(publicKeys(string(raw))); err != nil || len(trusted) == 0 {
+			t.Errorf("release/public-key does not hold a public key: %v", err)
+		}
+	}
+}
