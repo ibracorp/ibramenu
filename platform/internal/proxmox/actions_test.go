@@ -173,7 +173,7 @@ func TestActions(t *testing.T) {
 	// Proxmox declines at once.
 	f.fake.DeclineActions = "VM is locked (backup)"
 	_, err = f.service.Act(t.Context(), id, 101, proxmox.Order{Action: "start"}, "Ada")
-	if want := "Proxmox did not accept the action: VM is locked (backup)"; err == nil || err.Error() != want || !proxmox.ForPerson(err) {
+	if want := "Proxmox rejected the action: VM is locked (backup)"; err == nil || err.Error() != want || !proxmox.ForPerson(err) {
 		t.Errorf("got %v, want %q", err, want)
 	}
 
@@ -186,7 +186,7 @@ func TestActions(t *testing.T) {
 		"Grace | start guest | pve vm 101 (windows-test) | requested",
 		"Ada | shut down guest | pve container 201 (pihole) | ok",
 		"Grace | start guest | pve vm 101 (windows-test) | failed: storage 'local-lvm' is not online",
-		"Ada | start guest | pve vm 101 (windows-test) | failed: Proxmox did not accept the action: VM is locked (backup)",
+		"Ada | start guest | pve vm 101 (windows-test) | failed: Proxmox rejected the action: VM is locked (backup)",
 	} {
 		if n := strings.Count("\n"+strings.Join(log, "\n")+"\n", "\n"+line+"\n"); n != 1 {
 			t.Errorf("the audit log has this line %d times, want once: %s", n, line)
@@ -252,7 +252,7 @@ func TestRestartInTheMiddleOfAJob(t *testing.T) {
 		t.Errorf("the job from before the restart: %+v", jobs[2])
 	}
 	if log := strings.Join(f.auditLog(t), "\n"); !strings.Contains(log, "Ada | start guest | pve vm 101 (windows-test) | ok") ||
-		!strings.Contains(log, "Ada | stop guest | https://pve vm 100 (docker) | unknown: IBRAMENU stopped before Proxmox answered.") {
+		!strings.Contains(log, "Ada | stop guest | https://pve vm 100 (docker) | unknown: IBRAMENU stopped before Proxmox responded.") {
 		t.Errorf("audit log:\n%s", log)
 	}
 

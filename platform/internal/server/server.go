@@ -116,7 +116,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("POST /api/v1/schedules/{id}/run", s.runSchedule)
 	private.HandleFunc("GET /api/v1/schedule-runs/{id}", s.scheduleRun)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
+		writeJSON(w, http.StatusNotFound, problem{"Not found."})
 	})
 
 	mux := http.NewServeMux()

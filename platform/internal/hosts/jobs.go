@@ -36,15 +36,15 @@ const (
 
 // These errors are written for the person.
 var (
-	ErrBusy     = errors.New("Another change is under way on this server. Wait until it has finished.")
-	ErrPackages = errors.New("Choose at least one update, with the versions as they are listed.")
+	ErrBusy     = errors.New("Another change is in progress on this server. Wait for it to finish.")
+	ErrPackages = errors.New("Choose at least one update, with the versions exactly as listed.")
 )
 
 // NotAllowed says that a server's own limit forbids a change.
 type NotAllowed struct{ Area ops.Area }
 
 func (e NotAllowed) Error() string {
-	return fmt.Sprintf("This server does not allow changes to its %s. To allow them, root on that server sets %q to \"manage\" in /etc/ibramenu-agent/policy.json.",
+	return fmt.Sprintf("Changes to %s are turned off for this server. To allow them, set %q to \"manage\" in /etc/ibramenu-agent/policy.json on that server, as root.",
 		e.Area, e.Area)
 }
 
@@ -202,7 +202,7 @@ func (s *Service) nextJob(ctx context.Context, id int64) (*request, error) {
 		slog.Error("a handed-out request could not be removed", "job", jobID, "error", err)
 	}
 	if err != nil {
-		s.finish(ctx, jobID, "failed", "The saved request could not be read.", ops.Outcome{})
+		s.finish(ctx, jobID, "failed", "Couldn't read the saved request.", ops.Outcome{})
 		return nil, nil
 	}
 	return &request{id: token, host: id, req: req}, nil
@@ -282,8 +282,8 @@ func (s *Service) Sweep(ctx context.Context) {
 		before        time.Time
 		state, detail string
 	}{
-		{"queued", now.Add(-fetchWait), "failed", "The server's agent did not fetch this in time, so it was not done."},
-		{"running", now.Add(-answerWait), "unknown", "The server's agent never said how this ended. Check on the server whether it was done."},
+		{"queued", now.Add(-fetchWait), "failed", "The server's agent didn't pick this up in time, so it wasn't done."},
+		{"running", now.Add(-answerWait), "unknown", "The server's agent never reported how this went. Check on the server whether it was done."},
 	} {
 		rows, err := s.db.QueryContext(ctx, "SELECT id FROM linux_jobs WHERE state = ? AND started_at <= ?", old.from, old.before.Unix())
 		if err != nil {

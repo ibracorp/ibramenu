@@ -33,10 +33,10 @@ const (
 var (
 	// ErrCodeNeeded is not a failure: the password was right, and the code is asked next.
 	ErrCodeNeeded     = errors.New("Enter the code from your authenticator app.")
-	ErrWrongTwoFactor = errors.New("That code is not right. A code works once and changes every 30 seconds, so check the server's clock if this keeps happening.")
+	ErrWrongTwoFactor = errors.New("That code is incorrect. Each code works once and changes every 30 seconds, so check the server's clock if this keeps happening.")
 	ErrTwoFactorOn    = errors.New("Two-factor codes are already on.")
-	ErrTwoFactorOff   = errors.New("Two-factor codes are not on.")
-	ErrNoSetup        = errors.New("The setup took too long. Start it again.")
+	ErrTwoFactorOff   = errors.New("Two-factor codes aren't on.")
+	ErrNoSetup        = errors.New("Setup timed out. Start again.")
 )
 
 // Account is what a person can see about their own sign-in.

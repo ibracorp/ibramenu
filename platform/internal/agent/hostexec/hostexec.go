@@ -450,7 +450,7 @@ func (e *Executor) updatesRefresh(ctx context.Context) ops.Result {
 	defer cancel()
 	out, err := e.Run(ctx, "apt-get", "update", "--quiet")
 	if err != nil {
-		return failedWith(fmt.Errorf("the package lists could not be fetched: %w", err), e.outcome(out))
+		return failedWith(fmt.Errorf("couldn't refresh the package lists: %w", err), e.outcome(out))
 	}
 	return done(e.outcome(out))
 }
@@ -493,7 +493,7 @@ func (e *Executor) updatesInstall(ctx context.Context, p ops.InstallRequest) ops
 	defer cancel()
 	out, err := e.Run(ctx, "apt-get", args...)
 	if err != nil {
-		return failedWith(fmt.Errorf("the updates were not all installed: %w", err), e.outcome(out))
+		return failedWith(fmt.Errorf("not all updates were installed: %w", err), e.outcome(out))
 	}
 	return done(e.outcome(out))
 }
@@ -505,13 +505,13 @@ const ownUnit = "ibramenu-agent.service"
 
 func (e *Executor) serviceRestart(ctx context.Context, p ops.RestartRequest) ops.Result {
 	if p.Unit == ownUnit {
-		return refused("the agent does not restart itself")
+		return refused("the agent won't restart itself")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	// "--" ends the options, so the name cannot be taken for one.
 	if out, err := e.Run(ctx, "systemctl", "restart", "--", p.Unit); err != nil {
-		return failedWith(fmt.Errorf("%s was not restarted: %w", p.Unit, err), e.outcome(out))
+		return failedWith(fmt.Errorf("%s wasn't restarted: %w", p.Unit, err), e.outcome(out))
 	}
 	out, _ := e.Run(ctx, "systemctl", "is-active", "--", p.Unit)
 	state := strings.TrimSpace(string(out))

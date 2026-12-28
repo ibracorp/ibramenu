@@ -28,8 +28,8 @@ const (
 
 // These errors are written for the person.
 var (
-	ErrPatchRunning = errors.New("A patch run is already under way. Wait until it has ended, or stop it.")
-	ErrPatchServers = errors.New("Choose at least one server with updates, each server once, with the versions as they are listed.")
+	ErrPatchRunning = errors.New("A patch run is already in progress. Wait for it to finish, or stop it.")
+	ErrPatchServers = errors.New("Choose at least one server with updates, each server only once, with the versions exactly as listed.")
 	ErrPatchEnded   = errors.New("This patch run has already ended.")
 )
 
@@ -266,7 +266,7 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 	switch step.State {
 	case "waiting":
 		if run.State == "stopping" {
-			return s.endPatchRun(ctx, run, "stopped", run.Detail+" "+step.HostName+" and the servers after it were not touched.")
+			return s.endPatchRun(ctx, run, "stopped", run.Detail+" "+step.HostName+" and the servers after it weren't touched.")
 		}
 		return s.patchInstall(ctx, run, step)
 	case "installing":
@@ -284,9 +284,9 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 				s.now().Add(s.settle).Unix(), reboot, step.id)
 			return err
 		case "unknown":
-			return s.failPatchStep(ctx, run, step, "The server never said how the updates ended. Check on the server.")
+			return s.failPatchStep(ctx, run, step, "The server never reported how the updates went. Check on the server.")
 		}
-		return s.failPatchStep(ctx, run, step, "The updates were not installed. "+detail)
+		return s.failPatchStep(ctx, run, step, "The updates weren't installed. "+detail)
 	}
 	return s.patchHealth(ctx, run, step)
 }
@@ -298,10 +298,10 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 		if !ForPerson(err) && !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		return s.failPatchStep(ctx, run, step, "Check before the updates: "+personText(err))
+		return s.failPatchStep(ctx, run, step, "Pre-update check: "+personText(err))
 	}
 	if free := facts.DiskTotal - facts.DiskUsed; facts.DiskTotal > 0 && free < minFreeDisk {
-		return s.failPatchStep(ctx, run, step, fmt.Sprintf("Check before the updates: only %d MB are free on its disk. Updates need at least %d MB.",
+		return s.failPatchStep(ctx, run, step, fmt.Sprintf("Pre-update check: only %d MB free on its disk. Updates need at least %d MB.",
 			free>>20, minFreeDisk>>20))
 	}
 	// Which services had failed already is noted, so that only new failures count.
@@ -311,10 +311,10 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 		if !ForPerson(err) && !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		return s.failPatchStep(ctx, run, step, "Check before the updates: "+personText(err))
+		return s.failPatchStep(ctx, run, step, "Pre-update check: "+personText(err))
 	}
 	if waiting.Busy {
-		return s.failPatchStep(ctx, run, step, "Check before the updates: another program is using the package manager on this server.")
+		return s.failPatchStep(ctx, run, step, "Pre-update check: another process is using the package manager on this server.")
 	}
 	// A server that keeps its services to itself is patched without that check.
 	var limits string
@@ -330,14 +330,14 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 			if !ForPerson(err) && !errors.Is(err, ErrNotFound) {
 				return err
 			}
-			return s.failPatchStep(ctx, run, step, "Check before the updates: its services could not be read. "+personText(err))
+			return s.failPatchStep(ctx, run, step, "Pre-update check: couldn't read its services. "+personText(err))
 		}
 		raw, _ := json.Marshal(failedUnits(services))
 		before = string(raw)
 	}
 	var packages []ops.Package
 	if err := json.Unmarshal([]byte(step.approved), &packages); err != nil {
-		return s.failPatchStep(ctx, run, step, "The approved updates could not be read.")
+		return s.failPatchStep(ctx, run, step, "Couldn't read the approved updates.")
 	}
 	request := ops.InstallRequest{Packages: packages}
 	raw, err := json.Marshal(request)
@@ -380,7 +380,7 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 		if !late && !errors.Is(err, ErrNotFound) {
 			return nil // it gets more time to come back
 		}
-		return s.failPatchStep(ctx, run, step, "Health check after the updates: "+personText(err))
+		return s.failPatchStep(ctx, run, step, "Post-update health check: "+personText(err))
 	}
 	if step.failed != "" {
 		services, err := s.Services(ctx, step.HostID)
@@ -391,7 +391,7 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 			if !late && !errors.Is(err, ErrNotFound) {
 				return nil
 			}
-			return s.failPatchStep(ctx, run, step, "Health check after the updates: "+personText(err))
+			return s.failPatchStep(ctx, run, step, "Post-update health check: "+personText(err))
 		}
 		var before []string
 		json.Unmarshal([]byte(step.failed), &before)
@@ -411,14 +411,14 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 				more = fmt.Sprintf(" and %d more", len(broken)-5)
 				broken = broken[:5]
 			}
-			return s.failPatchStep(ctx, run, step, "Health check after the updates: these services have failed since: "+strings.Join(broken, ", ")+more+".")
+			return s.failPatchStep(ctx, run, step, "Post-update health check: these services have failed since: "+strings.Join(broken, ", ")+more+".")
 		}
 	}
-	detail := "Updates installed. Its agent answers"
+	detail := "Updates installed. The agent is responding"
 	if step.failed != "" {
 		detail += ", and no service has failed since."
 	} else {
-		detail += ". Its services were not checked, because the server does not let IBRAMENU see them."
+		detail += ". Its services weren't checked, because services access is off on this server."
 	}
 	reboot := step.RebootRequired || facts.RebootRequired
 	if _, err := s.db.ExecContext(ctx, "UPDATE linux_patch_steps SET state = 'ok', detail = ?, reboot_required = ?, finished_at = ? WHERE id = ?",
@@ -459,7 +459,7 @@ func (s *Service) failPatchStep(ctx context.Context, run PatchRun, step *PatchSt
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE linux_patch_steps SET state = 'skipped', detail = ?, finished_at = ?
-		WHERE run_id = ? AND state = 'waiting'`, "Not touched, because the run stopped at "+step.HostName+".", now, run.ID); err != nil {
+		WHERE run_id = ? AND state = 'waiting'`, "Skipped, because the run stopped at "+step.HostName+".", now, run.ID); err != nil {
 		return err
 	}
 	summary := "Stopped at " + step.HostName + ". " + detail

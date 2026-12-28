@@ -163,7 +163,7 @@ check "IBRAMENU lists the server's services, the failed one first" \
 check "IBRAMENU reads the log of one service" \
     sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' 'http://127.0.0.1:$web_port/api/v1/hosts/$id/services/nginx.service/log?lines=50' | jq -e '.text | test(\"bind\\\\(\\\\) to 0.0.0.0:80 failed\")'"
 check "a name that is not a service is refused by IBRAMENU" \
-    sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' 'http://127.0.0.1:$web_port/api/v1/hosts/$id/services/--file=%2Fetc%2Fshadow/log' | grep -q 'not the name of a service'"
+    sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' 'http://127.0.0.1:$web_port/api/v1/hosts/$id/services/--file=%2Fetc%2Fshadow/log' | grep -q 'valid service name'"
 out="$(docker exec -i "$debian" $agent op <<<'{"op":"service.logs","params":{"unit":"nginx.service; touch /tmp/owned","lines":5}}')"
 if [ "$(jq -r .code <<<"$out")" = invalid ]; then pass "the agent refuses a command hidden in a service name"; else fail "a command in a service name" "$out"; fi
 check "the server ran exactly two commands for all of that, and none through a shell" \
@@ -231,7 +231,7 @@ job_ends() {
 check "IBRAMENU lists the updates that wait on the server, with both versions" \
     [ "$(api GET "hosts/$id/updates" | jq -c '[.updates[] | .name + " " + .current + " " + .new]')" = '["ibramenu-demo 1.0 2.0","ibramenu-other 1.0 2.0"]' ]
 out="$(install '[{"name":"ibramenu-demo","version":"2.0"}]')"
-if grep -q "does not allow changes to its system" <<<"$out" && [ "$(version ibramenu-demo)" = 1.0 ]; then
+if grep -q "Changes to system are turned off" <<<"$out" && [ "$(version ibramenu-demo)" = 1.0 ]; then
     pass "a server that only allows reading is not asked to install anything"; else fail "installing on a read-only server" "$out"; fi
 out="$(op "$debian" '{"op":"updates.install","params":{"packages":[{"name":"ibramenu-demo","version":"2.0"}]}}')"
 if [ "$(jq -r .code <<<"$out")" = refused ] && [ "$(version ibramenu-demo)" = 1.0 ]; then
@@ -276,7 +276,7 @@ out="$(job_ends)"
 if [ "$(jq -r .state <<<"$out")" = ok ] && docker exec "$debian" grep -qx "systemctl restart -- cron.service" /var/log/called.log; then
     pass "a service is restarted, by one command with the name as its own argument"; else fail "restarting a service" "$out"; fi
 out="$(api POST "hosts/$id/services/ibramenu-agent.service/restart" '{}' >/dev/null; job_ends)"
-if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "does not restart itself" <<<"$out"; then pass "the agent does not restart itself"; else fail "restarting the agent" "$out"; fi
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "won't restart itself" <<<"$out"; then pass "the agent does not restart itself"; else fail "restarting the agent" "$out"; fi
 check "every change is in the audit log with who asked and how it ended" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'user=ada' | grep 'install updates' | grep -q 'result=ok' &&
         docker logs $server 2>&1 | grep audit | grep 'restart service' | grep -q 'cron.service'"
@@ -329,12 +329,12 @@ api POST patch-runs "{\"servers\":[
     {\"hostId\":$id,\"packages\":[{\"name\":\"ibramenu-other\",\"version\":\"2.0\"}]},
     {\"hostId\":$other,\"packages\":[{\"name\":\"ibramenu-demo\",\"version\":\"2.0\"}]}]}" >/dev/null
 out="$(api POST patch-runs "{\"servers\":[{\"hostId\":$other,\"packages\":[{\"name\":\"ibramenu-demo\",\"version\":\"2.0\"}]}]}")"
-if grep -q "already under way" <<<"$out"; then pass "only one patch run goes at a time"; else fail "a second patch run" "$out"; fi
+if grep -q "already in progress" <<<"$out"; then pass "only one patch run goes at a time"; else fail "a second patch run" "$out"; fi
 out="$(run_ends)"
 if [ "$(jq -c '[.state, (.steps | map(.state))]' <<<"$out")" = '["failed",["failed","skipped"]]' ]; then
     pass "the run stops at the first server, and the second is marked as not touched"; else fail "the run stops at the first failure" "$out"; fi
 check "the reason is the health check, with the service that failed since the update" \
-    [ "$(jq -r '.steps[0].detail' <<<"$out")" = "Health check after the updates: these services have failed since: broken.service." ]
+    [ "$(jq -r '.steps[0].detail' <<<"$out")" = "Post-update health check: these services have failed since: broken.service." ]
 check "the first server did get its update" [ "$(version ibramenu-other)" = 2.0 ]
 check "nothing was installed on the server after it" \
     sh -c "[ '$(uversion)' = 1.0 ] && ! docker exec $ubuntu grep -q 'ibramenu-demo:all 2.0' /var/log/dpkg.log"
@@ -353,7 +353,7 @@ if [ "$(jq -c '[.state, (.steps | map(.state))]' <<<"$out")" = '["ok",["ok"]]' ]
     pass "the run goes on after the restart and ends with the update installed and the server healthy"; else fail "a run across a restart" "$out"; fi
 check "the update was installed once" [ "$(docker exec "$ubuntu" grep -c 'status installed ibramenu-demo:all 2.0' /var/log/dpkg.log)" = 1 ]
 check "the health check is named in what the run reports" \
-    [ "$(jq -r '.steps[0].detail' <<<"$out")" = "Updates installed. Its agent answers, and no service has failed since." ]
+    [ "$(jq -r '.steps[0].detail' <<<"$out")" = "Updates installed. The agent is responding, and no service has failed since." ]
 check "the audit log has the run, where it stopped and why" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'start patch run' | grep -q 'user=ada' &&
         docker logs $server 2>&1 | grep audit | grep 'patch run' | grep -q 'failed: Stopped at $debian'"
@@ -374,7 +374,7 @@ schedule_run_ends() {
 out="$(schedule_run_ends "$check_id")"
 if [ "$(jq -r .state <<<"$out")" = attention ] &&
     jq -e --arg name "$debian" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(test("service has failed: broken.service"))' <<<"$out" >/dev/null &&
-    jq -e --arg name "$ubuntu" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "No update is waiting.")' <<<"$out" >/dev/null; then
+    jq -e --arg name "$ubuntu" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "No pending updates.")' <<<"$out" >/dev/null; then
     pass "a check run now reports the failed service on one server and no waiting update on the other"; else fail "the check's report" "$out"; fi
 check "for that the server was only asked for the list of its services" \
     sh -c "[ \"\$(docker exec $debian sed -n '$((calls_before + 1)),\$p' /var/log/called.log | sort -u)\" = 'systemctl list-units --type=service --all --plain --no-legend --no-pager --full' ]"
@@ -404,15 +404,15 @@ out="$(api POST schedules "$patch")"
 window_id="$(jq .id <<<"$out")"
 check "a new patch window is saved turned off, even when it asks to be on" [ "$(jq .enabled <<<"$out")" = false ]
 if api POST "schedules/$window_id/run" '{}' | grep -q "only installed inside the schedule's window"; then pass "a patch window cannot be run outside its window"; else fail "run a patch window now"; fi
-if api POST "schedules/$window_id/enabled" '{"enabled":true,"password":"wrong"}' | grep -q "password is not right"; then
+if api POST "schedules/$window_id/enabled" '{"enabled":true,"password":"wrong"}' | grep -q "Incorrect password"; then
     pass "turning it on needs the password"; else fail "turn on a patch window with a wrong password"; fi
 check "the password turns it on" [ "$(api POST "schedules/$window_id/enabled" '{"enabled":true,"password":"correct horse battery"}' | jq .enabled)" = true ]
 out="$(schedule_run_ends "$window_id" 300)"
 if [ "$(jq -r '[.state, .startedBy, .kind] | join(" ")' <<<"$out")" = "ok schedule patch" ] && [ "$(uversion)" = 3.0 ]; then
     pass "when the window opens, the server fetches its lists and the new version is installed, with nobody asking"
 else fail "the patch window" "$out $(uversion)"; fi
-if jq -e --arg name "$debian" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "No update is waiting.")' <<<"$out" >/dev/null &&
-    jq -e --arg name "$ubuntu" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "Updates installed. Its agent answers, and no service has failed since.")' <<<"$out" >/dev/null; then
+if jq -e --arg name "$debian" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "No pending updates.")' <<<"$out" >/dev/null &&
+    jq -e --arg name "$ubuntu" '.report.systems[] | select(.name == $name) | .findings | map(.text) | any(. == "Updates installed. The agent is responding, and no service has failed since.")' <<<"$out" >/dev/null; then
     pass "its report says what happened on each server"; else fail "the window's report" "$out"; fi
 check "the patch run and the window are in the audit log under the schedule's name" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'start patch run' | grep -q 'user=\"schedule: Window\"' &&
@@ -429,7 +429,7 @@ update_agent() { api POST "hosts/$id/agent/update" '{}' >/dev/null; job_ends; }
 agent_version() { host "$debian" | jq -r .agentVersion; }
 refuse "without a signed release, IBRAMENU offers no update" sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' http://127.0.0.1:$web_port/api/v1/hosts | jq -e '.agentPort.releases'"
 out="$(update_agent)"
-if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "could not be fetched" <<<"$out"; then pass "an update without a signature goes nowhere"; else fail "an update without a signature" "$out"; fi
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "couldn't download the new agent" <<<"$out"; then pass "an update without a signature goes nowhere"; else fail "an update without a signature" "$out"; fi
 
 build_agent 3.0.1 "$work/agent-3.0.1"
 go run ./cmd/ibramenu-release keygen "$work/stranger.key" >/dev/null
@@ -461,7 +461,7 @@ printf '#!/bin/sh\n[ "$1" = version ] && echo 3.0.2 && exit 0\nsleep 600\n' >"$w
 sign "$work/release.key" 3.0.2 "$work/silent" "$work/silent.sig"
 serve "$work/silent" "$work/silent.sig"
 out="$(update_agent)"
-if [ "$(jq -r .state <<<"$out")" = ok ] && grep -q "goes back to 3.0.0 if the new version cannot reach IBRAMENU" <<<"$out"; then
+if [ "$(jq -r .state <<<"$out")" = ok ] && grep -q "will roll back to 3.0.0 if the new version can't reach IBRAMENU" <<<"$out"; then
     pass "the agent accepts a signed newer release and tries it"; else fail "trying a signed release" "$out"; fi
 if wait_for "$debian" '.connected and (.agentNote // "" | test("update to version 3.0.2 .* was undone: the new version did not reach IBRAMENU within 8s"))' 60; then
     pass "a new version that stays silent is undone by the watchdog, and the server says so"; else fail "the watchdog undoes a silent version" "$(host "$debian") $(docker exec "$debian" tail -5 /var/log/agent.log)"; fi

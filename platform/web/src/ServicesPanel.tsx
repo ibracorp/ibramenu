@@ -8,7 +8,7 @@ const logLines = 200;
 function stateWords(service: Service): string {
   if (service.active === "failed") return "Failed";
   if (service.active === "active") return service.sub === "running" ? "Running" : `Active (${service.sub})`;
-  if (service.active === "inactive") return "Not running";
+  if (service.active === "inactive") return "Stopped";
   return `${service.active} (${service.sub})`;
 }
 
@@ -87,16 +87,16 @@ export function ServicesPanel({ id, name, canManage }: { id: number; name: strin
           {problem}
         </p>
       )}
-      {!services && !problem && <p role="status">Asking the server…</p>}
+      {!services && !problem && <p role="status">Loading…</p>}
       {services && shown && (
         <>
           <p className={failed.length > 0 ? "bad" : "muted"}>
             {failed.length === 0
-              ? `No service has failed. ${running.length} are running.`
-              : `${failed.length} ${failed.length === 1 ? "service has" : "services have"} failed. ${running.length} are running.`}
+              ? `No failed services. ${running.length} running.`
+              : `${failed.length} ${failed.length === 1 ? "service has" : "services have"} failed. ${running.length} running.`}
           </p>
           <div className="row">
-            <label htmlFor={`service-filter-${id}`}>Find</label>
+            <label htmlFor={`service-filter-${id}`}>Filter</label>
             <input
               id={`service-filter-${id}`}
               className="short"
@@ -107,11 +107,10 @@ export function ServicesPanel({ id, name, canManage }: { id: number; name: strin
               spellCheck={false}
             />
             <label>
-              <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> Also show
-              services that are not running
+              <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> Also show stopped services
             </label>
             <button type="button" onClick={() => void load()}>
-              Ask again
+              Refresh
             </button>
           </div>
           <div className="scroll">
@@ -120,7 +119,7 @@ export function ServicesPanel({ id, name, canManage }: { id: number; name: strin
                 <tr>
                   <th scope="col">Service</th>
                   <th scope="col">State</th>
-                  <th scope="col">What it is</th>
+                  <th scope="col">Description</th>
                   <th scope="col">
                     <span className="hidden">Log{canManage ? " and restart" : ""}</span>
                   </th>
@@ -157,21 +156,20 @@ export function ServicesPanel({ id, name, canManage }: { id: number; name: strin
               </tbody>
             </table>
           </div>
-          {shown.length === 0 && <p className="muted">No service matches.</p>}
+          {shown.length === 0 && <p className="muted">No services match.</p>}
         </>
       )}
       {asking && (
         <>
           <p>
-            Restart {asking.replace(/\.service$/, "")} on {name}? It stops and starts again, so what it serves is away for
-            a moment.
+            Restart {asking.replace(/\.service$/, "")} on {name}? It stops and starts again, so whatever it serves will be briefly unavailable.
           </p>
           <div className="row">
             <button type="button" onClick={() => void restart(asking)}>
               Yes, restart
             </button>
             <button type="button" onClick={() => setAsking("")}>
-              Not now
+              Cancel
             </button>
           </div>
         </>
@@ -192,8 +190,8 @@ export function ServicesPanel({ id, name, canManage }: { id: number; name: strin
           <h3>Log of {log.unit.replace(/\.service$/, "")}</h3>
           <p className="muted">
             {log.text
-              ? `The latest ${logLines} lines at most, oldest first${log.cut ? ". The start was left out because it is long" : ""}.`
-              : "This service has written nothing to the log."}
+              ? `Up to the last ${logLines} lines, oldest first${log.cut ? ". Earlier lines were cut because the log is long" : ""}.`
+              : "This service hasn't logged anything."}
           </p>
           {log.text && (
             <pre className="log" tabIndex={0} aria-label={`Log of ${log.unit}`}>
@@ -202,10 +200,10 @@ export function ServicesPanel({ id, name, canManage }: { id: number; name: strin
           )}
           <div className="row">
             <button type="button" onClick={() => void readLog(log.unit)}>
-              Read again
+              Refresh
             </button>
             <button type="button" onClick={() => setLog(undefined)}>
-              Close the log
+              Close log
             </button>
           </div>
         </>

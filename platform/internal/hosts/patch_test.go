@@ -191,10 +191,10 @@ func TestAPatchRunStopsAtTheFirstFailedHealthCheck(t *testing.T) {
 		t.Fatalf("run: %+v", done)
 	}
 	// Only the service that failed since counts, not the one that had failed before.
-	if got := done.Steps[1].Detail; got != "Health check after the updates: these services have failed since: nginx.service." {
+	if got := done.Steps[1].Detail; got != "Post-update health check: these services have failed since: nginx.service." {
 		t.Errorf("beta: %q", got)
 	}
-	if !strings.HasPrefix(done.Detail, "Stopped at beta. Health check after the updates") || done.FinishedAt == 0 {
+	if !strings.HasPrefix(done.Detail, "Stopped at beta. Post-update health check") || done.FinishedAt == 0 {
 		t.Errorf("run: %+v", done)
 	}
 	if !strings.Contains(done.Steps[0].Detail, "no service has failed since") || !done.Steps[0].RebootRequired {
@@ -212,7 +212,7 @@ func TestAPatchRunStopsAtTheFirstFailedHealthCheck(t *testing.T) {
 		"ada | start patch run | alpha, beta, gamma | asked",
 		"ada | install updates | alpha: 1 package, patch run 1 | ok",
 		"ada | patch run | alpha | ok",
-		"ada | patch run | beta | failed: Health check after the updates",
+		"ada | patch run | beta | failed: Post-update health check",
 		"ada | patch run | patch run 1 | failed: Stopped at beta.",
 	} {
 		if !strings.Contains(got, want) {
@@ -253,7 +253,7 @@ func TestAPatchRunGoesOneServerAtATime(t *testing.T) {
 	if done.State != "ok" || done.Detail != "" || states(done) != "alpha=ok beta=ok" || installs.String() != "alpha beta" {
 		t.Fatalf("run: %+v", done)
 	}
-	if !strings.Contains(done.Steps[1].Detail, "Its services were not checked") {
+	if !strings.Contains(done.Steps[1].Detail, "Its services weren't checked") {
 		t.Errorf("beta: %+v", done.Steps[1])
 	}
 }
@@ -271,7 +271,7 @@ func TestAPatchRunStopsWhenUpdatesFail(t *testing.T) {
 	if done.State != "failed" || states(done) != "alpha=failed beta=skipped" || installs.String() != "alpha" {
 		t.Fatalf("run: %+v", done)
 	}
-	if !strings.HasPrefix(done.Steps[0].Detail, "The updates were not installed. the updates were not all installed") {
+	if !strings.HasPrefix(done.Steps[0].Detail, "The updates weren't installed. not all updates were installed") {
 		t.Errorf("alpha: %q", done.Steps[0].Detail)
 	}
 }
@@ -287,7 +287,7 @@ func TestAPatchRunStopsAtAServerThatDoesNotAllowIt(t *testing.T) {
 	}
 	done := st.runToEnd(run.ID)
 	if done.State != "failed" || states(done) != "alpha=failed beta=skipped" || installs.String() != "" ||
-		!strings.Contains(done.Steps[0].Detail, "does not allow changes to its system") {
+		!strings.Contains(done.Steps[0].Detail, "Changes to system are turned off") {
 		t.Fatalf("run: %+v", done)
 	}
 }
@@ -322,7 +322,7 @@ func TestAPatchRunStopsWhenAServerDoesNotComeBack(t *testing.T) {
 	}
 	// Which of the two it says depends on the moment: the agent's last call
 	// may still count as recent when the check asks, and then no answer comes.
-	if got := done.Steps[0].Detail; !strings.HasPrefix(got, "Health check after the updates: ") ||
+	if got := done.Steps[0].Detail; !strings.HasPrefix(got, "Post-update health check: ") ||
 		!strings.Contains(got, ErrNotConnected.Error()) && !strings.Contains(got, ErrNoAnswer.Error()) {
 		t.Errorf("alpha: %q", got)
 	}
@@ -356,7 +356,7 @@ func TestStoppingAPatchRun(t *testing.T) {
 	// The server that was being patched finishes, with its health check.
 	done := st.runToEnd(run.ID)
 	if done.State != "stopped" || states(done) != "alpha=ok beta=skipped" || installs.String() != "alpha" ||
-		done.Detail != "Stopped by grace. beta and the servers after it were not touched." {
+		done.Detail != "Stopped by grace. beta and the servers after it weren't touched." {
 		t.Fatalf("run: %+v", done)
 	}
 	if err := st.s.StopPatchRun(ctx, run.ID, "grace"); err != ErrPatchEnded {

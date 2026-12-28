@@ -76,11 +76,11 @@ func addRun(ctx context.Context, tx *sql.Tx, sch Schedule, by string, due, now t
 	switch {
 	case busy > 0:
 		run.State, run.FinishedAt = "skipped", now.Unix()
-		run.Detail = "Not run, because the run before it was still under way."
+		run.Detail = "Skipped, because the previous run was still in progress."
 	case sch.Kind == Patch && now.Unix() >= windowEnd:
 		// Updates are never installed outside the window, however late.
 		run.State, run.FinishedAt = "missed", now.Unix()
-		run.Detail = "IBRAMENU was not running during this window, so nothing was installed."
+		run.Detail = "IBRAMENU wasn't running during this window, so nothing was installed."
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO schedule_runs (schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, window_end)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, run.ScheduleID, run.ScheduleName, run.Kind, run.StartedBy, run.DueAt, run.StartedAt, run.FinishedAt, run.State, run.Detail,
@@ -257,7 +257,7 @@ func (s *Service) work(ctx context.Context, id int64) error {
 	}
 	sch, err := s.schedule(ctx, run.ScheduleID)
 	if errors.Is(err, ErrNotFound) {
-		return s.finish(ctx, run, "failed", "Not finished, because its schedule was removed.", nil)
+		return s.finish(ctx, run, "failed", "Didn't finish, because its schedule was removed.", nil)
 	}
 	if err != nil {
 		return err
@@ -273,11 +273,11 @@ func (s *Service) work(ctx context.Context, id int64) error {
 		return ctx.Err()
 	}
 	if limited.Err() != nil {
-		return s.finish(ctx, run, "failed", fmt.Sprintf("Given up after %d minutes, before everything was checked.", int(checkTime.Minutes())), &report)
+		return s.finish(ctx, run, "failed", fmt.Sprintf("Timed out after %d minutes, before everything was checked.", int(checkTime.Minutes())), &report)
 	}
 	state, detail := "ok", "Nothing needs attention."
 	if len(report.Systems) == 0 {
-		detail = "There was nothing to check: none of the servers it names is connected to IBRAMENU."
+		detail = "There was nothing to check: none of its servers are connected to IBRAMENU."
 	}
 	if n := report.attention(); n == 1 {
 		state, detail = "attention", "1 thing needs attention."
@@ -291,7 +291,7 @@ func (s *Service) work(ctx context.Context, id int64) error {
 func (s *Service) finish(ctx context.Context, run Run, state, detail string, report *Report) error {
 	now := s.now()
 	if run.StartedBy == "schedule" && time.Unix(run.StartedAt, 0).Sub(time.Unix(run.DueAt, 0)) > lateAfter {
-		detail += " It ran later than planned, because IBRAMENU was not running at that time."
+		detail += " It ran later than planned, because IBRAMENU wasn't running at that time."
 	}
 	text, attention := "", 0
 	if report != nil {

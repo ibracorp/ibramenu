@@ -23,8 +23,8 @@ const logLines = 200;
 export function containerState(container: Container): { words: string; tone?: "good" | "bad" } {
   switch (container.state) {
     case "running":
-      if (container.health === "unhealthy") return { words: "Running, but its health check fails", tone: "bad" };
-      if (container.health === "starting") return { words: "Running, health check not passed yet" };
+      if (container.health === "unhealthy") return { words: "Running, but failing its health check", tone: "bad" };
+      if (container.health === "starting") return { words: "Running, health check still starting" };
       return { words: container.health === "healthy" ? "Running, healthy" : "Running", tone: "good" };
     case "exited": {
       // Docker's words are "Exited (1) 2 minutes ago". Code 0 is a normal end.
@@ -38,7 +38,7 @@ export function containerState(container: Container): { words: string; tone?: "g
     case "paused":
       return { words: "Paused" };
     case "created":
-      return { words: "Made, never started" };
+      return { words: "Created, never started" };
     default:
       return { words: container.status || container.state };
   }
@@ -205,30 +205,30 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
           {problem}
         </p>
       )}
-      {!view && !problem && <p role="status">Asking the server…</p>}
+      {!view && !problem && <p role="status">Loading…</p>}
       {facts && !facts.installed && (
         <p className="muted">
-          Docker is not installed on this server, or it does not use the usual socket <code>/var/run/docker.sock</code>.
+          Docker isn't installed on this server, or it isn't using the default socket <code>/var/run/docker.sock</code>.
         </p>
       )}
       {facts?.installed && !facts.running && (
-        <p className="bad">Docker is installed on this server, and its service does not answer. Look at the service "docker" under Services.</p>
+        <p className="bad">Docker is installed on this server, but its service isn't responding. Check the "docker" service under Services.</p>
       )}
       {facts?.running && (
         <>
           <p className="muted">
             Docker {facts.version}
-            {facts.compose ? `, Compose ${facts.compose}` : ", without the Compose plugin"}
-            {facts.storageDriver ? `, images kept with ${facts.storageDriver}` : ""}. {facts.containersRunning} of{" "}
+            {facts.compose ? `, Compose ${facts.compose}` : ", no Compose plugin"}
+            {facts.storageDriver ? `, storage driver ${facts.storageDriver}` : ""}. {facts.containersRunning} of{" "}
             {facts.containers} {facts.containers === 1 ? "container is" : "containers are"} running.
           </p>
           {worries.length > 0 && (
             <p className="bad">
-              {worries.length === 1 ? "One container needs" : `${worries.length} containers need`} a look:{" "}
+              {worries.length === 1 ? "One container needs" : `${worries.length} containers need`} attention:{" "}
               {worries.map((container) => container.name).join(", ")}.
             </p>
           )}
-          {view?.cut && <p className="bad">This server has more containers than are listed here.</p>}
+          {view?.cut && <p className="bad">This server has more containers than can be listed here.</p>}
           {containers.length === 0 && <p className="muted">This server has no containers.</p>}
           {projects.map((project) => {
             const members = containers.filter((container) => container.project === project);
@@ -254,7 +254,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
                 </div>
                 {where && (
                   <p className="muted">
-                    Made from <code className="wrap">{where}</code>
+                    Compose file: <code className="wrap">{where}</code>
                   </p>
                 )}
                 {table(members, `Containers of ${project}`)}
@@ -269,8 +269,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
           )}
           {!canManage && (
             <p className="muted">
-              This server only lets IBRAMENU look at Docker. To start, stop and update containers from here, root on that
-              server sets <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code>.
+              Docker is read-only on this server. To start, stop and update containers from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
             </p>
           )}
         </>
@@ -283,7 +282,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
               Yes, {asking.action}
             </button>
             <button type="button" onClick={() => setAsking(undefined)}>
-              Not now
+              Cancel
             </button>
           </div>
         </>
@@ -305,10 +304,10 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
           <h4>Log of {log.name}</h4>
           <p className="muted">
             {log.log.text
-              ? `The latest ${logLines} lines at most, oldest first, with the time in front${
-                  log.log.cut ? ". The start was left out because it is long" : ""
+              ? `Up to the last ${logLines} lines, oldest first, with timestamps${
+                  log.log.cut ? ". Earlier lines were cut because the log is long" : ""
                 }.`
-              : "This container has printed nothing."}
+              : "This container hasn't logged anything."}
           </p>
           {log.log.text && (
             <pre className="log" tabIndex={0} aria-label={`Log of ${log.name}`}>
@@ -317,7 +316,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
           )}
           <div className="row">
             <button type="button" onClick={() => setLog(undefined)}>
-              Close the log
+              Close log
             </button>
           </div>
         </>
@@ -327,7 +326,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
           id={id}
           name={name}
           canUpdate={canManage && Boolean(facts.compose)}
-          whyNot={canManage ? "This server has no Compose plugin, so images are not updated from here." : ""}
+          whyNot={canManage ? "This server has no Compose plugin, so images can't be updated from here." : ""}
           busy={busy}
           onStarted={started}
         />
@@ -335,7 +334,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
       {view && (
         <div className="row">
           <button type="button" onClick={() => void load()}>
-            Ask again
+            Refresh
           </button>
         </div>
       )}
@@ -344,14 +343,14 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
 }
 
 function confirmWords(asking: Asking, host: string): string {
-  const what = asking.container ? asking.container.name : `every container of the Compose project ${asking.project}`;
+  const what = asking.container ? asking.container.name : `every container in the Compose project ${asking.project}`;
   switch (asking.action) {
     case "start":
       return `Start ${what} on ${host}?`;
     case "stop":
-      return `Stop ${what} on ${host}? What it serves is away until it is started again. Nothing is deleted.`;
+      return `Stop ${what} on ${host}? Whatever it serves will be unavailable until you start it again. Nothing is deleted.`;
     default:
-      return `Restart ${what} on ${host}? It stops and starts again, so what it serves is away for a moment.`;
+      return `Restart ${what} on ${host}? It stops and starts again, so whatever it serves will be briefly unavailable.`;
   }
 }
 
@@ -370,7 +369,7 @@ function Details({ detail, onClose }: { detail: ContainerDetail; onClose: () => 
     ["Last stopped", detail.state === "running" ? "" : formatDockerTime(detail.finishedAt)],
     ["Exit code", detail.state === "running" ? "" : String(detail.exitCode)],
     ["Restarted by Docker", detail.restarts > 0 ? `${detail.restarts} times` : ""],
-    ["When it stops, Docker restarts it", detail.restartPolicy && detail.restartPolicy !== "no" ? detail.restartPolicy : "never"],
+    ["Restart policy", detail.restartPolicy && detail.restartPolicy !== "no" ? detail.restartPolicy : "never"],
     ["Network mode", detail.networkMode ?? ""],
     ["Networks", (detail.attachments ?? []).map((a) => (a.ip ? `${a.network} (${a.ip})` : a.network)).join(", ")],
     ["Ports", (detail.ports ?? []).map(formatPort).join(", ")],
@@ -381,14 +380,14 @@ function Details({ detail, onClose }: { detail: ContainerDetail; onClose: () => 
       <h4>Details of {detail.name}</h4>
       <p className={state.tone}>{detail.state === "exited" ? `Stopped (exit code ${detail.exitCode})` : state.words}</p>
       {detail.error && <p className="bad wrap">Docker's error: {detail.error}</p>}
-      {detail.oomKilled && <p className="bad">It was stopped because it used more memory than it is allowed.</p>}
+      {detail.oomKilled && <p className="bad">It was killed for using more memory than its limit (out of memory).</p>}
       {detail.health === "unhealthy" && (
         <p className="bad wrap">
           Its health check has failed {detail.failingChecks ?? 0} times in a row
-          {detail.healthOutput ? `. The last one printed: ${detail.healthOutput}` : "."}
+          {detail.healthOutput ? `. Last output: ${detail.healthOutput}` : "."}
         </p>
       )}
-      {detail.privileged && <p className="bad">It runs privileged: it can do on the server whatever root can.</p>}
+      {detail.privileged && <p className="bad">It runs privileged: it can do anything root can do on the server.</p>}
       {detail.dockerSocket && (
         <p className="bad">It can reach the server's Docker socket, so it can control every container on the server.</p>
       )}
@@ -413,7 +412,7 @@ function Details({ detail, onClose }: { detail: ContainerDetail; onClose: () => 
               <tr>
                 <th scope="col">On the server</th>
                 <th scope="col">In the container</th>
-                <th scope="col">Kind</th>
+                <th scope="col">Type</th>
               </tr>
             </thead>
             <tbody>
@@ -431,10 +430,10 @@ function Details({ detail, onClose }: { detail: ContainerDetail; onClose: () => 
           </table>
         </div>
       )}
-      <p className="muted">The container's environment and command are not shown, because passwords are often kept there.</p>
+      <p className="muted">The container's environment and command aren't shown, because they often contain passwords.</p>
       <div className="row">
         <button type="button" onClick={onClose}>
-          Close the details
+          Close
         </button>
       </div>
     </>

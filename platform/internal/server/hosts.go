@@ -173,7 +173,7 @@ func (s *server) installHostUpdates(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, problem{"The request could not be read."})
+		writeJSON(w, http.StatusBadRequest, problem{"Couldn't read the request."})
 		return
 	}
 	s.changeHost(w, r, func(id int64, user string) (any, error) {
@@ -206,7 +206,7 @@ func (s *server) startPatchRun(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, problem{"The request could not be read."})
+		writeJSON(w, http.StatusBadRequest, problem{"Couldn't read the request."})
 		return
 	}
 	run, err := s.hosts.StartPatchRun(r.Context(), signedInUser(r).Name, in.Servers)
@@ -220,12 +220,12 @@ func (s *server) startPatchRun(w http.ResponseWriter, r *http.Request) {
 func (s *server) stopPatchRun(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, problem{"This patch run does not exist."})
+		writeJSON(w, http.StatusNotFound, problem{"That patch run doesn't exist."})
 		return
 	}
 	if err := s.hosts.StopPatchRun(r.Context(), id, signedInUser(r).Name); err != nil {
 		if errors.Is(err, hosts.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, problem{"This patch run does not exist."})
+			writeJSON(w, http.StatusNotFound, problem{"That patch run doesn't exist."})
 			return
 		}
 		writeError(w, r, err)

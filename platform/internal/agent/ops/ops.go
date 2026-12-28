@@ -335,10 +335,10 @@ func DecodeRequest(raw []byte) (Request, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return Request{}, fmt.Errorf("the request is not valid")
+		return Request{}, fmt.Errorf("the request isn't valid")
 	}
 	if dec.More() {
-		return Request{}, fmt.Errorf("the request is not valid")
+		return Request{}, fmt.Errorf("the request isn't valid")
 	}
 	return req, nil
 }

@@ -201,7 +201,7 @@ func TestListAndRemove(t *testing.T) {
 
 	f.fake.Close()
 	list, _ = f.service.List(t.Context())
-	if !strings.HasPrefix(list[0].Problem, "Could not reach") {
+	if !strings.HasPrefix(list[0].Problem, "Couldn't reach") {
 		t.Errorf("a server that is off: %+v", list[0])
 	}
 
@@ -303,7 +303,7 @@ func TestInventory(t *testing.T) {
 	// A token that may not read the backup jobs still shows the rest.
 	f.fake.NoBackupRights = true
 	got, err = f.service.Inventory(t.Context(), added.ID)
-	if err != nil || len(got.Guests) != 1 || len(got.BackupJobs) != 0 || got.BackupProblem != "The backup jobs could not be read. "+proxmox.ErrForbidden.Error() {
+	if err != nil || len(got.Guests) != 1 || len(got.BackupJobs) != 0 || got.BackupProblem != "Couldn't read the backup jobs. "+proxmox.ErrForbidden.Error() {
 		t.Errorf("without the right to read backups: %+v, %v", got, err)
 	}
 	f.fake.NoBackupRights = false

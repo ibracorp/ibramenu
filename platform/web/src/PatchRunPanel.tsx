@@ -15,20 +15,20 @@ import {
 import { formatTime } from "./format";
 
 const runWords: Record<PatchRun["state"], string> = {
-  running: "Under way",
-  stopping: "Stopping after the server that is being patched",
+  running: "In progress",
+  stopping: "Stopping after the current server",
   ok: "Done, every server passed its checks",
   failed: "Stopped at a failed check",
-  stopped: "Stopped by a person",
+  stopped: "Stopped manually",
 };
 
 const stepWords: Record<PatchStep["state"], string> = {
   waiting: "Waiting for its turn",
   installing: "Installing updates",
-  checking: "Checking its health",
+  checking: "Running health checks",
   ok: "Done",
   failed: "Failed",
-  skipped: "Not touched",
+  skipped: "Skipped",
 };
 
 export const patchUnderWay = (run?: PatchRun) => run?.state === "running" || run?.state === "stopping";
@@ -65,9 +65,9 @@ async function takeSnapshot(guest: GuestRef, name: string, server: string) {
   }
   if (job.state !== "ok") {
     throw new Error(
-      `The snapshot of ${server} ${job.state === "running" ? "is taking too long" : "did not succeed"}${
+      `The snapshot of ${server} ${job.state === "running" ? "is taking too long" : "failed"}${
         job.detail ? `: ${job.detail.replace(/\.?$/, ".")}` : "."
-      } The patch run was not started.`,
+      } The patch run wasn't started.`,
     );
   }
 }
@@ -178,9 +178,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
     <section aria-labelledby="patch-run-heading">
       <h2 id="patch-run-heading">Patch several servers</h2>
       <p className="muted">
-        A patch run installs the waiting updates on one server after the other, in the order of the list. After each
-        server it checks that the agent still answers and that no service has failed since. At the first failed check
-        it stops, and the servers after it are not touched.
+        A patch run installs pending updates one server at a time, in the order listed. After each server it checks that the agent still responds and that no service has failed since. It stops at the first failed check and leaves the remaining servers untouched.
       </p>
       {run && (
         <div className="confirm">
@@ -206,7 +204,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                   </span>
                 </p>
                 {step.detail && <p className="wrap">{step.detail}</p>}
-                {step.rebootRequired && step.state === "ok" && <p className="bad">This server needs a restart to finish its updates.</p>}
+                {step.rebootRequired && step.state === "ok" && <p className="bad">This server needs a reboot to finish its updates.</p>}
               </li>
             ))}
           </ol>
@@ -227,14 +225,14 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
         </div>
       )}
       {!busy && able.length === 0 && (
-        <p className="muted">No connected server allows IBRAMENU to manage its system at the moment.</p>
+        <p className="muted">No connected server has system access set to manage right now.</p>
       )}
       {!busy && plans && (
         <div className="confirm">
-          <h3>Servers and their waiting updates</h3>
+          <h3>Servers and pending updates</h3>
           {asked > 0 && (
             <p role="status">
-              Asking server {asked} of {able.length}…
+              Checking server {asked} of {able.length}…
             </p>
           )}
           <ol className="jobs">
@@ -253,7 +251,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                   {why && <span className="bad">{why}</span>}
                   {list &&
                     (list.updates.length === 0
-                      ? "no updates are waiting"
+                      ? "no pending updates"
                       : `${list.updates.length} ${list.updates.length === 1 ? "update" : "updates"}${
                           list.updates.some((update) => update.security)
                             ? `, ${list.updates.filter((update) => update.security).length} for security`
@@ -267,8 +265,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
           {asked === 0 && (
             <>
               <p className="muted">
-                To see or choose single packages, open Updates on that server. Servers whose system is read-only are
-                not listed here.
+                To see or pick individual packages, open Updates on that server. Servers with read-only system access aren't listed here.
               </p>
               <div className="row">
                 {chosen.length > 0 && !asking && (
@@ -277,7 +274,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                   </button>
                 )}
                 <button type="button" onClick={() => void plan()}>
-                  Ask again
+                  Refresh
                 </button>
                 <button type="button" onClick={() => setPlans(undefined)}>
                   Close
@@ -288,8 +285,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
           {asking && (
             <>
               <p>
-                Install the listed updates on {chosen.map((item) => item.host.name).join(", ")}, in this order? Each
-                server installs exactly the versions it listed just now. Services that an update touches may restart.
+                Install the listed updates on {chosen.map((item) => item.host.name).join(", ")}, in this order? Each server installs exactly the versions it just listed. Services affected by an update may restart.
                 The run stops at the first server that fails a check.
               </p>
               {guests.length > 0 && (
@@ -299,9 +295,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                     a snapshot of {guests.map((item) => item.host.name).join(", ")} in Proxmox first
                   </label>
                   <p className="muted">
-                    A patch run undoes nothing by itself. With a snapshot you can roll the guest back on the Proxmox
-                    page, where you also delete the snapshot when all is well. If a snapshot cannot be taken, the
-                    patch run does not start.
+                    A patch run can't undo anything by itself. With a snapshot you can roll the guest back on the Proxmox page, and delete the snapshot there once everything looks good. If a snapshot can't be taken, the patch run doesn't start.
                   </p>
                 </>
               )}
@@ -311,7 +305,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                   Yes, start the patch run
                 </button>
                 <button type="button" onClick={() => setAsking(false)}>
-                  Not now
+                  Cancel
                 </button>
               </div>
             </>
@@ -330,7 +324,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
 /** Says when the Proxmox guest behind a server was last backed up. */
 function BackupNote({ guest, backup }: { guest: GuestRef; backup: NonNullable<Plan["backup"]> }) {
   const what = `Its guest in Proxmox, ${guestWords(guest)},`;
-  if (backup.problem) return <p className="muted">The backups of {guestWords(guest)} could not be read: {backup.problem}</p>;
+  if (backup.problem) return <p className="muted">Couldn't read the backups of {guestWords(guest)}: {backup.problem}</p>;
   if (backup.newest === 0) return <p className="bad">{what} has no backup.</p>;
   const fresh = Date.now() / 1000 - backup.newest < freshBackup;
   return (

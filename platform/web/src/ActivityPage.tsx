@@ -77,7 +77,7 @@ export function ActivityPage() {
           <h2>Actions</h2>
           <p className="muted">Everything IBRAMENU asked a server to do, newest first.</p>
           {jobs.length === 0 ? (
-            <p>Nothing has been done yet.</p>
+            <p>No actions yet.</p>
           ) : (
             <div className="scroll" tabIndex={0} role="region" aria-label="Actions">
               <table>
@@ -122,8 +122,7 @@ export function ActivityPage() {
         <>
           <h2>Linux servers and Docker</h2>
           <p className="muted">
-            Every change IBRAMENU asked a Linux server for: updates, services, the agent, and Docker containers.
-            What the programs printed is with the server, under Linux servers.
+            Every change IBRAMENU made on a Linux server: updates, services, the agent, and Docker containers. The command output is on the server's card, under Linux servers.
           </p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Changes on Linux servers">
             <table>
@@ -149,7 +148,7 @@ export function ActivityPage() {
                     <td className={job.state === "failed" || job.state === "unknown" ? "bad wrap" : "wrap"}>
                       {hostStateWords[job.state] ?? job.state}
                       {job.detail && job.state !== "ok" && `: ${job.detail}`}
-                      {job.rebootRequired && job.state === "ok" && ". The server needs a restart."}
+                      {job.rebootRequired && job.state === "ok" && ". The server needs a reboot."}
                     </td>
                   </tr>
                 ))}
@@ -170,8 +169,7 @@ export function ActivityPage() {
         <>
           <h2>Audit log</h2>
           <p className="muted">
-            Who did what, to which system, and the result. It also has what was refused, sign-ins, and changes to
-            connections.
+            Who did what, to which system, and the result. It also records refused requests, sign-ins, and changes to connections.
           </p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Audit log">
             <table>
@@ -200,7 +198,7 @@ export function ActivityPage() {
           {moreEntries && (
             <p>
               <button type="button" onClick={() => void olderEntries()}>
-                Show older lines
+                Show older entries
               </button>
             </p>
           )}

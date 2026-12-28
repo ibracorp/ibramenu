@@ -132,7 +132,7 @@ func TestDockerInfo(t *testing.T) {
 	if facts != (ops.DockerFacts{}) {
 		t.Errorf("no socket: %+v", facts)
 	}
-	if res := ask(t, e2, ops.DockerContainers, "", nil); res.OK || res.Code != ops.CodeFailed || !strings.Contains(res.Error, "not installed") {
+	if res := ask(t, e2, ops.DockerContainers, "", nil); res.OK || res.Code != ops.CodeFailed || !strings.Contains(res.Error, "isn't installed") {
 		t.Errorf("containers without Docker: %+v", res)
 	}
 }
@@ -251,7 +251,7 @@ func TestDockerContainerAct(t *testing.T) {
 	}
 	// Docker's refusal comes back in its own words.
 	if res := ask(t, e, ops.DockerContainerAct, `{"id":"`+dockertest.IDDB+`","action":"stop"}`, nil); res.OK || res.Code != ops.CodeFailed ||
-		!strings.Contains(res.Error, "demo-db-1 was not stopped: Docker said: cannot stop container") {
+		!strings.Contains(res.Error, "demo-db-1 wasn't stopped: Docker said: cannot stop container") {
 		t.Errorf("got %+v", res)
 	}
 }
@@ -273,8 +273,8 @@ func TestDockerProjectAct(t *testing.T) {
 	// Stopping goes the other way round, and says which one did not stop.
 	res := ask(t, e, ops.DockerProjectAct, `{"project":"demo","action":"stop"}`, nil)
 	json.Unmarshal(res.Data, &outcome)
-	if res.OK || !strings.Contains(res.Error, "1 of the 2 containers of demo could not be stopped") ||
-		outcome.Output != "demo-web-1 is now exited (exit code 137)\ndemo-db-1 was not stopped: Docker said: cannot stop container\n" {
+	if res.OK || !strings.Contains(res.Error, "1 of the 2 containers in demo couldn't be stopped") ||
+		outcome.Output != "demo-web-1 is now exited (exit code 137)\ndemo-db-1 wasn't stopped: Docker said: cannot stop container\n" {
 		t.Errorf("got %+v %q", res, outcome.Output)
 	}
 	if res := ask(t, e, ops.DockerProjectAct, `{"project":"other","action":"stop"}`, nil); res.OK || res.Code != ops.CodeRefused {

@@ -116,7 +116,7 @@ if [ "$(jq '(.updates | type) == "array" and .listsAt > 0' <<<"$out")" = true ];
     pass "it reads this machine's waiting updates: $(jq -r '"\(.updates | length) waiting, \([.updates[] | select(.security)] | length) for security"' <<<"$out")"
 else fail "it reads the waiting updates" "$out"; fi
 out="$(api POST "hosts/$id/updates/fetch" '{}')"
-if grep -q "does not allow changes to its system" <<<"$out"; then pass "while the machine only allows reading, no change is sent"; else fail "a change on a read-only machine" "$out"; fi
+if grep -q "Changes to system are turned off" <<<"$out"; then pass "while the machine only allows reading, no change is sent"; else fail "a change on a read-only machine" "$out"; fi
 sudo tee /etc/systemd/system/ibramenu-test.service >/dev/null <<'UNIT'
 [Unit]
 Description=A throwaway service for the test of the IBRAMENU agent
@@ -179,7 +179,7 @@ COMPOSE
     digest="$(jq -r '.images[] | select(.image == "busybox:1.36" and .state == "update") | .digest' <<<"$out")"
     if [ -n "$digest" ]; then pass "the real registry has a newer busybox:1.36 than this machine, and IBRAMENU says so"; else fail "the check for image updates" "$out"; fi
     out="$(api POST "hosts/$id/docker/containers/$cid/actions" '{"action":"stop"}')"
-    if grep -q "does not allow changes to its docker" <<<"$out" && [ "$(sudo docker inspect -f '{{.State.Status}}' "$cid")" = running ]; then
+    if grep -q "Changes to docker are turned off" <<<"$out" && [ "$(sudo docker inspect -f '{{.State.Status}}' "$cid")" = running ]; then
         pass "while the machine only allows reading Docker, no change is sent"; else fail "a Docker change on a read-only machine" "$out"; fi
 
     echo '{"system":"manage","services":"manage","docker":"manage"}' | sudo tee /etc/ibramenu-agent/policy.json >/dev/null

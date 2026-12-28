@@ -38,7 +38,7 @@ export function Form({ button, onSend, children, extra }: FormProps) {
       )}
       <div className="row">
         <button type="submit" className="main" aria-disabled={busy}>
-          {busy ? "One moment…" : button}
+          {busy ? "Working…" : button}
         </button>
         {extra}
       </div>

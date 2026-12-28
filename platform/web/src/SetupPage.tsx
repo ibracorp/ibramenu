@@ -6,7 +6,7 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
   async function send(values: FormData) {
     const password = String(values.get("password"));
     if (password !== values.get("repeat")) {
-      throw new Problem("The two passwords are not the same.");
+      throw new Problem("The two passwords don't match.");
     }
     onDone(await setUp(String(values.get("code")), String(values.get("name")), password));
   }
@@ -19,7 +19,7 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
         <Field
           name="code"
           label="Setup code"
-          hint="It is in the server's log, after “setup code”. It shows that this server is yours."
+          hint="You'll find it in the server's log, after “setup code”. It proves this server is yours."
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
@@ -35,7 +35,7 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
           minLength={12}
           maxLength={256}
         />
-        <Field name="repeat" label="Password again" type="password" autoComplete="new-password" />
+        <Field name="repeat" label="Confirm password" type="password" autoComplete="new-password" />
       </Form>
     </Entrance>
   );
