@@ -77,7 +77,15 @@ func (s *server) createRuns(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+	answer := map[string]any{"runs": runs}
+	// Without the agent port, or without agent programs to hand out, a new
+	// server cannot be set up, and the page does not offer it.
+	if s.agentPort != "" {
+		if port := s.hosts.Port(s.agentPort); len(port.Architectures) > 0 {
+			answer["setupPort"] = port.Port
+		}
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // startCreateRun saves a request for a new guest. The audit log is written
@@ -86,11 +94,16 @@ func (s *server) startCreateRun(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ConnectionID int64
 		proxmox.Spec
+		// Setup is left out to only create the guest.
+		Setup *provision.Setup
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	run, err := s.create.Start(r.Context(), in.ConnectionID, in.Spec, signedInUser(r).Name)
+	if in.Setup != nil {
+		in.Setup.Key = "" // made here, never taken from a request
+	}
+	run, err := s.create.Start(r.Context(), in.ConnectionID, in.Spec, in.Setup, signedInUser(r).Name)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -138,4 +151,19 @@ func (s *server) removeCreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, run)
+}
+
+// keepCreateRun ends a run that stopped, with the guest as it is.
+func (s *server) keepCreateRun(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, provision.ErrNotFound)
+		return
+	}
+	run, err := s.create.Keep(r.Context(), id, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
 }

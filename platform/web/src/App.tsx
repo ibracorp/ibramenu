@@ -6,6 +6,7 @@ import { AppsPage } from "./AppsPage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
+import { MaintenancePage } from "./MaintenancePage";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
@@ -70,7 +71,14 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
   const page =
-    path === "/activity" || path === "/linux" || path === "/apps" || path === "/account" || path === "/create" ? path : "/";
+    path === "/activity" ||
+    path === "/linux" ||
+    path === "/apps" ||
+    path === "/maintenance" ||
+    path === "/account" ||
+    path === "/create"
+      ? path
+      : "/";
 
   useEffect(() => {
     const moved = () => setPath(window.location.pathname);
@@ -115,6 +123,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           {link("/create", "Create", "add")}
           {link("/linux", "Linux servers", "linux")}
           {link("/apps", "Apps", "apps")}
+          {link("/maintenance", "Maintenance", "schedule")}
           {link("/activity", "Activity", "activity")}
           {link("/account", "Account", "account")}
         </nav>
@@ -137,6 +146,8 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           <CreatePage />
         ) : page === "/apps" ? (
           <AppsPage />
+        ) : page === "/maintenance" ? (
+          <MaintenancePage />
         ) : page === "/account" ? (
           <AccountPage />
         ) : (

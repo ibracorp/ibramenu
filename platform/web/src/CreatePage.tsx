@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   getCreateOptions,
   getCreateRuns,
+  keepCreateRun,
   listProxmox,
   removeCreateRun,
   removeCreateToken,
@@ -12,11 +13,14 @@ import {
   type CreateNode,
   type CreateOptions,
   type CreateRun,
+  type CreateSetup,
   type CreateStep,
   type GuestSpec,
 } from "./api";
 import { Field, Form } from "./Form";
 import { formatBytes, formatTime } from "./format";
+import { agentAddress } from "./LinuxPage";
+import { PageLink } from "./PageLink";
 
 const checkEvery = 2_000; // milliseconds, while a run is under way
 
@@ -31,6 +35,7 @@ const kindWord = (kind: CreateRun["kind"]) => (kind === "vm" ? "virtual machine"
 export function CreatePage() {
   const [connections, setConnections] = useState<Connection[]>();
   const [runs, setRuns] = useState<CreateRun[]>();
+  const [setupPort, setSetupPort] = useState<string>();
   const [problem, setProblem] = useState("");
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -39,7 +44,8 @@ export function CreatePage() {
       const latest = await getCreateRuns(signal);
       if (signal?.aborted) return;
       setConnections(list);
-      setRuns(latest);
+      setRuns(latest.runs);
+      setSetupPort(latest.setupPort);
       setProblem("");
     } catch (error) {
       if (!signal?.aborted) setProblem((error as Error).message);
@@ -54,7 +60,7 @@ export function CreatePage() {
 
   const refresh = useCallback(async () => {
     try {
-      setRuns(await getCreateRuns());
+      setRuns((await getCreateRuns()).runs);
       setProblem("");
     } catch (error) {
       setProblem((error as Error).message);
@@ -98,7 +104,13 @@ export function CreatePage() {
       {connected.length > 0 && (
         <ul className="cards">
           {connected.map((connection) => (
-            <ConnectionCard key={connection.id} connection={connection} onChanged={load} onStarted={changed} />
+            <ConnectionCard
+              key={connection.id}
+              connection={connection}
+              setupPort={setupPort}
+              onChanged={load}
+              onStarted={changed}
+            />
           ))}
         </ul>
       )}
@@ -118,11 +130,12 @@ export function CreatePage() {
 
 interface CardProps {
   connection: Connection;
+  setupPort?: string;
   onChanged: () => Promise<void>;
   onStarted: (run: CreateRun) => void;
 }
 
-function ConnectionCard({ connection, onChanged, onStarted }: CardProps) {
+function ConnectionCard({ connection, setupPort, onChanged, onStarted }: CardProps) {
   const [open, setOpen] = useState<"token" | "form">();
   const [problem, setProblem] = useState("");
   const name = connection.address.replace("https://", "");
@@ -186,6 +199,7 @@ function ConnectionCard({ connection, onChanged, onStarted }: CardProps) {
       {open === "form" && connection.createTokenId && (
         <CreateForm
           connection={connection}
+          setupPort={setupPort}
           onCancel={() => setOpen(undefined)}
           onStarted={(run) => {
             setOpen(undefined);
@@ -301,6 +315,8 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
 
 interface FormProps {
   connection: Connection;
+  /** The port agents call. Without it, a new server cannot be set up. */
+  setupPort?: string;
   onStarted: (run: CreateRun) => void;
   onCancel: () => void;
 }
@@ -323,6 +339,16 @@ interface Typed {
   login: string;
   sshKey: string;
   onBoot: boolean;
+  /** What to do on the server once it runs. */
+  setup: "none" | CreateSetup["level"];
+  docker: boolean;
+  server: string;
+}
+
+/** A guest to create, and what to do on it afterwards. */
+interface Review {
+  spec: GuestSpec;
+  setup?: CreateSetup;
 }
 
 /** The choices that fit a kind of guest on a node. */
@@ -339,11 +365,11 @@ function choices(node: CreateNode | undefined, kind: GuestSpec["kind"]) {
 }
 
 /** The guided form for one new guest. */
-function CreateForm({ connection, onStarted, onCancel }: FormProps) {
+function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [options, setOptions] = useState<CreateOptions>();
   const [problem, setProblem] = useState("");
   const [typed, setTyped] = useState<Typed>();
-  const [review, setReview] = useState<GuestSpec>();
+  const [review, setReview] = useState<Review>();
   const [sending, setSending] = useState(false);
   const field = (name: string) => `create-${name}-${connection.id}`;
 
@@ -374,12 +400,17 @@ function CreateForm({ connection, onStarted, onCancel }: FormProps) {
           login: "",
           sshKey: "",
           onBoot: true,
+          setup: setupPort ? "manage" : "none",
+          docker: false,
+          server: window.location.hostname,
         });
       } catch (error) {
         if (!controller.signal.aborted) setProblem((error as Error).message);
       }
     })();
     return () => controller.abort();
+    // The port does not change while the form is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection.id]);
 
   if (problem) {
@@ -478,21 +509,37 @@ function CreateForm({ connection, onStarted, onCancel }: FormProps) {
     }
     if (!spec.storage) throw new Error("No storage on this node can hold the disk of this kind of guest.");
     if (!spec.bridge) throw new Error("This node has no network to attach the guest to.");
-    setReview(spec);
+    let setup: CreateSetup | undefined;
+    if (setupPort && typed!.setup !== "none") {
+      const server = agentAddress(typed!.server, setupPort);
+      if (!server) {
+        throw new Error(
+          "Enter the address of this IBRAMENU as the new server reaches it: a name or an IP address, such as 192.0.2.10.",
+        );
+      }
+      if (spec.kind === "vm" && spec.address === "dhcp") {
+        throw new Error(
+          "To set up a virtual machine, IBRAMENU has to know its address. Choose \"I enter one\" under Network, or choose \"Only create it\".",
+        );
+      }
+      setup = { level: typed!.setup, docker: typed!.setup === "manage" && typed!.docker, server };
+    }
+    setReview({ spec, setup });
   }
 
   async function start() {
     if (!review || sending) return;
     setSending(true);
     try {
-      onStarted(await startCreateRun(connection.id, review));
+      onStarted(await startCreateRun(connection.id, review.spec, review.setup));
     } finally {
       setSending(false);
     }
   }
 
   if (review) {
-    const what = kindWord(review.kind);
+    const { spec, setup } = review;
+    const what = kindWord(spec.kind);
     return (
       <Form
         button={`Yes, create this ${what}`}
@@ -505,23 +552,42 @@ function CreateForm({ connection, onStarted, onCancel }: FormProps) {
       >
         <p>
           <strong>
-            Create the {what} {review.name} with ID {review.id} on {review.node}?
+            Create the {what} {spec.name} with ID {spec.id} on {spec.node}?
           </strong>
         </p>
         <p>
-          {review.cores} {review.cores === 1 ? "core" : "cores"}, {review.memoryMb} MB of memory and a disk of{" "}
-          {review.diskGb} GB on {review.storage}. Network {review.bridge},{" "}
-          {review.address === "dhcp" ? "address given by your network" : `address ${review.address}`}.{" "}
-          {review.onBoot ? "It starts with its node." : "It does not start with its node."}
+          {spec.cores} {spec.cores === 1 ? "core" : "cores"}, {spec.memoryMb} MB of memory and a disk of{" "}
+          {spec.diskGb} GB on {spec.storage}. Network {spec.bridge},{" "}
+          {spec.address === "dhcp" ? "address given by your network" : `address ${spec.address}`}.{" "}
+          {spec.onBoot ? "It starts with its node." : "It does not start with its node."}
         </p>
         <p>
-          {review.kind === "vm"
-            ? `IBRAMENU copies the template, sets its size, network and sign-in, grows its disk and starts it. You sign in as ${review.login} with your SSH key.`
-            : `IBRAMENU makes the container from ${review.template.split("/").pop()} and starts it. It is never a privileged container.` +
-              (review.sshKey
+          {spec.kind === "vm"
+            ? `IBRAMENU copies the template, sets its size, network and sign-in, grows its disk and starts it. You sign in as ${spec.login} with your SSH key.`
+            : `IBRAMENU makes the container from ${spec.template.split("/").pop()} and starts it. It is never a privileged container.` +
+              (spec.sshKey
                 ? " You sign in as root with your SSH key."
                 : " Without a key, you sign in through its console in Proxmox.")}
         </p>
+        {setup ? (
+          <>
+            <p>
+              Then IBRAMENU signs in to the new server once, with a key it makes for this run alone, and installs its
+              agent{setup.level === "manage" ? " so that you can manage the server here" : " so that you can look at the server here"}
+              {setup.docker ? ", and Docker with Compose from Docker's own package source" : ""}. The agent calls{" "}
+              {setup.server}. At the end the key is removed from the server and destroyed, and IBRAMENU checks whether a
+              backup job covers the new server.
+            </p>
+            {setup.docker && spec.kind === "container" && (
+              <p>
+                <strong>Docker in a container needs one setting that only root on the node may change.</strong> The run
+                pauses before the container starts and shows you the one command to run on the node.
+              </p>
+            )}
+          </>
+        ) : (
+          <p>IBRAMENU only creates it. Nothing is installed on it.</p>
+        )}
         <p className="muted">
           If a step fails, IBRAMENU stops and shows which one. What was made until then stays, until you decide.
         </p>
@@ -643,6 +709,50 @@ function CreateForm({ connection, onStarted, onCancel }: FormProps) {
         <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start
         it when its node starts
       </label>
+
+      <h3>After it is created</h3>
+      {setupPort ? (
+        <>
+          {select(
+            "setup",
+            "Set it up",
+            <>
+              <option value="manage">Install the agent, to manage it here</option>
+              <option value="read-only">Install the agent, to look only</option>
+              <option value="none">Only create it</option>
+            </>,
+            typed.setup === "none"
+              ? "You can still add it on the Linux servers page later."
+              : "IBRAMENU signs in to the new server once over SSH, with a key that it makes for this run and destroys afterwards. It then appears under Linux servers.",
+          )}
+          {typed.setup !== "none" &&
+            input(
+              "server",
+              "Address of this IBRAMENU",
+              `As the new server reaches it: a name or an IP address. Its agent calls it on port ${setupPort}.`,
+            )}
+          {typed.setup === "manage" && (
+            <>
+              <label>
+                <input type="checkbox" checked={typed.docker} onChange={(event) => set({ docker: event.target.checked })} />{" "}
+                Install Docker, ready for apps
+              </label>
+              {typed.docker && typed.kind === "container" && (
+                <p className="muted">
+                  Docker in a container is the advanced way. It needs a setting that only root on the node may change, so
+                  the run pauses and shows you one command to run there. For most people a virtual machine is the better
+                  home for Docker.
+                </p>
+              )}
+            </>
+          )}
+        </>
+      ) : (
+        <p className="muted">
+          IBRAMENU only creates it, because its port for agents is turned off or it has no agent programs to hand out.
+          You can add the new server on the Linux servers page afterwards.
+        </p>
+      )}
     </Form>
   );
 }
@@ -652,7 +762,13 @@ const stepWords: Record<CreateStep["name"], string> = {
   clone: "Copy the template into a new virtual machine",
   configure: "Set its size, network and sign-in",
   resize: "Grow its disk",
+  keyctl: "Allow Docker in the container",
   start: "Start it",
+  address: "Find it on the network",
+  agent: "Install the IBRAMENU agent",
+  docker: "Install Docker",
+  key: "Remove the temporary key",
+  backup: "Check that it is backed up",
   stop: "Stop it",
   delete: "Delete it, with its disks",
 };
@@ -664,12 +780,16 @@ const stepStates: Record<CreateStep["state"], string> = {
   skipped: "Not needed",
   failed: "Failed",
   unknown: "Outcome unknown",
+  asking: "Waiting for you",
+  attention: "Look at this",
 };
 
 const runStates: Record<CreateRun["state"], string> = {
   running: "Under way",
   failed: "Stopped at a failed step",
+  paused: "Waiting for you",
   ok: "Created and running",
+  kept: "Kept as it is",
   removing: "Being removed",
   removed: "Removed again",
 };
@@ -682,6 +802,21 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
   const title = `${run.name} (${kindWord(run.kind)} ${run.guestId})`;
   const removal = run.steps.some((step) => step.name === "stop" || step.name === "delete");
   const made = run.steps.some((step) => (step.name === "create" || step.name === "clone") && step.state === "ok");
+  const question = run.steps.find((step) => step.state === "asking");
+  const stopped = run.state === "failed" || run.state === "paused";
+
+  async function keep() {
+    if (busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      onChanged(await keepCreateRun(run.id));
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function retry() {
     if (busy) return;
@@ -702,7 +837,15 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
         <strong>{title}</strong>
         <span
           role={underWay(run) ? "status" : undefined}
-          className={run.state === "ok" ? "good" : run.state === "failed" ? "bad" : run.state === "removed" ? "muted" : undefined}
+          className={
+            run.state === "ok"
+              ? "good"
+              : run.state === "failed"
+                ? "bad"
+                : run.state === "removed" || run.state === "kept"
+                  ? "muted"
+                  : undefined
+          }
         >
           {runStates[run.state] ?? run.state}
         </span>
@@ -720,9 +863,9 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
                 className={
                   step.state === "ok"
                     ? "good"
-                    : step.state === "failed" || step.state === "unknown"
+                    : step.state === "failed" || step.state === "unknown" || step.state === "attention"
                       ? "bad"
-                      : step.state === "running"
+                      : step.state === "running" || step.state === "asking"
                         ? undefined
                         : "muted"
                 }
@@ -730,15 +873,60 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
                 {stepStates[step.state] ?? step.state}
               </span>
             </p>
-            {step.detail && <p className="wrap">{step.detail}</p>}
+            {step.detail && step.state !== "asking" && <p className="wrap">{step.detail}</p>}
           </li>
         ))}
       </ul>
-      {run.state === "ok" && (
+      {run.state === "ok" && !run.setup && (
         <p>
           It is listed on the Proxmox page, where you can stop it, take snapshots and back it up. To see its system
-          and its updates here, add it on the Linux servers page.
+          and its updates here, add it on the <PageLink to="/linux">Linux servers</PageLink> page.
         </p>
+      )}
+      {run.state === "ok" && run.setup && (
+        <>
+          <p>
+            The new server is ready{run.hostAddress ? ` at ${run.hostAddress}` : ""}. Its system, services and updates are
+            under <PageLink to="/linux">Linux servers</PageLink>, and its power, snapshots and backups on the{" "}
+            <PageLink to="/">Proxmox</PageLink> page.
+          </p>
+          {run.setup.docker && (
+            <p>
+              Docker is installed, so the server is ready for apps. Its containers are shown with the server under
+              Linux servers.
+            </p>
+          )}
+        </>
+      )}
+      {run.state === "kept" && (
+        <p>
+          The run ended early and the guest stays as it is. It is listed on the Proxmox page. Steps marked Not needed
+          were not taken.
+        </p>
+      )}
+      {run.state === "paused" && question && !asking && (
+        <div className="confirm ask">
+          <p>
+            <strong>One step is yours.</strong> Docker in a container needs a setting that Proxmox lets only root on
+            the node change. Open the shell of node {run.node} in Proxmox and run:
+          </p>
+          <pre className="wrap">{question.detail}</pre>
+          <p className="muted">
+            It lets the container use the kernel's key store, which Docker needs there. The container has not been
+            started yet.
+          </p>
+          <div className="row">
+            <button type="button" className="main" aria-disabled={busy} aria-label={`Go on with ${run.name}`} onClick={() => void retry()}>
+              I have run it, go on
+            </button>
+            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
+              Keep it as it is
+            </button>
+            <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
+              Remove what was created
+            </button>
+          </div>
+        </div>
       )}
       {run.state === "failed" && !asking && (
         <div className="confirm">
@@ -746,13 +934,18 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
             {removal
               ? "Removing stopped at the step marked Failed. Nothing else was touched."
               : made
-                ? "The steps marked Done stay as they are: the new guest exists in Proxmox, and nothing was removed. You can try the failed step again, keep the guest as it is and finish it in Proxmox, or have IBRAMENU remove it."
+                ? "The steps marked Done stay as they are: the new guest exists in Proxmox, and nothing was removed. You can try the failed step again, keep the guest as it is and finish it yourself, or have IBRAMENU remove it."
                 : "Nothing was made in Proxmox. You can try again, for example after changing what the step complains about."}
           </p>
           <div className="row">
             <button type="button" aria-disabled={busy} aria-label={`Try again for ${run.name}`} onClick={() => void retry()}>
               {removal ? "Try removing again" : "Try the failed step again"}
             </button>
+            {!removal && made && (
+              <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
+                Keep it as it is
+              </button>
+            )}
             {!removal && made && (
               <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
                 Remove what was created
@@ -761,7 +954,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           </div>
         </div>
       )}
-      {asking && run.state === "failed" && (
+      {asking && stopped && (
         <div className="confirm ask">
           <Form
             button="Yes, delete it"

@@ -721,9 +721,32 @@ export interface GuestSpec {
 }
 
 export interface CreateStep {
-  name: "create" | "clone" | "configure" | "resize" | "start" | "stop" | "delete";
-  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown";
+  name:
+    | "create"
+    | "clone"
+    | "configure"
+    | "resize"
+    | "keyctl"
+    | "start"
+    | "address"
+    | "agent"
+    | "docker"
+    | "key"
+    | "backup"
+    | "stop"
+    | "delete";
+  /** "asking" waits for the person; "attention" is done, with something to look at. */
+  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown" | "asking" | "attention";
   detail?: string;
+}
+
+/** What IBRAMENU does on a new server once it runs. */
+export interface CreateSetup {
+  /** What its agent may do: "read-only" or "manage". */
+  level: "read-only" | "manage";
+  docker: boolean;
+  /** The address of this IBRAMENU as the new server reaches it. */
+  server: string;
 }
 
 /** One request to create a guest, and how far it got. */
@@ -737,17 +760,25 @@ export interface CreateRun {
   guestId: number;
   name: string;
   /** A failed run waits for the person: try again, keep what there is, or remove it. */
-  state: "running" | "failed" | "ok" | "removing" | "removed";
+  /** A paused run waits for something only the person can do. A kept run ended early, with the guest as it was. */
+  state: "running" | "failed" | "paused" | "ok" | "kept" | "removing" | "removed";
+  setup?: CreateSetup;
+  /** Where the new server was found on the network. */
+  hostAddress?: string;
   startedAt: number;
   finishedAt?: number;
   steps: CreateStep[];
 }
 
-export const getCreateRuns = async (signal?: AbortSignal) =>
-  (await send<{ runs: CreateRun[] }>("GET", "/create-runs", undefined, signal)).runs;
+/** The latest runs. setupPort is the port agents call, and is left out when new servers cannot be set up. */
+export const getCreateRuns = (signal?: AbortSignal) =>
+  send<{ runs: CreateRun[]; setupPort?: string }>("GET", "/create-runs", undefined, signal);
 
-export const startCreateRun = (connectionId: number, spec: GuestSpec) =>
-  send<CreateRun>("POST", "/create-runs", { connectionId, ...spec });
+export const startCreateRun = (connectionId: number, spec: GuestSpec, setup?: CreateSetup) =>
+  send<CreateRun>("POST", "/create-runs", { connectionId, ...spec, setup });
+
+/** Ends a run that stopped, and leaves the guest as it is. */
+export const keepCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/keep`);
 
 export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/retry`);
 
@@ -884,3 +915,80 @@ export interface AppProgress {
 }
 
 export const getAppProgress = (id: number) => send<AppProgress>("GET", `/hosts/${id}/apps/progress`);
+
+/** What a check can look at. */
+export type CheckName = "health" | "updates" | "docker" | "proxmox";
+
+/** What a person enters for a schedule. */
+export interface ScheduleRequest {
+  name: string;
+  kind: "check";
+  enabled: boolean;
+  /** Days of the week: 0 is Sunday, 6 Saturday. */
+  days: number[];
+  /** The time of day as "HH:MM", in the time zone `zone`. */
+  time: string;
+  zone: string;
+  checks: CheckName[];
+  /** Every Linux server, also the ones added later. Otherwise `servers` lists the chosen ones. */
+  allServers: boolean;
+  servers: number[];
+}
+
+export interface Schedule extends ScheduleRequest {
+  id: number;
+  /** Unix time of the next run. Left out while the schedule is off. */
+  nextDue?: number;
+  lastRun?: ScheduleRun;
+}
+
+export interface Finding {
+  level: "attention" | "info" | "ok";
+  check: CheckName;
+  text: string;
+}
+
+/** What a check found. Nothing in it was changed by the check. */
+export interface Report {
+  systems: { kind: "linux" | "proxmox"; name: string; findings: Finding[] }[];
+}
+
+/** One time that a schedule ran, or should have run and did not. */
+export interface ScheduleRun {
+  id: number;
+  scheduleId: number;
+  scheduleName: string;
+  kind: "check";
+  /** "schedule", or the name of the person who asked for it now. */
+  startedBy: string;
+  /** Unix times. */
+  dueAt: number;
+  startedAt: number;
+  finishedAt?: number;
+  /** "missed" and "skipped" never ran. */
+  state: "running" | "ok" | "attention" | "failed" | "missed" | "skipped";
+  detail?: string;
+  attention: number;
+  /** Only when one run is asked for. */
+  report?: Report;
+}
+
+export interface Maintenance {
+  schedules: Schedule[];
+  runs: ScheduleRun[];
+  /** The Linux servers that a schedule can name. */
+  servers: { id: number; name: string }[];
+}
+
+export const listSchedules = (signal?: AbortSignal) => send<Maintenance>("GET", "/schedules", undefined, signal);
+
+export const saveSchedule = (request: ScheduleRequest, id?: number) =>
+  id ? send<Schedule>("PUT", `/schedules/${id}`, request) : send<Schedule>("POST", "/schedules", request);
+
+export const switchSchedule = (id: number, enabled: boolean) => send<Schedule>("POST", `/schedules/${id}/enabled`, { enabled });
+
+export const removeSchedule = (id: number) => send<object>("DELETE", `/schedules/${id}`);
+
+export const runSchedule = (id: number) => send<ScheduleRun>("POST", `/schedules/${id}/run`, {});
+
+export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);

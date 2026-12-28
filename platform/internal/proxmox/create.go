@@ -578,9 +578,15 @@ func (spec Spec) network() string {
 	return "ip=" + spec.Address + ",gw=" + spec.Gateway
 }
 
+// keys joins the person's key and one more, each on a line.
+func keys(spec Spec, more string) string {
+	return strings.TrimSpace(spec.SSHKey + "\n" + more)
+}
+
 // CreateContainer asks Proxmox to make the container of a checked spec.
-// The container is never privileged. mark goes into its notes.
-func (s *Service) CreateContainer(ctx context.Context, id int64, spec Spec, mark string) (string, error) {
+// The container is never privileged. mark goes into its notes. setupKey is
+// one more public key that may sign in, or "".
+func (s *Service) CreateContainer(ctx context.Context, id int64, spec Spec, mark, setupKey string) (string, error) {
 	parameters := url.Values{
 		"vmid":         {strconv.Itoa(spec.ID)},
 		"hostname":     {spec.Name},
@@ -597,8 +603,8 @@ func (s *Service) CreateContainer(ctx context.Context, id int64, spec Spec, mark
 	if spec.DNS != "" {
 		parameters.Set("nameserver", spec.DNS)
 	}
-	if spec.SSHKey != "" {
-		parameters.Set("ssh-public-keys", spec.SSHKey)
+	if all := keys(spec, setupKey); all != "" {
+		parameters.Set("ssh-public-keys", all)
 	}
 	if spec.OnBoot {
 		parameters.Set("onboot", "1")
@@ -619,7 +625,8 @@ func (s *Service) CloneVM(ctx context.Context, id int64, spec Spec, mark string)
 }
 
 // ConfigureVM gives a cloned machine its size, network and sign-in.
-func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec) (string, error) {
+// setupKey is one more public key that may sign in, or "".
+func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey string) (string, error) {
 	parameters := url.Values{
 		"cores":     {strconv.Itoa(spec.Cores)},
 		"memory":    {strconv.Itoa(spec.MemoryMB)},
@@ -627,7 +634,7 @@ func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec) (string,
 		"ipconfig0": {spec.network()},
 		"ciuser":    {spec.Login},
 		// Proxmox wants the keys encoded once more, with %20 for a space.
-		"sshkeys": {strings.ReplaceAll(url.QueryEscape(spec.SSHKey), "+", "%20")},
+		"sshkeys": {strings.ReplaceAll(url.QueryEscape(keys(spec, setupKey)), "+", "%20")},
 		"onboot":  {map[bool]string{false: "0", true: "1"}[spec.OnBoot]},
 	}
 	if spec.DNS != "" {
@@ -767,4 +774,75 @@ func (s *Service) CreateReady(ctx context.Context, id int64) error {
 	}
 	client.Close()
 	return nil
+}
+
+// Setting reads one setting of a guest, such as "features". It only reads.
+func (s *Service) Setting(ctx context.Context, id int64, node, kind string, guest int, name string) (string, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	config, err := client.config(ctx, node, kind, guest)
+	return config[name], saved(err)
+}
+
+// ContainerAddress reads the IPv4 address that a running container has on
+// its first network card. It is "" as long as the container has none.
+func (s *Service) ContainerAddress(ctx context.Context, id int64, node string, guest int) (string, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	// Proxmox VE 8 answers with "inet", newer versions also with a list.
+	var cards []struct {
+		Name, Inet string
+		Addresses  []struct {
+			Address string `json:"ip-address"`
+			Type    string `json:"ip-address-type"`
+		} `json:"ip-addresses"`
+	}
+	if err := client.get(ctx, guestAPI(node, "container", guest)+"/interfaces", &cards); err != nil {
+		return "", saved(err)
+	}
+	for _, card := range cards {
+		if card.Name != "eth0" {
+			continue
+		}
+		found := []string{card.Inet}
+		for _, address := range card.Addresses {
+			if address.Type == "inet" {
+				found = append(found, address.Address)
+			}
+		}
+		for _, text := range found {
+			text, _, _ = strings.Cut(text, "/")
+			if address, err := netip.ParseAddr(text); err == nil && address.Is4() && !address.IsLoopback() && !address.IsLinkLocalUnicast() {
+				return address.String(), nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// Covered reports whether a backup job of the server covers a guest. It only reads.
+func (s *Service) Covered(ctx context.Context, id int64, guest int) (bool, error) {
+	inventory, err := s.Inventory(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if inventory.BackupProblem != "" {
+		return false, CreateProblem(inventory.BackupProblem)
+	}
+	for _, g := range inventory.Guests {
+		if g.ID == guest {
+			return !g.NoBackup, nil
+		}
+	}
+	return false, ErrNoGuest
 }

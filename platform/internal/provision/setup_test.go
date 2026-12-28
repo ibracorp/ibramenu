@@ -1,0 +1,391 @@
+package provision_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/provision"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
+)
+
+// fakeShell stands in for the new server.
+type fakeShell struct {
+	mu sync.Mutex
+	// calls are "user@address: first line of the script".
+	calls   []string
+	scripts []string
+	// unreachable is how many times the server does not answer yet.
+	unreachable int
+	// fail makes scripts that contain this text end with an error.
+	fail string
+	key  string
+}
+
+func (f *fakeShell) Run(_ context.Context, target provision.Target, script string) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.unreachable > 0 {
+		f.unreachable--
+		return "", "", provision.ErrUnreachable
+	}
+	if target.HostKey != "" && target.HostKey != f.key {
+		return "", f.key, provision.ErrHostKey
+	}
+	first, _, _ := strings.Cut(script, "\n")
+	f.calls = append(f.calls, target.User+"@"+target.Address+": "+first)
+	f.scripts = append(f.scripts, script)
+	if f.fail != "" && strings.Contains(script, f.fail) {
+		return "Reading package lists...\nE: Unable to locate package docker-ce\n", f.key, errors.New("exit status 100")
+	}
+	return "Docker Compose version v2.40.0\n", f.key, nil
+}
+
+// fakeHosts hands out codes like the list of Linux servers does.
+type fakeHosts struct{ architectures []string }
+
+func (f fakeHosts) NewCode(context.Context, string) (string, time.Time, error) {
+	return "ABCDEFGHIJKLMNOPQRSTUVWXYZ", time.Now().Add(15 * time.Minute), nil
+}
+func (f fakeHosts) Port(port string) hosts.AgentPort {
+	return hosts.AgentPort{Port: port, Pin: "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Architectures: f.architectures}
+}
+
+// withSetup lets the runs of a fixture set up their servers through shell.
+func (f fixture) withSetup(t *testing.T) *fakeShell {
+	t.Helper()
+	box, err := secrets.Load(filepath.Join(t.TempDir(), "secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := &fakeShell{key: "SHA256:first"}
+	f.service.EnableSetup(box, fakeHosts{[]string{"amd64"}}, "8443")
+	f.service.SetShell(shell, 0)
+	return shell
+}
+
+func manage(docker bool) *provision.Setup {
+	return &provision.Setup{Level: "manage", Docker: docker, Server: "https://192.0.2.20:8443"}
+}
+
+// settle takes one step, waits for work on the server, and compares.
+func (f fixture) settle(t *testing.T, want string) provision.Run {
+	t.Helper()
+	f.service.Advance(t.Context())
+	f.service.Settle()
+	run, got := f.run(t)
+	if got != want {
+		t.Fatalf("the run is\n  %s\nwant\n  %s\nsteps: %+v", got, want, run.Steps)
+	}
+	return run
+}
+
+func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
+	f := newFixture(t)
+	shell := f.withSetup(t)
+	shell.unreachable = 2 // still starting
+	if _, err := f.service.Start(t.Context(), f.id, machine(), manage(true), "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	const made = "clone=ok configure=ok resize=ok start=ok"
+	for range 4 {
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+	}
+	run, got := f.run(t)
+	if got != "running: "+made+" address=waiting agent=waiting docker=waiting key=waiting backup=waiting" {
+		t.Fatalf("after the guest was made the run is %s", got)
+	}
+	run = f.settle(t, "running: "+made+" address=ok agent=waiting docker=waiting key=waiting backup=waiting")
+	if run.HostAddress != "192.0.2.50" || run.Steps[4].Detail != "It is at 192.0.2.50." {
+		t.Errorf("the address is %q, %q", run.HostAddress, run.Steps[4].Detail)
+	}
+	run = f.settle(t, "running: "+made+" address=ok agent=ok docker=waiting key=waiting backup=waiting")
+	if want := `Its agent is installed, with the limit "manage". The server showed the key SHA256:first.`; run.Steps[5].Detail != want {
+		t.Errorf("the agent step says %q", run.Steps[5].Detail)
+	}
+	run = f.settle(t, "running: "+made+" address=ok agent=ok docker=ok key=waiting backup=waiting")
+	if run.Steps[6].Detail != "Docker Compose version v2.40.0" {
+		t.Errorf("the Docker step says %q", run.Steps[6].Detail)
+	}
+	f.settle(t, "running: "+made+" address=ok agent=ok docker=ok key=ok backup=waiting")
+	f.settle(t, "running: "+made+" address=ok agent=ok docker=ok key=ok backup=ok")
+	f.settle(t, "ok: "+made+" address=ok agent=ok docker=ok key=ok backup=ok")
+
+	// The machine was given the person's key and a temporary one, and is
+	// left with the person's key alone.
+	tasks := f.fake.Tasks()
+	first, last := tasks[1].Parameters["sshkeys"], tasks[len(tasks)-1].Parameters["sshkeys"]
+	name := regexp.MustCompile(`ibramenu-setup-[a-z0-9]+$`).FindString(first)
+	if !strings.Contains(first, "%0Assh-ed25519%20") || name == "" {
+		t.Errorf("the machine was configured with the keys %q", first)
+	}
+	if tasks[len(tasks)-1].Action != "config" || strings.Contains(last, "ibramenu-setup") || !strings.HasPrefix(last, "ssh-ed25519%20AAAAC3NzaC1lZDI1NTE5AAAAIHVJ") {
+		t.Errorf("at the end the machine has the keys %q", last)
+	}
+	want := []string{
+		"ada@192.0.2.50: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage'",
+		"ada@192.0.2.50: set -eu",
+		"ada@192.0.2.50: KEYNAME='" + name + "'",
+	}
+	if strings.Join(shell.calls, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the server was asked:\n%s", strings.Join(shell.calls, "\n"))
+	}
+	if !strings.Contains(shell.scripts[1], "docker-compose-plugin") {
+		t.Errorf("the second script does not install Docker:\n%s", shell.scripts[1])
+	}
+	// The private half of the temporary key is gone, and was never readable.
+	var key []byte
+	var setup string
+	if err := f.db.QueryRow("SELECT setup_key, setup FROM create_runs").Scan(&key, &setup); err != nil || key != nil || strings.Contains(setup, "PRIVATE") {
+		t.Errorf("the saved key is %q, the setup %s, %v", key, setup, err)
+	}
+	log := strings.Join(f.auditLog(t), "\n")
+	if !strings.Contains(log, "Ada | install the agent on a new guest | pve vm 121 (docker-2) | ok") || strings.Contains(log, "ABCDEFGHIJ") {
+		t.Errorf("the audit log is\n%s", log)
+	}
+}
+
+func TestSetUpAContainerPausesForDocker(t *testing.T) {
+	f := newFixture(t)
+	shell := f.withSetup(t)
+	if _, err := f.service.Start(t.Context(), f.id, container(), manage(true), "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	const rest = " start=waiting address=waiting agent=waiting docker=waiting key=waiting backup=waiting"
+	f.settle(t, "running: create=running keyctl=waiting"+rest)
+	f.fake.Finish("OK")
+	f.settle(t, "running: create=ok keyctl=waiting"+rest)
+	// Only root on the node can turn the setting on, so the run waits.
+	run := f.settle(t, "paused: create=ok keyctl=asking"+rest)
+	if run.Steps[1].Detail != "pct set 120 --features nesting=1,keyctl=1" {
+		t.Errorf("the step asks for %q", run.Steps[1].Detail)
+	}
+	f.settle(t, "paused: create=ok keyctl=asking"+rest)
+	// Going on before it is done asks again.
+	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, "paused: create=ok keyctl=asking"+rest)
+	f.fake.Configs[120]["features"] = "nesting=1,keyctl=1"
+	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, "running: create=ok keyctl=ok"+rest)
+	f.settle(t, "running: create=ok keyctl=ok start=running address=waiting agent=waiting docker=waiting key=waiting backup=waiting")
+	f.fake.Finish("OK")
+	const made = "create=ok keyctl=ok start=ok"
+	f.settle(t, "running: "+made+" address=waiting agent=waiting docker=waiting key=waiting backup=waiting")
+	// The network has not given it an address yet.
+	run = f.settle(t, "running: "+made+" address=waiting agent=waiting docker=waiting key=waiting backup=waiting")
+	if run.Steps[3].Detail != "Waiting for the container to get an address from your network." {
+		t.Errorf("the address step says %q", run.Steps[3].Detail)
+	}
+	f.fake.Addresses = map[int]string{120: "192.0.2.77"}
+	f.settle(t, "running: "+made+" address=ok agent=waiting docker=waiting key=waiting backup=waiting")
+	f.settle(t, "running: "+made+" address=ok agent=ok docker=waiting key=waiting backup=waiting")
+
+	// Docker cannot be installed: the run stops, and trying again goes on from there.
+	shell.fail = "docker-ce"
+	run = f.settle(t, "failed: "+made+" address=ok agent=ok docker=failed key=waiting backup=waiting")
+	if want := "The step stopped on the server. Its last words: Reading package lists... E: Unable to locate package docker-ce"; run.Steps[5].Detail != want {
+		t.Errorf("the Docker step says %q", run.Steps[5].Detail)
+	}
+	if shell.calls[0] != "root@192.0.2.77: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage'" {
+		t.Errorf("the server was asked: %q", shell.calls[0])
+	}
+
+	// Keeping the guest as it is destroys the temporary key.
+	run, err := f.service.Keep(t.Context(), run.ID, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, got := f.run(t); got != "kept: "+made+" address=ok agent=ok docker=skipped key=skipped backup=skipped" {
+		t.Errorf("the kept run is %s", got)
+	}
+	if !strings.Contains(run.Steps[6].Detail, "You can delete the line that ends in ibramenu-setup-") {
+		t.Errorf("the key step says %q", run.Steps[6].Detail)
+	}
+	var key []byte
+	if err := f.db.QueryRow("SELECT setup_key FROM create_runs").Scan(&key); err != nil || key != nil {
+		t.Errorf("the saved key is %q, %v", key, err)
+	}
+	if f.guest(120) == nil {
+		t.Error("the guest is gone")
+	}
+	if _, err := f.service.Keep(t.Context(), run.ID, "Ada"); !errors.Is(err, provision.ErrNotFailed) {
+		t.Errorf("keeping twice: got %v", err)
+	}
+}
+
+func TestSetUpStopsForAServerThatDoesNotAnswerOrChanged(t *testing.T) {
+	f := newFixture(t)
+	shell := f.withSetup(t)
+	spec := container()
+	spec.Address, spec.Gateway = "192.0.2.60/24", "192.0.2.1"
+	if _, err := f.service.Start(t.Context(), f.id, spec, &provision.Setup{Level: "read-only", Server: "https://ibramenu.lan:8443"}, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+	}
+	const made = "create=ok start=ok"
+	f.settle(t, "running: "+made+" address=ok agent=waiting key=waiting backup=waiting")
+	shell.unreachable = 1 << 20
+	run := f.settle(t, "failed: "+made+" address=ok agent=failed key=waiting backup=waiting")
+	if !strings.HasPrefix(run.Steps[3].Detail, "IBRAMENU could not sign in to the new server at 192.0.2.60 on port 22.") {
+		t.Errorf("the agent step says %q", run.Steps[3].Detail)
+	}
+	shell.unreachable = 0
+	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, "running: "+made+" address=ok agent=ok key=waiting backup=waiting")
+	if !strings.HasSuffix(shell.calls[0], "LEVEL='read-only'") {
+		t.Errorf("the server was asked: %q", shell.calls[0])
+	}
+	// Another machine answers at that address now.
+	shell.key = "SHA256:second"
+	run = f.settle(t, "running: "+made+" address=ok agent=ok key=ok backup=waiting")
+	if !strings.HasPrefix(run.Steps[4].Detail, "The line of the temporary key could not be removed from the server. Its private half is destroyed") {
+		t.Errorf("the key step says %q", run.Steps[4].Detail)
+	}
+	if len(shell.calls) != 1 {
+		t.Errorf("the other machine was given a script: %q", shell.calls)
+	}
+
+	// A restart while a server is being set up leaves a step nobody follows.
+	if _, err := f.db.Exec("UPDATE create_steps SET state = 'running', upid = '' WHERE name = 'backup'"); err != nil {
+		t.Fatal(err)
+	}
+	again := provision.NewService(f.db, f.proxmox)
+	if err := again.Resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := f.run(t); got != "failed: "+made+" address=ok agent=ok key=ok backup=unknown" {
+		t.Errorf("after a restart the run is %s", got)
+	}
+}
+
+func TestSetupRefuses(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.service.Start(t.Context(), f.id, container(), manage(false), "Ada"); !errors.Is(err, provision.ErrSetupOff) {
+		t.Errorf("with the agent port off: got %v", err)
+	}
+	f.withSetup(t)
+	dhcp := machine()
+	dhcp.Address, dhcp.Gateway = "dhcp", ""
+	for name, test := range map[string]struct {
+		spec  proxmox.Spec
+		setup provision.Setup
+		want  error
+	}{
+		"level":          {container(), provision.Setup{Level: "root", Server: "https://192.0.2.20:8443"}, provision.ErrLevel},
+		"Docker to look": {container(), provision.Setup{Level: "read-only", Docker: true, Server: "https://192.0.2.20:8443"}, provision.ErrDockerLevel},
+		"no server":      {container(), provision.Setup{Level: "manage"}, provision.ErrServer},
+		"server words":   {container(), provision.Setup{Level: "manage", Server: "https://192.0.2.20:8443'; reboot; '"}, provision.ErrServer},
+		"no port":        {container(), provision.Setup{Level: "manage", Server: "https://192.0.2.20"}, provision.ErrServer},
+		"VM with DHCP":   {dhcp, *manage(false), provision.ErrNeedsAddress},
+	} {
+		if _, err := f.service.Start(t.Context(), f.id, test.spec, &test.setup, "Ada"); !errors.Is(err, test.want) {
+			t.Errorf("%s: got %v, want %v", name, err, test.want)
+		}
+	}
+	f.service.EnableSetup(nil, fakeHosts{}, "8443")
+	if _, err := f.service.Start(t.Context(), f.id, container(), manage(false), "Ada"); !errors.Is(err, provision.ErrSetupOff) {
+		t.Errorf("without a key file: got %v", err)
+	}
+	// Without setup, nothing of this is needed.
+	if _, err := f.service.Start(t.Context(), f.id, container(), &provision.Setup{}, "Ada"); err != nil {
+		t.Errorf("no setup: %v", err)
+	}
+}
+
+// The real shell, against an SSH server in this test.
+func TestShellOverSSH(t *testing.T) {
+	_, hostPrivate, _ := ed25519Key(t)
+	client, clientSigner, _ := ed25519Key(t)
+	config := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if string(key.Marshal()) != string(client.Marshal()) {
+			return nil, errors.New("unknown key")
+		}
+		return nil, nil
+	}}
+	config.AddHostKey(hostPrivate)
+	listener, err := net.Listen("tcp", "127.0.0.1:22")
+	if err != nil {
+		t.Skipf("port 22 is not free here: %v", err)
+	}
+	defer listener.Close()
+	got := make(chan string, 4)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go serveSSH(conn, config, got)
+		}
+	}()
+
+	shell := provision.RealShell()
+	target := provision.Target{Address: "127.0.0.1", User: "ada", Signer: clientSigner}
+	output, seen, err := shell.Run(t.Context(), target, "echo hello\n")
+	if err != nil || output != "it worked\n" || seen != ssh.FingerprintSHA256(hostPrivate.PublicKey()) {
+		t.Fatalf("got %q, %q, %v", output, seen, err)
+	}
+	if command := <-got; command != "sudo -n sh -s|echo hello\n" {
+		t.Errorf("the server was asked %q", command)
+	}
+	target.User = "root"
+	if _, _, err := shell.Run(t.Context(), target, "exit 3\n"); err == nil {
+		t.Error("a script that fails gave no error")
+	}
+	if command := <-got; command != "sh -s|exit 3\n" {
+		t.Errorf("the server was asked %q", command)
+	}
+	// A server with another key than before is refused before anything is sent.
+	target.HostKey = "SHA256:other"
+	if _, _, err := shell.Run(t.Context(), target, "echo secret\n"); !errors.Is(err, provision.ErrHostKey) {
+		t.Errorf("another host key: got %v", err)
+	}
+	// A key that the server does not know.
+	_, stranger, _ := ed25519Key(t)
+	target.HostKey, target.Signer = "", stranger
+	if _, _, err := shell.Run(t.Context(), target, "echo secret\n"); !errors.Is(err, provision.ErrUnreachable) {
+		t.Errorf("an unknown key: got %v", err)
+	}
+	select {
+	case command := <-got:
+		t.Errorf("the server was asked %q", command)
+	default:
+	}
+}
+
+func ed25519Key(t *testing.T) (ssh.PublicKey, ssh.Signer, error) {
+	t.Helper()
+	signer, err := provision.NewTestSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer.PublicKey(), signer, nil
+}
+
+// serveSSH answers one connection: it notes the command and what it was
+// given, and ends it well unless the script says "exit".
+func serveSSH(conn net.Conn, config *ssh.ServerConfig, got chan<- string) {
+	provision.ServeTestSSH(conn, config, got)
+}

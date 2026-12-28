@@ -10,12 +10,14 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
+	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
@@ -55,7 +57,8 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 		t.Fatal(err)
 	}
 	proxmoxService := proxmox.NewService(db, box)
-	srv, handler := build("9.9.9", db, service, proxmoxService, hostService, provision.NewService(db, proxmoxService), "8443", files)
+	srv, handler := build("9.9.9", db, service, proxmoxService, hostService, provision.NewService(db, proxmoxService),
+		schedule.New(db, hostService, proxmoxService), "8443", files)
 	return testSite{t, handler, service.SetupCode(), db.Close, db, srv}
 }
 
@@ -557,4 +560,69 @@ func TestLinuxServers(t *testing.T) {
 	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[{"hostId":7,"packages":[{"name":"nginx","version":"1"}]}]}`, signedIn), 404, gone)
 	s.expect(s.send("POST", "/api/v1/patch-runs/1/stop", "{}", signedIn), 404, `{"error":"This patch run does not exist."}`)
 	s.expect(s.send("POST", "/api/v1/patch-runs/x/stop", "{}", signedIn), 404, `{"error":"This patch run does not exist."}`)
+}
+
+func TestSchedules(t *testing.T) {
+	s := newSite(t, site)
+	s.expect(s.send("GET", "/api/v1/schedules", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("POST", "/api/v1/schedules", "{}"), 401, `{"error":"Sign in first."}`)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.expect(s.send("GET", "/api/v1/schedules", "", signedIn), 200, `{"runs":[],"schedules":[],"servers":[]}`)
+
+	check := `{"name":"Nightly","kind":"check","enabled":false,"days":[1,3],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}`
+	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, "03:30", "3.30", 1), signedIn), 422,
+		`{"error":"Give the time of day as hours and minutes, such as 03:30."}`)
+	// Nothing but what a check has can be sent, and nothing that changes a server.
+	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `"kind":"check"`, `"kind":"patch"`, 1), signedIn), 422,
+		`{"error":"That is not a kind of schedule."}`)
+	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `{"name"`, `{"reboot":true,"name"`, 1), signedIn), 400,
+		`{"error":"The request could not be read."}`)
+	saved := `{"id":1,"name":"Nightly","kind":"check","enabled":false,"days":[1,3],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}`
+	s.expect(s.send("POST", "/api/v1/schedules", check, signedIn), 200, saved)
+	s.expect(s.send("PUT", "/api/v1/schedules/1", strings.Replace(check, "Nightly", "Every night", 1), signedIn), 200,
+		strings.Replace(saved, "Nightly", "Every night", 1))
+	s.expect(s.send("PUT", "/api/v1/schedules/9", check, signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	s.expect(s.send("PUT", "/api/v1/schedules/x", check, signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+
+	// Turned on, it has a next time.
+	w := s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true}`, signedIn)
+	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"enabled":true`) || !strings.Contains(got, `"nextDue":`) {
+		t.Errorf("got %d %s", w.Code, got)
+	}
+	s.expect(s.send("POST", "/api/v1/schedules/9/enabled", `{"enabled":true}`, signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+
+	// Run now: nothing is connected, so there is nothing to look at.
+	w = s.send("POST", "/api/v1/schedules/1/run", "{}", signedIn)
+	if got := w.Body.String(); w.Code != 202 || !strings.Contains(got, `"state":"running"`) || !strings.Contains(got, `"startedBy":"Ada"`) {
+		t.Fatalf("got %d %s", w.Code, got)
+	}
+	var got string
+	for range 200 {
+		if got = s.send("GET", "/api/v1/schedule-runs/1", "", signedIn).Body.String(); !strings.Contains(got, `"state":"running"`) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(got, `"state":"ok","detail":"There was nothing to check: none of the servers it names is connected to IBRAMENU.","attention":0,"report":{"systems":[]}`) {
+		t.Errorf("the result: %s", got)
+	}
+	s.expect(s.send("GET", "/api/v1/schedule-runs/9", "", signedIn), 404, `{"error":"This result does not exist any more."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/9/run", "{}", signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	if got := s.send("GET", "/api/v1/schedules", "", signedIn).Body.String(); !strings.Contains(got, `"lastRun":{"id":1,`) ||
+		!strings.Contains(got, `"runs":[{"id":1,`) || strings.Contains(got, `"report"`) {
+		t.Errorf("the list: %s", got)
+	}
+
+	s.expect(s.send("DELETE", "/api/v1/schedules/1", "", signedIn), 200, `{}`)
+	s.expect(s.send("DELETE", "/api/v1/schedules/1", "", signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	// The result stays, and who did what is recorded.
+	if got := s.send("GET", "/api/v1/schedules", "", signedIn).Body.String(); !strings.Contains(got, `"schedules":[]`) || !strings.Contains(got, `"runs":[{"id":1,`) {
+		t.Errorf("the list after the removal: %s", got)
+	}
+	var actions string
+	if err := s.db.QueryRow("SELECT group_concat(action, ', ') FROM (SELECT action FROM audit_log WHERE action LIKE '%schedule%' ORDER BY id)").Scan(&actions); err != nil ||
+		actions != "add schedule, change schedule, turn on schedule, run schedule now, scheduled check, remove schedule" {
+		t.Errorf("audit log: %q %v", actions, err)
+	}
 }

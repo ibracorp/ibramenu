@@ -1,7 +1,8 @@
 #!/bin/bash
 # Starts the finished program in an empty folder and checks it from the outside:
 # the web interface, setup, sign-in, private data, two-factor codes, a new password, a second start,
-# and an action on a fake Proxmox server that is under way while the program restarts.
+# an action on a fake Proxmox server that is under way while the program restarts,
+# and a scheduled check.
 # Build it first with: make build
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -140,6 +141,24 @@ expect "no backup yet" '{"backups":[]}' "$(get_any /api/v1/proxmox/1/guests/101/
 expect "back up" '"action":"backup","subject":"backups"' "$(send POST proxmox/1/guests/101/actions '{"action":"backup","storage":"backups","mode":"snapshot"}')"
 wait_for_job '"action":"backup","subject":"backups"[^}]*"state":"ok"'
 expect "the new backup" '"storage":"backups"' "$(get_any /api/v1/proxmox/1/guests/101/backups -b "$work/cookies")"
+
+# A scheduled check of Proxmox: saved, run now, and still there after a restart.
+# The program has the time zones in it, so it needs none from this computer.
+check='{"name":"Nightly","kind":"check","enabled":true,"days":[0,1,2,3,4,5,6],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}'
+expect "a schedule in an unknown time zone" 'not the name of a time zone' "$(TZ=UTC send POST schedules "${check/Australia\/Sydney/Mars\/Olympus}")"
+expect "add a schedule" '"nextDue":' "$(send POST schedules "$check")"
+expect "run the check now" '"state":"running"' "$(send POST schedules/1/run '{}')"
+for _ in $(seq 100); do
+    result="$(get_any /api/v1/schedule-runs/1 -b "$work/cookies")"
+    grep -q '"state":"running"' <<<"$result" || break
+    sleep 0.1
+done
+expect "the check's result" '"state":"attention"' "$result"
+expect "the check's report" 'No backup job covers' "$result"
+stop
+start
+expect "the schedule after a restart" '"name":"Nightly","kind":"check","enabled":true' "$(get_any /api/v1/schedules -b "$work/cookies")"
+expect "the result after a restart" '"runs":[{"id":1,' "$(get_any /api/v1/schedules -b "$work/cookies")"
 ! grep -qF -e "$(fake secret)" -e "$(fake action_secret)" "$work/log" || { echo "FAIL  the log has a token"; exit 1; }
 ! grep -aqF -e "$(fake secret)" -e "$(fake action_secret)" "$work/data/ibramenu.db"* || { echo "FAIL  the database has a token as text"; exit 1; }
 stop

@@ -14,12 +14,16 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	// The time zones, for computers and containers that have none of their
+	// own. Schedules run at a time of day in the person's zone.
+	_ "time/tzdata"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/server"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
@@ -91,7 +95,6 @@ func run(ctx context.Context, args []string) error {
 	if err := createService.Resume(ctx); err != nil {
 		return fmt.Errorf("pick up the create runs: %w", err)
 	}
-	go createService.Watch(ctx)
 
 	agentDir := cfg.AgentDir
 	if agentDir == "" {
@@ -108,6 +111,11 @@ func run(ctx context.Context, args []string) error {
 
 	// Gives up the changes that an agent never fetched or never answered.
 	go hostService.Watch(ctx)
+
+	// Starts the scheduled checks when their time comes, and picks up the
+	// ones that a restart interrupted.
+	schedules := schedule.New(db, hostService, proxmoxService)
+	go schedules.Watch(ctx)
 
 	failed := make(chan error, 2)
 	// The port for the agents of Linux servers. It encrypts by itself, and
@@ -139,12 +147,18 @@ func run(ctx context.Context, args []string) error {
 		slog.Info("the agent port is open", "address", agentListener.Addr().String())
 	}
 
+	// A run can set up the server it created only while agents can call.
+	if agentPort != "" {
+		createService.EnableSetup(box, hostService, agentPort)
+	}
+	go createService.Watch(ctx)
+
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           server.New(version, db, authService, proxmoxService, hostService, createService, agentPort, web.Files()),
+		Handler:           server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
