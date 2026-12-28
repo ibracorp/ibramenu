@@ -4,7 +4,7 @@ import { formatTime } from "./format";
 
 const checkEvery = 2_000; // milliseconds, while a change is under way
 
-const actionWords: Record<HostJob["action"], string> = {
+export const hostActionWords: Record<HostJob["action"], string> = {
   "install-updates": "Install updates",
   "refresh-lists": "Fetch package lists",
   "restart-service": "Restart",
@@ -18,7 +18,7 @@ const actionWords: Record<HostJob["action"], string> = {
   "docker-project-update": "Update images of",
 };
 
-const stateWords: Record<HostJob["state"], string> = {
+export const hostStateWords: Record<HostJob["state"], string> = {
   queued: "Waiting for the server",
   running: "Under way",
   ok: "Done",
@@ -81,7 +81,7 @@ export function HostJobList({ jobs, problem }: { jobs?: HostJob[]; problem: stri
           <li key={job.id}>
             <p>
               <strong>
-                {actionWords[job.action] ?? job.action}
+                {hostActionWords[job.action] ?? job.action}
                 {job.subject ? ` ${job.subject}` : ""}
               </strong>
               {": "}
@@ -89,7 +89,7 @@ export function HostJobList({ jobs, problem }: { jobs?: HostJob[]; problem: stri
                 role={underWay(job) ? "status" : undefined}
                 className={job.state === "ok" ? "good" : job.state === "failed" || job.state === "unknown" ? "bad" : undefined}
               >
-                {stateWords[job.state] ?? job.state}
+                {hostStateWords[job.state] ?? job.state}
               </span>
               <span className="muted">
                 {" "}

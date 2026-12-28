@@ -131,3 +131,38 @@ test("a patch run shows each guest's last backup and can take snapshots first", 
 test("the name of a snapshot before a patch run", () => {
   expect(snapshotName(new Date(2026, 11, 28, 8, 5))).toBe("patch-20261228-0805");
 });
+
+test("the Activity page lists the changes on Linux servers and their containers", async () => {
+  window.history.replaceState(null, "", "/activity");
+  const change = (id: number, more: object) => ({ id, hostId: 4, hostName: "media", user: "Ada", state: "ok", startedAt: 1_800_000_000 + id, ...more });
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    asked.push(path.replace("/api/v1", ""));
+    const routes: Record<string, object> = {
+      "/session": answers["GET /session"]![1],
+      "/activity/jobs": {
+        jobs: [], more: false, moreHostJobs: true,
+        hostJobs: [
+          change(9, { action: "docker-project-update", subject: "demo", state: "failed", detail: "The image was not found." }),
+          change(8, { action: "install-updates", subject: "3 packages", rebootRequired: true }),
+        ],
+      },
+      "/activity/audit": { entries: [], more: false },
+      "/activity/host-jobs?before=8": { jobs: [change(7, { action: "docker-restart", subject: "web", state: "running" })], more: false },
+    };
+    const next = routes[path.replace("/api/v1", "")];
+    if (!next) throw new TypeError(`no answer for ${path}`);
+    return new Response(JSON.stringify(next), { status: 200 });
+  }));
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Linux servers and Docker" })).toBeTruthy();
+  expect(screen.getByText("Update images of demo")).toBeTruthy();
+  expect(screen.getByText("Failed: The image was not found.").className).toContain("bad");
+  expect(screen.getByText("Done. The server needs a restart.")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Show older changes" }));
+  expect(await screen.findByText("Restart container web")).toBeTruthy();
+  expect(screen.getByText("Under way")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show older changes" })).toBeNull();
+  expect(asked).toContain("/activity/host-jobs?before=8");
+});

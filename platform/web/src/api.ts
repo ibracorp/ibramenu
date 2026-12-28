@@ -260,7 +260,15 @@ export interface AuditEntry {
 
 /** Actions on all servers, newest first. before is the ID of the oldest one already shown. */
 export const getJobHistory = (before?: number, signal?: AbortSignal) =>
-  send<{ jobs: Job[]; more: boolean }>("GET", `/activity/jobs${before ? `?before=${before}` : ""}`, undefined, signal);
+  send<{ jobs: Job[]; more: boolean; hostJobs?: HostJob[]; moreHostJobs?: boolean }>(
+    "GET",
+    `/activity/jobs${before ? `?before=${before}` : ""}`,
+    undefined,
+    signal,
+  );
+
+/** Changes on all Linux servers and their Docker containers, newest first, older than the one with this ID. */
+export const getHostJobHistory = (before: number) => send<{ jobs: HostJob[]; more: boolean }>("GET", `/activity/host-jobs?before=${before}`);
 
 export const getAuditLog = (before?: number, signal?: AbortSignal) =>
   send<{ entries: AuditEntry[]; more: boolean }>("GET", `/activity/audit${before ? `?before=${before}` : ""}`, undefined, signal);

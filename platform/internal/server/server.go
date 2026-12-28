@@ -61,6 +61,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("GET /api/v1/proxmox/{id}/guests/{guest}/backups", s.guestBackups)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/jobs", s.proxmoxJobs)
 	private.HandleFunc("GET /api/v1/activity/jobs", s.jobHistory)
+	private.HandleFunc("GET /api/v1/activity/host-jobs", s.hostJobHistory)
 	private.HandleFunc("GET /api/v1/activity/audit", s.auditLog)
 	private.HandleFunc("GET /api/v1/hosts", s.listHosts)
 	private.HandleFunc("POST /api/v1/hosts/codes", s.newHostCode)

@@ -99,7 +99,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
   backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
   older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
-  which system, and the result, including what was refused.
+  which system, and the result, including what was refused. Under "Linux servers and Docker" it
+  lists every change on a Linux server: updates, services, the agent, and Docker containers.
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.

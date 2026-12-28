@@ -435,7 +435,7 @@ func TestActivity(t *testing.T) {
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
 	s.expect(s.send("GET", "/api/v1/activity/jobs", ""), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("GET", "/api/v1/activity/audit", ""), 401, `{"error":"Sign in first."}`)
-	s.expect(s.send("GET", "/api/v1/activity/jobs", "", signedIn), 200, `{"jobs":[],"more":false}`)
+	s.expect(s.send("GET", "/api/v1/activity/jobs", "", signedIn), 200, `{"hostJobs":[],"jobs":[],"more":false,"moreHostJobs":false}`)
 
 	// 60 jobs and 60 lines of the audit log, beside the sign-in.
 	for i := 1; i <= 60; i++ {

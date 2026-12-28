@@ -25,8 +25,29 @@ func (s *server) jobHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	more := len(jobs) > pageSize
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs[:min(len(jobs), pageSize)], "more": more})
+	answer := map[string]any{"jobs": jobs[:min(len(jobs), pageSize)], "more": len(jobs) > pageSize}
+	// The first page also has the newest changes on Linux servers, so that
+	// the Activity page shows both with one question.
+	if before(r) == 0 {
+		hostJobs, err := s.hosts.History(r.Context(), 0, pageSize+1)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+		answer["hostJobs"], answer["moreHostJobs"] = hostJobs[:min(len(hostJobs), pageSize)], len(hostJobs) > pageSize
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// hostJobHistory lists the changes on all Linux servers, which include
+// their Docker containers, newest first.
+func (s *server) hostJobHistory(w http.ResponseWriter, r *http.Request) {
+	jobs, err := s.hosts.History(r.Context(), before(r), pageSize+1)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs[:min(len(jobs), pageSize)], "more": len(jobs) > pageSize})
 }
 
 // auditLog lists who did what, newest first.
