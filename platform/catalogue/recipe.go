@@ -78,8 +78,10 @@ type Web struct {
 	Path string `yaml:"path"`
 }
 
-// Health is how IBRAMENU finds out that the app works.
+// Health is how IBRAMENU finds out that the app works: either an address that
+// answers, or, for an app without one, that its containers keep running.
 type Health struct {
+	Running      bool   `yaml:"running"`
 	Port         string `yaml:"port"`
 	Path         string `yaml:"path"`
 	StartSeconds int    `yaml:"start_seconds"`
@@ -109,8 +111,9 @@ type Legacy struct {
 
 // LegacyValue says where a value of an existing 2.x install is found.
 type LegacyValue struct {
-	Env      string `yaml:"env"`
-	ImageTag string `yaml:"image_tag"`
+	Env        string `yaml:"env"`         // a name in the old .env file
+	ComposeEnv string `yaml:"compose_env"` // a name under "environment" in the old compose.yaml
+	ImageTag   string `yaml:"image_tag"`   // the version of a service's image in the old compose.yaml
 }
 
 // Inputs, Secrets and Storages keep the order in which app.yaml lists them.
@@ -191,6 +194,28 @@ func (r *Recipe) input(name string) *Input {
 		}
 	}
 	return nil
+}
+
+// usesHostNetwork reports whether the recipe declares that the app uses the
+// server's network directly. Such an app publishes no ports.
+func (r *Recipe) usesHostNetwork() bool {
+	for _, a := range r.Access {
+		if a.Type == "host-network" {
+			return true
+		}
+	}
+	return false
+}
+
+// PortValue returns the port that web or health names: the value of an input,
+// or the number itself for an app on the server's network.
+func (r *Recipe) PortValue(port string, settings []Setting) string {
+	for _, s := range settings {
+		if s.Name == port {
+			return s.Value
+		}
+	}
+	return port
 }
 
 func contains(list []string, value string) bool {

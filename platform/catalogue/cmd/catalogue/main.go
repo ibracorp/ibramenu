@@ -4,8 +4,8 @@
 //	catalogue env <recipe folder> [NAME=value ...]
 //	                               print a .env file for the recipe's compose.yaml
 //
-// The .env file also gets two lines for test-live.sh: where the app answers
-// when it works, and how long it may take to start.
+// The .env file also gets lines for test-live.sh: where the app answers when
+// it works and how long it may take to start, or that it only has to run.
 package main
 
 import (
@@ -61,11 +61,12 @@ func main() {
 			var text string
 			if text, err = catalogue.EnvFile(settings); err == nil {
 				fmt.Print(text)
-				for _, setting := range settings {
-					if recipe.Health != nil && setting.Name == recipe.Health.Port {
-						fmt.Printf("IBRAMENU_HEALTH_URL=http://127.0.0.1:%s%s\n", setting.Value, recipe.Health.Path)
-						fmt.Printf("IBRAMENU_START_SECONDS=%d\n", max(recipe.Health.StartSeconds, 30))
-					}
+				// For test-live.sh: how to tell that the app works.
+				if h := recipe.Health; h != nil && h.Running {
+					fmt.Println("IBRAMENU_HEALTH_RUNNING=1")
+				} else if h != nil {
+					fmt.Printf("IBRAMENU_HEALTH_URL=http://127.0.0.1:%s%s\n", recipe.PortValue(h.Port, settings), h.Path)
+					fmt.Printf("IBRAMENU_START_SECONDS=%d\n", max(h.StartSeconds, 30))
 				}
 				return
 			}

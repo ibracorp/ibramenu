@@ -1,0 +1,25 @@
+name: code-server
+
+services:
+  code-server:
+    image: linuxserver/code-server:4.151.0
+    container_name: code-server
+    environment:
+      # Root, so that it can edit the files of every app.
+      PUID: 0
+      PGID: 0
+      TZ: ${TZ}
+      PASSWORD: ${PASSWORD}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+      - "/opt:/opt"
+    ports:
+      - "${WEB_PORT}:8443"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

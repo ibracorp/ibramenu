@@ -1,0 +1,31 @@
+recipe: 1
+id: dockerproxy
+name: Docker Socket Proxy
+summary: Lets other apps read the list of containers without giving them control of Docker.
+category: infrastructure
+website: https://github.com/Tecnativa/docker-socket-proxy
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 64
+
+# No web address: the app works when its container keeps running.
+health:
+  running: true
+
+# Shown to the person before they install the app.
+access:
+  - type: docker-socket
+    reason: The proxy talks to Docker so that other apps do not have to. It only passes on requests that read the list of containers.
+
+upgrade:
+  backup_first: false
+
+# How IBRAMENU 2 installed it, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/Dockerproxy
+  notes: >-
+    The container is now named dockerproxy instead of Dockerproxy. Apps reach
+    it at tcp://dockerproxy:2375 on the shared network. It publishes no port,
+    because its API has no login.

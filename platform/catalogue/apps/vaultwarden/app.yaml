@@ -1,0 +1,50 @@
+recipe: 1
+id: vaultwarden
+name: Vaultwarden
+summary: A password manager for you and your family, compatible with the Bitwarden apps.
+category: security
+website: https://github.com/dani-garcia/vaultwarden
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 4743
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  ADMIN_TOKEN:
+    label: Password for the admin page at /admin
+    length: 48
+
+storage:
+  DATA_DIR:
+    label: Password vaults, users and attachments
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /alive
+  start_seconds: 60
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Vaultwarden, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/vaultwarden
+  storage:
+    DATA_DIR: . # version 2 kept the data in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+    ADMIN_TOKEN: { compose_env: ADMIN_TOKEN } # version 2 saved it in compose.yaml
+  notes: The Bitwarden apps only connect over HTTPS, so put Vaultwarden behind a reverse proxy.

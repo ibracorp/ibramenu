@@ -1,0 +1,56 @@
+recipe: 1
+id: code-server
+name: Code Server
+summary: Visual Studio Code in the browser, for editing files on the server.
+category: development
+website: https://coder.com/docs/code-server
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 1024
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8443
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  PASSWORD:
+    label: Password to open Code Server
+    length: 32
+    characters: hex
+
+storage:
+  CONFIG_DIR:
+    label: Settings and extensions
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /healthz
+  start_seconds: 90
+
+# Shown to the person before they install the app.
+access:
+  - type: host-path
+    value: /opt
+    reason: Code Server edits the files of your apps in /opt, as root. Anyone with its password can change them.
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Code Server, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/code-server
+  storage:
+    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+    PASSWORD: { compose_env: PASSWORD } # version 2 saved it in compose.yaml
