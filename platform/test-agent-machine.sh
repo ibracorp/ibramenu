@@ -261,7 +261,7 @@ serve "$work/silent" "$work/silent.sig"
 api POST "hosts/$id/agent/update" '{}' >/dev/null
 out="$(job_ends)"
 if [ "$(jq -r .state <<<"$out")" = ok ]; then pass "the agent accepts a signed newer release and tries it"; else fail "trying a signed release" "$out"; fi
-if wait_for '.connected and (.agentNote // "" | test("3.0.2 .* was undone: the new version did not reach IBRAMENU"))' 90; then
+if wait_for '.connected and (.agentNote // "" | test("3.0.2 .* was rolled back: the new version couldn.t reach IBRAMENU"))' 90; then
     pass "a new version that stays silent is undone by the watchdog"; else fail "the watchdog undoes a silent version" "$(host)"; fi
 if systemctl is-active --quiet ibramenu-agent.service && [ "$(systemctl show -p MainPID --value ibramenu-agent.service)" = "$main" ] &&
     [ "$("$agent" version)" = 3.0.0 ] && [ ! -e "$agent.new" ]; then
