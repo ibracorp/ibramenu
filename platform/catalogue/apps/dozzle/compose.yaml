@@ -1,0 +1,18 @@
+name: dozzle
+
+services:
+  dozzle:
+    image: amir20/dozzle:v11.6.7
+    container_name: dozzle
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    ports:
+      - "${WEB_PORT}:8080"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

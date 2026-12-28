@@ -1,0 +1,214 @@
+# App catalogue
+
+This folder holds the apps IBRAMENU 3 can install, and the checks every app must pass.
+
+Each app is a **recipe**: a folder in [`apps/`](apps) with two files.
+
+| File | What it is |
+| --- | --- |
+| `compose.yaml` | A standard Docker Compose file. It works without IBRAMENU. |
+| `app.yaml` | Describes the app: what it is, what the person can choose, where it keeps data, what special access it needs, and how to tell that it works. |
+
+A recipe holds no scripts, and IBRAMENU never runs the installers of version 2. You do not need to know Go to add an app.
+
+> **Status:** format version 1, proposed and waiting for review. Four apps are converted to prove it: Uptime Kuma, Sonarr, Dozzle and Linkwarden. Installing from the web interface is a later milestone; today this folder contains the format and its checks.
+
+## Add an app
+
+1. Copy the folder of a similar app, for example [`apps/uptime-kuma`](apps/uptime-kuma), and name the copy after your app in lower case, such as `apps/my-app`.
+2. Edit `app.yaml` and `compose.yaml`.
+3. Open a pull request. GitHub checks the recipe, starts the app and waits for it to answer. The problems it finds say which file and setting to fix.
+
+To check on your own computer you need [Go](https://go.dev/dl/), and Docker for the last two commands:
+
+```sh
+cd platform/catalogue
+go run ./cmd/catalogue check apps          # check every recipe
+./test-live.sh my-app                      # start the app for real and wait for it
+
+# Or try it by hand in an empty folder:
+mkdir /tmp/my-app && go run ./cmd/catalogue env apps/my-app > /tmp/my-app/.env
+cp apps/my-app/compose.yaml /tmp/my-app/ && cd /tmp/my-app
+docker network create ibranet; docker compose up -d
+```
+
+## app.yaml
+
+A complete small example is [`apps/sonarr/app.yaml`](apps/sonarr/app.yaml). An example with a database and secrets is [`apps/linkwarden/app.yaml`](apps/linkwarden/app.yaml).
+
+```yaml
+recipe: 1                       # format version
+id: sonarr                      # same as the folder name
+name: Sonarr
+summary: Finds, downloads and organises TV series.   # one line, at most 100 characters
+category: media
+website: https://sonarr.tv
+maintainers: [github-user]      # who looks after this recipe
+credits: [Sycotix, DiscDuck]    # authors of the version 2 installer, if there was one
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512                # optional
+  apps: [other-app]             # optional: apps that must be installed first
+
+inputs: ...                     # what the person can choose
+secrets: ...                    # passwords and keys IBRAMENU creates
+storage: ...                    # where the app keeps data
+web: { port: WEB_PORT, path: / }             # the link shown after installing; optional
+health: { port: WEB_PORT, path: /ping, start_seconds: 90 }
+access: ...                     # special access, shown before installing
+upgrade: { backup_first: true, notes: "..." }
+legacy: ...                     # how IBRAMENU 2 installed the app; optional
+```
+
+Categories: `media`, `downloads`, `networking`, `security`, `monitoring`, `productivity`, `databases`, `development`, `home-automation`, `infrastructure`, `games`, `other`.
+
+### Names become values in compose.yaml
+
+Every name under `inputs`, `secrets` and `storage` is written in capitals, and `compose.yaml` uses it as `${NAME}`. IBRAMENU writes the values to a `.env` file next to `compose.yaml`, which only root can read.
+
+IBRAMENU also fills in these for every app:
+
+| Name | Value |
+| --- | --- |
+| `TZ` | Time zone of the server |
+| `PUID`, `PGID` | User and group that own the app's files |
+| `HOST_ADDRESS` | Address people reach the server at |
+| `SHARED_NETWORK` | Docker network shared with reverse proxies (`ibranet` in version 2) |
+
+### inputs
+
+```yaml
+inputs:
+  WEB_PORT:
+    type: port                  # port, path, text, url, number, boolean or choice
+    label: Web interface port   # shown on the install form
+    help: Optional longer explanation.
+    default: 8989               # without a default, the person must fill it in
+    advanced: true              # optional: hidden until the person asks for more settings
+  AUTH_URL:
+    type: url
+    label: Sign-in address
+    default: http://${HOST_ADDRESS}:${WEB_PORT}/api/v1/auth
+```
+
+A `text` or `url` default can be built from IBRAMENU's own values and from inputs listed above it. Type `choice` needs `choices: [a, b]`. Two apps cannot have the same default port.
+
+### secrets
+
+```yaml
+secrets:
+  POSTGRES_PASSWORD:
+    label: Database password
+    length: 48                  # 16 to 128
+    characters: hex             # hex or letters-and-digits (the default)
+```
+
+IBRAMENU creates each secret once, when the app is installed, and keeps it through upgrades and reinstalls. This replaces the `openssl` and `pwgen` lines of the old installers.
+
+### storage
+
+```yaml
+storage:
+  CONFIG_DIR:
+    label: Settings and database
+    folder: ./config            # a folder inside the app's own folder
+    backup: true                # must be said: does this belong in a backup?
+  CACHE:
+    label: Thumbnails
+    volume: cache               # or a Docker volume named in compose.yaml
+    backup: false
+```
+
+Prefer folders. They are easy to find, back up and move.
+
+### access
+
+Anything that lets an app reach beyond its own container must be listed, with a reason. The person sees the list before installing.
+
+```yaml
+access:
+  - type: docker-socket
+    reason: Dozzle reads the logs of the other containers through Docker.
+```
+
+| Type | Meaning | In compose.yaml |
+| --- | --- | --- |
+| `docker-socket` | Controls Docker on the server, which equals full control of the server | mounts `/var/run/docker.sock` |
+| `host-network` | Uses the server's network directly | `network_mode: host` |
+| `privileged` | Almost no separation from the server | `privileged: true` |
+| `capability` + `value: NET_ADMIN` | One extra kernel permission | `cap_add` |
+| `device` + `value: /dev/dri` | A device of the server | `devices` |
+| `host-path` + `value: /etc/localtime` | A fixed file or folder of the server | a volume with that source |
+
+The checks fail when `compose.yaml` uses access that is not listed, and also when access is listed that it does not use.
+
+### health
+
+The address that answers when the app works: IBRAMENU asks `http://server:port/path` and accepts any answer from 200 to 399. `start_seconds` is how long the first start may take.
+
+## compose.yaml
+
+Write a normal Compose file, within these rules. They keep installs repeatable and stop a recipe from taking more of the server than it declares.
+
+- `name:` is the recipe's id. The app then keeps its identity wherever its folder is.
+- Every image has a version, and not `latest`. A tag that moves within one major version, such as `postgres:16`, is fine.
+- `container_name` is the id, or starts with the id and a dash.
+- `restart` is `unless-stopped` or `always`.
+- Published ports are written `"${WEB_PORT}:8989"`, with an input of type `port`.
+- A volume's source is `${NAME}` for a folder under `storage` or an input of type `path`, or a volume listed under `storage`. Fixed paths of the server need `access`.
+- Only `${NAME}` is supported, with a name from `app.yaml`. Defaults belong in `app.yaml`. Write `$$` for a real dollar sign.
+- To be reachable by a reverse proxy, join the shared network:
+
+  ```yaml
+  networks:
+    shared:
+      name: "${SHARED_NETWORK}"
+      external: true
+  ```
+
+- Services may use these settings: `image`, `container_name`, `hostname`, `command`, `entrypoint`, `environment`, `ports`, `expose`, `volumes`, `tmpfs`, `networks`, `network_mode`, `depends_on`, `restart`, `healthcheck`, `labels`, `user`, `working_dir`, `init`, `read_only`, `shm_size`, `stop_grace_period`, `cap_add`, `cap_drop`, `devices`, `privileged`.
+
+Everything else is refused, for example `build`, `env_file`, `include`, `pid`, `security_opt` and `sysctls`. If an app has a real need for another setting, propose adding it to the list in [`compose.go`](compose.go), with its `access` type if it widens what the app can reach.
+
+## Taking over an app that IBRAMENU 2 installed
+
+The optional `legacy` part says how version 2 installed the app. With it, IBRAMENU 3 can take over an existing install and leave its data where it is.
+
+```yaml
+legacy:
+  folder: /opt/appdata/Linkwarden       # where version 2 put the app
+  storage:                              # where version 2 kept each storage
+    DATA_DIR: ./data                    # . means the app's folder itself
+    DATABASE_DIR: ./pgdata
+  values:                               # values to keep instead of the defaults
+    WEB_PORT: { env: PORTE }            # a name in the old .env file
+    POSTGRES_PASSWORD: { env: POSTGRES_PASSWORD }
+    POSTGRES_VERSION: { image_tag: postgres }   # the version of a service in the old compose.yaml
+  notes: Anything the person should know before taking the app over.
+```
+
+Every storage and every secret must be located. A new database password, for example, would lock the app out of its own database.
+
+How taking over is meant to work, once installing is built:
+
+1. IBRAMENU finds the old folder and shows the app as "installed by version 2". Nothing changes yet, and the app can still be started and stopped.
+2. If the person chooses to take it over, IBRAMENU reads the old `.env` and `compose.yaml`, never runs them, and shows what will change: the new Compose file, the values it keeps and any change of version.
+3. It saves the old files, stops the old containers, writes the new `compose.yaml` and `.env` into the same folder with the storage names pointing at the old data, and starts the app. Data is not moved or copied.
+4. If the app does not pass its health check, IBRAMENU puts the old files back and starts the old containers again.
+
+The format and its checks are tested. The four steps above are a design: they are not built or tested yet.
+
+## What the checks cover
+
+- [`check.go`](check.go): `app.yaml`. [`compose.go`](compose.go): `compose.yaml` against `app.yaml`. [`catalogue_test.go`](catalogue_test.go) has one test for each mistake the checks must catch.
+- [`test-live.sh`](test-live.sh) starts each app with real Docker and waits for its health address. GitHub runs it on every pull request that touches this folder.
+- The same Go code will load recipes inside IBRAMENU, so an app that passes here is read the same way when it is installed.
+
+## Not in version 1
+
+These are left out until an app needs them, so that the format stays small. `recipe: 1` lets a later version add them.
+
+- Config files that IBRAMENU writes for the app, for example for Traefik.
+- Questions that depend on other apps, such as "which reverse proxy do you use?".
+- Health checks that are not HTTP.
+- Apps installed without Docker.

@@ -1,0 +1,48 @@
+recipe: 1
+id: sonarr
+name: Sonarr
+summary: Finds, downloads and organises TV series.
+category: media
+website: https://sonarr.tv
+maintainers: [ibracorp-sycotix]
+credits: [Sycotix, DiscDuck]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8989
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your series and downloads.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings and database
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /ping
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Sonarr, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/sonarr
+  storage:
+    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: The theme.park skin of version 2 is not carried over.
