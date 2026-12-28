@@ -320,7 +320,10 @@ func TestAPatchRunStopsWhenAServerDoesNotComeBack(t *testing.T) {
 	if done.State != "failed" || states(done) != "alpha=failed beta=skipped" || installs.String() != "alpha" {
 		t.Fatalf("run: %+v", done)
 	}
-	if got := done.Steps[0].Detail; !strings.HasPrefix(got, "Health check after the updates: ") || !strings.Contains(got, ErrNotConnected.Error()) {
+	// Which of the two it says depends on the moment: the agent's last call
+	// may still count as recent when the check asks, and then no answer comes.
+	if got := done.Steps[0].Detail; !strings.HasPrefix(got, "Health check after the updates: ") ||
+		!strings.Contains(got, ErrNotConnected.Error()) && !strings.Contains(got, ErrNoAnswer.Error()) {
 		t.Errorf("alpha: %q", got)
 	}
 }
