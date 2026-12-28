@@ -63,6 +63,8 @@ const icons = {
   activity: "M3 12h4l3-7 4 14 3-7h4",
   docker: "M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8",
   apps: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  schedule: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  add: "M12 5v14M5 12h14",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
 } as const;
 
