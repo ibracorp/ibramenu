@@ -192,7 +192,16 @@ func TestInstallAnApp(t *testing.T) {
 			t.Errorf("%s: %v", test.name, err)
 		}
 	}
+	// The audit line of a change is written just after the change is
+	// marked as ended, so the last one gets a moment.
 	got := strings.Join(st.auditLines(), "\n")
+	for range 100 {
+		if strings.Contains(got, "ada | remove app and delete its data | media: Unpackerr | ok") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+		got = strings.Join(st.auditLines(), "\n")
+	}
 	for _, line := range []string{
 		"ada | install app | media: Unpackerr | asked", "ada | install app | media: Unpackerr | ok",
 		"ada | install app | media: Dozzle | failed", "ada | remove app and delete its data | media: Unpackerr | ok",
