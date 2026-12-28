@@ -2,6 +2,7 @@ package hostexec
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
 )
 
 func executor(t *testing.T, policy string) (*Executor, *[]string) {
@@ -346,5 +348,116 @@ func TestRestartAService(t *testing.T) {
 	}
 	if res := do(t, e, ops.ServiceRestart, `{"unit":"nginx.service"}`); res.OK || !strings.Contains(res.Error, `is now "failed"`) {
 		t.Errorf("got %+v", res)
+	}
+}
+
+// updater gives an executor what it needs to update itself, with a release
+// key that the test holds.
+func updater(t *testing.T, e *Executor) (key ed25519.PrivateKey, tried chan release.Manifest) {
+	t.Helper()
+	private, public, err := release.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ = release.PrivateKey(private)
+	trusted, _ := release.Trusted(public)
+	tried = make(chan release.Manifest, 1)
+	incoming := filepath.Join(e.Root, "incoming")
+	os.MkdirAll(incoming, 0o755)
+	e.Update = &Updater{
+		Incoming: incoming, Staged: filepath.Join(e.Root, "agent.new"), Trusted: trusted, Arch: "amd64",
+		Try: func(m release.Manifest) { tried <- m },
+	}
+	return key, tried
+}
+
+func leave(t *testing.T, e *Executor, key ed25519.PrivateKey, version string, program []byte) {
+	t.Helper()
+	sig, err := release.Sign(key, version, "amd64", program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(e.Update.Incoming, IncomingProgram), program, 0o644)
+	os.WriteFile(filepath.Join(e.Update.Incoming, IncomingSignature), sig, 0o644)
+}
+
+func TestTheAgentTakesASignedNewerRelease(t *testing.T) {
+	e, ran := executor(t, manage)
+	key, tried := updater(t, e)
+	leave(t, e, key, "1.3.0", []byte("new agent"))
+	res := do(t, e, ops.AgentUpdate, "")
+	if !res.OK || !strings.Contains(string(res.Data), "goes back to 1.2.3") {
+		t.Fatalf("got %+v", res)
+	}
+	if m := <-tried; m.Version != "1.3.0" {
+		t.Errorf("tried %+v", m)
+	}
+	staged, err := os.ReadFile(e.Update.Staged)
+	info, _ := os.Stat(e.Update.Staged)
+	if err != nil || string(staged) != "new agent" || info.Mode().Perm() != 0o755 {
+		t.Errorf("staged: %q %v %v", staged, info, err)
+	}
+	if len(*ran) != 0 {
+		t.Errorf("it ran %v", *ran)
+	}
+}
+
+func TestWhatTheAgentDoesNotUpdateTo(t *testing.T) {
+	stranger, _, _ := release.NewKey()
+	strangerKey, _ := release.PrivateKey(stranger)
+	for _, test := range []struct {
+		name, policy, want string
+		code               string
+		prepare            func(e *Executor, key ed25519.PrivateKey)
+	}{
+		{"a host that only allows reading", "", `needs "manage"`, ops.CodeRefused, func(e *Executor, key ed25519.PrivateKey) {
+			leave(t, e, key, "1.3.0", []byte("new"))
+		}},
+		{"an older release", manage, "never goes back", ops.CodeRefused, func(e *Executor, key ed25519.PrivateKey) {
+			leave(t, e, key, "1.2.2", []byte("old"))
+		}},
+		{"the release that runs", manage, "is not newer", ops.CodeRefused, func(e *Executor, key ed25519.PrivateKey) {
+			leave(t, e, key, "1.2.3", []byte("same"))
+		}},
+		{"a program signed by someone else", manage, "not signed by the project's release key", ops.CodeRefused, func(e *Executor, _ ed25519.PrivateKey) {
+			leave(t, e, strangerKey, "9.0.0", []byte("evil"))
+		}},
+		{"a program that was swapped after signing", manage, "not the one that was signed", ops.CodeRefused, func(e *Executor, key ed25519.PrivateKey) {
+			leave(t, e, key, "1.3.0", []byte("new"))
+			os.WriteFile(filepath.Join(e.Update.Incoming, IncomingProgram), []byte("evil"), 0o644)
+		}},
+		{"a link to a file of root", manage, "could not be read", ops.CodeFailed, func(e *Executor, key ed25519.PrivateKey) {
+			leave(t, e, key, "1.3.0", []byte("new"))
+			secret := filepath.Join(e.Root, "shadow")
+			os.WriteFile(secret, []byte("new"), 0o600)
+			os.Remove(filepath.Join(e.Update.Incoming, IncomingProgram))
+			os.Symlink(secret, filepath.Join(e.Update.Incoming, IncomingProgram))
+		}},
+		{"nothing fetched", manage, "could not be read", ops.CodeFailed, func(*Executor, ed25519.PrivateKey) {}},
+		{"an agent without a release key", manage, "built without a release key", ops.CodeRefused, func(e *Executor, key ed25519.PrivateKey) {
+			leave(t, e, key, "1.3.0", []byte("new"))
+			e.Update.Trusted = nil
+		}},
+	} {
+		e, _ := executor(t, test.policy)
+		key, tried := updater(t, e)
+		test.prepare(e, key)
+		res := do(t, e, ops.AgentUpdate, "")
+		if res.OK || res.Code != test.code || !strings.Contains(res.Error, test.want) {
+			t.Errorf("%s: got %+v", test.name, res)
+		}
+		if _, err := os.Stat(e.Update.Staged); err == nil {
+			t.Errorf("%s: a program was staged", test.name)
+		}
+		select {
+		case m := <-tried:
+			t.Errorf("%s: it tried %+v", test.name, m)
+		default:
+		}
+	}
+	// An agent that is itself on trial does not start another update.
+	e, _ := executor(t, manage)
+	if res := do(t, e, ops.AgentUpdate, ""); res.OK || res.Code != ops.CodeRefused {
+		t.Errorf("without an updater: %+v", res)
 	}
 }

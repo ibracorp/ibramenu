@@ -60,16 +60,25 @@ link_status() { # prints the status of the agent's network half
 }
 
 section "Starting IBRAMENU, a Debian server and an Ubuntu server"
-mkdir "$work/data"
+mkdir "$work/data" "$work/served"
 chmod 777 "$work/data"
+# The agents of this test accept releases signed with a key made here.
+arch="$(go env GOARCH)"
+release_public="$(go run ./cmd/ibramenu-release keygen "$work/release.key")" || exit 1
+build_agent() { # build_agent VERSION FILE
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$1 -X github.com/ibracorp/ibramenu/platform/internal/agent/release.PublicKeys=$release_public" \
+        -o "$2" ./cmd/ibramenu-agent
+}
+build_agent 3.0.0 "$work/served/ibramenu-agent-linux-$arch" || exit 1
+cp "$work/served/ibramenu-agent-linux-$arch" "$work/served/first"
 docker network create "$run" >/dev/null || exit 1
-docker run -d --name "$server" --network "$run" -p 127.0.0.1::8090 -v "$PWD/bin:/app:ro" -v "$work/data:/data" \
-    -e IBRAMENU_LISTEN=0.0.0.0:8090 -e IBRAMENU_DATA_DIR=/data debian:bookworm-slim /app/ibramenu >/dev/null || exit 1
+docker run -d --name "$server" --network "$run" -p 127.0.0.1::8090 -v "$PWD/bin:/app:ro" -v "$work/data:/data" -v "$work/served:/served:ro" \
+    -e IBRAMENU_LISTEN=0.0.0.0:8090 -e IBRAMENU_DATA_DIR=/data -e IBRAMENU_AGENT_DIR=/served debian:bookworm-slim /app/ibramenu >/dev/null || exit 1
 for h in "$debian=debian:bookworm-slim" "$ubuntu=ubuntu:24.04"; do
-    docker run -d --name "${h%%=*}" --hostname "${h%%=*}" --network "$run" -v "$PWD/bin/agents:/agents:ro" "${h#*=}" sleep infinity >/dev/null || exit 1
+    docker run -d --name "${h%%=*}" --hostname "${h%%=*}" --network "$run" -v "$work/served/first:/agents-first:ro" "${h#*=}" sleep infinity >/dev/null || exit 1
     # What the install script does on a real server, without systemd.
     docker exec "${h%%=*}" sh -c "umask 022 && mkdir -p /usr/local/lib/ibramenu-agent &&
-        cp /agents/ibramenu-agent-linux-$(go env GOARCH) $agent &&
+        cp /agents-first $agent &&
         useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin ibramenu-agent" || exit 1
 done
 web_port="$(docker port "$server" 8090 | head -1 | sed 's/.*://')"
@@ -98,7 +107,8 @@ refuse "the code is not in the database, only its hash" grep -aq "$code" "$work/
 check "both are listed, and neither is connected before its agent runs" \
     [ "$(api GET hosts | jq -c '[.hosts[] | .connected]')" = "[false,false]" ]
 
-for h in "$debian" "$ubuntu"; do docker exec -d "$h" sh -c "$agent run >>/var/log/agent.log 2>&1"; done
+# A new version of the agent gets 8 seconds to reach IBRAMENU, instead of 3 minutes.
+for h in "$debian" "$ubuntu"; do docker exec -d -e IBRAMENU_AGENT_TRIAL_WAIT=8 "$h" sh -c "exec $agent run >>/var/log/agent.log 2>&1"; done
 
 section "2. What IBRAMENU shows"
 if wait_for "$debian" '.connected and (.facts.os | startswith("Debian GNU/Linux 12"))'; then
@@ -347,7 +357,85 @@ check "the audit log has the run, where it stopped and why" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'start patch run' | grep -q 'user=ada' &&
         docker logs $server 2>&1 | grep audit | grep 'patch run' | grep -q 'failed: Stopped at $debian'"
 
-section "7. The server decides, not IBRAMENU"
+section "7. The agent updates itself, and goes back if the new one cannot connect"
+# The agents in this test were built with the public half of a release key
+# that only this test holds. IBRAMENU hands out whatever is in its folder.
+served="$work/served/ibramenu-agent-linux-$arch"
+serve() { cp "$1" "$served.next" && mv "$served.next" "$served" && { [ -z "${2:-}" ] || cp "$2" "$served.sig"; }; }
+update_agent() { api POST "hosts/$id/agent/update" '{}' >/dev/null; job_ends; }
+agent_version() { host "$debian" | jq -r .agentVersion; }
+refuse "without a signed release, IBRAMENU offers no update" sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' http://127.0.0.1:$web_port/api/v1/hosts | jq -e '.agentPort.releases'"
+out="$(update_agent)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "could not be fetched" <<<"$out"; then pass "an update without a signature goes nowhere"; else fail "an update without a signature" "$out"; fi
+
+build_agent 3.0.1 "$work/agent-3.0.1"
+go run ./cmd/ibramenu-release keygen "$work/stranger.key" >/dev/null
+sign() { cp "$3" "$work/signing" && go run ./cmd/ibramenu-release sign "$1" "$2" "$arch" "$work/signing" && mv "$work/signing.sig" "$4"; }
+sign "$work/stranger.key" 3.0.1 "$work/agent-3.0.1" "$work/stranger.sig"
+serve "$work/agent-3.0.1" "$work/stranger.sig"
+out="$(update_agent)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "not signed by the project's release key" <<<"$out"; then
+    pass "a newer agent that someone else signed is refused"; else fail "an agent signed by a stranger" "$out"; fi
+
+sign "$work/release.key" 3.0.1 "$work/agent-3.0.1" "$work/good.sig"
+{ cat "$work/agent-3.0.1"; echo tampered; } >"$work/tampered"
+serve "$work/tampered" "$work/good.sig"
+out="$(update_agent)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "not the one that was signed" <<<"$out"; then
+    pass "a program that was changed after it was signed is refused"; else fail "a changed program" "$out"; fi
+
+build_agent 2.9.0 "$work/agent-2.9.0"
+sign "$work/release.key" 2.9.0 "$work/agent-2.9.0" "$work/old.sig"
+serve "$work/agent-2.9.0" "$work/old.sig"
+out="$(update_agent)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "never goes back to an older version" <<<"$out"; then
+    pass "a properly signed older release is refused"; else fail "an older release" "$out"; fi
+check "after all that the agent is the one it was, and nothing is left behind" \
+    sh -c "[ '$(agent_version)' = 3.0.0 ] && ! docker exec $debian test -e $agent.new && docker exec $debian cmp -s $agent /agents-first"
+
+# A release that is signed, and broken: it starts and never reaches IBRAMENU.
+printf '#!/bin/sh\n[ "$1" = version ] && echo 3.0.2 && exit 0\nsleep 600\n' >"$work/silent"
+sign "$work/release.key" 3.0.2 "$work/silent" "$work/silent.sig"
+serve "$work/silent" "$work/silent.sig"
+out="$(update_agent)"
+if [ "$(jq -r .state <<<"$out")" = ok ] && grep -q "goes back to 3.0.0 if the new version cannot reach IBRAMENU" <<<"$out"; then
+    pass "the agent accepts a signed newer release and tries it"; else fail "trying a signed release" "$out"; fi
+if wait_for "$debian" '.connected and (.agentNote // "" | test("update to version 3.0.2 .* was undone: the new version did not reach IBRAMENU within 8s"))' 60; then
+    pass "a new version that stays silent is undone by the watchdog, and the server says so"; else fail "the watchdog undoes a silent version" "$(host "$debian") $(docker exec "$debian" tail -5 /var/log/agent.log)"; fi
+status="$(link_status "$debian")"
+if [ "$(agent_version)" = 3.0.0 ] && docker exec "$debian" cmp -s $agent /agents-first && ! docker exec "$debian" test -e $agent.new &&
+    [ -n "$status" ] && [ "$(awk '/^Uid:/{print $2}' <<<"$status" | head -1)" != 0 ]; then
+    pass "the old agent runs again, unchanged, with its network half without rights"; else fail "the old agent after an undone update" "$status"; fi
+
+# A release that is signed, and stops at once.
+printf '#!/bin/sh\n[ "$1" = version ] && echo 3.0.3 && exit 0\nexit 1\n' >"$work/crashing"
+sign "$work/release.key" 3.0.3 "$work/crashing" "$work/crashing.sig"
+serve "$work/crashing" "$work/crashing.sig"
+update_agent >/dev/null
+if wait_for "$debian" '.connected and (.agentNote // "" | test("3.0.3 .* was undone: the new version stopped right after it was started"))' 60; then
+    pass "a new version that stops at once is undone too"; else fail "the watchdog undoes a version that stops" "$(host "$debian")"; fi
+
+# The real thing.
+serve "$work/agent-3.0.1" "$work/good.sig"
+check "IBRAMENU shows which signed release it hands out" [ "$(api GET hosts | jq -r ".agentPort.releases.$arch")" = 3.0.1 ]
+out="$(update_agent)"
+# The new version is on trial first. Once it has reached IBRAMENU, it is put in place.
+for _ in $(seq 240); do docker exec "$debian" test -e $agent.old && ! docker exec "$debian" test -e $agent.new && break; sleep 0.25; done
+if [ "$(jq -r .state <<<"$out")" = ok ] && wait_for "$debian" '.connected and .agentVersion == "3.0.1" and (.agentNote // "") == ""' 60; then
+    pass "a signed newer release that reaches IBRAMENU takes over"; else fail "updating the agent" "$out $(host "$debian") $(docker exec "$debian" tail -5 /var/log/agent.log)"; fi
+if [ "$(docker exec "$debian" $agent version)" = 3.0.1 ] && docker exec "$debian" cmp -s $agent.old /agents-first &&
+    [ "$(host "$debian" | jq -r .limits.system)" = manage ]; then
+    pass "the new program is in place, the old one is kept beside it, and the limits are as before"
+else fail "the new program is in place" "$(docker exec "$debian" ls -la /usr/local/lib/ibramenu-agent)"; fi
+status="$(link_status "$debian")"
+if [ "$(awk '/^Uid:/{print $2}' <<<"$status" | head -1)" != 0 ] && [ "$(awk '/^CapEff:/{print $2}' <<<"$status" | head -1)" = 0000000000000000 ]; then
+    pass "after the update the network half still runs without root or capabilities"; else fail "rights after the update" "$status"; fi
+check "the updated agent still answers questions" [ "$(api GET "hosts/$id/services" | jq '.services | length > 0')" = true ]
+out="$(update_agent)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "is not newer than 3.0.1" <<<"$out"; then pass "the same release is not installed twice"; else fail "the same release again" "$out"; fi
+check "updating the agent is in the audit log" sh -c "docker logs $server 2>&1 | grep audit | grep 'update agent' | grep -q 'result=ok'"
+
+section "8. The server decides, not IBRAMENU"
 out="$(op "$debian" '{"op":"shell.run","params":{"cmd":"touch /tmp/owned"}}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "an operation outside the fixed list is refused"; else fail "an unknown operation" "$out"; fi
 out="$(op "$debian" '{"op":"system.info","params":{"path":"/etc/shadow"}}')"
@@ -368,7 +456,7 @@ out="$(op "$ubuntu" '{"op":"agent.info"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "a policy that others than root can change allows nothing"; else fail "an unsafe policy file" "$out"; fi
 docker exec "$ubuntu" sh -c 'chmod 644 /etc/ibramenu-agent/policy.json'
 
-section "8. Strangers on the agent port"
+section "9. Strangers on the agent port"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
 stranger() { curl -sk --noproxy "$ip" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "${2:-{\}}" "https://$ip:8443/agent/v1/$1"; }
 check "a call for work without a key gets nothing" [ "$(stranger poll)" = 401 ]
@@ -378,11 +466,11 @@ check "the install script is handed out, and only by the server with the pinned 
     sh -c "curl -fsSk --noproxy $ip --pinnedpubkey '$pin' https://$ip:8443/agent/v1/install.sh | head -1 | grep -qx '#!/bin/sh' &&
         ! curl -fsSk --noproxy $ip --pinnedpubkey 'sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' https://$ip:8443/agent/v1/install.sh"
 check "the agent program that is handed out is the one that was built" \
-    sh -c "curl -fsSk --noproxy $ip --pinnedpubkey '$pin' https://$ip:8443/agent/v1/agent/$(go env GOARCH) | cmp -s - bin/agents/ibramenu-agent-linux-$(go env GOARCH)"
+    sh -c "curl -fsSk --noproxy $ip --pinnedpubkey '$pin' https://$ip:8443/agent/v1/agent/$(go env GOARCH) | cmp -s - $work/served/ibramenu-agent-linux-$(go env GOARCH)"
 check "the web interface's port does not answer for agents" \
     [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/agent/v1/install.sh")$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/agent/v1/install.sh" | grep -c '^#!/bin/sh')" = 2000 ]
 
-section "9. Coming back"
+section "10. Coming back"
 docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
 before="$(host "$debian" | jq .lastSeen)"
 sleep 4
@@ -396,7 +484,7 @@ check "IBRAMENU has the same key after a restart" [ "$(api GET hosts | jq -r .ag
 before="$(date +%s)"
 if wait_for "$debian" ".connected and .lastSeen >= $before" 40; then pass "the agents find IBRAMENU again after it restarts"; else fail "agents reconnect after a restart" "$(host "$debian")"; fi
 
-section "10. Removing a server"
+section "11. Removing a server"
 id="$(host "$debian" | jq .id)"
 api DELETE "hosts/$id" >/dev/null
 check "the server is gone from the list" [ -z "$(host "$debian")" ]

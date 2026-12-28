@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { listHosts, newHostCode, removeHost, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
+import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { Field, Form } from "./Form";
+import { HostJobList, useHostJobs } from "./HostJobs";
 import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
 import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
@@ -54,7 +55,7 @@ export function LinuxPage() {
       {servers && servers.hosts.length > 0 && (
         <ul className="cards">
           {servers.hosts.map((host) => (
-            <HostCard key={host.id} host={host} onRemoved={load} />
+            <HostCard key={host.id} host={host} port={servers.agentPort} onRemoved={load} />
           ))}
         </ul>
       )}
@@ -66,12 +67,35 @@ export function LinuxPage() {
 
 const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only", manage: "manage" };
 
-function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<void> }) {
+/** Whether version a is newer than version b. A suffix such as "-dev" does not count. */
+export function newerVersion(a: string, b: string): boolean {
+  const parts = (text: string) => (text.split("-")[0] ?? "").split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  if (x.length !== 3 || y.length !== 3 || [...x, ...y].some((part) => !Number.isInteger(part))) return false;
+  for (let i = 0; i < 3; i++) {
+    if (x[i] !== y[i]) return (x[i] ?? 0) > (y[i] ?? 0);
+  }
+  return false;
+}
+
+function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const [services, setServices] = useState(false);
   const [updates, setUpdates] = useState(false);
   const [problem, setProblem] = useState("");
   const { facts, limits } = host;
+  const agentJobs = useHostJobs(host.id, () => void onRemoved());
+  const release = facts ? port?.releases?.[facts.arch] : undefined;
+  const newer = host.connected && release && host.agentVersion && newerVersion(release, host.agentVersion) ? release : "";
+
+  async function update() {
+    setProblem("");
+    try {
+      agentJobs.started(await updateAgent(host.id));
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
 
   async function remove() {
     try {
@@ -111,6 +135,23 @@ function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<vo
             : "Its agent has not called yet. That takes up to a minute after the command has run."}
         </p>
       )}
+      {host.agentNote && <p className="bad">{host.agentNote}</p>}
+      {newer && (
+        <p>
+          Version {newer} of the agent is at hand.{" "}
+          {limits?.system === "manage" ? (
+            <button type="button" aria-label={`Update the agent on ${host.name}`} aria-disabled={agentJobs.busy} onClick={() => !agentJobs.busy && void update()}>
+              Update the agent
+            </button>
+          ) : (
+            <span className="muted">
+              This server's system is not set to manage, so its agent is not updated from here. To update it,
+              uninstall the agent on the server and add the server again.
+            </span>
+          )}
+        </p>
+      )}
+      <HostJobList jobs={agentJobs.jobs} problem={agentJobs.problem} />
       {facts && (
         <>
           <p>

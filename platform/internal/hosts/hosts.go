@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 )
@@ -74,6 +75,8 @@ type Host struct {
 	LastSeen     int64  `json:"lastSeen"`
 	EnrolledAt   int64  `json:"enrolledAt"`
 	AgentVersion string `json:"agentVersion,omitempty"`
+	// AgentNote says how the agent's last update of itself went, if it was undone.
+	AgentNote string `json:"agentNote,omitempty"`
 	// Limits is what the server allows. Only root on that server can change it.
 	Limits *ops.Limits `json:"limits,omitempty"`
 	// Facts is what was last read about its system, at the time FactsAt.
@@ -91,6 +94,9 @@ type AgentPort struct {
 	Pin string `json:"pin"`
 	// Architectures lists the kinds of processor that an agent program is at hand for.
 	Architectures []string `json:"architectures"`
+	// Releases says which signed version of the agent is at hand for a kind
+	// of processor. An agent checks the signature itself before it updates.
+	Releases map[string]string `json:"releases,omitempty"`
 }
 
 // request is something an agent was asked, or is about to be asked.
@@ -186,6 +192,17 @@ func (s *Service) Port(port string) AgentPort {
 	for _, arch := range Architectures {
 		if info, err := os.Stat(s.agentFile(arch)); err == nil && info.Mode().IsRegular() {
 			out.Architectures = append(out.Architectures, arch)
+			// Only to show it: nothing is decided by what this file says.
+			if signature, err := os.ReadFile(s.agentFile(arch) + ".sig"); err == nil && len(signature) < 64<<10 {
+				if manifest, err := release.ReadManifest(signature); err == nil && manifest.Arch == arch {
+					if _, err := release.Newer(manifest.Version, "0.0.0"); err == nil {
+						if out.Releases == nil {
+							out.Releases = map[string]string{}
+						}
+						out.Releases[arch] = manifest.Version
+					}
+				}
+			}
 		}
 	}
 	return out
@@ -295,7 +312,7 @@ func (s *Service) enrol(ctx context.Context, pin, code, name string) (Host, stri
 
 // List returns every Linux server, by name.
 func (s *Service) List(ctx context.Context) ([]Host, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, enrolled_at, last_seen, agent_version, limits, facts, facts_at, facts_problem
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, enrolled_at, last_seen, agent_version, agent_note, limits, facts, facts_at, facts_problem
 		FROM linux_hosts ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, err
@@ -306,7 +323,7 @@ func (s *Service) List(ctx context.Context) ([]Host, error) {
 	for rows.Next() {
 		var h Host
 		var limits, facts string
-		if err := rows.Scan(&h.ID, &h.Name, &h.EnrolledAt, &h.LastSeen, &h.AgentVersion, &limits, &facts, &h.FactsAt, &h.Problem); err != nil {
+		if err := rows.Scan(&h.ID, &h.Name, &h.EnrolledAt, &h.LastSeen, &h.AgentVersion, &h.AgentNote, &limits, &facts, &h.FactsAt, &h.Problem); err != nil {
 			return nil, err
 		}
 		// An agent calls again as soon as a call ends, so two missed calls

@@ -31,6 +31,7 @@ const (
 	InstallUpdates = "install-updates"
 	RefreshLists   = "refresh-lists"
 	RestartService = "restart-service"
+	UpdateAgent    = "update-agent"
 )
 
 // These errors are written for the person.
@@ -79,6 +80,7 @@ var actionWords = map[string]string{
 	InstallUpdates: "install updates",
 	RefreshLists:   "fetch package lists",
 	RestartService: "restart service",
+	UpdateAgent:    "update agent",
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
@@ -385,4 +387,11 @@ func (s *Service) RestartService(ctx context.Context, id int64, user, unit strin
 		return Job{}, err
 	}
 	return s.start(ctx, id, user, RestartService, unit, ops.Request{Op: ops.ServiceRestart, Params: raw})
+}
+
+// UpdateAgent asks a server's agent to replace itself with the release that
+// IBRAMENU hands out. The agent takes it only if the project signed it and
+// it is newer, and goes back if the new version cannot reach IBRAMENU.
+func (s *Service) UpdateAgent(ctx context.Context, id int64, user string) (Job, error) {
+	return s.start(ctx, id, user, UpdateAgent, "", ops.Request{Op: ops.AgentUpdate})
 }

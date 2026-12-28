@@ -269,6 +269,8 @@ export interface Host {
   /** Unix time, or 0 if the agent never called. */
   lastSeen: number;
   agentVersion?: string;
+  /** How the agent's last update of itself went, if it was undone. */
+  agentNote?: string;
   limits?: Limits;
   facts?: SystemFacts;
   /** Why the facts could not be read. */
@@ -282,6 +284,8 @@ export interface AgentPort {
   pin: string;
   /** The kinds of processor that an agent program is at hand for. */
   architectures: string[];
+  /** The signed version of the agent that is at hand, by kind of processor. */
+  releases?: Record<string, string>;
 }
 
 /** One server's turn in a patch run. */
@@ -376,7 +380,7 @@ export interface HostJob {
   hostId: number;
   hostName: string;
   user: string;
-  action: "install-updates" | "refresh-lists" | "restart-service";
+  action: "install-updates" | "refresh-lists" | "restart-service" | "update-agent";
   subject?: string;
   /** "unknown" means that IBRAMENU could not find out how it ended. */
   state: "queued" | "running" | "ok" | "failed" | "unknown";
@@ -406,3 +410,9 @@ export const startPatchRun = (servers: { hostId: number; packages: { name: strin
 
 /** Lets the server that is being patched finish, and leaves the rest alone. */
 export const stopPatchRun = (id: number) => send<object>("POST", `/patch-runs/${id}/stop`, {});
+
+/**
+ * Asks a server's agent to replace itself with the release that IBRAMENU
+ * hands out. The agent takes it only if the project signed it and it is newer.
+ */
+export const updateAgent = (id: number) => send<HostJob>("POST", `/hosts/${id}/agent/update`, {});

@@ -91,7 +91,10 @@ type Spec struct {
 
 // Names of the operations.
 const (
-	AgentInfo    = "agent.info"
+	AgentInfo = "agent.info"
+	// AgentUpdate replaces the agent with a newer release that the project
+	// signed. The network half has fetched it beforehand.
+	AgentUpdate  = "agent.update"
 	SystemInfo   = "system.info"
 	ServicesList = "services.list"
 	ServiceLogs  = "service.logs"
@@ -112,8 +115,9 @@ func Changes(op string) bool {
 var Catalogue = map[string]Spec{
 	// What the agent is and what the host allows. It reveals nothing about
 	// the host itself, so that a host can be listed with every area off.
-	AgentInfo:  {},
-	SystemInfo: {Area: System, Min: ReadOnly},
+	AgentInfo:   {},
+	AgentUpdate: {Area: System, Min: Manage},
+	SystemInfo:  {Area: System, Min: ReadOnly},
 	// Logs can hold what a service printed by mistake, such as a password.
 	// A host that minds turns its services area off.
 	ServicesList: {Area: Services, Min: ReadOnly},
@@ -130,6 +134,8 @@ var Catalogue = map[string]Spec{
 type AgentFacts struct {
 	Version string `json:"version"`
 	Limits  Limits `json:"limits"`
+	// Note says how the agent's last update of itself went, if it went wrong.
+	Note string `json:"note,omitempty"`
 }
 
 // SystemFacts is the answer to system.info: a chosen set of facts, not

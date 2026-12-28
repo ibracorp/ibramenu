@@ -526,6 +526,7 @@ func TestLinuxServers(t *testing.T) {
 	for _, call := range [][2]string{
 		{"GET", "/api/v1/hosts/7/updates"}, {"GET", "/api/v1/hosts/7/jobs"}, {"POST", "/api/v1/hosts/7/updates/fetch"},
 		{"POST", "/api/v1/hosts/7/updates/install"}, {"POST", "/api/v1/hosts/7/services/cron.service/restart"},
+		{"POST", "/api/v1/hosts/7/agent/update"},
 	} {
 		s.expect(s.send(call[0], call[1], `{"packages":[{"name":"nginx","version":"1.2"}]}`), 401, `{"error":"Sign in first."}`)
 		if call[1] == "/api/v1/hosts/7/jobs" {

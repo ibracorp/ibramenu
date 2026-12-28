@@ -150,6 +150,25 @@ root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
   unknown" after 70 minutes instead of being sent again. Check on the server what happened.
 - IBRAMENU does not restart the server. It says when an installed update needs a restart.
 
+### Update the agent
+
+When IBRAMENU has a newer, signed version of the agent than a server runs, the server's card says
+so. **Update the agent** needs `"system": "manage"` on that server. Then:
+
+1. The agent fetches the new program and its signature from IBRAMENU.
+2. It checks the signature against the project's release key, which is built into every agent, and
+   that the version is newer than its own. A program that the project did not sign, one that was
+   changed, or an older version is refused. IBRAMENU itself cannot get around this.
+3. The running agent starts the new version on trial and watches it. If the new version reaches
+   IBRAMENU within three minutes, it takes over. If it stops or stays silent, it is deleted, the
+   old agent carries on, and the server's card says that the update was undone and why.
+
+The old program is kept as `ibramenu-agent.old` beside the new one. A server whose system is not
+set to `manage` is updated by hand: `uninstall` there, and add the server again.
+
+Agents that you build yourself with `make build` have no release key built in, and never update
+themselves. See "Release key" below.
+
 ### Patch several servers in a row
 
 Under **Patch several servers**, **Plan a patch run** asks every connected server that allows
@@ -294,8 +313,9 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   them on a guest that does not matter first.
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service, restart a server, or run a patch run at a set
-  time. A patch run always follows the order of the list. The agent
-  cannot update itself yet, so a newer agent means running the command again after `uninstall`.
+  time. A patch run always follows the order of the list.
+- No signed releases of the agent exist yet, because the project's release key is not made yet.
+  Until then a newer agent means running the command again after `uninstall`.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
   container that does not matter first.
@@ -347,6 +367,22 @@ instead.
 - The `audit_log` table records who signed in, who connected or removed a server, who turned actions
   on or off, and every action on a guest: when it was asked for or refused, and how it ended.
 
+## Release key
+
+Agents only update themselves to programs signed with the project's release key. The key is made
+once, by whoever publishes IBRAMENU, and must never be on an IBRAMENU server:
+
+```sh
+go run ./cmd/ibramenu-release keygen ~/ibramenu-release.key   # prints the public half
+make build VERSION=3.0.1 RELEASE_PUBLIC=<the public half> RELEASE_KEY=~/ibramenu-release.key
+```
+
+`RELEASE_PUBLIC` is built into the agents, and `RELEASE_KEY` signs them: each program in
+`bin/agents` gets a `.sig` file beside it, which IBRAMENU hands out with the program. Several public
+halves, separated by commas, are accepted, so a key can be replaced over two releases. Whoever holds
+the private key can replace the agent on every server that allows it, so keep it offline or in the
+secret store of the build service, and nowhere else.
+
 ## How the agent for Linux servers works
 
 - The agent is one program, `ibramenu-agent`, that runs as two processes. The half that talks to the
@@ -368,6 +404,15 @@ instead.
 - Changes are saved in the table `linux_jobs` before the agent is asked, and are handed to the agent
   once. The agent keeps calling IBRAMENU while a change runs, and delivers the outcome when it can.
 - The agent does not restart its own service.
+- `agent.update` is the one operation where the network half does more than pass a request on: it
+  fetches the program and its signature into its own folder. The root half reads those two files
+  without following links, checks the signature on what it read, and only then saves the program in
+  root's folder. The check is in `internal/agent/release`: Ed25519 over a manifest with version,
+  kind of processor, size and SHA-256.
+- The watchdog is the old agent itself. It stops both of its halves, runs the new program as a
+  child, and waits for the new network half to say that IBRAMENU answered it. Then it moves the new
+  program into place and continues as that program, in the same process, so systemd sees no stop.
+  After a power cut in the middle the old program starts, because it was never moved.
 - A patch run is saved in `linux_patch_runs` and `linux_patch_steps`. Every two seconds IBRAMENU
   looks at the saved state and takes the next step, so nothing about a run is kept only in memory.
 - A server is added with a single-use code. IBRAMENU keeps only the hash of the code. The agent
@@ -405,6 +450,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `internal/secrets` | Encrypts API tokens with the key file |
 | `internal/proxmox` | Connections to Proxmox VE servers. `proxmoxtest` is a fake server for tests |
 | `cmd/ibramenu-agent` | The agent for Linux servers |
+| `cmd/ibramenu-release` | Makes the release key and signs agent programs. Not part of an installed IBRAMENU |
 | `internal/agent` | What the agent is made of: the fixed list of operations (`ops`), the policy file, keys, and its two halves |
 | `internal/hosts` | The list of Linux servers, the port their agents call, and the install script |
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |

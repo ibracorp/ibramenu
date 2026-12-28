@@ -36,6 +36,11 @@ type Executor struct {
 	Root string
 	// Run starts a program and returns its output. Tests replace it.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+	// Update lets the agent replace itself. Nil means that it cannot.
+	Update *Updater
+	// Note returns how the last update went, if it went wrong. It may be nil.
+	Note func() string
 }
 
 // RunCommand is the normal Run: a fixed search path, a plain environment,
@@ -121,7 +126,16 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 		if err := ops.NoParams(req.Params); err != nil {
 			return invalid(err)
 		}
-		return done(ops.AgentFacts{Version: e.Version, Limits: pol.Limits()})
+		facts := ops.AgentFacts{Version: e.Version, Limits: pol.Limits()}
+		if e.Note != nil {
+			facts.Note = e.Note()
+		}
+		return done(facts)
+	case ops.AgentUpdate:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		return e.agentUpdate()
 	case ops.SystemInfo:
 		if err := ops.NoParams(req.Params); err != nil {
 			return invalid(err)

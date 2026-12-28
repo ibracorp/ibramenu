@@ -44,6 +44,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/agent/link"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/policy"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
 )
 
@@ -224,7 +225,29 @@ func runHelper() {
 	must(err)
 	must(os.Chown(socketPath, 0, int(gid)))
 	must(os.Chmod(socketPath, 0o660))
-	go helper.Serve(ln, executor(), uid)
+	// A newer release is tried by this process, which stays in charge until
+	// the new one has reached the server.
+	trial := os.Getenv(trialEnv) == "1"
+	try := make(chan release.Manifest, 1)
+	ex := executor()
+	ex.Note = updateNote(exe)
+	if !trial {
+		os.Remove(exe + ".new") // left behind if a trial was cut short
+		trusted, err := release.Trusted(release.PublicKeys)
+		if err != nil {
+			log.Printf("helper: %v", err)
+		}
+		ex.Update = &hostexec.Updater{
+			Incoming: incomingDir, Staged: exe + ".new", Trusted: trusted, Arch: runtime.GOARCH, Delay: 5 * time.Second,
+			Try: func(m release.Manifest) {
+				select {
+				case try <- m:
+				default:
+				}
+			},
+		}
+	}
+	go helper.Serve(ln, ex, uid)
 
 	// Start the network half as the unprivileged user, and start it again if
 	// it stops. It gets no groups, no capabilities and an empty environment.
@@ -234,6 +257,9 @@ func runHelper() {
 		child = exec.Command(exe, "link")
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
 		child.Env = []string{"PATH=/usr/bin:/bin"}
+		if trial {
+			child.Env = append(child.Env, trialEnv+"=1")
+		}
 		child.Dir = "/"
 		child.SysProcAttr = &syscall.SysProcAttr{
 			Credential: &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{}},
@@ -265,6 +291,14 @@ func runHelper() {
 			}
 			ln.Close()
 			return
+		case manifest := <-try:
+			// Both halves of the running agent make way for the new one.
+			if child != nil {
+				child.Process.Kill()
+			}
+			ln.Close()
+			os.Remove(socketPath)
+			switchTo(exe, manifest)
 		}
 	}
 }
@@ -289,6 +323,25 @@ func runLink() {
 		Server: info.URL, ServerPin: info.Pin, Key: key, Version: version,
 		Ask:  func(req ops.Request) ops.Result { return helper.Ask(socketPath, req) },
 		Logf: log.Printf,
+		// The root half never uses the network, so this half fetches a new
+		// release. The root half trusts nothing about it but its signature.
+		Before: func(ctx context.Context, req ops.Request) *ops.Result {
+			if req.Op != ops.AgentUpdate {
+				return nil
+			}
+			if err := fetchRelease(ctx, info, key); err != nil {
+				return &ops.Result{Code: ops.CodeFailed, Error: "the new agent could not be fetched from IBRAMENU: " + err.Error()}
+			}
+			return nil
+		},
+	}
+	if os.Getenv(trialEnv) == "1" {
+		// Tells the agent that started this trial that the new version works.
+		l.Connected = func() {
+			if err := os.WriteFile(trialOKPath, nil, 0o600); err != nil {
+				log.Printf("link: %v", err)
+			}
+		}
 	}
 	must(l.Run(ctx))
 }

@@ -87,6 +87,36 @@ func Enrol(ctx context.Context, server, serverPin, code, name string, key ed2551
 	return nil
 }
 
+// Download fetches a file from the server's agent port, such as the agent
+// program. The server's key is checked like for every other call.
+func Download(ctx context.Context, server, serverPin string, key ed25519.PrivateKey, path string, max int64) ([]byte, error) {
+	c, err := client(key, serverPin, 5*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer c.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach the server: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the server answered %s", resp.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > max {
+		return nil, errors.New("the file is too large")
+	}
+	return raw, nil
+}
+
 // Link calls the server for work.
 type Link struct {
 	Server    string // such as https://ibramenu.example:8443
@@ -97,6 +127,12 @@ type Link struct {
 	Ask func(ops.Request) ops.Result
 	// Logf reports what happens. It may be nil.
 	Logf func(format string, a ...any)
+	// Before is called with a request before it goes to the root half. If
+	// it returns an answer, that answer is sent and the root half is not
+	// asked. It may be nil.
+	Before func(context.Context, ops.Request) *ops.Result
+	// Connected is called after each call that the server answered. It may be nil.
+	Connected func()
 
 	// Waits between attempts. Zero means the normal values.
 	MinWait, MaxWait time.Duration
@@ -110,6 +146,8 @@ type answer struct {
 type hello struct {
 	Version string     `json:"version"`
 	Limits  ops.Limits `json:"limits"`
+	// Note says how the agent's last update of itself went, if it went wrong.
+	Note string `json:"note,omitempty"`
 }
 
 // Run calls the server until ctx ends.
@@ -200,6 +238,7 @@ func (l *Link) Run(ctx context.Context) error {
 			var facts ops.AgentFacts
 			if json.Unmarshal(info.Data, &facts) == nil {
 				in.Limits = facts.Limits
+				in.Note = facts.Note
 			}
 		}
 		// The wait for work ends early when a change has finished.
@@ -211,7 +250,13 @@ func (l *Link) Run(ctx context.Context) error {
 			case <-pollCtx.Done():
 			}
 		}()
-		resp, err := postCtx(pollCtx, "/agent/v1/poll", in)
+		// The first call of a version on trial asks for an answer at once,
+		// so that it soon knows whether the server accepts it.
+		path := "/agent/v1/poll"
+		if l.Connected != nil && !connected {
+			path += "?wait=0"
+		}
+		resp, err := postCtx(pollCtx, path, in)
 		var body []byte
 		if err == nil {
 			body, err = io.ReadAll(io.LimitReader(resp.Body, maxRequest))
@@ -244,14 +289,14 @@ func (l *Link) Run(ctx context.Context) error {
 			}
 			if ops.Changes(job.Request.Op) {
 				go func() {
-					changed <- answer{ID: job.ID, Result: l.Ask(job.Request)}
+					changed <- answer{ID: job.ID, Result: l.ask(ctx, job.Request)}
 					select {
 					case kick <- struct{}{}:
 					default:
 					}
 				}()
 			} else {
-				pending = append(pending, answer{ID: job.ID, Result: l.Ask(job.Request)})
+				pending = append(pending, answer{ID: job.ID, Result: l.ask(ctx, job.Request)})
 			}
 		default:
 			connected = false
@@ -260,6 +305,9 @@ func (l *Link) Run(ctx context.Context) error {
 			}
 			continue
 		}
+		if l.Connected != nil {
+			l.Connected()
+		}
 		if !connected {
 			logf("link: connected to %s", l.Server)
 			connected = true
@@ -267,4 +315,14 @@ func (l *Link) Run(ctx context.Context) error {
 		wait = minWait
 	}
 	return nil
+}
+
+// ask passes a request to the root half, after Before had its say.
+func (l *Link) ask(ctx context.Context, req ops.Request) ops.Result {
+	if l.Before != nil {
+		if result := l.Before(ctx, req); result != nil {
+			return *result
+		}
+	}
+	return l.Ask(req)
 }
