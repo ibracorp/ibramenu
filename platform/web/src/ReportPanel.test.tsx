@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ScheduleRun } from "./api";
-import { ReportPanel, reportCsv, reportText } from "./ReportPanel";
+import { writePdf } from "./pdf";
+import { ReportPanel, reportCsv, reportLines, reportText } from "./ReportPanel";
 
 afterEach(() => {
   cleanup();
@@ -133,11 +134,30 @@ test("saves the report as a file without asking the server", async () => {
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     names.push(this.download);
   });
-  press("Export as spreadsheet");
-  press("Export as text");
+  // One button opens the choices, and choosing one closes them again.
+  expect(screen.queryByRole("menu")).toBeNull();
+  for (const choice of ["Spreadsheet (CSV)", "Text (Markdown)", "PDF"]) {
+    press("Export");
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Spreadsheet (CSV)",
+      "Text (Markdown)",
+      "PDF",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: choice }));
+    expect(screen.queryByRole("menu")).toBeNull();
+  }
   click.mockRestore();
-  expect(names.map((name) => name.replace(/\d{4}-\d{2}-\d{2}/, "DAY"))).toEqual(["nightly-check-DAY.csv", "nightly-check-DAY.md"]);
-  expect(made.map((blob) => blob.type)).toEqual(["text/csv;charset=utf-8", "text/markdown;charset=utf-8"]);
+  expect(names.map((name) => name.replace(/\d{4}-\d{2}-\d{2}/, "DAY"))).toEqual([
+    "nightly-check-DAY.csv",
+    "nightly-check-DAY.md",
+    "nightly-check-DAY.pdf",
+  ]);
+  expect(made.map((blob) => blob.type)).toEqual(["text/csv;charset=utf-8", "text/markdown;charset=utf-8", "application/pdf"]);
+  // Escape closes the list without saving anything.
+  press("Export");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(made).toHaveLength(3);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -154,4 +174,36 @@ test("writes the report as text, problems first", () => {
   const text = reportText(run, "3 things need attention.");
   expect(text).toContain("3 things need attention.\n\n## Needs attention\n\n- vault: Its disk is 95% full, with 5.0 GB free.\n");
   expect(text).toContain("### alpha (Linux server)\n\n- OK: No service has failed.\n- OK: No update is waiting.\n");
+});
+
+test("writes the report as a PDF with the problems first", () => {
+  const lines = reportLines(run, "3 things need attention.");
+  const texts = lines.map((line) => line.text);
+  expect(texts.slice(0, 2)).toEqual(["Nightly check", expect.any(String)]);
+  expect(texts).toContain("Servers checked: 4    Need attention: 2    With notes: 1    OK: 1");
+  expect(texts.indexOf("Needs attention")).toBeLessThan(texts.indexOf("Server by server"));
+  expect(texts).toContain("• Its disk is 95% full, with 5.0 GB free.");
+
+  const file = new TextDecoder("latin1").decode(writePdf("Nightly check", lines, "IBRAMENU report"));
+  expect(file.startsWith("%PDF-1.4")).toBe(true);
+  expect(file.trimEnd().endsWith("%%EOF")).toBe(true);
+  expect(file).toContain("(Nightly check) Tj");
+  // Brackets in a finding are escaped, or the file would break.
+  expect(file).toContain("No backup job covers guest 104 \\(db\\).");
+  expect(file).toContain("Page 1 of 1");
+  // The table at the end points at the start of every object.
+  const table = Number(/startxref\n(\d+)/.exec(file)![1]);
+  expect(file.slice(table, table + 4)).toBe("xref");
+  const places = [...file.slice(table).matchAll(/^(\d{10}) 00000 n /gm)].map((found) => Number(found[1]));
+  places.forEach((place, index) => expect(file.slice(place, place + 8)).toBe(`${index + 1} 0 obj\n`.slice(0, 8)));
+});
+
+test("a PDF wraps long lines and starts new pages", () => {
+  const long = Array.from({ length: 120 }, (_, index) => ({ text: `Line ${index} ${"word ".repeat(40)}` }));
+  const file = new TextDecoder("latin1").decode(writePdf("Long", long, "IBRAMENU report"));
+  const pages = Number(/\/Count (\d+)/.exec(file)![1]);
+  expect(pages).toBeGreaterThan(3);
+  expect(file).toContain(`Page ${pages} of ${pages}`);
+  // A sign the standard fonts cannot write becomes a question mark instead of breaking the file.
+  expect(new TextDecoder("latin1").decode(writePdf("x", [{ text: "服务器 café" }], "f"))).toContain("(??? caf\xe9) Tj");
 });

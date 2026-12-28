@@ -20,6 +20,7 @@
     label.choice         a tick box with its words, one per line
     pre.script           a command of many lines, with a limited height
     .views               buttons that choose between views of the same thing
+    .menu                a button that opens a short list of choices under it
     ul.findings          lines with a dot that says how each one is
 */
 
@@ -1118,4 +1119,39 @@ ul.servers.pairs ul.findings {
   ul.servers.pairs ul.findings {
     padding-top: 0;
   }
+}
+
+/* A button with a short list of choices that opens under it. */
+
+.menu {
+  position: relative;
+}
+
+.menu ul {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 5;
+  min-width: 12rem;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--round-small);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+.menu ul button {
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.menu ul button:hover,
+.menu ul button:focus-visible {
+  background: var(--hover);
 }
