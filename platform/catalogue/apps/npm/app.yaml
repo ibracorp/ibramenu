@@ -1,0 +1,53 @@
+recipe: 1
+id: npm
+name: Nginx Proxy Manager
+summary: Gives your apps their own web addresses with free HTTPS certificates.
+category: networking
+website: https://nginxproxymanager.com
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Admin interface port
+    default: 81
+  HTTP_PORT:
+    type: port
+    label: Port for web traffic (HTTP)
+    default: 80
+  HTTPS_PORT:
+    type: port
+    label: Port for secure web traffic (HTTPS)
+    default: 443
+
+storage:
+  DATA_DIR:
+    label: Settings and proxy hosts
+    folder: ./data
+    backup: true
+  CERTIFICATES_DIR:
+    label: HTTPS certificates
+    folder: ./letsencrypt
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Nginx Proxy Manager, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/npm
+  storage:
+    DATA_DIR: ./data
+    CERTIFICATES_DIR: ./letsencrypt

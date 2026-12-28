@@ -1,0 +1,45 @@
+recipe: 1
+id: jellyfin
+name: Jellyfin
+summary: Streams your films, series and music to your devices. Free and open source.
+category: media
+website: https://jellyfin.org
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8096
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your media and downloads.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings, users and library data
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /health
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Jellyfin, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/jellyfin
+  storage:
+    CONFIG_DIR: ./config
