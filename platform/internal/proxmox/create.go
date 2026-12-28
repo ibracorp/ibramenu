@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -42,6 +44,7 @@ const (
 	ErrDNS          = CreateProblem("Enter a single DNS server address, such as 192.0.2.1, or leave it empty.")
 	ErrSSHKey       = CreateProblem("That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub.")
 	ErrKeyNeeded    = CreateProblem("A virtual machine needs your public SSH key, because that's the only way to sign in to it.")
+	ErrPassword     = CreateProblem("A console password must be 12 to 64 characters, with no line breaks. Leave it empty if you don't want one.")
 	ErrLoginName    = CreateProblem("The username can be up to 32 lowercase letters, digits, dashes and underscores, must start with a letter, and can't be root.")
 	ErrNoCloudInit  = CreateProblem("This template has no Cloud-Init drive, so Proxmox can't give the new machine its name, address and key. Add one to the template in Proxmox, under Hardware.")
 	ErrNotOurs      = CreateProblem("This guest wasn't created by this run, so IBRAMENU won't touch it.")
@@ -175,6 +178,11 @@ type Spec struct {
 	Login string `json:"login,omitempty"`
 	// SSHKey is the person's public key. A public key is no secret.
 	SSHKey string `json:"sshKey,omitempty"`
+	// Password is an optional password for the console of a new virtual
+	// machine. It is a secret: a run takes it out before it saves the rest.
+	Password string `json:"password,omitempty"`
+	// HasPassword says that the machine was given a console password.
+	HasPassword bool `json:"hasPassword,omitempty"`
 	// OnBoot starts the guest when its node starts.
 	OnBoot bool `json:"onBoot"`
 
@@ -469,6 +477,14 @@ func (s *Service) CheckSpec(ctx context.Context, id int64, spec *Spec) error {
 		}
 		spec.SSHKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	}
+	spec.HasPassword = spec.Password != ""
+	if spec.Kind == "container" && spec.HasPassword {
+		return ErrPassword // only offered for virtual machines
+	}
+	if spec.HasPassword && (utf8.RuneCountInString(spec.Password) < 12 || len(spec.Password) > 64 || !utf8.ValidString(spec.Password) ||
+		strings.ContainsFunc(spec.Password, unicode.IsControl)) {
+		return ErrPassword
+	}
 	if spec.Kind == "container" {
 		spec.Login = ""
 	} else if !loginPattern.MatchString(spec.Login) || spec.Login == "root" {
@@ -639,6 +655,10 @@ func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey
 	}
 	if spec.DNS != "" {
 		parameters.Set("nameserver", spec.DNS)
+	}
+	// Left out, Proxmox keeps the password that the machine already has.
+	if spec.Password != "" {
+		parameters.Set("cipassword", spec.Password)
 	}
 	return s.step(ctx, id, http.MethodPost, guestAPI(spec.Node, "vm", spec.ID)+"/config", parameters)
 }

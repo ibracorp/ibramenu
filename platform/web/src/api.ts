@@ -93,15 +93,18 @@ export interface Connection {
 
 export interface ProxmoxRequest {
   address: string;
-  tokenId: string;
-  secret: string;
+  /** Either a token that was made by hand, */
+  tokenId?: string;
+  secret?: string;
+  /** or the setup code that IBRAMENU's command printed on the Proxmox server. */
+  code?: string;
   fingerprint?: string;
   allowChanges?: boolean;
 }
 
 /** Either the server is connected, or the person has to confirm something first. */
 export type ProxmoxAnswer =
-  | { state: "connected"; connection: Connection }
+  | { state: "connected"; connection: Connection; levels?: LevelResult[] }
   | { state: "confirm-certificate"; fingerprint: string }
   | { state: "confirm-rights"; rights: string[] };
 
@@ -109,6 +112,32 @@ export const listProxmox = async (signal?: AbortSignal) =>
   (await send<{ connections: Connection[] }>("GET", "/proxmox", undefined, signal)).connections;
 
 export const addProxmox = (request: ProxmoxRequest) => send<ProxmoxAnswer>("POST", "/proxmox", request);
+
+/** What a person lets IBRAMENU do on a Proxmox server, for the setup command. */
+export interface SetupChoice {
+  look?: boolean;
+  control?: boolean;
+  create?: boolean;
+  /** Control only these guests. Left out, it is every guest. */
+  guests?: number[];
+  /** Use only these storages. Left out, it is every storage. */
+  storages?: string[];
+}
+
+/** Makes the command that sets up IBRAMENU's accounts on a Proxmox server. Nothing is sent to that server. */
+export const proxmoxSetupCommand = async (choice: SetupChoice) =>
+  (await send<{ command: string }>("POST", "/proxmox/setup-command", choice)).command;
+
+/** How one token of a setup code went: saved, or why not. */
+export interface LevelResult {
+  level: "look" | "control" | "create";
+  tokenId?: string;
+  problem?: string;
+}
+
+/** Saves the tokens of a setup code for a server that is already connected. */
+export const saveSetupCode = (id: number, code: string) =>
+  send<{ connection: Connection; levels: LevelResult[] }>("PUT", `/proxmox/${id}/setup-code`, { code });
 
 export const removeProxmox = (id: number) => send<object>("DELETE", `/proxmox/${id}`);
 
@@ -717,6 +746,8 @@ export interface GuestSpec {
   /** The name to sign in with on a virtual machine. */
   login?: string;
   sshKey?: string;
+  /** An optional password for the console of a new virtual machine. Sent once, never returned. */
+  password?: string;
   onBoot: boolean;
 }
 
@@ -765,6 +796,8 @@ export interface CreateRun {
   setup?: CreateSetup;
   /** Where the new server was found on the network. */
   hostAddress?: string;
+  /** The new machine was given a console password. The password itself is never returned. */
+  consolePassword?: boolean;
   /** The person may have to say where the new server is, and can correct it. */
   asksAddress?: boolean;
   startedAt: number;

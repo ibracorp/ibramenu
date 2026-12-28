@@ -222,7 +222,7 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 	})
 	// The right that each setting of a virtual machine needs.
 	settings := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory", "net0": "VM.Config.Network",
-		"ipconfig0": "VM.Config.Network", "nameserver": "VM.Config.Network", "ciuser": "VM.Config.Cloudinit", "sshkeys": "VM.Config.Cloudinit",
+		"ipconfig0": "VM.Config.Network", "nameserver": "VM.Config.Network", "ciuser": "VM.Config.Cloudinit", "cipassword": "VM.Config.Cloudinit", "sshkeys": "VM.Config.Cloudinit",
 		"onboot": "VM.Config.Options"}
 	mux.HandleFunc("POST "+guest+"/config", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))

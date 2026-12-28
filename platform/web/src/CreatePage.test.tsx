@@ -118,6 +118,7 @@ test("creates a virtual machine after a review", async () => {
   expect(screen.getByText(/qm template 9000/).textContent).toContain("qm set 9000 --scsi0 local-lvm:0,import-from=");
   expect(screen.getByText(/qm template 9000/).textContent).toContain("--net0 virtio,bridge=vmbr0 ");
   press("How do I create a template?");
+  type("Console password (optional)", "correct-horse-battery");
   // The form says where the key comes from, for the name that was typed.
   press("Where do I get this key?");
   expect(screen.getByText("cat ~/.ssh/id_ed25519.pub")).toBeTruthy();
@@ -148,6 +149,7 @@ test("creates a virtual machine after a review", async () => {
     address: "dhcp",
     login: "ada",
     sshKey: "ssh-ed25519 AAAA ada@laptop",
+    password: "correct-horse-battery",
     onBoot: true,
   });
 });
@@ -316,4 +318,12 @@ test("a node without a template shows how to make one", async () => {
   fireEvent.change(await screen.findByLabelText("Type"), { target: { value: "vm" } });
   expect(screen.getByText(/This node doesn't have a template IBRAMENU can clone yet/)).toBeTruthy();
   expect(screen.getByText(/qm template 9000/)).toBeTruthy();
+});
+
+test("a finished machine with a console password gets a reminder", async () => {
+  const done = { ...run, state: "ok", consolePassword: true, steps: run.steps.map((s) => ({ ...s, state: "ok", detail: undefined })) };
+  open([200, { connections: [withToken] }], [200, { runs: [done] }]);
+  expect(await screen.findByText("About the console password.")).toBeTruthy();
+  expect(screen.getByText("PasswordAuthentication no")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("correct-horse");
 });

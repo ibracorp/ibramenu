@@ -267,6 +267,10 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
         Creating a guest needs more privileges in Proxmox than starting and stopping one, so it uses its own token. It's optional: everything else in IBRAMENU works without it.
       </p>
       <p>
+        The quick way is on the Proxmox page: press "Change permissions" on this server, and one command sets up the
+        account and the token for you.
+      </p>
+      <p>
         <strong>What this token can do.</strong> Proxmox uses a single privilege, VM.Allocate, for both creating and deleting guests. So a token that can create can also delete, on the paths you give it. IBRAMENU itself only ever deletes a guest that one of its own runs created, and only when you ask it to and confirm with your password.
       </p>
       <Field
@@ -333,6 +337,7 @@ interface Typed {
   dns: string;
   login: string;
   sshKey: string;
+  password: string;
   onBoot: boolean;
   /** What to do on the server once it runs. */
   setup: "none" | CreateSetup["level"];
@@ -406,6 +411,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           dns: "",
           login: "",
           sshKey: "",
+          password: "",
           onBoot: true,
           setup: setupPort ? "manage" : "none",
           docker: false,
@@ -506,6 +512,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       dns: typed!.dns.trim() || undefined,
       login: typed!.kind === "vm" ? typed!.login.trim() : undefined,
       sshKey: typed!.sshKey.trim() || undefined,
+      password: typed!.kind === "vm" && typed!.password ? typed!.password : undefined,
       onBoot: typed!.onBoot,
     };
     if (!spec.template) {
@@ -566,7 +573,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         </p>
         <p>
           {spec.kind === "vm"
-            ? `IBRAMENU clones the template, sets its size, network and login, resizes its disk and starts it. You sign in as ${spec.login} with your SSH key.`
+            ? `IBRAMENU clones the template, sets its size, network and login, resizes its disk and starts it. You sign in as ${spec.login} with your SSH key${spec.password ? ", or with the console password on its console in Proxmox" : ""}.`
             : `IBRAMENU creates the container from ${spec.template.split("/").pop()} and starts it. It's always an unprivileged container.` +
               (spec.sshKey
                 ? " You sign in as root with your SSH key."
@@ -776,6 +783,13 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           </p>
         </div>
       )}
+      {typed.kind === "vm" &&
+        input(
+          "password",
+          "Console password (optional)",
+          "A way in through the machine's console in Proxmox when the network or your key isn't working. 12 to 64 characters. Use one you don't use anywhere else, and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it.",
+          { required: false, type: "password", autoComplete: "new-password", minLength: 12, maxLength: 64 },
+        )}
       <label>
         <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start at boot
       </label>
@@ -949,6 +963,25 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
         <p>
           You'll find it on the Proxmox page, where you can stop it, take snapshots and back it up. To see its system and updates here, add it on the <PageLink to="/linux">Linux servers</PageLink> page.
         </p>
+      )}
+      {(run.state === "ok" || run.state === "kept") && run.consolePassword && (
+        <div className="confirm">
+          <p>
+            <strong>About the console password.</strong> It is for emergencies, on the machine's console in Proxmox.
+            Day to day, sign in with your SSH key.
+          </p>
+          <ul>
+            <li>Keep it in a password manager, and do not use it anywhere else.</li>
+            <li>
+              Leave SSH as it is: the usual templates accept keys only. If yours also accepts passwords, turn that off
+              with <code>PasswordAuthentication no</code> in /etc/ssh/sshd_config.
+            </li>
+            <li>
+              To change it, sign in and run <code>passwd</code>. Proxmox keeps a scrambled copy under Cloud-Init, which
+              you can clear there. IBRAMENU kept no copy.
+            </li>
+          </ul>
+        </div>
       )}
       {run.state === "ok" && run.setup && (
         <>
