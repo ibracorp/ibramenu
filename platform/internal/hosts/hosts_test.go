@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -308,6 +309,33 @@ func TestWrongCodesAreSlowedDown(t *testing.T) {
 	st.s.now = func() time.Time { return real().Add(61 * time.Second) }
 	if err := link.Enrol(t.Context(), st.url, st.s.pin, code, "x", key); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWrongCodesOfOneAddressDoNotHoldUpAnother(t *testing.T) {
+	st := newSite(t)
+	for range maxWrongCodes {
+		if _, _, err := st.s.enrol(t.Context(), "192.0.2.66:4000", "sha256//stranger", "guess", "x"); !errors.Is(err, errCode) {
+			t.Fatalf("a guess: %v", err)
+		}
+	}
+	// The stranger has to wait, whatever port the next call comes from.
+	if _, _, err := st.s.enrol(t.Context(), "192.0.2.66:4001", "sha256//stranger", "guess", "x"); !errors.Is(err, errTooMany) {
+		t.Fatalf("after ten guesses: %v", err)
+	}
+	// The owner, at another address, adds a server meanwhile.
+	if _, _, err := st.s.enrol(t.Context(), "192.0.2.10:4000", "sha256//owner", st.code(), "x"); err != nil {
+		t.Fatalf("the owner was held up: %v", err)
+	}
+	// Every address of one IPv6 network counts as the same sender.
+	for i := range maxWrongCodes {
+		from := fmt.Sprintf("[2001:db8::%x]:4000", i+1)
+		if _, _, err := st.s.enrol(t.Context(), from, "sha256//six", "guess", "x"); !errors.Is(err, errCode) {
+			t.Fatalf("a guess from %s: %v", from, err)
+		}
+	}
+	if _, _, err := st.s.enrol(t.Context(), "[2001:db8::ffff]:4000", "sha256//six", "guess", "x"); !errors.Is(err, errTooMany) {
+		t.Fatalf("after ten guesses from one IPv6 network: %v", err)
 	}
 }
 

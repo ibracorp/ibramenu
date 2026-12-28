@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,8 +139,9 @@ type Service struct {
 	// How long a patch run lets a server settle, and wait for its health check.
 	settle, health time.Duration
 
-	mu       sync.Mutex
-	failures []time.Time
+	mu sync.Mutex
+	// failures are the wrong codes of the last minute, with who sent each.
+	failures []failure
 	// queue holds, for each server, what its agent has not fetched yet.
 	queue map[int64][]request
 	// requests holds what agents have fetched and not answered yet.
@@ -271,20 +273,56 @@ func cleanLine(text string, max int) string {
 	}, strings.TrimSpace(strings.ToValidUTF8(text, "\uFFFD"))), max)
 }
 
+// Wrong codes that are accepted in one minute: from one address, and from
+// all addresses together.
+const (
+	maxWrongCodes      = 10
+	maxWrongCodesInAll = 500
+)
+
+// failure is one wrong code, and the address that sent it.
+type failure struct {
+	at   time.Time
+	from string
+}
+
+// sender names who a call came from, to count wrong codes. One device can
+// use every address of an IPv6 network, so those count together.
+func sender(address string) string {
+	if port, err := netip.ParseAddrPort(address); err == nil {
+		ip := port.Addr().Unmap().WithZone("")
+		if ip.Is6() {
+			if prefix, err := ip.Prefix(64); err == nil {
+				return prefix.String()
+			}
+		}
+		return ip.String()
+	}
+	return address
+}
+
 // enrol adds the server that holds the key with this fingerprint, if it
 // presents a code that is valid. It returns who made the code.
-func (s *Service) enrol(ctx context.Context, pin, code, name string) (Host, string, error) {
+func (s *Service) enrol(ctx context.Context, from, pin, code, name string) (Host, string, error) {
 	now := s.now()
-	// Slow down guessing: at most ten wrong codes a minute, from anyone.
+	from = sender(from)
+	// Slow down guessing: at most ten wrong codes a minute from one
+	// address. They are counted for each address, so that a stranger who
+	// guesses cannot keep the owner from adding a server. The limit for
+	// everyone together only keeps the list short.
 	s.mu.Lock()
 	recent := s.failures[:0]
-	for _, t := range s.failures {
-		if now.Sub(t) < time.Minute {
-			recent = append(recent, t)
+	same := 0
+	for _, f := range s.failures {
+		if now.Sub(f.at) < time.Minute {
+			recent = append(recent, f)
+			if f.from == from {
+				same++
+			}
 		}
 	}
 	s.failures = recent
-	tooMany := len(recent) >= 10
+	tooMany := same >= maxWrongCodes || len(recent) >= maxWrongCodesInAll
 	s.mu.Unlock()
 	if tooMany {
 		return Host{}, "", errTooMany
@@ -315,7 +353,7 @@ func (s *Service) enrol(ctx context.Context, pin, code, name string) (Host, stri
 			return Host{}, "", err
 		}
 		s.mu.Lock()
-		s.failures = append(s.failures, now)
+		s.failures = append(s.failures, failure{now, from})
 		s.mu.Unlock()
 		return Host{}, "", errCode
 	}

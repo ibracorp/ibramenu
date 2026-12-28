@@ -96,7 +96,7 @@ func (s *Service) handleEnrol(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnauthorized, errors.New("no key was presented"))
 		return
 	}
-	host, user, err := s.enrol(r.Context(), pin, in.Code, in.Name)
+	host, user, err := s.enrol(r.Context(), r.RemoteAddr, pin, in.Code, in.Name)
 	switch {
 	case errors.Is(err, errTooMany):
 		refuse(w, http.StatusTooManyRequests, err)
