@@ -15,3 +15,5 @@ jobs:
       - uses: actions/checkout@v7
       - name: Traefik settings stay private
         run: ./tests/test-traefik-env-isolation.sh
+      - name: Docker API stays off the network
+        run: ./tests/test-docker-api-exposure.sh
