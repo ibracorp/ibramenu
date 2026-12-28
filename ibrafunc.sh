@@ -52,6 +52,13 @@ require_command() {
     exit 1
   fi
 }
+
+# Creates the files if needed and lets only their owner, normally root, read them.
+# Use it before writing passwords or tokens to a file.
+private_file() {
+  touch "$@" && chmod 600 "$@"
+}
+
 # message box
 msgbox() {
   # function expects a message and optional parameters
@@ -187,6 +194,10 @@ environment_check() {
   if [ ! -f "/opt/appdata/.traefik.env" ]; then
     echo " " >"/opt/appdata/.traefik.env"
   fi
+  # A Supporter token saved by an earlier version could be read by every user
+  if [ -f "/opt/ibracorp/token" ]; then
+    chmod 600 "/opt/ibracorp/token"
+  fi
   # theme.park
   if [ ! -f "/opt/appdata/.themepark.env" ]; then
     echo "DOCKER_MODS=ghcr.io/gilbn/theme.park:\${TP_APP}" >"/opt/appdata/.themepark.env"
@@ -270,6 +281,10 @@ appgreetings() {
 appcreate() {
   msgbox "Installing $title..."
   mkdir -p "/opt/appdata/$app" && cd "/opt/appdata/$app"
+  # Apps that save a password or token set has_secrets=yes
+  if [ "${has_secrets:-}" = "yes" ]; then
+    private_file .env compose.yaml
+  fi
   tee <<-EOF >.env
 APP_NAME=$app
 IMAGE=$image

@@ -25,7 +25,8 @@ check_token() {
 # Check if token grants access
 check_access() {
   token=$(cat $tokenfile)
-  access=$(curl -u ibracorp:$token -s https://raw.githubusercontent.com/ibracorp/ibramenu-supporter/main/ACCESS | cat)
+  # Pass the token as input, because every user can see a command's arguments
+  access=$(curl -K - -s https://raw.githubusercontent.com/ibracorp/ibramenu-supporter/main/ACCESS <<<"user = \"ibracorp:$token\"")
   if [ "$access" = "validated" ]; then
     check_access="valid"
   fi
@@ -53,6 +54,7 @@ EOF
 request_local_token() {
   read -r -p "Enter your existing Supporter token, or press Enter to go back: " token
   if [ -n "$token" ]; then
+    private_file "$tokenfile"
     echo "$token" >"$tokenfile"
     echo "Token saved. Open the Supporter Menu again to use it."
   fi
@@ -72,7 +74,12 @@ if [ "$check_token" = "valid" ] && [ "$check_access" = "valid" ]; then
   if [ -d "$ibramenusupporter" ]; then
     rm -r "$ibramenusupporter"
   fi
-  git clone -b main --single-branch https://oauth2:$token@github.com/ibracorp/ibramenu-supporter.git "$ibramenusupporter"
+  # Git asks for the token through this helper, so it is not shown to other users
+  # in the list of running commands, and not saved in the downloaded copy.
+  SUPPORTER_TOKEN="$token" git \
+    -c credential.helper= \
+    -c credential.helper='!f() { echo username=oauth2; echo "password=$SUPPORTER_TOKEN"; }; f' \
+    clone -b main --single-branch https://github.com/ibracorp/ibramenu-supporter.git "$ibramenusupporter"
   find "$ibramenusupporter" -type f -iname "*.sh" -exec chmod +x {} \;
   /opt/ibracorp/ibramenu/ibramenu.sh "$ibramenusupporter/MenuOptions/"
 else

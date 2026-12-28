@@ -137,6 +137,8 @@ fi
 if [ -n "${2-}" ]
 then
   mkdir -p /opt/ibracorp
+  touch /opt/ibracorp/token
+  chmod 600 /opt/ibracorp/token
   echo "$2" > /opt/ibracorp/token
 fi
 checklist

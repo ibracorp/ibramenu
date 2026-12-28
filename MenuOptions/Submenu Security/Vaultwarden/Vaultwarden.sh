@@ -11,6 +11,7 @@ source /opt/ibracorp/ibramenu/ibrafunc.sh
 admintoken=$(openssl rand -base64 48)
 
 # App Info
+has_secrets="yes" # Only root may read the saved settings
 app="vaultwarden"                 # App Name
 title="Vaultwarden"               # Readable App Title
 image="vaultwarden/server:latest" # Image and Tag
