@@ -90,6 +90,9 @@ func TestMistakesAreFound(t *testing.T) {
 		{"no backup decision", "sonarr", "app.yaml", "    backup: true\n", "", "belongs in a backup"},
 		{"no health check", "dozzle", "app.yaml", "health:\n  port: WEB_PORT\n  path: /healthcheck\n", "", "health: is missing"},
 		{"health on unknown port", "sonarr", "app.yaml", "health:\n  port: WEB_PORT", "health:\n  port: OTHER", "input of type port"},
+		{"fixed port on an app with its own network", "sonarr", "app.yaml", "health:\n  port: WEB_PORT", "health:\n  port: 8989", "only for an app with host-network access"},
+		{"fixed port out of range", "plex", "app.yaml", "health:\n  port: 32400", "health:\n  port: 99999", "port number from 1 to 65535"},
+		{"only running, but has a web address", "dozzle", "app.yaml", "health:\n  port: WEB_PORT\n  path: /healthcheck", "health:\n  running: true", "for an app without a web address"},
 		{"short secret", "linkwarden", "app.yaml", "length: 48", "length: 8", "between 16 and 128"},
 		{"default from a later input", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${POSTGRES_VERSION}", "listed earlier"},
 		{"default from a secret", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${WEB_PORT}/${NEXTAUTH_SECRET}", "listed earlier"},
@@ -97,6 +100,7 @@ func TestMistakesAreFound(t *testing.T) {
 		// What makes taking over a 2.x install safe.
 		{"old data not located", "sonarr", "app.yaml", "    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself\n", "    {}\n", "where IBRAMENU 2 kept CONFIG_DIR"},
 		{"old secret not located", "linkwarden", "app.yaml", "    POSTGRES_PASSWORD: { env: POSTGRES_PASSWORD }\n", "", "where IBRAMENU 2 saved POSTGRES_PASSWORD"},
+		{"old value in two places", "vaultwarden", "app.yaml", "{ compose_env: ADMIN_TOKEN }", "{ compose_env: ADMIN_TOKEN, env: TOKEN }", "give one of"},
 		{"old folder elsewhere", "sonarr", "app.yaml", "folder: /opt/appdata/sonarr", "folder: /etc", "legacy.folder"},
 	}
 	for _, test := range tests {
@@ -169,6 +173,13 @@ func TestSettings(t *testing.T) {
 		if s.Name == "NEXTAUTH_SECRET" && s.Value == got["NEXTAUTH_SECRET"] {
 			t.Error("two runs made the same secret")
 		}
+	}
+
+	if port := recipe.PortValue("WEB_PORT", settings); port != "8100" {
+		t.Errorf("PortValue of an input = %q", port)
+	}
+	if port := recipe.PortValue("32400", settings); port != "32400" {
+		t.Errorf("PortValue of a fixed port = %q", port)
 	}
 
 	if _, err := recipe.Settings(map[string]string{"WEB_PORT": "0"}); err == nil {

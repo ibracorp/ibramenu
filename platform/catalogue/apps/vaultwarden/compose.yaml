@@ -1,0 +1,21 @@
+name: vaultwarden
+
+services:
+  vaultwarden:
+    image: vaultwarden/server:1.38.0
+    container_name: vaultwarden
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/data"
+    ports:
+      - "${WEB_PORT}:80"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

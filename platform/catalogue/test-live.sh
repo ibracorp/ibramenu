@@ -27,7 +27,17 @@ for app in "${apps[@]}"; do
     seconds="$(sed -n 's/^IBRAMENU_START_SECONDS=//p' "$work/.env")"
 
     answer=000
-    if (cd "$work" && docker compose up -d --quiet-pull); then
+    if ! (cd "$work" && docker compose up -d --quiet-pull); then
+        url="${url:-its start}"
+    elif [ -z "$url" ]; then
+        # An app without a web address: its containers must still run after a while.
+        sleep 20
+        all="$(cd "$work" && docker compose ps -a -q | wc -l)"
+        running="$(cd "$work" && docker compose ps --status running -q | wc -l)"
+        [ "$all" -gt 0 ] && [ "$all" -eq "$running" ] && answer=200
+        url="a check that its $all container(s) keep running"
+        seconds=20
+    else
         for _ in $(seq $((seconds / 2))); do
             answer="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$url" || true)"
             [ "$answer" -ge 200 ] && [ "$answer" -lt 400 ] && break
