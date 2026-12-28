@@ -56,3 +56,44 @@ func (s *server) removeHost(w http.ResponseWriter, r *http.Request) {
 	s.record(r, signedInUser(r).Name, "remove Linux server", name, "ok")
 	writeJSON(w, http.StatusOK, struct{}{})
 }
+
+// hostID reads the server's number from the address.
+func hostID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return 0, hosts.ErrNotFound
+	}
+	return id, nil
+}
+
+// hostServices asks a Linux server for its services, now.
+func (s *server) hostServices(w http.ResponseWriter, r *http.Request) {
+	id, err := hostID(r)
+	if err == nil {
+		var list any
+		if list, err = s.hosts.Services(r.Context(), id); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"services": list})
+			return
+		}
+	}
+	writeError(w, r, err)
+}
+
+// hostServiceLog asks a Linux server for the latest log lines of one service.
+func (s *server) hostServiceLog(w http.ResponseWriter, r *http.Request) {
+	id, err := hostID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	lines, err := strconv.Atoi(r.URL.Query().Get("lines"))
+	if err != nil {
+		lines = 200
+	}
+	log, err := s.hosts.ServiceLog(r.Context(), id, r.PathValue("unit"), lines)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, log)
+}

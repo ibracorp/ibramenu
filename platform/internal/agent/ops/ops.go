@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"regexp"
 )
 
 // Area is a part of a host that has a limit of its own.
@@ -89,8 +91,10 @@ type Spec struct {
 
 // Names of the operations.
 const (
-	AgentInfo  = "agent.info"
-	SystemInfo = "system.info"
+	AgentInfo    = "agent.info"
+	SystemInfo   = "system.info"
+	ServicesList = "services.list"
+	ServiceLogs  = "service.logs"
 )
 
 // Catalogue is the fixed list. A request for anything else is refused.
@@ -99,6 +103,10 @@ var Catalogue = map[string]Spec{
 	// the host itself, so that a host can be listed with every area off.
 	AgentInfo:  {},
 	SystemInfo: {Area: System, Min: ReadOnly},
+	// Logs can hold what a service printed by mistake, such as a password.
+	// A host that minds turns its services area off.
+	ServicesList: {Area: Services, Min: ReadOnly},
+	ServiceLogs:  {Area: Services, Min: ReadOnly},
 }
 
 // AgentFacts is the answer to agent.info.
@@ -128,6 +136,73 @@ type SystemFacts struct {
 	DiskTotal      int64   `json:"diskTotal"` // bytes, of the root file system
 	DiskUsed       int64   `json:"diskUsed"`
 	RebootRequired bool    `json:"rebootRequired"`
+}
+
+// Service is one systemd service, as "systemctl list-units" describes it.
+type Service struct {
+	Unit        string `json:"unit"` // such as "nginx.service"
+	Description string `json:"description"`
+	// Load is "loaded", "not-found", "masked" and so on.
+	Load string `json:"load"`
+	// Active is "active", "inactive", "failed", "activating" and so on.
+	Active string `json:"active"`
+	// Sub is the detail, such as "running", "exited" or "dead".
+	Sub string `json:"sub"`
+}
+
+// ServiceList is the answer to services.list.
+type ServiceList struct {
+	Services []Service `json:"services"`
+}
+
+// LogRequest names one service and how many of its latest log lines to read.
+type LogRequest struct {
+	Unit  string `json:"unit"`
+	Lines int    `json:"lines"`
+}
+
+// MaxLogLines is the most log lines that one request may ask for.
+const MaxLogLines = 1000
+
+var unitRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@_.:\\-]{0,200}\.service$`)
+
+// ValidUnit reports whether text is the name of a systemd service.
+func ValidUnit(text string) bool { return unitRE.MatchString(text) }
+
+func (p LogRequest) Validate() error {
+	if !ValidUnit(p.Unit) {
+		return fmt.Errorf("%q is not the name of a service", p.Unit)
+	}
+	if p.Lines < 1 || p.Lines > MaxLogLines {
+		return fmt.Errorf("the number of lines must be 1 to %d", MaxLogLines)
+	}
+	return nil
+}
+
+// ServiceLog is the answer to service.logs.
+type ServiceLog struct {
+	Unit string `json:"unit"`
+	// Text is the latest lines, oldest first.
+	Text string `json:"text"`
+	// Cut is true if the start was left out because the text was too long.
+	Cut bool `json:"cut"`
+}
+
+// Decode reads params into a typed value. Unknown fields and trailing data
+// are errors, so a request can carry nothing beyond what the operation takes.
+func Decode(raw json.RawMessage, into interface{ Validate() error }) error {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return fmt.Errorf("this operation needs parameters")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		return fmt.Errorf("the parameters are not valid")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("the parameters are not valid")
+	}
+	return into.Validate()
 }
 
 // NoParams checks that an operation without parameters got none.

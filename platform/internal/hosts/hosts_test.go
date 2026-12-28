@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -390,5 +391,144 @@ func TestDownloads(t *testing.T) {
 	data, _ := json.Marshal(st.s.Port("1"))
 	if string(data) != `{"port":"1","pin":"`+st.s.pin+`","architectures":["arm64"]}` {
 		t.Errorf("JSON: %s", data)
+	}
+}
+
+const listUnits = `  cron.service              loaded    active   running Regular background program processing daemon
+  nginx.service             loaded    failed   failed  A high performance web server
+  apt-daily.service         loaded    inactive dead    Daily apt download activities
+  dev-sda1.device           loaded    active   plugged not a service
+  bad;name.service          loaded    active   running refused name
+  systemd-fsck@dev-disk-by\x2duuid-1.service loaded active exited File System Check
+`
+
+// withServices makes a fake host answer systemctl and journalctl.
+func withServices(ex *hostexec.Executor, ran *[]string) {
+	ex.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		*ran = append(*ran, strings.Join(append([]string{name}, args...), " "))
+		switch name {
+		case "systemctl":
+			return []byte(listUnits), nil
+		case "journalctl":
+			return []byte("2026-12-28T10:00:00+1100 media nginx[1]: started\n2026-12-28T10:00:01+1100 media nginx[1]: \x1b[31mfailed\x1b[0m\n"), nil
+		}
+		return []byte("kvm\n"), nil
+	}
+}
+
+func TestServicesAndLogs(t *testing.T) {
+	st := newSite(t)
+	ctx := t.Context()
+	key := newKey(t)
+	if err := link.Enrol(ctx, st.url, st.s.pin, st.code(), "media", key); err != nil {
+		t.Fatal(err)
+	}
+	host := st.wait(func(Host) bool { return true })
+	if _, err := st.s.Services(ctx, host.ID); err != ErrNotConnected {
+		t.Errorf("before the agent runs: %v", err)
+	}
+	if _, err := st.s.Services(ctx, host.ID+1); err != ErrNotFound {
+		t.Errorf("a server that is not there: %v", err)
+	}
+
+	var ran []string
+	ex := fakeHost(t, nil)
+	withServices(ex, &ran)
+	st.run(key, ex)
+	st.wait(func(h Host) bool { return h.Connected })
+
+	services, err := st.s.Services(ctx, host.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range services {
+		names = append(names, s.Unit+"="+s.Active+"/"+s.Sub)
+	}
+	// The failed one first, then by name. What is not a service is left out.
+	want := `nginx.service=failed/failed apt-daily.service=inactive/dead cron.service=active/running systemd-fsck@dev-disk-by\x2duuid-1.service=active/exited`
+	if got := strings.Join(names, " "); got != want {
+		t.Errorf("services:\n got %s\nwant %s", got, want)
+	}
+	if services[0].Description != "A high performance web server" || services[0].Load != "loaded" {
+		t.Errorf("first service: %+v", services[0])
+	}
+
+	log, err := st.s.ServiceLog(ctx, host.ID, "nginx.service", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.Unit != "nginx.service" || log.Cut || !strings.HasSuffix(log.Text, "nginx[1]: [31mfailed[0m\n") || strings.Count(log.Text, "\n") != 2 {
+		t.Errorf("log: %+v", log)
+	}
+	if last := ran[len(ran)-1]; last != "journalctl --unit=nginx.service --lines=50 --no-pager --quiet --output=short-iso" {
+		t.Errorf("it ran %q", last)
+	}
+
+	// A name that is not a service never reaches the server.
+	before := len(ran)
+	for _, unit := range []string{"--file=/etc/shadow", "nginx", "a b.service", "x.service; id", "../x.service", ""} {
+		if _, err := st.s.ServiceLog(ctx, host.ID, unit, 50); err != ErrUnit {
+			t.Errorf("%q: %v", unit, err)
+		}
+	}
+	if len(ran) != before {
+		t.Errorf("it ran %v", ran[before:])
+	}
+}
+
+func TestAServerCanKeepItsServicesToItself(t *testing.T) {
+	st := newSite(t)
+	key := newKey(t)
+	if err := link.Enrol(t.Context(), st.url, st.s.pin, st.code(), "quiet", key); err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	ex := fakeHost(t, &policy.Policy{System: "read-only", Services: "off", Docker: "off"})
+	withServices(ex, &ran)
+	st.run(key, ex)
+	host := st.wait(func(h Host) bool { return h.Connected && h.Facts != nil })
+	ran = nil
+
+	var refused Refused
+	_, err := st.s.Services(t.Context(), host.ID)
+	if !errors.As(err, &refused) || !strings.Contains(refused.Text, `The server refused: this host allows "off" for its services`) || !ForPerson(err) {
+		t.Errorf("services: %v", err)
+	}
+	if _, err := st.s.ServiceLog(t.Context(), host.ID, "nginx.service", 10); !errors.As(err, &refused) {
+		t.Errorf("log: %v", err)
+	}
+	if len(ran) != 0 {
+		t.Errorf("it ran %v", ran)
+	}
+}
+
+func TestAnAgentThatDoesNotAnswer(t *testing.T) {
+	st := newSite(t)
+	key := newKey(t)
+	if err := link.Enrol(t.Context(), st.url, st.s.pin, st.code(), "slow", key); err != nil {
+		t.Fatal(err)
+	}
+	// The agent calls once, takes the question about its facts, and goes quiet.
+	if code := st.call(key, "poll", `{}`); code != http.StatusOK {
+		t.Fatalf("first call got %d", code)
+	}
+	host := st.wait(func(h Host) bool { return h.Connected })
+	real := st.s.now
+	st.s.now = func() time.Time { return real().Add(-20 * time.Second) } // so that the wait is short and the host still counts as connected
+	start := time.Now()
+	st.s.pollWait = 0
+	done := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	go func() { _, err := st.s.Services(ctx, host.ID); done <- err }()
+	if err := <-done; err == nil || time.Since(start) > 5*time.Second {
+		t.Errorf("got %v after %s", err, time.Since(start))
+	}
+	st.s.mu.Lock()
+	left := len(st.s.queue[host.ID])
+	st.s.mu.Unlock()
+	if left != 0 {
+		t.Errorf("%d questions are still waiting for the agent", left)
 	}
 }

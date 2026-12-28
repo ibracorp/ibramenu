@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { listHosts, newHostCode, removeHost, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { Field, Form } from "./Form";
+import { ServicesPanel } from "./ServicesPanel";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 10_000; // milliseconds
@@ -56,6 +57,7 @@ const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only"
 
 function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
+  const [services, setServices] = useState(false);
   const [problem, setProblem] = useState("");
   const { facts, limits } = host;
 
@@ -72,6 +74,11 @@ function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<vo
     <li>
       <div className="row">
         <strong>{host.name}</strong>
+        {host.connected && limits && limits.services !== "off" && (
+          <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => setServices(!services)}>
+            Services
+          </button>
+        )}
         {!asking && (
           <button type="button" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
             Remove
@@ -116,6 +123,7 @@ function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<vo
           <code>/etc/ibramenu-agent/policy.json</code>.
         </p>
       )}
+      {services && host.connected && <ServicesPanel id={host.id} name={host.name} />}
       {asking && (
         <>
           <p>

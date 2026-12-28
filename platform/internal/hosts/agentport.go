@@ -51,7 +51,7 @@ func refuse(w http.ResponseWriter, code int, err error) {
 }
 
 func read(w http.ResponseWriter, r *http.Request, into any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(into); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(into); err != nil {
 		refuse(w, http.StatusBadRequest, errors.New("the request could not be read"))
 		return false
 	}
@@ -161,31 +161,58 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 
-	if now.Sub(time.Unix(factsAt, 0)) >= factsLife {
-		requestID := rand.Text()
+	wake := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.wake[id] = wake
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.wake[id] == wake {
+			delete(s.wake, id)
+		}
+		s.mu.Unlock()
+	}()
+	timer := time.NewTimer(s.pollWait)
+	defer timer.Stop()
+	for {
 		s.mu.Lock()
 		for old, r := range s.requests {
 			if now.Sub(r.at) > requestLife {
 				delete(s.requests, old)
 			}
 		}
-		s.requests[requestID] = request{host: id, op: ops.SystemInfo, at: now}
-		s.mu.Unlock()
-		// Do not ask again until this answer is due, even if it never comes.
-		if _, err := s.db.ExecContext(r.Context(), "UPDATE linux_hosts SET facts_at = ? WHERE id = ?", now.Unix(), id); err != nil {
-			slog.Error("a Linux server could not be updated", "error", err)
+		var next *request
+		if queue := s.queue[id]; len(queue) > 0 {
+			// What a person is waiting for comes first.
+			next, s.queue[id] = &queue[0], queue[1:]
+		} else if now.Sub(time.Unix(factsAt, 0)) >= factsLife {
+			next = &request{id: rand.Text(), host: id, req: ops.Request{Op: ops.SystemInfo}, at: now}
+			// Do not ask again until this answer is due, even if it never comes.
+			factsAt = now.Unix()
+			if _, err := s.db.ExecContext(r.Context(), "UPDATE linux_hosts SET facts_at = ? WHERE id = ?", factsAt, id); err != nil {
+				slog.Error("a Linux server could not be updated", "error", err)
+			}
 		}
-		answer(w, http.StatusOK, map[string]any{"id": requestID, "request": ops.Request{Op: ops.SystemInfo}})
-		return
+		if next != nil {
+			s.requests[next.id] = *next
+		}
+		s.mu.Unlock()
+		if next != nil {
+			answer(w, http.StatusOK, map[string]any{"id": next.id, "request": next.req})
+			return
+		}
+		// Nothing to do: keep the call open for a while, so that the agent
+		// is known to be there without calling over and over.
+		select {
+		case <-wake:
+		case <-timer.C:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case <-r.Context().Done():
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
-
-	// Nothing to do: keep the call open for a while, so that the agent is
-	// known to be there without calling over and over.
-	select {
-	case <-time.After(s.pollWait):
-	case <-r.Context().Done():
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // result takes an agent's answer to a request that was sent to it.
@@ -206,6 +233,12 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 	s.mu.Unlock()
 	if !ok {
 		refuse(w, http.StatusNotFound, errRequest)
+		return
+	}
+	if sent.reply != nil {
+		// Someone is waiting for this answer. They check what is in it.
+		sent.reply <- in.Result
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 

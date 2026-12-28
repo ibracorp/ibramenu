@@ -133,7 +133,34 @@ refuse "another user on the server cannot reach the root half" as_user "$debian"
 refuse "the network half refuses to run as root" docker exec "$debian" $agent link
 check "the agent's key can only be read by its own user" [ "$(docker exec "$debian" stat -c '%U %a' /var/lib/ibramenu-agent/agent.key)" = "ibramenu-agent 600" ]
 
-section "4. The server decides, not IBRAMENU"
+section "4. Services and their logs"
+# The containers have no systemd, so two stand-ins answer and note how they were called.
+docker exec -i "$debian" sh -c 'cat >/usr/bin/systemctl && chmod 755 /usr/bin/systemctl' <<'FAKE'
+#!/bin/sh
+echo "systemctl $*" >>/var/log/called.log
+echo "  cron.service   loaded active   running Regular background program processing daemon"
+echo "  nginx.service  loaded failed   failed  A high performance web server"
+echo "  tmp.mount      loaded active   mounted not a service"
+FAKE
+docker exec -i "$debian" sh -c 'cat >/usr/bin/journalctl && chmod 755 /usr/bin/journalctl' <<'FAKE'
+#!/bin/sh
+echo "journalctl $*" >>/var/log/called.log
+echo "2026-12-28T10:00:00+1100 media nginx[1]: bind() to 0.0.0.0:80 failed"
+FAKE
+id="$(host "$debian" | jq .id)"
+check "IBRAMENU lists the server's services, the failed one first" \
+    [ "$(api GET "hosts/$id/services" | jq -c '[.services[] | .unit + " " + .active]')" = '["nginx.service failed","cron.service active"]' ]
+check "IBRAMENU reads the log of one service" \
+    sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' 'http://127.0.0.1:$web_port/api/v1/hosts/$id/services/nginx.service/log?lines=50' | jq -e '.text | test(\"bind\\\\(\\\\) to 0.0.0.0:80 failed\")'"
+check "a name that is not a service is refused by IBRAMENU" \
+    sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' 'http://127.0.0.1:$web_port/api/v1/hosts/$id/services/--file=%2Fetc%2Fshadow/log' | grep -q 'not the name of a service'"
+out="$(docker exec -i "$debian" $agent op <<<'{"op":"service.logs","params":{"unit":"nginx.service; touch /tmp/owned","lines":5}}')"
+if [ "$(jq -r .code <<<"$out")" = invalid ]; then pass "the agent refuses a command hidden in a service name"; else fail "a command in a service name" "$out"; fi
+check "the server ran exactly two commands for all of that, and none through a shell" \
+    [ "$(docker exec "$debian" sh -c 'cat /var/log/called.log; ls /tmp/owned 2>/dev/null')" = "systemctl list-units --type=service --all --plain --no-legend --no-pager --full
+journalctl --unit=nginx.service --lines=50 --no-pager --quiet --output=short-iso" ]
+
+section "5. The server decides, not IBRAMENU"
 op() { docker exec -i "$1" $agent op <<<"$2"; }
 out="$(op "$debian" '{"op":"shell.run","params":{"cmd":"touch /tmp/owned"}}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "an operation outside the fixed list is refused"; else fail "an unknown operation" "$out"; fi
@@ -148,12 +175,14 @@ docker exec "$ubuntu" sh -c 'echo "{\"system\":\"off\",\"services\":\"off\",\"do
 out="$(op "$ubuntu" '{"op":"system.info"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "after root turns the system off in the policy, reading it is refused at once"; else fail "a policy change counts at once" "$out"; fi
 if wait_for "$ubuntu" '.connected and .limits.system == "off"' 40; then pass "IBRAMENU shows the new limit without a restart of the agent"; else fail "IBRAMENU shows the new limit" "$(host "$ubuntu")"; fi
+check "with services off on the server, IBRAMENU is refused its services" \
+    sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' http://127.0.0.1:$web_port/api/v1/hosts/$(host "$ubuntu" | jq .id)/services | grep -q 'The server refused: this host allows'"
 docker exec "$ubuntu" sh -c 'chmod 666 /etc/ibramenu-agent/policy.json'
 out="$(op "$ubuntu" '{"op":"agent.info"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "a policy that others than root can change allows nothing"; else fail "an unsafe policy file" "$out"; fi
 docker exec "$ubuntu" sh -c 'chmod 644 /etc/ibramenu-agent/policy.json'
 
-section "5. Strangers on the agent port"
+section "6. Strangers on the agent port"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
 stranger() { curl -sk --noproxy "$ip" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "${2:-{\}}" "https://$ip:8443/agent/v1/$1"; }
 check "a call for work without a key gets nothing" [ "$(stranger poll)" = 401 ]
@@ -167,7 +196,7 @@ check "the agent program that is handed out is the one that was built" \
 check "the web interface's port does not answer for agents" \
     [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/agent/v1/install.sh")$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/agent/v1/install.sh" | grep -c '^#!/bin/sh')" = 2000 ]
 
-section "6. Coming back"
+section "7. Coming back"
 docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
 before="$(host "$debian" | jq .lastSeen)"
 sleep 4
@@ -181,7 +210,7 @@ check "IBRAMENU has the same key after a restart" [ "$(api GET hosts | jq -r .ag
 before="$(date +%s)"
 if wait_for "$debian" ".connected and .lastSeen >= $before" 40; then pass "the agents find IBRAMENU again after it restarts"; else fail "agents reconnect after a restart" "$(host "$debian")"; fi
 
-section "7. Removing a server"
+section "8. Removing a server"
 id="$(host "$debian" | jq .id)"
 api DELETE "hosts/$id" >/dev/null
 check "the server is gone from the list" [ -z "$(host "$debian")" ]
