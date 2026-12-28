@@ -39,7 +39,7 @@ main() {
     *) stop "the server's address must start with https://" ;;
     esac
 
-    [ "$(id -u)" = 0 ] || stop "run this as root, for example with sudo"
+    [ "$(id -u)" = 0 ] || stop "run this as root. This user is not root, and sudo is not installed or did not give root"
     [ -d /run/systemd/system ] || stop "this server does not use systemd, which the agent needs"
     command -v curl >/dev/null || stop "curl is missing: install it first, for example with: apt-get install curl"
     command -v useradd >/dev/null || stop "useradd is missing"

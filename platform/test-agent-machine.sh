@@ -68,7 +68,7 @@ wait_for() { # wait_for FILTER [SECONDS]
 }
 # The command as the web interface shows it.
 install() {
-    curl -fsSk --pinnedpubkey "$pin" "$url/agent/v1/install.sh" | sudo sh -s -- \
+    curl -fsSk --pinnedpubkey "$pin" "$url/agent/v1/install.sh" | $(command -v sudo) sh -s -- \
         --server "$url" --pin "$pin" --code "$1" --system read-only --services read-only --docker read-only
 }
 link_pid() { pgrep -xf "$agent link" | head -1; }
