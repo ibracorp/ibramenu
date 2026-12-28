@@ -81,5 +81,8 @@ jobs:
           docker compose config | grep 'name: ibramenu-data'
           IBRAMENU_VERSION=3.0.0-preview.1 IBRAMENU_VOLUME=platform_ibramenu-data docker compose config | grep -c 'ibramenu:3.0.0-preview.1\|name: platform_ibramenu-data' | grep -x 2
           cd ..
+          # Apart from where the image comes from and the volume's fixed name, both files run it the same way.
+          diff <(docker compose config | grep -v '^name:\|image:\|build:\|context:\|dockerfile:\|name: ') \
+               <(cd release && docker compose config | grep -v '^name:\|image:\|name: ')
           docker compose config | grep 'host_ip: 0.0.0.0'
           IBRAMENU_BIND=127.0.0.1 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 127.0.0.1' | grep 'published: "9000"' 
