@@ -57,6 +57,20 @@ func (s *server) addProxmox(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *server) proxmoxInventory(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	inventory, err := s.proxmox.Inventory(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inventory)
+}
+
 func (s *server) removeProxmox(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

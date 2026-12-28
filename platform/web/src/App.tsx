@@ -79,7 +79,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           Sign out
         </button>
       </header>
-      <main>
+      <main className="wide">
         {problem && (
           <p role="alert" className="bad">
             {problem}

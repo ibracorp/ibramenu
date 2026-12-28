@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -244,5 +245,59 @@ func TestClientDoesNotFollowTheServerElsewhere(t *testing.T) {
 	_, err = proxmox.NewClient(closed, "a@pve!b", "secret-value", "").Version(t.Context())
 	if !errors.As(err, new(proxmox.Unreachable)) || strings.Contains(err.Error(), "secret-value") {
 		t.Errorf("a closed port gave %v", err)
+	}
+}
+
+func TestInventory(t *testing.T) {
+	f := newFixture(t)
+	added, err := f.service.Add(t.Context(), f.request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.service.Inventory(t.Context(), added.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const gib = 1 << 30
+	want := proxmox.Inventory{
+		Nodes: []proxmox.Node{
+			{Name: "pve1", Online: true, CPU: 0.07, CPUs: 8, Memory: 12 * gib, MaxMemory: 32 * gib, Uptime: 86400*40 + 7200},
+			{Name: "pve2"},
+		},
+		Guests: []proxmox.Guest{
+			{ID: 100, Name: "docker", Kind: "vm", Node: "pve1", Status: "running", CPU: 0.125, CPUs: 4, Memory: 5 * gib, MaxMemory: 8 * gib, Uptime: 3600 * 30},
+			{ID: 101, Name: "windows-test", Kind: "vm", Node: "pve1", Status: "stopped", CPUs: 2, MaxMemory: 4 * gib},
+			{ID: 201, Name: "pihole", Kind: "container", Node: "pve1", Status: "running", CPU: 0.004, CPUs: 1, Memory: 96 << 20, MaxMemory: 512 << 20, Uptime: 86400 * 12},
+			{ID: 202, Kind: "container", Node: "pve2", Status: "unknown"},
+			{ID: 9000, Name: "debian-13-template", Kind: "vm", Node: "pve1", Status: "stopped", Template: true, CPUs: 2, MaxMemory: 2 * gib},
+		},
+		Storage: []proxmox.Storage{
+			{Name: "backups", Kind: "nfs", Active: true, Used: 700 * gib, Total: 2000 * gib},
+			{Name: "local", Node: "pve1", Kind: "dir", Active: true, Used: 9 * gib, Total: 94 * gib},
+			{Name: "local", Node: "pve2", Kind: "dir"},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+
+	// Numbers as text, missing or impossible values, and an empty cluster.
+	f.fake.Resources = []map[string]any{{"type": "qemu", "vmid": "105", "node": "pve1", "status": "running", "cpu": "NaN", "maxmem": "-5", "mem": nil, "template": "1"}}
+	got, err = f.service.Inventory(t.Context(), added.ID)
+	if want := (proxmox.Guest{ID: 105, Kind: "vm", Node: "pve1", Status: "running", Template: true}); err != nil || len(got.Guests) != 1 || got.Guests[0] != want {
+		t.Errorf("odd numbers gave %+v, %v", got.Guests, err)
+	}
+	f.fake.Resources = []any{}
+	got, err = f.service.Inventory(t.Context(), added.ID)
+	if err != nil || got.Nodes == nil || got.Guests == nil || got.Storage == nil || len(got.Nodes)+len(got.Guests)+len(got.Storage) != 0 {
+		t.Errorf("an empty cluster gave %+v, %v", got, err)
+	}
+
+	if _, err := f.service.Inventory(t.Context(), added.ID+1); !errors.Is(err, proxmox.ErrNotFound) {
+		t.Errorf("an unknown connection gave %v", err)
+	}
+	f.fake.Close()
+	if _, err := f.service.Inventory(t.Context(), added.ID); !errors.As(err, new(proxmox.Unreachable)) {
+		t.Errorf("a server that is off gave %v", err)
 	}
 }

@@ -30,6 +30,7 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 	private.HandleFunc("GET /api/v1/proxmox", s.listProxmox)
 	private.HandleFunc("POST /api/v1/proxmox", s.addProxmox)
 	private.HandleFunc("DELETE /api/v1/proxmox/{id}", s.removeProxmox)
+	private.HandleFunc("GET /api/v1/proxmox/{id}/inventory", s.proxmoxInventory)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
 	})

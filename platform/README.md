@@ -1,8 +1,8 @@
 # IBRAMENU 3.0
 
 The web platform that will follow the Bash menu. **It is an early start for developers.** You can
-create an account, sign in and connect a Proxmox VE server, but it does not show what is on the server
-yet, and there is nothing to install. To use IBRAMENU today, see the
+create an account, sign in, connect Proxmox VE servers and see their nodes, virtual machines,
+containers and storage. It cannot change anything on them, and there is nothing to install yet. To use IBRAMENU today, see the
 [main page](../README.md).
 
 3.0 is developed on the `v3` branch, so that nothing here can reach 2.x installs.
@@ -53,6 +53,8 @@ Forgot your password? This shows a new one and signs you out everywhere. Use the
   talks to a server with exactly that certificate. The token is never sent before that check.
 - The secret of a token is encrypted with the key file, and never shown again. Back up the key file
   together with the database: without it, connections have to be added again.
+- The overview comes from one request to Proxmox (`/cluster/resources`) for each server, repeated
+  every 30 seconds while the page is visible. Nothing from it is saved.
 - The `audit_log` table records who signed in, and who connected or removed a server.
 
 ## Work on it

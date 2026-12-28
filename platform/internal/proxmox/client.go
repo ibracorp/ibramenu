@@ -26,6 +26,7 @@ var (
 	ErrSecret      = errors.New("Enter the secret of the token. Proxmox showed it once, when the token was created.")
 	ErrRefused     = errors.New("Proxmox refused the token. Check the token ID and the secret.")
 	ErrNoRights    = errors.New("The token works, but it has no rights, so it cannot see anything. Give it the PVEAuditor role on the path /.")
+	ErrForbidden   = errors.New("Proxmox does not let the token read this. Give it the PVEAuditor role on the path /.")
 	ErrNotProxmox  = errors.New("The server at this address does not answer like Proxmox VE.")
 	ErrCertChanged = errors.New("The certificate of this server is not the one you confirmed. If you replaced it, remove the connection and add it again.")
 )
@@ -136,6 +137,8 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
 		return ErrRefused
+	case response.StatusCode == http.StatusForbidden:
+		return ErrForbidden
 	case response.StatusCode != http.StatusOK:
 		return fmt.Errorf("%w (code %d for %s)", ErrNotProxmox, response.StatusCode, path)
 	}

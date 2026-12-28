@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 	"sync"
@@ -27,7 +28,7 @@ func (e CanChange) Error() string { return "This token can do more than read." }
 // ForPerson reports whether the text of an error is meant for the person, and
 // is safe to show them.
 func ForPerson(err error) bool {
-	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrFingerprint, ErrRefused, ErrNoRights,
+	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrFingerprint, ErrRefused, ErrNoRights, ErrForbidden,
 		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed} {
 		if errors.Is(err, known) {
 			return true
@@ -135,25 +136,23 @@ func purpose(address string) string { return "proxmox:" + address }
 
 // List returns all connections, and asks each server whether it answers.
 func (s *Service) List(ctx context.Context) ([]Connection, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, secret, fingerprint FROM proxmox_connections ORDER BY address")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, fingerprint FROM proxmox_connections ORDER BY address")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	connections := []Connection{}
-	var sealed [][]byte
 	for rows.Next() {
 		var c Connection
-		var secret []byte
-		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &secret, &c.Fingerprint); err != nil {
+		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &c.Fingerprint); err != nil {
 			return nil, err
 		}
 		connections = append(connections, c)
-		sealed = append(sealed, secret)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	rows.Close()
 
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -161,23 +160,61 @@ func (s *Service) List(ctx context.Context) ([]Connection, error) {
 	for i := range connections {
 		wg.Go(func() {
 			c := &connections[i]
-			secret, err := s.box.Open(sealed[i], purpose(c.Address))
-			if err != nil {
-				c.Problem = ErrUnsealed.Error()
-				return
+			client, err := s.client(ctx, c.ID)
+			if err == nil {
+				defer client.Close()
+				c.Version, err = client.Version(ctx)
 			}
-			client := NewClient(c.Address, c.TokenID, secret, c.Fingerprint)
-			defer client.Close()
-			if c.Version, err = client.Version(ctx); errors.As(err, new(Untrusted)) {
-				// The server had a trusted certificate when it was connected.
-				c.Problem = ErrCertChanged.Error()
-			} else if err != nil {
+			if err = saved(err); ForPerson(err) {
 				c.Problem = err.Error()
+			} else if err != nil {
+				c.Problem = "Something went wrong. The server's log has the details."
+				slog.Error("a Proxmox connection could not be checked", "address", c.Address, "error", err)
 			}
 		})
 	}
 	wg.Wait()
 	return connections, nil
+}
+
+// Inventory reads what a connected server holds.
+func (s *Service) Inventory(ctx context.Context, id int64) (Inventory, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return Inventory{}, err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	inventory, err := client.Inventory(ctx)
+	return inventory, saved(err)
+}
+
+// client returns a client for a saved connection.
+func (s *Service) client(ctx context.Context, id int64) (*Client, error) {
+	var address, tokenID, fingerprint string
+	var sealed []byte
+	err := s.db.QueryRowContext(ctx, "SELECT address, token_id, secret, fingerprint FROM proxmox_connections WHERE id = ?", id).
+		Scan(&address, &tokenID, &sealed, &fingerprint)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	secret, err := s.box.Open(sealed, purpose(address))
+	if err != nil {
+		return nil, ErrUnsealed
+	}
+	return NewClient(address, tokenID, secret, fingerprint), nil
+}
+
+// saved explains an error of a saved connection. Its certificate was either
+// confirmed or trusted when it was added, so an untrusted one means a change.
+func saved(err error) error {
+	if errors.As(err, new(Untrusted)) {
+		return ErrCertChanged
+	}
+	return err
 }
 
 // Remove forgets a connection and its token, and returns its address.

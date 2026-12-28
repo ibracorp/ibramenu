@@ -8,6 +8,7 @@ import {
   type ProxmoxRequest,
 } from "./api";
 import { Field, Form } from "./Form";
+import { InventoryView } from "./InventoryView";
 
 export function ProxmoxPage() {
   const [connections, setConnections] = useState<Connection[]>();
@@ -82,6 +83,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         <p className="bad">{connection.problem}</p>
       )}
       <p className="muted">Token {connection.tokenId}</p>
+      {connection.version && <InventoryView id={connection.id} />}
       {asking && (
         <>
           <p>Remove this server? IBRAMENU forgets the token. Nothing changes on the Proxmox server.</p>

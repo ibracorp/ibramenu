@@ -24,6 +24,8 @@ type Server struct {
 	// Rights is the answer of /access/permissions: path -> right -> passed on.
 	// Change it before the request you want to test.
 	Rights any
+	// Resources is the answer of /cluster/resources.
+	Resources any
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }
@@ -37,9 +39,37 @@ func ReadOnly() map[string]map[string]int {
 	}
 }
 
+// Cluster is a small cluster in the form Proxmox VE 8 reports it: two nodes,
+// one of them off, with guests and storage. Guests on a node that is off have
+// the status "unknown" and no numbers.
+func Cluster() []map[string]any {
+	const gib = 1 << 30
+	return []map[string]any{
+		{"type": "storage", "id": "storage/pve2/local", "node": "pve2", "storage": "local", "plugintype": "dir", "status": "unknown", "shared": 0},
+		{"type": "lxc", "id": "lxc/201", "vmid": 201, "node": "pve1", "name": "pihole", "status": "running", "template": 0,
+			"cpu": 0.004, "maxcpu": 1, "mem": 96 << 20, "maxmem": 512 << 20, "disk": 1 * gib, "maxdisk": 8 * gib, "uptime": 86400 * 12},
+		{"type": "qemu", "id": "qemu/100", "vmid": 100, "node": "pve1", "name": "docker", "status": "running", "template": 0,
+			"cpu": 0.125, "maxcpu": 4, "mem": 5 * gib, "maxmem": 8 * gib, "disk": 0, "maxdisk": 64 * gib, "uptime": 3600 * 30},
+		{"type": "qemu", "id": "qemu/101", "vmid": 101, "node": "pve1", "name": "windows-test", "status": "stopped", "template": 0,
+			"cpu": 0, "maxcpu": 2, "mem": 0, "maxmem": 4 * gib, "disk": 0, "maxdisk": 80 * gib, "uptime": 0},
+		{"type": "qemu", "id": "qemu/9000", "vmid": 9000, "node": "pve1", "name": "debian-13-template", "status": "stopped", "template": 1,
+			"cpu": 0, "maxcpu": 2, "mem": 0, "maxmem": 2 * gib, "disk": 0, "maxdisk": 8 * gib, "uptime": 0},
+		{"type": "lxc", "id": "lxc/202", "vmid": 202, "node": "pve2", "status": "unknown"},
+		{"type": "node", "id": "node/pve2", "node": "pve2", "status": "offline"},
+		{"type": "node", "id": "node/pve1", "node": "pve1", "status": "online", "cpu": 0.07, "maxcpu": 8,
+			"mem": 12 * gib, "maxmem": 32 * gib, "disk": 9 * gib, "maxdisk": 94 * gib, "uptime": 86400*40 + 7200},
+		{"type": "storage", "id": "storage/pve1/local", "node": "pve1", "storage": "local", "plugintype": "dir", "status": "available",
+			"shared": 0, "disk": 9 * gib, "maxdisk": 94 * gib},
+		{"type": "storage", "id": "storage/pve1/backups", "node": "pve1", "storage": "backups", "plugintype": "nfs", "status": "available",
+			"shared": 1, "disk": 700 * gib, "maxdisk": 2000 * gib},
+		{"type": "storage", "id": "storage/pve2/backups", "node": "pve2", "storage": "backups", "plugintype": "nfs", "status": "unknown", "shared": 1},
+		{"type": "sdn", "id": "sdn/pve1/localnetwork", "node": "pve1", "sdn": "localnetwork", "status": "ok"},
+	}
+}
+
 // New starts a fake server. Stop it with Close.
 func New() *Server {
-	s := &Server{Rights: ReadOnly()}
+	s := &Server{Rights: ReadOnly(), Resources: Cluster()}
 	mux := http.NewServeMux()
 	answer := func(path string, data func() any) {
 		mux.HandleFunc("GET /api2/json"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +85,7 @@ func New() *Server {
 		return map[string]string{"version": "8.4.1", "release": "8.4", "repoid": "2a5fa54a8503f96d"}
 	})
 	answer("/access/permissions", func() any { return s.Rights })
+	answer("/cluster/resources", func() any { return s.Resources })
 	s.Server = httptest.NewTLSServer(mux)
 	return s
 }
