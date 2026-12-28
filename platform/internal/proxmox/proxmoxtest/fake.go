@@ -96,8 +96,16 @@ type Server struct {
 	// Backups are the backups on all storage. A backup task that ends with
 	// "OK" adds one.
 	Backups []Backup
-	mu      sync.Mutex
-	tasks   []*Task
+	// CreateRights is what /access/permissions answers to the create token.
+	CreateRights any
+	// Configs are the settings of guests, by their ID, as Proxmox answers
+	// them. Guests that the create token makes are added.
+	Configs map[int]map[string]any
+	// Bridges are the networks of every node, and Templates the container
+	// templates on the storage "local".
+	Bridges, Templates []string
+	mu                 sync.Mutex
+	tasks              []*Task
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }
@@ -131,7 +139,7 @@ func Cluster() []map[string]any {
 		{"type": "node", "id": "node/pve1", "node": "pve1", "status": "online", "cpu": 0.07, "maxcpu": 8,
 			"mem": 12 * gib, "maxmem": 32 * gib, "disk": 9 * gib, "maxdisk": 94 * gib, "uptime": 86400*40 + 7200},
 		{"type": "storage", "id": "storage/pve1/local", "node": "pve1", "storage": "local", "plugintype": "dir", "status": "available",
-			"shared": 0, "disk": 9 * gib, "maxdisk": 94 * gib, "content": "iso,vztmpl"},
+			"shared": 0, "disk": 9 * gib, "maxdisk": 94 * gib, "content": "iso,vztmpl,rootdir,images"},
 		{"type": "storage", "id": "storage/pve1/backups", "node": "pve1", "storage": "backups", "plugintype": "nfs", "status": "available",
 			"shared": 1, "disk": 700 * gib, "maxdisk": 2000 * gib, "content": "backup"},
 		{"type": "storage", "id": "storage/pve2/backups", "node": "pve2", "storage": "backups", "plugintype": "nfs", "status": "unknown", "shared": 1},
@@ -176,6 +184,8 @@ func New() *Server {
 			return "read"
 		case "PVEAPIToken=" + ActionTokenID + "=" + ActionSecret:
 			return "action"
+		case "PVEAPIToken=" + CreateTokenID + "=" + CreateSecret:
+			return "create"
 		}
 		http.Error(w, "authentication failure", http.StatusUnauthorized)
 		return ""
@@ -203,6 +213,8 @@ func New() *Server {
 	answer("/access/permissions", func(who string) any {
 		if who == "action" {
 			return s.ActionRights
+		} else if who == "create" {
+			return s.CreateRights
 		}
 		return s.Rights
 	})
@@ -218,7 +230,7 @@ func New() *Server {
 				return
 			}
 			id, err := strconv.Atoi(r.PathValue("id"))
-			if who != "action" || err != nil || !s.actionTokenMay(right) {
+			if err != nil || !(who == "action" && s.actionTokenMay(right) || who == "create" && s.createTokenMay(right)) {
 				http.Error(w, "Permission check failed (/vms/"+r.PathValue("id")+", "+right+")", http.StatusForbidden)
 				return
 			}
@@ -277,6 +289,11 @@ func New() *Server {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		list := []map[string]any{}
+		if r.URL.Query().Get("content") == "vztmpl" && r.PathValue("storage") == "local" {
+			for _, name := range s.Templates {
+				list = append(list, map[string]any{"volid": "local:vztmpl/" + name, "content": "vztmpl", "format": "tzst", "size": 130 << 20})
+			}
+		}
 		for _, backup := range s.Backups {
 			if backup.Storage == r.PathValue("storage") && backup.GuestID == id && r.URL.Query().Get("content") == "backup" {
 				list = append(list, map[string]any{"volid": fmt.Sprintf("%s:backup/vzdump-%d-%d.vma.zst", backup.Storage, id, backup.Time),
@@ -321,6 +338,7 @@ func New() *Server {
 		}
 		http.Error(w, "no such task", http.StatusInternalServerError)
 	})
+	s.addCreate(mux, token, send)
 	s.Server = httptest.NewTLSServer(mux)
 	return s
 }
@@ -364,6 +382,9 @@ func (s *Server) Finish(exit string) {
 // Resources is still the list that Cluster made.
 func (s *Server) finish(task *Task, exit string) {
 	task.Exit = exit
+	if s.finishCreate(task, exit) {
+		return
+	}
 	resources, ok := s.Resources.([]map[string]any)
 	if exit != "OK" {
 		return

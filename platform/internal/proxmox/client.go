@@ -162,7 +162,12 @@ func (c *Client) send(ctx context.Context, method, path string, parameters url.V
 	case response.StatusCode == http.StatusForbidden && method == http.MethodGet:
 		return ErrForbidden
 	case response.StatusCode == http.StatusForbidden:
-		return ErrActionForbidden
+		// Proxmox names the path and the right after the code in the status line.
+		reason := answer.Message
+		if reason == "" {
+			_, reason, _ = strings.Cut(response.Status, " ")
+		}
+		return forbidden{clean(reason)}
 	case response.StatusCode != http.StatusOK && method != http.MethodGet:
 		// Proxmox says why in the answer, or after the code in the status line.
 		reason := answer.Message
@@ -181,6 +186,13 @@ func (c *Client) send(ctx context.Context, method, path string, parameters url.V
 	}
 	return nil
 }
+
+// forbidden says that Proxmox did not let a token change something. It
+// counts as ErrActionForbidden, and keeps what Proxmox said about it.
+type forbidden struct{ reason string }
+
+func (e forbidden) Error() string        { return ErrActionForbidden.Error() }
+func (e forbidden) Is(target error) bool { return target == ErrActionForbidden }
 
 // Declined says that Proxmox would not do what was asked, in Proxmox's words.
 type Declined struct{ Reason string }
