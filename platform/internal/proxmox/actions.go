@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -107,9 +108,11 @@ type Order struct {
 
 // Job is an action that IBRAMENU asked a Proxmox server for.
 type Job struct {
-	ID           int64  `json:"id"`
-	ConnectionID int64  `json:"connectionId"`
-	User         string `json:"user"`
+	ID           int64 `json:"id"`
+	ConnectionID int64 `json:"connectionId"`
+	// Address is the server, which stays known when the connection is removed.
+	Address string `json:"address,omitempty"`
+	User    string `json:"user"`
 	// Action is one of the actions of Order. Subject is the snapshot, if any.
 	Action    string `json:"action"`
 	Subject   string `json:"subject,omitempty"`
@@ -568,9 +571,23 @@ func (s *Service) audit(ctx context.Context, user, action, target, result string
 
 // Jobs returns the latest actions on a server, newest first.
 func (s *Service) Jobs(ctx context.Context, id int64) ([]Job, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, connection_id, user, action, subject, guest_id, guest_name, guest_kind,
+	return s.jobs(ctx, "connection_id = ?", id, 10)
+}
+
+// History returns actions on all servers, newest first, also for servers that
+// are not connected any more. before is the ID of the oldest job the person
+// has already seen, or 0 to start with the newest.
+func (s *Service) History(ctx context.Context, before int64, limit int) ([]Job, error) {
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	return s.jobs(ctx, "id < ?", before, limit)
+}
+
+func (s *Service) jobs(ctx context.Context, where string, value int64, limit int) ([]Job, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, connection_id, address, user, action, subject, guest_id, guest_name, guest_kind,
 		CASE state WHEN 'starting' THEN 'running' ELSE state END, detail, started_at, finished_at
-		FROM jobs WHERE connection_id = ? ORDER BY id DESC LIMIT 10`, id)
+		FROM jobs WHERE `+where+` ORDER BY id DESC LIMIT ?`, value, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -578,7 +595,7 @@ func (s *Service) Jobs(ctx context.Context, id int64) ([]Job, error) {
 	jobs := []Job{}
 	for rows.Next() {
 		var j Job
-		if err := rows.Scan(&j.ID, &j.ConnectionID, &j.User, &j.Action, &j.Subject, &j.GuestID, &j.GuestName, &j.GuestKind,
+		if err := rows.Scan(&j.ID, &j.ConnectionID, &j.Address, &j.User, &j.Action, &j.Subject, &j.GuestID, &j.GuestName, &j.GuestKind,
 			&j.State, &j.Detail, &j.StartedAt, &j.FinishedAt); err != nil {
 			return nil, err
 		}

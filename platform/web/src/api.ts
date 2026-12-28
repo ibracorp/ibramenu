@@ -191,6 +191,8 @@ export const getSnapshots = async (id: number, guest: number, signal?: AbortSign
 /** An action that IBRAMENU asked a Proxmox server for. */
 export interface Job {
   id: number;
+  /** The server, which stays known when its connection is removed. */
+  address?: string;
   user: string;
   action: Action;
   /** The snapshot, or the storage of a backup, if the action is about one. */
@@ -203,6 +205,24 @@ export interface Job {
   /** Unix time. */
   startedAt: number;
 }
+
+/** A line of the audit log: who did what, to which system, and the result. */
+export interface AuditEntry {
+  id: number;
+  /** Unix time. */
+  at: number;
+  user: string;
+  action: string;
+  target: string;
+  result: string;
+}
+
+/** Actions on all servers, newest first. before is the ID of the oldest one already shown. */
+export const getJobHistory = (before?: number, signal?: AbortSignal) =>
+  send<{ jobs: Job[]; more: boolean }>("GET", `/activity/jobs${before ? `?before=${before}` : ""}`, undefined, signal);
+
+export const getAuditLog = (before?: number, signal?: AbortSignal) =>
+  send<{ entries: AuditEntry[]; more: boolean }>("GET", `/activity/audit${before ? `?before=${before}` : ""}`, undefined, signal);
 
 export const actOnGuest = (id: number, guest: number, action: Action, details?: ActionDetails) =>
   send<Job>("POST", `/proxmox/${id}/guests/${guest}/actions`, { action, ...details });

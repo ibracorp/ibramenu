@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 )
 
@@ -164,6 +165,10 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 	// is not enough.
 	if proxmox.Risky(in.Action) {
 		if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
+			// Someone at an open browser who guesses the password leaves a trace.
+			if errors.Is(err, auth.ErrNotConfirmed) {
+				s.record(r, user.Name, "confirm with password", "guest "+strconv.Itoa(guest), "refused: "+err.Error())
+			}
 			writeError(w, r, err)
 			return
 		}

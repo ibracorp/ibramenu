@@ -4,6 +4,7 @@ import { App } from "./App";
 
 afterEach(() => {
   cleanup();
+  window.history.pushState(null, "", "/");
   vi.unstubAllGlobals();
 });
 
@@ -438,4 +439,35 @@ test("shows the backups of a guest, and makes one now", async () => {
   jobs = [{ ...jobs[0], state: "ok" }];
   expect(await screen.findByText("22.0 GiB", {}, { timeout: 4000 })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Back up now" })).toBeTruthy();
+});
+
+test("shows all actions and the audit log on their own page", async () => {
+  const job = { id: 9, address: "https://pve.example.net:8006", user: "Ada", action: "rollback", subject: "clean-install", guestId: 100, guestName: "docker", state: "failed", detail: "the disk is in use", startedAt: 1798511400 };
+  const entry = { id: 5, at: 1798511400, user: "Ada", action: "stop guest", target: "https://pve.example.net:8006 vm 100 (docker)", result: "refused: This guest is not running." };
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [] }],
+    "GET /activity/jobs": () => [200, { jobs: [job], more: true }],
+    "GET /activity/jobs?before=9": () => [200, { jobs: [{ ...job, id: 8, action: "start", subject: undefined, state: "ok", detail: undefined, guestId: 101, guestName: "windows-test" }], more: false }],
+    "GET /activity/audit": () => [200, { entries: [entry], more: false }],
+  });
+  render(<App />);
+  await screen.findByText("No Proxmox server is connected yet.");
+  fireEvent.click(screen.getByRole("link", { name: "Activity" }));
+  expect(await screen.findByRole("heading", { name: "Activity" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/activity");
+  expect(cells("docker (100)")).toEqual([expect.any(String), "pve.example.net:8006", "Roll back to clean-install", "docker (100)", "Ada", "Failed: the disk is in use"]);
+  expect(screen.getByText("refused: This guest is not running.")).toBeTruthy();
+  expect(screen.getByText("pve.example.net:8006 vm 100 (docker)")).toBeTruthy();
+  // The audit log has no older lines, the actions have.
+  expect(screen.queryByRole("button", { name: "Show older lines" })).toBeNull();
+  press("Show older actions");
+  expect(await screen.findByRole("rowheader", { name: "windows-test (101)" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show older actions" })).toBeNull();
+  expect(requests.map((request) => request.route)).toContain("GET /activity/jobs?before=9");
+
+  // Back in the browser returns to the servers.
+  window.history.pushState(null, "", "/");
+  fireEvent.popState(window);
+  expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
 });
