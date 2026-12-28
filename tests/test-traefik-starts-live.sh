@@ -64,6 +64,8 @@ grep -iE 'deprecated|field not found' <<<"$logs" | sort -u && fail "Traefik reje
 if [ "$failed" -eq 0 ]; then
     echo "ok    Traefik starts, serves an app over HTTPS and survives a restart"
 else
+    docker ps -a --filter name=Traefik --format '{{.Names}}: {{.Status}} {{.Ports}}'
+    explain_failed_start 80 443 8080
     tail -5 <<<"$logs" | cut -c1-300
 fi
 exit "$failed"

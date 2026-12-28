@@ -52,6 +52,7 @@ while IFS='|' read -r script name port; do
     else
         echo "FAIL  $name: web answer $answer, AppArmor $profile"
         tail -5 "$sandbox/install.log"
+        explain_failed_start "$port" 80 443
         docker logs --tail 15 "$name" 2>&1 || true
         failed=$((failed + 1))
     fi

@@ -63,3 +63,13 @@ resolved_config() {
 builder_installers() {
     grep -rlZE '^app[[:space:]]*$' "$app_root/MenuOptions" --include='*.sh' | sort -z
 }
+
+# For live tests, when an app does not start: shows what Docker said and which
+# programs on this machine already use the given ports.
+explain_failed_start() {
+    local port
+    grep -iE 'error|failed' "$sandbox/install.log" | tail -5 || true
+    for port in "$@"; do
+        sudo ss -Hltnp "sport = :$port" | sed "s/^/port $port in use: /" || true
+    done
+}
