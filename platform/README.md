@@ -126,6 +126,13 @@ server, set its `services` to `off`.
 restarting a service, and for `docker`, starting, stopping and updating containers. Afterwards only root on that server can change it, in
 `/etc/ibramenu-agent/policy.json`, and a change counts at once. `ibramenu-agent status` shows it.
 
+A Linux server that is a virtual machine or container of a connected Proxmox server says so: "This
+is VM 100 on Proxmox node pve1", and the guest's line on the Proxmox page links to its Linux server.
+IBRAMENU knows the two as one machine by the hardware address of a network interface, which the
+agent reports and Proxmox keeps in the guest's settings. Nothing is set up or saved for it. A guest
+is recognised up to a minute after its agent first called, and an agent from before this version
+must be updated first.
+
 ### Install updates and restart a service
 
 A server that was added with the command as shown only lets IBRAMENU read. To let it change things,

@@ -138,6 +138,9 @@ export interface Guest {
   uptime: number;
   /** True if no backup job covers the guest. */
   noBackup: boolean;
+  /** The Linux server that this guest is, if its agent was added. */
+  hostId?: number;
+  hostName?: string;
 }
 
 export interface BackupJob {
@@ -313,6 +316,17 @@ export interface Host {
   facts?: SystemFacts;
   /** Why the facts could not be read. */
   problem?: string;
+  /** The Proxmox guest that this server is, if a connected Proxmox server has it. */
+  guest?: GuestRef;
+}
+
+/** A guest of a Proxmox server, as far as a Linux server needs to name it. */
+export interface GuestRef {
+  connectionId: number;
+  node: string;
+  id: number;
+  kind: "vm" | "container";
+  name: string;
 }
 
 /** Where agents call. Needed for the command that adds a server. */

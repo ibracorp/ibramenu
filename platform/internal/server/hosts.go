@@ -27,6 +27,7 @@ func (s *server) listHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	s.linkHosts(r.Context(), list)
 	answer := linuxAnswer{Hosts: list}
 	// The newest patch run comes along, so the page shows it without asking again.
 	runs, err := s.hosts.PatchRuns(r.Context())

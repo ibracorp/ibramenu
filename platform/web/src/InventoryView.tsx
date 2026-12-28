@@ -1,3 +1,4 @@
+import { PageLink } from "./PageLink";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   actOnGuest,
@@ -226,7 +227,15 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
             <tr key={guest.id}>
               <td>{guest.id}</td>
               <th scope="row">{guest.name}</th>
-              <td>{guest.kind === "vm" ? "VM" : "Container"}</td>
+              <td>
+                {guest.kind === "vm" ? "VM" : "Container"}
+                {guest.hostId !== undefined && (
+                  <>
+                    {", "}
+                    <PageLink to="/linux">{guest.hostName === guest.name ? "Linux server" : `Linux server ${guest.hostName}`}</PageLink>
+                  </>
+                )}
+              </td>
               <td>{guest.node}</td>
               <td className={running ? "good" : guest.template ? "" : "muted"}>
                 {guest.template ? "Template" : capital(guest.status)}

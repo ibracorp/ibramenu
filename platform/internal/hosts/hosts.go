@@ -84,6 +84,18 @@ type Host struct {
 	FactsAt int64            `json:"factsAt,omitempty"`
 	// Problem says why the facts could not be read.
 	Problem string `json:"problem,omitempty"`
+	// Guest is the Proxmox guest that this server is, if IBRAMENU knows a
+	// guest with one of the server's hardware addresses.
+	Guest *GuestRef `json:"guest,omitempty"`
+}
+
+// GuestRef names a guest on a connected Proxmox server.
+type GuestRef struct {
+	ConnectionID int64  `json:"connectionId"`
+	Node         string `json:"node"`
+	ID           int    `json:"id"`
+	Kind         string `json:"kind"` // "vm" or "container"
+	Name         string `json:"name"`
 }
 
 // AgentPort describes where agents call, for the command that adds a server.

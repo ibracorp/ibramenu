@@ -30,6 +30,7 @@ type testSite struct {
 	setupCode string
 	breakDB   func() error
 	db        *sql.DB
+	server    *server
 }
 
 func newSite(t *testing.T, files fstest.MapFS) testSite {
@@ -52,7 +53,8 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return testSite{t, New("9.9.9", db, service, proxmox.NewService(db, box), hostService, "8443", files), service.SetupCode(), db.Close, db}
+	srv, handler := build("9.9.9", db, service, proxmox.NewService(db, box), hostService, "8443", files)
+	return testSite{t, handler, service.SetupCode(), db.Close, db, srv}
 }
 
 // send makes a request the way the web interface does. change can adjust it.
