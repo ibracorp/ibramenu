@@ -26,12 +26,15 @@ type addAnswer struct {
 	Connection  *proxmox.Connection `json:"connection,omitempty"`
 	Fingerprint string              `json:"fingerprint,omitempty"`
 	Rights      []string            `json:"rights,omitempty"`
+	// Levels says how each further token of a setup code went.
+	Levels []proxmox.LevelResult `json:"levels,omitempty"`
 }
 
 func (s *server) addProxmox(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Address, TokenID, Secret, Fingerprint string
 		AllowChanges                          bool
+		Code                                  string
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -54,8 +57,74 @@ func (s *server) addProxmox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 	default:
 		s.record(r, signedInUser(r).Name, "connect Proxmox", connection.Address, "ok")
-		writeJSON(w, http.StatusOK, addAnswer{State: "connected", Connection: &connection})
+		answer := addAnswer{State: "connected", Connection: &connection}
+		// A setup code can also hold the tokens for control and creating.
+		if code, err := proxmox.ParseSetupCode(in.Code); err == nil && (code.Control.ID != "" || code.Create.ID != "") {
+			if with, levels, err := s.proxmox.UseSetupCode(r.Context(), connection.ID, code, false); err == nil {
+				with.Version = connection.Version
+				answer.Connection, answer.Levels = &with, levels
+				s.recordLevels(r, connection.Address, levels)
+			}
+		}
+		writeJSON(w, http.StatusOK, answer)
 	}
+}
+
+// recordLevels writes down which tokens of a setup code were saved.
+func (s *server) recordLevels(r *http.Request, address string, levels []proxmox.LevelResult) {
+	actions := map[string]string{
+		proxmox.LevelLook:    "replace read token",
+		proxmox.LevelControl: "turn on actions",
+		proxmox.LevelCreate:  "turn on creating",
+	}
+	for _, level := range levels {
+		result := "ok"
+		if level.Problem != "" {
+			result = "failed: " + level.Problem
+		}
+		s.record(r, signedInUser(r).Name, actions[level.Level], address, result)
+	}
+}
+
+// setupCommand makes the command that sets up IBRAMENU's accounts on a
+// Proxmox server. It only writes text: nothing is sent to any server.
+func (s *server) setupCommand(w http.ResponseWriter, r *http.Request) {
+	var in proxmox.SetupChoice
+	if !readJSON(w, r, &in) {
+		return
+	}
+	command, err := proxmox.SetupCommand(in)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"command": command})
+}
+
+// useSetupCode saves the tokens of a setup code for a server that is
+// already connected.
+func (s *server) useSetupCode(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	var in struct{ Code string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	code, err := proxmox.ParseSetupCode(in.Code)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	connection, levels, err := s.proxmox.UseSetupCode(r.Context(), id, code, true)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.recordLevels(r, connection.Address, levels)
+	writeJSON(w, http.StatusOK, map[string]any{"connection": connection, "levels": levels})
 }
 
 func (s *server) proxmoxInventory(w http.ResponseWriter, r *http.Request) {

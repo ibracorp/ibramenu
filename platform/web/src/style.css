@@ -17,6 +17,8 @@
     [aria-expanded]      a button that opens a panel; it is marked while open
     .cards.apps          cards beside each other, for the app catalogue
     ul.plain             a short list of facts inside a panel
+    label.choice         a tick box with its words, one per line
+    pre.script           a command of many lines, with a limited height
     .views               buttons that choose between views of the same thing
     ul.findings          lines with a dot that says how each one is
 */
@@ -587,6 +589,13 @@ pre.wrap {
   overflow-wrap: anywhere;
 }
 
+/* A command of many lines that a person reads before running it. */
+pre.script {
+  max-height: 22rem;
+  overflow: auto;
+  font-size: 0.8125rem;
+}
+
 pre.log {
   max-height: 24rem;
   overflow: auto;
@@ -915,6 +924,27 @@ ul.plain li + li,
 }
 
 .confirm details .field {
+  margin-top: 0.75rem;
+}
+
+/* Tick boxes under one question, each on its own line. */
+label.choice {
+  display: block;
+  font-weight: 400;
+}
+
+.setup {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.setup > p,
+.setup > pre {
+  margin: 0;
+}
+
+.setup details .field {
   margin-top: 0.75rem;
 }
 
