@@ -159,6 +159,30 @@ that needs it fails and names the right and the path.
 Use a virtual machine for Docker. Docker inside a container is possible, but an update of
 Proxmox or of Docker can break it.
 
+### Set up the new server
+
+Under "After it is created" the form offers to go on once the guest runs, so that you end with a
+server you can manage here. It is a choice: "Only create it" leaves the guest untouched.
+
+- IBRAMENU makes a key pair for this run alone and gives the public half to the new guest together
+  with your own key. It signs in once over SSH (port 22) from the machine IBRAMENU runs on, as root
+  in a container and as your sign-in name with `sudo` in a virtual machine. It runs three fixed
+  scripts and nothing else: install the agent, install Docker if you asked for it, remove the key.
+  There is no way to type a command of your own.
+- The agent is installed with the limit you chose, "look only" or "manage", exactly as the command
+  on the Linux servers page would. The address you enter is how the new server reaches IBRAMENU.
+- Docker with Compose comes from Docker's own package source, on Debian and Ubuntu.
+- At the end the key's line is removed from the server and the private half is destroyed, also
+  when a step failed and you choose "Keep it as it is". The run shows the fingerprint of the key
+  that the new server presented, and stops if another machine answers at that address later.
+- A virtual machine needs an address that you enter, because IBRAMENU cannot ask Proxmox where a
+  machine without a guest agent is. A container may get its address from your network.
+- **Docker in a container** needs the setting `keyctl`, which Proxmox lets only root on the node
+  change, not a token. The run pauses before the container starts and shows the one command to run
+  in the node's shell (`pct set ID --features nesting=1,keyctl=1`), then goes on when you say so.
+- The last step looks whether a backup job in Proxmox covers the new guest, and says so if none
+  does. It only reads. IBRAMENU does not change your backup jobs.
+
 ## Add a Linux server
 
 IBRAMENU reaches a Linux server through a small agent that you install on it. The server appears

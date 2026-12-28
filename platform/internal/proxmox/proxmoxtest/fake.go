@@ -104,8 +104,11 @@ type Server struct {
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
-	mu                 sync.Mutex
-	tasks              []*Task
+	// Addresses are the addresses that running containers got from the
+	// network, by their ID.
+	Addresses map[int]string
+	mu        sync.Mutex
+	tasks     []*Task
 	// Requests counts the requests that carried the right token.
 	Requests atomic.Int64
 }

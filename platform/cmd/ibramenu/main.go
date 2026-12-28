@@ -91,7 +91,6 @@ func run(ctx context.Context, args []string) error {
 	if err := createService.Resume(ctx); err != nil {
 		return fmt.Errorf("pick up the create runs: %w", err)
 	}
-	go createService.Watch(ctx)
 
 	agentDir := cfg.AgentDir
 	if agentDir == "" {
@@ -138,6 +137,12 @@ func run(ctx context.Context, args []string) error {
 		go func() { failed <- agentSrv.Serve(agentListener) }()
 		slog.Info("the agent port is open", "address", agentListener.Addr().String())
 	}
+
+	// A run can set up the server it created only while agents can call.
+	if agentPort != "" {
+		createService.EnableSetup(box, hostService, agentPort)
+	}
+	go createService.Watch(ctx)
 
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

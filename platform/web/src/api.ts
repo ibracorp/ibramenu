@@ -716,9 +716,32 @@ export interface GuestSpec {
 }
 
 export interface CreateStep {
-  name: "create" | "clone" | "configure" | "resize" | "start" | "stop" | "delete";
-  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown";
+  name:
+    | "create"
+    | "clone"
+    | "configure"
+    | "resize"
+    | "keyctl"
+    | "start"
+    | "address"
+    | "agent"
+    | "docker"
+    | "key"
+    | "backup"
+    | "stop"
+    | "delete";
+  /** "asking" waits for the person; "attention" is done, with something to look at. */
+  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown" | "asking" | "attention";
   detail?: string;
+}
+
+/** What IBRAMENU does on a new server once it runs. */
+export interface CreateSetup {
+  /** What its agent may do: "read-only" or "manage". */
+  level: "read-only" | "manage";
+  docker: boolean;
+  /** The address of this IBRAMENU as the new server reaches it. */
+  server: string;
 }
 
 /** One request to create a guest, and how far it got. */
@@ -732,17 +755,25 @@ export interface CreateRun {
   guestId: number;
   name: string;
   /** A failed run waits for the person: try again, keep what there is, or remove it. */
-  state: "running" | "failed" | "ok" | "removing" | "removed";
+  /** A paused run waits for something only the person can do. A kept run ended early, with the guest as it was. */
+  state: "running" | "failed" | "paused" | "ok" | "kept" | "removing" | "removed";
+  setup?: CreateSetup;
+  /** Where the new server was found on the network. */
+  hostAddress?: string;
   startedAt: number;
   finishedAt?: number;
   steps: CreateStep[];
 }
 
-export const getCreateRuns = async (signal?: AbortSignal) =>
-  (await send<{ runs: CreateRun[] }>("GET", "/create-runs", undefined, signal)).runs;
+/** The latest runs. setupPort is the port agents call, and is left out when new servers cannot be set up. */
+export const getCreateRuns = (signal?: AbortSignal) =>
+  send<{ runs: CreateRun[]; setupPort?: string }>("GET", "/create-runs", undefined, signal);
 
-export const startCreateRun = (connectionId: number, spec: GuestSpec) =>
-  send<CreateRun>("POST", "/create-runs", { connectionId, ...spec });
+export const startCreateRun = (connectionId: number, spec: GuestSpec, setup?: CreateSetup) =>
+  send<CreateRun>("POST", "/create-runs", { connectionId, ...spec, setup });
+
+/** Ends a run that stopped, and leaves the guest as it is. */
+export const keepCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/keep`);
 
 export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/retry`);
 

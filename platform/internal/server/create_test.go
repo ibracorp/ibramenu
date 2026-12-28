@@ -65,9 +65,12 @@ func TestCreateRuns(t *testing.T) {
 		409, `{"error":"`+string(proxmox.ErrIDTaken)+`"}`)
 	s.expect(s.send("POST", "/api/v1/create-runs", strings.Replace(guest, `"media"`, `"my media"`, 1), signedIn),
 		422, `{"error":"`+string(proxmox.ErrGuestName)+`"}`)
+	// This test site has no agent programs to hand out, so it cannot set a server up.
+	s.expect(s.send("POST", "/api/v1/create-runs", strings.Replace(guest, `{`, `{"setup":{"level":"manage","server":"https://192.0.2.20:8443"},`, 1), signedIn),
+		422, `{"error":"`+string(provision.ErrSetupOff)+`"}`)
 	w := s.send("POST", "/api/v1/create-runs", guest, signedIn)
 	if w.Code != 202 || !strings.Contains(w.Body.String(), `"user":"Ada","kind":"container","node":"pve1","guestId":120,"name":"media","state":"running"`) ||
-		!strings.Contains(w.Body.String(), `"steps":[{"name":"create","state":"waiting"},{"name":"start","state":"waiting"}]`) {
+		!strings.Contains(w.Body.String(), `"steps":[{"name":"create","state":"waiting"},{"name":"start","state":"waiting"},{"name":"backup","state":"waiting"}]`) {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 	// The mark and the key of the run stay on the server.
@@ -75,7 +78,7 @@ func TestCreateRuns(t *testing.T) {
 		t.Errorf("the answer shows too much: %s", w.Body)
 	}
 	s.expect(s.send("POST", "/api/v1/create-runs", guest, signedIn), 409, `{"error":"`+string(provision.ErrBusy)+`"}`)
-	if w := s.send("GET", "/api/v1/create-runs", "", signedIn); w.Code != 200 || !strings.Contains(w.Body.String(), `{"runs":[{"id":1,`) {
+	if w := s.send("GET", "/api/v1/create-runs", "", signedIn); w.Code != 200 || !strings.Contains(w.Body.String(), `"runs":[{"id":1,`) || strings.Contains(w.Body.String(), "setupPort") {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 
@@ -85,6 +88,8 @@ func TestCreateRuns(t *testing.T) {
 	if _, err := s.db.Exec("UPDATE create_runs SET state = 'failed'; UPDATE create_steps SET state = 'failed' WHERE name = 'create'"); err != nil {
 		t.Fatal(err)
 	}
+	// Nothing was made, so there is nothing to keep.
+	s.expect(s.send("POST", "/api/v1/create-runs/1/keep", "", signedIn), 422, `{"error":"`+string(provision.ErrNothingMade)+`"}`)
 	// Removing cannot be undone: it needs the password and the name.
 	s.expect(s.send("POST", "/api/v1/create-runs/1/remove", `{"confirm":"media","password":"wrong"}`, signedIn),
 		403, `{"error":"`+auth.ErrNotConfirmed.Error()+`"}`)

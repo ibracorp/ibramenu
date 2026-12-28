@@ -171,3 +171,97 @@ test("shows where a run failed, and removes the new guest only after the name an
   expect(path).toBe("/api/v1/create-runs/7/remove");
   expect(JSON.parse(String(sent?.body))).toEqual({ confirm: "docker-2", password: "correct horse battery" });
 });
+
+test("sets up the new server when the agent port is open", async () => {
+  const fetch = open(
+    [200, { connections: [withToken] }],
+    [200, { runs: [], setupPort: "8443" }],
+    [200, options],
+    [202, { ...run, state: "running" }],
+  );
+  press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
+  await screen.findByLabelText("Kind");
+  expect((screen.getByLabelText("Set it up") as HTMLSelectElement).value).toBe("manage");
+  type("Name", "media-1");
+  fireEvent.click(screen.getByLabelText("Install Docker, ready for apps"));
+  expect(screen.getByText(/Docker in a container is the advanced way/)).toBeTruthy();
+  type("Address of this IBRAMENU", "ibramenu.lan/path");
+  press("Review");
+  expect((await screen.findByRole("alert")).textContent).toContain("Enter the address of this IBRAMENU");
+  type("Address of this IBRAMENU", "ibramenu.lan");
+  press("Review");
+  expect(await screen.findByText("Create the container media-1 with ID 105 on pve1?")).toBeTruthy();
+  expect(screen.getByText(/The agent calls https:\/\/ibramenu.lan:8443\./)).toBeTruthy();
+  expect(screen.getByText("Docker in a container needs one setting that only root on the node may change.")).toBeTruthy();
+  press("Yes, create this container");
+  await screen.findByText("docker-2 (virtual machine 105)");
+  expect(JSON.parse(String(fetch.mock.calls[4]?.[1]?.body)).setup).toEqual({
+    level: "manage",
+    docker: true,
+    server: "https://ibramenu.lan:8443",
+  });
+});
+
+test("a virtual machine with an address from the network cannot be set up", async () => {
+  open([200, { connections: [withToken] }], [200, { runs: [], setupPort: "8443" }], [200, options]);
+  press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
+  fireEvent.change(await screen.findByLabelText("Kind"), { target: { value: "vm" } });
+  type("Name", "docker-2");
+  type("Name to sign in with", "ada");
+  type("Your public SSH key", "ssh-ed25519 AAAA ada@laptop");
+  press("Review");
+  expect((await screen.findByRole("alert")).textContent).toContain("IBRAMENU has to know its address");
+  fireEvent.change(screen.getByLabelText("Set it up"), { target: { value: "none" } });
+  expect(screen.queryByLabelText("Address of this IBRAMENU")).toBeNull();
+  press("Review");
+  expect(await screen.findByText("IBRAMENU only creates it. Nothing is installed on it.")).toBeTruthy();
+});
+
+test("a paused run shows the command and goes on when asked", async () => {
+  const setup = { level: "manage", docker: true, server: "https://ibramenu.lan:8443" };
+  const paused = {
+    ...run,
+    kind: "container",
+    name: "media-1",
+    state: "paused",
+    setup,
+    steps: [
+      { name: "create", state: "ok" },
+      { name: "keyctl", state: "asking", detail: "pct set 105 --features nesting=1,keyctl=1" },
+      { name: "start", state: "waiting" },
+      { name: "agent", state: "waiting" },
+      { name: "backup", state: "waiting" },
+    ],
+  };
+  const done = {
+    ...paused,
+    state: "ok",
+    hostAddress: "192.0.2.77",
+    steps: [
+      { name: "create", state: "ok" },
+      { name: "keyctl", state: "ok" },
+      { name: "start", state: "ok" },
+      { name: "agent", state: "ok" },
+      { name: "backup", state: "attention", detail: "No backup job covers it yet." },
+    ],
+  };
+  const fetch = open([200, { connections: [withToken] }], [200, { runs: [paused] }], [202, done]);
+  expect(await screen.findByText("pct set 105 --features nesting=1,keyctl=1")).toBeTruthy();
+  expect(screen.getByText("One step is yours.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Keep media-1 as it is" })).toBeTruthy();
+  press("Go on with media-1");
+  expect(await screen.findByText(/The new server is ready at 192.0.2.77\./)).toBeTruthy();
+  expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/retry");
+  expect(screen.getByText("Look at this").className).toBe("bad");
+  expect(screen.getByText("No backup job covers it yet.")).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: "Linux servers" }).some((a) => a.closest("li.cards li, ul.cards li") && a.getAttribute("href") === "/linux")).toBe(true);
+});
+
+test("keeps a guest as it is after a failed step", async () => {
+  const kept = { ...run, state: "kept", steps: run.steps.map((s) => (s.state === "ok" ? s : { ...s, state: "skipped" })) };
+  const fetch = open([200, { connections: [withToken] }], [200, { runs: [run] }], [200, kept]);
+  press(await screen.findByRole("button", { name: "Keep docker-2 as it is" }).then((b) => b.getAttribute("aria-label")!));
+  expect(await screen.findByText("Kept as it is")).toBeTruthy();
+  expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/keep");
+  expect(screen.queryByRole("button", { name: "Remove docker-2" })).toBeNull();
+});

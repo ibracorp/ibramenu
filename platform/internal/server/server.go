@@ -70,6 +70,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("POST /api/v1/create-runs", s.startCreateRun)
 	private.HandleFunc("POST /api/v1/create-runs/{id}/retry", s.retryCreateRun)
 	private.HandleFunc("POST /api/v1/create-runs/{id}/remove", s.removeCreateRun)
+	private.HandleFunc("POST /api/v1/create-runs/{id}/keep", s.keepCreateRun)
 	private.HandleFunc("GET /api/v1/activity/jobs", s.jobHistory)
 	private.HandleFunc("GET /api/v1/activity/host-jobs", s.hostJobHistory)
 	private.HandleFunc("GET /api/v1/activity/audit", s.auditLog)
