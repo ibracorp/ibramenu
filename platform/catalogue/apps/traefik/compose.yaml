@@ -1,0 +1,54 @@
+name: traefik
+
+services:
+  traefik:
+    image: traefik:v3.8.3
+    container_name: traefik
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      # Apps behind Traefik often have certificates of their own making.
+      - --serverstransport.insecureskipverify=true
+      # Everything that arrives over HTTP is sent on to HTTPS.
+      - --entrypoints.http.address=:80
+      - --entrypoints.http.http.redirections.entrypoint.to=https
+      - --entrypoints.http.http.redirections.entrypoint.scheme=https
+      # HTTPS, with one certificate for the domain and everything under it.
+      - --entrypoints.https.address=:443
+      - --entrypoints.https.http.tls.certresolver=letsencrypt
+      - --entrypoints.https.http.tls.domains[0].main=${DOMAIN}
+      - --entrypoints.https.http.tls.domains[0].sans=*.${DOMAIN}
+      - --entrypoints.https.http.middlewares=securityHeaders@file
+      # Rules for every app, and your own routes.
+      - --providers.file.filename=/etc/traefik/fileConfig.yml
+      - --providers.file.watch=true
+      # Apps on the shared network that carry the label traefik.enable=true.
+      - --providers.docker=true
+      - --providers.docker.network=${SHARED_NETWORK}
+      - --providers.docker.exposedbydefault=false
+      - '--providers.docker.defaultrule=Host(`{{ index .Labels "com.docker.compose.service" }}.${DOMAIN}`)'
+      - --api.dashboard=true
+      - --log.level=INFO
+      # Certificates from Let's Encrypt, proven through Cloudflare's DNS.
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/etc/traefik/acme.json
+      - --certificatesresolvers.letsencrypt.acme.caserver=${ACME_SERVER}
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.provider=cloudflare
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.resolvers=1.1.1.1:53,1.0.0.1:53
+    environment:
+      CF_DNS_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/etc/traefik"
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    ports:
+      - "${HTTP_PORT}:80"
+      - "${HTTPS_PORT}:443"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

@@ -104,6 +104,11 @@ func TestMistakesAreFound(t *testing.T) {
 		{"default from a later input", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${POSTGRES_VERSION}", "listed earlier"},
 		{"default from a secret", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${WEB_PORT}/${NEXTAUTH_SECRET}", "listed earlier"},
 
+		// Values in settings files, accounts and apps that exclude each other.
+		{"file uses an unknown value", "swag", "app.yaml", "dns_cloudflare_api_token = ${CLOUDFLARE_API_TOKEN}", "dns_cloudflare_api_token = ${CLOUDFLARE_API_TOKEN} ${NOPE}", "content uses ${NOPE}"},
+		{"account not described", "swag", "app.yaml", "    - A domain name managed by Cloudflare\n", "    - Domain\n", "requires.accounts"},
+		{"conflict with an unknown app", "swag", "app.yaml", "conflicts: [npm, traefik]", "conflicts: [npm, nothere]", "nothere"},
+
 		// What makes taking over a 2.x install safe.
 		{"old data not located", "sonarr", "app.yaml", "    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself\n", "    {}\n", "where IBRAMENU 2 kept CONFIG_DIR"},
 		{"old secret not located", "linkwarden", "app.yaml", "    POSTGRES_PASSWORD: { env: POSTGRES_PASSWORD }\n", "", "where IBRAMENU 2 saved POSTGRES_PASSWORD"},
@@ -176,6 +181,49 @@ func TestTwoAppsCannotShareADefaultPort(t *testing.T) {
 	_, problems := LoadAll(apps)
 	if len(problems) != 1 || !strings.Contains(problems[0].String(), "port 9999 is already the default of dozzle") {
 		t.Errorf("got %v", problems)
+	}
+}
+
+func TestAppsThatExcludeEachOtherMayShareAPort(t *testing.T) {
+	// Traefik, SWAG and Nginx Proxy Manager all default to ports 80 and 443,
+	// which TestBuiltInRecipesPass accepts because each lists the others.
+	apps := changed(t, "traefik", "app.yaml", "conflicts: [npm, swag]", "conflicts: []")
+	for name, file := range changed(t, "npm", "app.yaml", "conflicts: [traefik, swag]", "conflicts: []") {
+		apps[name] = file
+	}
+	_, problems := LoadAll(apps)
+	if len(problems) == 0 {
+		t.Fatal("Traefik and Nginx Proxy Manager share ports without excluding each other, and no problem was found")
+	}
+	for _, p := range problems {
+		if !strings.Contains(p.String(), "under conflicts") {
+			t.Errorf("unexpected problem: %v", p)
+		}
+	}
+}
+
+func TestPrepareFillsInSettingsFiles(t *testing.T) {
+	recipe, problems := Load(Apps(), "swag")
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	values := recipe.TestValues()
+	values["CLOUDFLARE_API_TOKEN"] = "token-for-the-test"
+	settings, err := recipe.Settings(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := recipe.Prepare(dir, []byte("name: swag\n"), settings); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "config", "dns-conf", "cloudflare.ini")
+	data, err := os.ReadFile(file)
+	if err != nil || strings.TrimSpace(string(data)) != "dns_cloudflare_api_token = token-for-the-test" {
+		t.Errorf("settings file: %q, %v", data, err)
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("a file that holds a token must be readable by its owner only: %v, %v", info, err)
 	}
 }
 

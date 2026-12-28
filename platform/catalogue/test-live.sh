@@ -31,8 +31,19 @@ for app in "${apps[@]}"; do
         sudo chown -R "$owner" "$work/$folder"
     done
 
+    # An app that needs something outside the server, such as a domain name,
+    # cannot be started here. Docker Compose must still accept its files.
+    needs="$(sed -n "s/^IBRAMENU_NEEDS=//p" "$work/.env" | tr -d "'")"
+
     answer=000
-    if ! (cd "$work" && docker compose up -d --quiet-pull); then
+    if [ -n "$needs" ]; then
+        if (cd "$work" && docker compose config -q); then
+            echo "skip  $app is set up but not started. It needs: $needs"
+            answer=200
+        fi
+        url="Docker Compose, which must accept its files"
+        seconds=0
+    elif ! (cd "$work" && docker compose up -d --quiet-pull); then
         url="${url:-its start}"
     elif [ -z "$url" ]; then
         # An app without a web address: its containers must still run after a while.
@@ -50,7 +61,7 @@ for app in "${apps[@]}"; do
         done
     fi
     if [ "$answer" -ge 200 ] && [ "$answer" -lt 400 ]; then
-        echo "ok    $app answers $answer at $url"
+        [ -n "$needs" ] || echo "ok    $app answers $answer at $url"
     else
         echo "FAIL  $app answers $answer at $url, within $seconds seconds"
         (cd "$work" && docker compose ps -a && docker compose logs --tail 30) || true

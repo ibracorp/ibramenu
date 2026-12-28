@@ -48,6 +48,9 @@ architectures: [amd64, arm64]
 requires:
   memory_mb: 512                # optional
   apps: [other-app]             # optional: apps that must be installed first
+  accounts:                     # optional: what the person needs outside IBRAMENU
+    - A domain name managed by Cloudflare
+conflicts: [other-app]          # optional: apps that cannot be installed next to this one
 
 inputs: ...                     # what the person can choose
 secrets: ...                    # passwords and keys IBRAMENU creates
@@ -137,7 +140,15 @@ files:
           enabled: true
 ```
 
-IBRAMENU writes the content as it stands when the app is installed, and never replaces a file that is already there, so nobody's changes are lost. `${NAME}` is not filled in: pass settings and passwords to the app through `compose.yaml` instead. A file cannot be a script.
+IBRAMENU writes the file when the app is installed, and never replaces a file that is already there, so nobody's changes are lost. A file cannot be a script.
+
+`${NAME}` in the content is replaced by the value of that input, secret or built-in value. Prefer passing values through `compose.yaml`, and use this only where the app reads them from a file, as SWAG does with its Cloudflare token. A file that receives a password or secret can be read by its owner only. Write `$${NAME}` where the app itself must see `${NAME}`.
+
+### conflicts and requires.accounts
+
+Some apps cannot share a server: Traefik, SWAG and Nginx Proxy Manager each want ports 80 and 443. Each of them lists the others under `conflicts`. IBRAMENU then offers them as "pick one", and the rule that two recipes may not share a default port does not apply between them. Listing an app on one side is enough, but listing it on both reads better.
+
+`requires.accounts` says in plain words what the person must have before the app can work, such as a domain or a token from another service. IBRAMENU shows the list before installing. GitHub cannot have these things, so for such an app the automatic check sets it up and checks its `compose.yaml` but does not start it. Say in the pull request how you tested it yourself.
 
 ### access
 
@@ -232,8 +243,7 @@ The format and its checks are tested. The four steps above are a design: they ar
 
 These are left out until an app needs them, so that the format stays small. `recipe: 1` lets a later version add them.
 
-- Settings files that are filled in with the person's choices, for example Traefik's.
-- Questions that depend on other apps, such as "which reverse proxy do you use?".
+- Questions that depend on other apps, such as connecting an app to the reverse proxy that is installed.
 - Health checks beyond "an address answers" and "the containers keep running".
 - Changes to the server itself, such as turning off a service that uses the same port.
 - Apps installed without Docker.

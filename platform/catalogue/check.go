@@ -58,6 +58,9 @@ var BuiltIns = map[string]string{
 var (
 	recipeID  = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	reference = regexp.MustCompile(`\$\{([^}]*)\}`)
+	// fileReference finds ${NAME} in a settings file. A second dollar sign in
+	// front keeps it as it is. Other dollar signs, as in "$host", are left alone.
+	fileReference = regexp.MustCompile(`(\$?)\$\{([A-Z][A-Z0-9_]*)\}`)
 )
 
 type checker struct {
@@ -166,6 +169,12 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 		}
 	}
 
+	for i, account := range r.Requires.Accounts {
+		if len(strings.TrimSpace(account)) < 10 {
+			c.add(fmt.Sprintf("requires.accounts[%d]", i), "say in a few words what the person needs, for example \"A domain name managed by Cloudflare\"")
+		}
+	}
+
 	seenFiles := map[string]bool{}
 	for i, f := range r.Files {
 		field := fmt.Sprintf("files[%d]", i)
@@ -192,6 +201,14 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 			c.add(field, "content is larger than 16 KB. A recipe carries a starting point, not data")
 		case strings.HasPrefix(f.Content, "#!"):
 			c.add(field, "content is a script. Recipes hold no scripts")
+		}
+		for _, match := range fileReference.FindAllStringSubmatch(f.Content, -1) {
+			if match[1] != "" {
+				continue // "$${NAME}" stands for a real "${NAME}"
+			}
+			if kind := names[match[2]]; kind != "an input" && kind != "a secret" && BuiltIns[match[2]] == "" {
+				c.add(field, "content uses ${%s}, which is not an input, a secret or one of IBRAMENU's own values. Write $${%s} if the app itself reads it", match[2], match[2])
+			}
 		}
 	}
 

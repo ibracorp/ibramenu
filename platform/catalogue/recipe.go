@@ -28,6 +28,7 @@ type Recipe struct {
 	Credits       []string `yaml:"credits"`
 	Architectures []string `yaml:"architectures"`
 	Requires      Requires `yaml:"requires"`
+	Conflicts     []string `yaml:"conflicts"`
 	Inputs        Inputs   `yaml:"inputs"`
 	Secrets       Secrets  `yaml:"secrets"`
 	Storage       Storages `yaml:"storage"`
@@ -43,6 +44,9 @@ type Recipe struct {
 type Requires struct {
 	MemoryMB int      `yaml:"memory_mb"`
 	Apps     []string `yaml:"apps"`
+	// Accounts lists what the person must have outside their own server, such
+	// as a domain name. Such an app cannot be started in an automatic test.
+	Accounts []string `yaml:"accounts"`
 }
 
 // Input is a setting the person installing the app can change.
@@ -74,8 +78,10 @@ type Storage struct {
 }
 
 // File is a settings file that IBRAMENU writes into a storage folder when the
-// app is installed. The content is written as it stands. A file that already
-// exists is left alone, so that nobody's changes are lost.
+// app is installed. ${NAME} in the content is replaced by the value of an
+// input, a secret or one of IBRAMENU's own values; everything else is written
+// as it stands. A file that already exists is left alone, so that nobody's
+// changes are lost.
 type File struct {
 	Storage string `yaml:"storage"`
 	Path    string `yaml:"path"`

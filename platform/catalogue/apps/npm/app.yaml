@@ -10,6 +10,9 @@ architectures: [amd64, arm64]
 requires:
   memory_mb: 256
 
+# Only one app can answer on the web ports of a server.
+conflicts: [traefik, swag]
+
 inputs:
   WEB_PORT:
     type: port
