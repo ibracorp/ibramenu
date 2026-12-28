@@ -27,6 +27,8 @@ jobs:
         run: ./tests/test-supporter-menu.sh
       - name: Linkwarden is set up to reach its database
         run: ./tests/test-linkwarden.sh
+      - name: Every menu choice works
+        run: ./tests/test-menu-choices.sh
 
   live-apps:
     runs-on: ubuntu-latest

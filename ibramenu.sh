@@ -38,17 +38,17 @@ menu_from_array() {
         break
       fi
       ;;
-    [1-$#])
-      if [ "${item:0:7}" = "Submenu" ]; then
+    *)
+      # The shell leaves item empty when the choice is not in the list
+      if [ -z "$item" ]; then
+        echo "Not a valid choice"
+      elif [ "${item:0:7}" = "Submenu" ]; then
         cd "$item/"
         break
       else
         execute_script
         break
       fi
-      ;;
-    *)
-      echo "Not a valid choice"
       ;;
     esac
   done
