@@ -1,0 +1,30 @@
+recipe: 1
+id: clamav
+name: ClamAV
+summary: A virus scanner that other apps, such as mail and file servers, can send files to.
+category: security
+website: https://www.clamav.net
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 3072
+
+inputs:
+  SCANNER_PORT:
+    type: port
+    label: Port that other apps send files to
+    default: 3310
+
+storage:
+  SIGNATURES_DIR:
+    label: Virus signatures, downloaded again when missing
+    folder: ./signatures
+    backup: false
+
+# ClamAV has no page to open: it works when its container keeps running.
+health:
+  running: true
+
+upgrade:
+  backup_first: false

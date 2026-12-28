@@ -1,0 +1,46 @@
+recipe: 1
+id: wizarr
+name: Wizarr
+summary: Invites people to your Plex, Jellyfin or Emby server with a link and guides them through setup.
+category: media
+website: https://github.com/wizarrrr/wizarr
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 5690
+
+storage:
+  DATA_DIR:
+    label: Invitations, users and settings
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+  notes: >-
+    Wizarr changes its database when it moves to a newer version. That cannot
+    be undone without the backup.
+
+# How IBRAMENU 2 installed Wizarr, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/Wizarr
+  storage:
+    DATA_DIR: . # version 2 kept the data in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: The container is now named wizarr instead of Wizarr.

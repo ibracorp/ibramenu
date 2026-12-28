@@ -93,6 +93,7 @@ func TestMistakesAreFound(t *testing.T) {
 		{"fixed port on an app with its own network", "sonarr", "app.yaml", "health:\n  port: WEB_PORT", "health:\n  port: 8989", "only for an app with host-network access"},
 		{"fixed port out of range", "plex", "app.yaml", "health:\n  port: 32400", "health:\n  port: 99999", "port number from 1 to 65535"},
 		{"only running, but has a web address", "dozzle", "app.yaml", "health:\n  port: WEB_PORT\n  path: /healthcheck", "health:\n  running: true", "for an app without a web address"},
+		{"password with a default", "komf", "app.yaml", "    type: password\n", "    type: password\n    default: hunter2\n", "a password has no default"},
 		{"short secret", "linkwarden", "app.yaml", "length: 48", "length: 8", "between 16 and 128"},
 		{"default from a later input", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${POSTGRES_VERSION}", "listed earlier"},
 		{"default from a secret", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${WEB_PORT}/${NEXTAUTH_SECRET}", "listed earlier"},
@@ -172,6 +173,21 @@ func TestSettings(t *testing.T) {
 		}
 		if s.Name == "NEXTAUTH_SECRET" && s.Value == got["NEXTAUTH_SECRET"] {
 			t.Error("two runs made the same secret")
+		}
+	}
+
+	// A typed password is required, private, and made up only for tests.
+	komf, _ := Load(Apps(), "komf")
+	if _, err := komf.Settings(nil); err == nil {
+		t.Error("a missing password was accepted")
+	}
+	typed, err := komf.Settings(komf.TestValues())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range typed {
+		if s.Name == "KOMGA_PASSWORD" && (!s.Secret || s.Value == "") {
+			t.Errorf("KOMGA_PASSWORD = %+v", s)
 		}
 	}
 

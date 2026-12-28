@@ -32,7 +32,7 @@ var Categories = []string{
 var Architectures = []string{"amd64", "arm64"}
 
 // InputTypes are the kinds of setting a recipe can ask for.
-var InputTypes = []string{"port", "path", "text", "url", "number", "boolean", "choice"}
+var InputTypes = []string{"port", "path", "text", "password", "url", "number", "boolean", "choice"}
 
 // AccessTypes are the kinds of special access a recipe can ask for. The value
 // says whether the access needs a "value", such as the name of a device.
@@ -223,6 +223,10 @@ func (c *checker) checkInput(field string, in Input, known map[string]bool) {
 	}
 	if (in.Type == "choice") != (len(in.Choices) > 0) {
 		c.add(field, "choices belong to type choice, and that type needs them")
+	}
+	if in.Type == "password" && in.Default != nil {
+		c.add(field, "a password has no default. The person types it, and IBRAMENU keeps it private")
+		return
 	}
 	if in.Default == nil {
 		return // The person installing must fill it in.

@@ -1,0 +1,55 @@
+recipe: 1
+id: komf
+name: Komf
+summary: Fetches titles, covers and descriptions for the comics and manga in Komga.
+category: media
+website: https://github.com/Snd-R/komf
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+  apps: [komga]
+
+inputs:
+  API_PORT:
+    type: port
+    label: Port for Komf's own interface
+    default: 8089
+  KOMGA_URL:
+    type: url
+    label: Address of Komga
+    help: The default reaches a Komga that IBRAMENU installed on the same server.
+    default: http://komga:25600
+  KOMGA_USER:
+    type: text
+    label: Komga login email
+  KOMGA_PASSWORD:
+    type: password
+    label: Komga password
+
+storage:
+  CONFIG_DIR:
+    label: Settings
+    folder: ./config
+    backup: true
+
+# Komf has no page to open: it works when its container keeps running.
+health:
+  running: true
+
+upgrade:
+  backup_first: false
+
+# How IBRAMENU 2 installed Komf, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/Komf
+  storage:
+    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself
+  values:
+    API_PORT: { env: PORTE }
+    KOMGA_USER: { env: KOMF_KOMGA_USER }
+    KOMGA_PASSWORD: { env: KOMF_KOMGA_PASSWORD }
+  notes: >-
+    Version 2 pointed Komf at the wrong port of Komga, so it could not reach
+    it. The container is now named komf instead of Komf.

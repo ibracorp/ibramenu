@@ -3,6 +3,9 @@
 //	catalogue check [folder]       check every recipe in the folder (default: apps)
 //	catalogue env <recipe folder> [NAME=value ...]
 //	                               print a .env file for the recipe's compose.yaml
+//	catalogue env -test <recipe folder>
+//	                               the same, with made-up values for settings that
+//	                               have no default, such as passwords
 //
 // The .env file also gets lines for test-live.sh: where the app answers when
 // it works and how long it may take to start, or that it only has to run.
@@ -37,10 +40,15 @@ func main() {
 		}
 		fmt.Printf("%d recipe(s) checked, no problems.\n", len(recipes))
 	case "env":
-		if len(os.Args) < 3 {
+		args := os.Args[2:]
+		test := len(args) > 0 && args[0] == "-test"
+		if test {
+			args = args[1:]
+		}
+		if len(args) < 1 {
 			usage()
 		}
-		folder := filepath.Clean(os.Args[2])
+		folder := filepath.Clean(args[0])
 		recipe, problems := catalogue.Load(os.DirFS(filepath.Dir(folder)), filepath.Base(folder))
 		if len(problems) > 0 {
 			for _, p := range problems {
@@ -49,7 +57,10 @@ func main() {
 			os.Exit(1)
 		}
 		given := map[string]string{}
-		for _, arg := range os.Args[3:] {
+		if test {
+			given = recipe.TestValues()
+		}
+		for _, arg := range args[1:] {
 			name, value, ok := strings.Cut(arg, "=")
 			if !ok {
 				usage()
@@ -79,6 +90,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: catalogue check [folder]\n       catalogue env <recipe folder> [NAME=value ...]")
+	fmt.Fprintln(os.Stderr, "usage: catalogue check [folder]\n       catalogue env [-test] <recipe folder> [NAME=value ...]")
 	os.Exit(2)
 }
