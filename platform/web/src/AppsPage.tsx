@@ -335,6 +335,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                 {categoryWords[app.category] ?? app.category}
                 {here ? " · on this server" : ""}
                 {app.access.length > 0 ? " · needs special access" : ""}
+                {app.untested ? " · not tested yet" : ""}
               </p>
             </li>
           );

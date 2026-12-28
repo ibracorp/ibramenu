@@ -266,6 +266,7 @@ func (m *Manager) prepare(ctx context.Context, req ops.AppRequest, pol policy.Po
 	m.checkFolders(w, pol)
 	m.checkPorts(w)
 	m.checkOthers(ctx, w)
+	m.checkConflicts(ctx, w)
 	m.describe(w)
 	return w, nil
 }
@@ -581,6 +582,27 @@ func (m *Manager) checkOthers(ctx context.Context, w *work) {
 		}
 		if slices.Contains(names, c.Name) {
 			w.check(ops.CheckStop, "A container named %s already exists on this host and is not part of this app. Remove or rename it first.", c.Name)
+		}
+	}
+}
+
+// checkConflicts stops an app that cannot be on a host together with one
+// that is already there, such as two that answer on the web ports.
+func (m *Manager) checkConflicts(ctx context.Context, w *work) {
+	list, err := m.List(ctx, policy.Policy{})
+	if err != nil {
+		return
+	}
+	for _, other := range list.Apps {
+		if other.ID == w.recipe.ID || other.State == ops.AppRemoved {
+			continue
+		}
+		theirs, _, _, err := m.recipe(other.ID)
+		if err != nil {
+			continue
+		}
+		if slices.Contains(w.recipe.Conflicts, other.ID) || slices.Contains(theirs.Conflicts, w.recipe.ID) {
+			w.check(ops.CheckStop, "%s cannot be on a host together with %s, which is in %s. Remove that one first.", w.recipe.Name, theirs.Name, other.Folder)
 		}
 	}
 }

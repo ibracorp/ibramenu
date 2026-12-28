@@ -61,26 +61,33 @@ func (r *Recipe) Prepare(dir string, compose []byte, settings []Setting) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		// A file that holds a password or key is for its owner only.
-		mode := os.FileMode(0o644)
-		content := fileReference.ReplaceAllStringFunc(f.Content, func(found string) string {
-			match := fileReference.FindStringSubmatch(found)
-			if match[1] != "" {
-				return found[1:]
-			}
-			for _, setting := range settings {
-				if setting.Name == match[2] {
-					if setting.Secret {
-						mode = 0o600
-					}
-					return setting.Value
-				}
-			}
-			return found
-		})
+		content, mode := f.Fill(settings)
 		if err := os.WriteFile(target, []byte(content), mode); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Fill gives the content of a settings file with ${NAME} replaced by the
+// values of the settings, and the rights the file gets: a file that holds a
+// password or key is for its owner only.
+func (f File) Fill(settings []Setting) (string, os.FileMode) {
+	mode := os.FileMode(0o644)
+	content := fileReference.ReplaceAllStringFunc(f.Content, func(found string) string {
+		match := fileReference.FindStringSubmatch(found)
+		if match[1] != "" {
+			return found[1:]
+		}
+		for _, setting := range settings {
+			if setting.Name == match[2] {
+				if setting.Secret {
+					mode = 0o600
+				}
+				return setting.Value
+			}
+		}
+		return found
+	})
+	return content, mode
 }

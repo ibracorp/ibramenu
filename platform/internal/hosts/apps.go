@@ -112,7 +112,18 @@ type CatalogueApp struct {
 	// install can be taken over. Version2Notes is what to know before.
 	Version2      bool   `json:"version2,omitempty"`
 	Version2Notes string `json:"version2Notes,omitempty"`
+	// Accounts is what the person must have outside their own server, such
+	// as a domain name. Conflicts names the apps it cannot be beside.
+	Accounts  []string `json:"accounts,omitempty"`
+	Conflicts []string `json:"conflicts,omitempty"`
+	// Untested is true for a recipe that nobody has started yet.
+	Untested bool `json:"untested,omitempty"`
 }
+
+// neverStarted lists the recipes that have passed the format's checks but
+// were never started, because that takes a real domain or an account. Take an
+// app off this list once someone has confirmed that it works.
+var neverStarted = []string{"traefik", "swag", "cloudflared"}
 
 var (
 	catalogueOnce sync.Once
@@ -134,6 +145,12 @@ func Catalogue() []CatalogueApp {
 				Maintainers: r.Maintainers, Credits: r.Credits, Architectures: r.Architectures, MemoryMB: r.Requires.MemoryMB, Needs: r.Requires.Apps,
 				Recipe: print, Images: []string{}, Inputs: []CatalogueInput{}, Storage: []CatalogueStorage{}, Access: []CatalogueAccess{},
 				UpgradeNotes: strings.TrimSpace(r.Upgrade.Notes), BackupFirst: r.Upgrade.BackupFirst != nil && *r.Upgrade.BackupFirst,
+			}
+			app.Accounts, app.Untested = r.Requires.Accounts, slices.Contains(neverStarted, r.ID)
+			for _, other := range r.Conflicts {
+				if rival, _ := catalogue.Load(apps, other); rival != nil {
+					app.Conflicts = append(app.Conflicts, rival.Name)
+				}
 			}
 			for _, in := range r.Inputs {
 				input := CatalogueInput{Name: in.Name, Type: in.Type, Label: in.Label, Help: strings.TrimSpace(in.Help), Choices: in.Choices, Advanced: in.Advanced}

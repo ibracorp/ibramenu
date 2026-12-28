@@ -186,3 +186,18 @@ test("takes over an app of IBRAMENU 2 with the values it found", async () => {
   // The port that IBRAMENU 2 used is not sent as a choice: the server keeps it itself.
   expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "adopt", recipe: "a".repeat(64), values: { MEDIA_PATH: "/mnt/tv" } }]);
 });
+
+test("says plainly that a recipe was never started, and what it needs from outside", async () => {
+  const traefik = {
+    ...dozzle, id: "traefik", name: "Traefik", summary: "Gives your apps their own web addresses.", category: "networking", recipe: "c".repeat(64), access: [],
+    untested: true, accounts: ["A domain name managed by Cloudflare"], conflicts: ["Nginx Proxy Manager", "SWAG"],
+  };
+  serverAt({ ...base("manage"), "GET /catalogue": [200, { apps: [dozzle, sonarr, traefik] }], "POST /hosts/4/apps/traefik/plan": [422, { error: "refused" }] });
+  await openApps();
+  expect(screen.getByText(/not tested yet/)).toBeTruthy();
+  press("Install Traefik");
+  const panel = within(await screen.findByRole("group", { name: "Install Traefik" }));
+  expect(panel.getByRole("note").textContent).toContain("nobody has started it yet");
+  expect(panel.getByText("A domain name managed by Cloudflare")).toBeTruthy();
+  expect(panel.getByText(/cannot be on a server together with Nginx Proxy Manager or SWAG/)).toBeTruthy();
+});

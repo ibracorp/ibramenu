@@ -639,7 +639,8 @@ func (m *Manager) writeFiles(ctx context.Context, out io.Writer, w *work, rec *r
 		if err := makeDirs(root, filepath.Dir(target), uid, gid); err != nil {
 			return err
 		}
-		if err := writeInside(root, target, []byte(f.Content), 0o644); err != nil {
+		content, mode := f.Fill(w.settings)
+		if err := writeInside(root, target, []byte(content), mode); err != nil {
 			return err
 		}
 		if os.Geteuid() == 0 {

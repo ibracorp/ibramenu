@@ -198,6 +198,23 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           </a>
         )}
       </p>
+      {app.untested && (
+        <p role="note">
+          <strong>Not tested yet.</strong> The recipe of {app.name} has passed the checks of its format, but nobody has started it yet. Try
+          it on a server that does not matter first, and please report how it went.
+        </p>
+      )}
+      {(app.accounts ?? []).length > 0 && (
+        <>
+          <p>Before you start, you need:</p>
+          <ul className="plain">
+            {(app.accounts ?? []).map((account) => (
+              <li key={account}>{account}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {(app.conflicts ?? []).length > 0 && <p>It cannot be on a server together with {(app.conflicts ?? []).join(" or ")}.</p>}
       {mode === "adopt" && (
         <p>
           IBRAMENU 2 installed this app on {hostName}. Taking it over leaves its data where it is and replaces its Compose file with the

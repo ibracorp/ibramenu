@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,18 @@ func TestCatalogue(t *testing.T) {
 	dozzle, _ := catalogueApp("dozzle")
 	if len(dozzle.Access) != 1 || dozzle.Access[0].Type != "docker-socket" || dozzle.Access[0].Reason == "" {
 		t.Errorf("dozzle: %+v", dozzle.Access)
+	}
+	traefik, _ := catalogueApp("traefik")
+	if !traefik.Untested || len(traefik.Accounts) != 2 || !slices.Contains(traefik.Conflicts, "Nginx Proxy Manager") || !slices.Contains(traefik.Conflicts, "SWAG") {
+		t.Errorf("traefik: %+v", traefik)
+	}
+	for _, id := range neverStarted {
+		if app, ok := catalogueApp(id); !ok || !app.Untested {
+			t.Errorf("%s should be marked as not tested: %+v", id, app)
+		}
+	}
+	if dozzle.Untested || len(dozzle.Accounts) > 0 {
+		t.Errorf("dozzle: %+v", dozzle)
 	}
 	sonarr, _ := catalogueApp("sonarr")
 	if !sonarr.Version2 || !sonarr.HasWeb || len(sonarr.Storage) != 1 || !sonarr.Storage[0].Backup {

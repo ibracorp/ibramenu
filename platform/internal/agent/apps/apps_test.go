@@ -125,6 +125,55 @@ services:
     restart: unless-stopped
 `
 
+// rival cannot be on a host together with demo, and has a settings file
+// that holds one of its settings.
+const rivalApp = `recipe: 1
+id: rival
+name: Rival
+summary: An app that wants the place of demo.
+category: other
+website: https://example.org
+maintainers: [Sycotix]
+architectures: [amd64]
+conflicts: [demo]
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 9100
+  API_KEY:
+    type: password
+    label: A key from elsewhere
+storage:
+  DATA_DIR:
+    label: Data
+    folder: ./data
+    backup: true
+files:
+  - storage: DATA_DIR
+    path: rival.ini
+    content: |
+      port = ${WEB_PORT}
+      key = ${API_KEY}
+      price = $${WEB_PORT}
+web: { port: WEB_PORT, path: / }
+health: { port: WEB_PORT, path: /, start_seconds: 30 }
+upgrade: { backup_first: false }
+`
+
+const rivalCompose = `name: rival
+
+services:
+  rival:
+    image: example/rival:1.0
+    container_name: rival
+    volumes:
+      - "${DATA_DIR}:/data"
+    ports:
+      - "${WEB_PORT}:9100"
+    restart: unless-stopped
+`
+
 // host is a stand-in for a host: folders in a temporary place and a docker
 // program that only notes what it was asked.
 type host struct {
@@ -151,6 +200,8 @@ func newHost(t *testing.T) *host {
 		"demo/compose.yaml":   {Data: []byte(demoCompose)},
 		"socket/app.yaml":     {Data: []byte(socketApp)},
 		"socket/compose.yaml": {Data: []byte(socketCompose)},
+		"rival/app.yaml":      {Data: []byte(rivalApp)},
+		"rival/compose.yaml":  {Data: []byte(rivalCompose)},
 	}}
 	if _, problems := catalogue.LoadAll(h.files); len(problems) > 0 {
 		t.Fatalf("the recipes of the test do not pass the checks: %v", problems)
@@ -725,5 +776,38 @@ func TestOneChangeAtATime(t *testing.T) {
 	}
 	if p := h.m.Progress(); p.Running {
 		t.Error("still running")
+	}
+}
+
+func TestConflictsAndFilledFiles(t *testing.T) {
+	h := newHost(t)
+	ctx := context.Background()
+	values := map[string]string{"API_KEY": "key-from-elsewhere"}
+	if _, err := h.m.Apply(ctx, h.request("rival", ops.AppInstall, values), manage); err != nil {
+		t.Fatal(err)
+	}
+	// The settings file holds the values, and is for its owner only because
+	// one of them is a key.
+	if got := h.read("/opt/appdata/rival/data/rival.ini"); got != "port = 9100\nkey = key-from-elsewhere\nprice = ${WEB_PORT}\n" {
+		t.Errorf("the settings file: %q", got)
+	}
+	if info, err := os.Stat(filepath.Join(h.root, "/opt/appdata/rival/data/rival.ini")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("a file with a key should be for its owner only: %v", info.Mode())
+	}
+
+	// Each of the two stops the other, whichever one names the conflict.
+	plan, err := h.m.Plan(ctx, h.request("demo", ops.AppInstall, nil), manage)
+	if err != nil || plan.OK || !strings.Contains(fmt.Sprint(plan.Checks), "cannot be on a host together with Rival") {
+		t.Errorf("demo beside rival: %v %+v", err, plan.Checks)
+	}
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppInstall, nil), manage); err == nil || h.called("demo up") > 0 {
+		t.Errorf("demo was installed beside rival: %v", err)
+	}
+	// Once the other is removed, it can be installed.
+	if _, err := h.m.Remove(ctx, ops.AppRemoveRequest{App: "rival"}); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := h.m.Plan(ctx, h.request("demo", ops.AppInstall, nil), manage); err != nil || !plan.OK {
+		t.Errorf("demo after rival was removed: %v %+v", err, plan.Checks)
 	}
 }

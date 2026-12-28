@@ -793,6 +793,12 @@ export interface CatalogueApp {
   /** Special access the app needs, each with the reason. */
   access: { type: string; value?: string; reason: string }[];
   hasWeb: boolean;
+  /** What the person must have outside their own server, such as a domain name. */
+  accounts?: string[];
+  /** Names of apps it cannot be on a server together with. */
+  conflicts?: string[];
+  /** True for a recipe that nobody has started yet. */
+  untested?: boolean;
   backupFirst?: boolean;
   upgradeNotes?: string;
   /** IBRAMENU 2 had this app, so an existing install can be taken over. */
