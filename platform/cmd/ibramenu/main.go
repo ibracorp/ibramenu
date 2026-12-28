@@ -58,22 +58,25 @@ func run(ctx context.Context, args []string) error {
 	defer db.Close()
 
 	if len(args) == 1 {
-		name, password, err := auth.ResetPassword(ctx, db)
+		name, password, twoFactorOff, err := auth.ResetPassword(ctx, db)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("Name:         %s\nNew password: %s\n", name, password)
+		if twoFactorOff {
+			fmt.Println("Two-factor codes are now off, and the old recovery codes no longer work.\nTurn them on again on the Account page.")
+		}
 		return nil
-	}
-
-	authService, err := auth.New(ctx, db)
-	if err != nil {
-		return err
 	}
 
 	box, err := secrets.Load(cfg.KeyFile)
 	if err != nil {
 		return fmt.Errorf("open the key file: %w", err)
+	}
+
+	authService, err := auth.New(ctx, db, box)
+	if err != nil {
+		return err
 	}
 
 	proxmoxService := proxmox.NewService(db, box)

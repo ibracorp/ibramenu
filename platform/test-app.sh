@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts the finished program in an empty folder and checks it from the outside:
-# the web interface, setup, sign-in, private data, a new password, a second start,
+# the web interface, setup, sign-in, private data, two-factor codes, a new password, a second start,
 # and an action on a fake Proxmox server that is under way while the program restarts.
 # Build it first with: make build
 set -euo pipefail
@@ -58,17 +58,39 @@ expect "Proxmox servers, signed out" 'Sign in first' "$(get_any /api/v1/proxmox)
 expect "Proxmox servers" '{"connections":[]}' "$(get_any /api/v1/proxmox -b "$work/cookies")"
 IBRAMENU_LISTEN="$address" ./bin/ibramenu healthcheck || { echo "FAIL  healthcheck fails while the program runs"; exit 1; }
 echo "memory in use: $(($(awk '/VmRSS/ {print $2}' "/proc/$pid/status") / 1024)) MB, program size: $(du -m bin/ibramenu | cut -f1) MB"
+
+# Two-factor codes: the secret from the setup makes the codes, as an authenticator app does.
+app_code() { # app_code SECRET STEPS_FROM_NOW
+    python3 -c 'import base64, hashlib, hmac, struct, sys, time
+key = base64.b32decode(sys.argv[1] + "=" * (-len(sys.argv[1]) % 8))
+sum = hmac.new(key, struct.pack(">Q", int(time.time()) // 30 + int(sys.argv[2])), hashlib.sha1).digest()
+at = sum[-1] & 15
+print("%06d" % ((struct.unpack(">I", sum[at:at + 4])[0] & 0x7FFFFFFF) % 1000000))' "$1" "$2"
+}
+account() { # account PATH JSON: a request of the signed-in person
+    curl -s --noproxy 127.0.0.1 -b "$work/cookies" -H 'Content-Type: application/json' -d "$2" "http://$address/api/v1/account/$1"
+}
+secret="$(account two-factor/setup "{\"password\":\"$password\"}" | sed -n 's/.*"secret":"\([A-Z2-7]*\)".*/\1/p')"
+[ -n "$secret" ] || { echo "FAIL  the setup of two-factor codes gave no secret"; exit 1; }
+expect "turn on two-factor codes" '"recoveryCodes"' "$(account two-factor "{\"code\":\"$(app_code "$secret" 0)\"}")"
+expect "sign-in without a code" '"code-needed"' "$(post session "{\"name\":\"ada\",\"password\":\"$password\"}")"
+expect "sign-in with a wrong code" '"error"' "$(post session "{\"name\":\"ada\",\"password\":\"$password\",\"code\":\"AAAA-AAAA-AAAA\"}")"
 stop
 ! IBRAMENU_LISTEN="$address" ./bin/ibramenu healthcheck 2>/dev/null || { echo "FAIL  healthcheck passes while the program is stopped"; exit 1; }
 
 start
 ! grep -q "setup code" "$work/log" || { echo "FAIL  there is a setup code after setup"; exit 1; }
+# The secret is still readable after a restart. The code of the setup is used up, so this is the next one.
+expect "sign-in with a code after a restart" '"signed-in"' \
+    "$(post session "{\"name\":\"ada\",\"password\":\"$password\",\"code\":\"$(app_code "$secret" 1)\"}")"
 expect "session after a restart" '"signed-in"' "$(session)"
-new_password="$(IBRAMENU_DATA_DIR="$work/data" ./bin/ibramenu reset-password | sed -n 's/^New password: //p')"
+reset="$(IBRAMENU_DATA_DIR="$work/data" ./bin/ibramenu reset-password)"
+new_password="$(sed -n 's/^New password: //p' <<<"$reset")"
+expect "the reset says that two-factor codes are off" 'Two-factor codes are now off' "$reset"
 expect "session after a new password" '"signed-out"' "$(session)"
 expect "old password" '"error"' "$(post session "{\"name\":\"ada\",\"password\":\"$password\"}")"
 expect "new password" '"signed-in"' "$(post session "{\"name\":\"ada\",\"password\":\"$new_password\"}")"
-! grep -qF -e "$password" -e "$new_password" "$work/log" || { echo "FAIL  the log has a password"; exit 1; }
+! grep -qF -e "$password" -e "$new_password" -e "$secret" "$work/log" || { echo "FAIL  the log has a password or the two-factor secret"; exit 1; }
 
 # A fake Proxmox server, whose tasks take two seconds.
 go build -o "$work/fakeproxmox" ./internal/proxmox/proxmoxtest/fakeproxmox

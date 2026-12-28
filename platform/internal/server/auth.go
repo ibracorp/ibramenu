@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
@@ -19,7 +20,9 @@ const sessionCookie = "ibramenu_session"
 
 // session is what the web interface knows about the person using it.
 type session struct {
-	// State is "setup", "signed-out" or "signed-in".
+	// State is "setup", "signed-out" or "signed-in". The answer to a sign-in
+	// can also be "code-needed": the password was right, and the two-factor
+	// code is missing.
 	State string `json:"state"`
 	// Name and Version are only filled in for someone who is signed in.
 	Name    string `json:"name,omitempty"`
@@ -50,11 +53,20 @@ func (s *server) setUp(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name, Password string }
+	var in struct{ Name, Password, Code string }
 	if !readJSON(w, r, &in) {
 		return
 	}
-	user, token, err := s.auth.SignIn(r.Context(), r.RemoteAddr, in.Name, in.Password)
+	user, token, err := s.auth.SignIn(r.Context(), r.RemoteAddr, in.Name, in.Password, in.Code)
+	switch {
+	case errors.Is(err, auth.ErrCodeNeeded):
+		// The password was right. The web interface asks for the code and sends both again.
+		writeJSON(w, http.StatusOK, session{State: "code-needed"})
+		return
+	case errors.Is(err, auth.ErrWrongTwoFactor):
+		// Worth a trace: whoever tried this knows the password.
+		s.record(r, strings.TrimSpace(in.Name), "sign in", "IBRAMENU", "refused: wrong two-factor code")
+	}
 	s.signedIn(w, r, user, token, err)
 }
 
@@ -158,10 +170,11 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &wait):
 		slog.Warn("too many wrong attempts", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusTooManyRequests, problem{err.Error()})
-	case errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrNotConfirmed):
+	case errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrNotConfirmed),
+		errors.Is(err, auth.ErrWrongTwoFactor):
 		slog.Warn("someone gave a wrong password or code", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
-	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
+	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSamePassword):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
@@ -176,7 +189,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusBadGateway, problem{err.Error()})
 	case proxmox.ForPerson(err), hosts.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
-	case errors.Is(err, auth.ErrAlreadySetUp):
+	case errors.Is(err, auth.ErrAlreadySetUp), errors.Is(err, auth.ErrTwoFactorOn), errors.Is(err, auth.ErrTwoFactorOff),
+		errors.Is(err, auth.ErrNoSetup):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	default:
 		// The details may be private, so they only go to the log.

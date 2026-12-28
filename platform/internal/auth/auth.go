@@ -33,6 +33,7 @@ var (
 	ErrAlreadySetUp  = errors.New("IBRAMENU is already set up. Sign in instead.")
 	ErrName          = fmt.Errorf("Choose a name of 1 to %d characters.", maxName)
 	ErrPassword      = fmt.Errorf("Choose a password of %d to %d characters.", minPassword, maxPassword)
+	ErrSamePassword  = errors.New("The new password is the same as the old one.")
 )
 
 // TooManyAttempts says how long an address has to wait before it may try again.
@@ -52,19 +53,30 @@ type User struct {
 	Name string
 }
 
+// Sealer encrypts what must not be readable in the database. secrets.Box is one.
+type Sealer interface {
+	Seal(secret, purpose string) []byte
+	Open(sealed []byte, purpose string) (string, error)
+}
+
 // Service handles setup and sign-in.
 type Service struct {
 	db      *sql.DB
+	box     Sealer
 	now     func() time.Time
-	limiter limiter
+	limiter limiter // wrong passwords for each address
+	codes   limiter // wrong two-factor codes for each account
 
 	mu        sync.Mutex
 	setupCode string // empty once there is an administrator
+	// pending holds the secrets of two-factor setups that are not confirmed yet.
+	pending map[int64]pendingSecret
 }
 
-// New returns a Service. If there is no administrator yet, it makes a new setup code.
-func New(ctx context.Context, db *sql.DB) (*Service, error) {
-	s := &Service{db: db, now: time.Now}
+// New returns a Service. If there is no administrator yet, it makes a new setup
+// code. box encrypts the secrets of two-factor codes.
+func New(ctx context.Context, db *sql.DB, box Sealer) (*Service, error) {
+	s := &Service{db: db, box: box, now: time.Now, pending: map[int64]pendingSecret{}}
 	var users int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&users); err != nil {
 		return nil, err
@@ -134,14 +146,18 @@ func (s *Service) SetUp(ctx context.Context, address, code, name, password strin
 var unknownUser = sync.OnceValue(func() string { return hashPassword(rand.Text()) })
 
 // SignIn checks a name and password, and returns a token for a new session.
-func (s *Service) SignIn(ctx context.Context, address, name, password string) (User, string, error) {
+// If the user has turned on two-factor codes, code must be the current code of
+// their authenticator app or an unused recovery code. Without one the answer
+// is ErrCodeNeeded, which also says that the password was right.
+func (s *Service) SignIn(ctx context.Context, address, name, password, code string) (User, string, error) {
 	if wait := s.limiter.start(address, s.now()); wait > 0 {
 		return User{}, "", TooManyAttempts{wait}
 	}
 	var user User
 	var hash string
-	err := s.db.QueryRowContext(ctx, "SELECT id, name, password_hash FROM users WHERE name = ?", strings.TrimSpace(name)).
-		Scan(&user.ID, &user.Name, &hash)
+	var sealed []byte
+	err := s.db.QueryRowContext(ctx, "SELECT id, name, password_hash, totp_secret FROM users WHERE name = ?", strings.TrimSpace(name)).
+		Scan(&user.ID, &user.Name, &hash, &sealed)
 	exists := err == nil
 	if errors.Is(err, sql.ErrNoRows) {
 		hash = unknownUser()
@@ -157,6 +173,14 @@ func (s *Service) SignIn(ctx context.Context, address, name, password string) (U
 	}
 	if !matches || !exists {
 		return User{}, "", ErrWrongPassword
+	}
+	if sealed != nil {
+		if strings.TrimSpace(code) == "" {
+			return User{}, "", ErrCodeNeeded
+		}
+		if err := s.checkCode(ctx, user, sealed, code); err != nil {
+			return User{}, "", err
+		}
 	}
 	s.limiter.succeeded(address)
 	token, err := s.startSession(ctx, user)
@@ -185,6 +209,39 @@ func (s *Service) Confirm(ctx context.Context, address string, user User, passwo
 	return nil
 }
 
+// ChangePassword gives a signed-in user a new password, after checking the
+// current one. Every other session of the user ends, so someone who was signed
+// in with the old password is not any more. token is the session that stays.
+func (s *Service) ChangePassword(ctx context.Context, address string, user User, token, current, next string) error {
+	if err := checkPassword(next); err != nil {
+		return err
+	}
+	if err := s.Confirm(ctx, address, user, current); err != nil {
+		return err
+	}
+	if next == current {
+		return ErrSamePassword
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(next), user.ID); err != nil {
+		return err
+	}
+	if err := endOtherSessions(ctx, tx, user, token); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// endOtherSessions signs a user out everywhere except in the session of token.
+func endOtherSessions(ctx context.Context, tx *sql.Tx, user User, token string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", user.ID, tokenHash(token))
+	return err
+}
+
 // Session returns the user a token belongs to, or false if it is not valid.
 func (s *Service) Session(ctx context.Context, token string) (User, bool, error) {
 	var user User
@@ -203,29 +260,36 @@ func (s *Service) SignOut(ctx context.Context, token string) error {
 	return err
 }
 
-// ResetPassword gives a user a new random password and signs them out everywhere.
-// It is for someone with access to the server who cannot sign in any more.
-func ResetPassword(ctx context.Context, db *sql.DB) (name, password string, err error) {
+// ResetPassword gives a user a new random password, turns their two-factor
+// codes off and signs them out everywhere. It is for someone with access to the
+// server who cannot sign in any more, because they forgot the password or lost
+// the phone and the recovery codes. Whoever can run it can read the database
+// and the key file, so two-factor codes would not keep them out anyway.
+// twoFactorOff says whether two-factor codes were on.
+func ResetPassword(ctx context.Context, db *sql.DB) (name, password string, twoFactorOff bool, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	defer tx.Rollback()
 	var id int64
-	err = tx.QueryRowContext(ctx, "SELECT id, name FROM users ORDER BY id LIMIT 1").Scan(&id, &name)
+	err = tx.QueryRowContext(ctx, "SELECT id, name, totp_secret IS NOT NULL FROM users ORDER BY id LIMIT 1").Scan(&id, &name, &twoFactorOff)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", errors.New("there is no administrator yet: start IBRAMENU and use the setup code")
+		return "", "", false, errors.New("there is no administrator yet: start IBRAMENU and use the setup code")
 	} else if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	password = rand.Text()
-	if _, err := tx.ExecContext(ctx, "UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(password), id); err != nil {
-		return "", "", err
+	if _, err := tx.ExecContext(ctx, "UPDATE users SET password_hash = ?, totp_secret = NULL, totp_last_step = 0 WHERE id = ?", hashPassword(password), id); err != nil {
+		return "", "", false, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM recovery_codes WHERE user_id = ?", id); err != nil {
+		return "", "", false, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", id); err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return name, password, tx.Commit()
+	return name, password, twoFactorOff, tx.Commit()
 }
 
 func (s *Service) startSession(ctx context.Context, user User) (string, error) {
