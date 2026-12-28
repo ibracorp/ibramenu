@@ -1,0 +1,20 @@
+name: clamav
+
+services:
+  clamav:
+    image: clamav/clamav:1.5.5
+    container_name: clamav
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${SIGNATURES_DIR}:/var/lib/clamav"
+    ports:
+      - "${SCANNER_PORT}:3310"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

@@ -1,0 +1,22 @@
+name: wizarr
+
+services:
+  wizarr:
+    image: ghcr.io/wizarrrr/wizarr:v2026.12.2
+    container_name: wizarr
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/data/database"
+    ports:
+      - "${WEB_PORT}:5690"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

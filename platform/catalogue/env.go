@@ -18,6 +18,9 @@ type Setting struct {
 // someone chose; for everything else the recipe's default is used, and a
 // secret is created. A secret in given is kept, which is how an app keeps its
 // passwords through upgrades.
+//
+// An input without a default must be in given. TestValues makes them up for
+// trying a recipe out.
 func (r *Recipe) Settings(given map[string]string) ([]Setting, error) {
 	values := map[string]string{}
 	var out []Setting
@@ -45,7 +48,7 @@ func (r *Recipe) Settings(given map[string]string) ([]Setting, error) {
 		if message := checkValue(in, value); message != "" {
 			return nil, fmt.Errorf("%s %s", in.Name, message)
 		}
-		set(in.Name, value, false)
+		set(in.Name, value, in.Type == "password")
 	}
 	for _, s := range r.Storage {
 		if s.Folder == "" {
@@ -68,6 +71,36 @@ func (r *Recipe) Settings(given map[string]string) ([]Setting, error) {
 		set(s.Name, value, true)
 	}
 	return out, nil
+}
+
+// TestValues returns made-up values for the inputs that have no default, so
+// that a recipe can be started in a test. They are not for real installs.
+func (r *Recipe) TestValues() map[string]string {
+	values := map[string]string{}
+	for _, in := range r.Inputs {
+		if in.Default != nil {
+			continue
+		}
+		switch in.Type {
+		case "port":
+			values[in.Name] = "18080"
+		case "path":
+			values[in.Name] = "/tmp/ibramenu-test"
+		case "url":
+			values[in.Name] = "http://127.0.0.1"
+		case "number":
+			values[in.Name] = "1"
+		case "boolean":
+			values[in.Name] = "false"
+		case "choice":
+			if len(in.Choices) > 0 {
+				values[in.Name] = in.Choices[0]
+			}
+		default:
+			values[in.Name] = "ibramenu-test"
+		}
+	}
+	return values
 }
 
 var plainValue = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,=-]*$`)

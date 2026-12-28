@@ -27,7 +27,7 @@ go run ./cmd/catalogue check apps          # check every recipe
 ./test-live.sh my-app                      # start the app for real and wait for it
 
 # Or try it by hand in an empty folder:
-mkdir /tmp/my-app && go run ./cmd/catalogue env apps/my-app > /tmp/my-app/.env
+mkdir /tmp/my-app && go run ./cmd/catalogue env -test apps/my-app > /tmp/my-app/.env
 cp apps/my-app/compose.yaml /tmp/my-app/ && cd /tmp/my-app
 docker network create ibranet; docker compose up -d
 ```
@@ -80,7 +80,7 @@ IBRAMENU also fills in these for every app:
 ```yaml
 inputs:
   WEB_PORT:
-    type: port                  # port, path, text, url, number, boolean or choice
+    type: port                  # port, path, text, password, url, number, boolean or choice
     label: Web interface port   # shown on the install form
     help: Optional longer explanation.
     default: 8989               # without a default, the person must fill it in
@@ -90,6 +90,8 @@ inputs:
     label: Sign-in address
     default: http://${HOST_ADDRESS}:${WEB_PORT}/api/v1/auth
 ```
+
+Type `password` is for a password or key that the person types, such as the login of another service. It has no default and is kept as private as a secret.
 
 A `text` or `url` default can be built from IBRAMENU's own values and from inputs listed above it. Type `choice` needs `choices: [a, b]`. Two apps cannot have the same default port.
 
@@ -119,7 +121,7 @@ storage:
     backup: false
 ```
 
-Prefer folders. They are easy to find, back up and move.
+Prefer folders. They are easy to find, back up and move. IBRAMENU creates each folder before the app starts, owned by the user and group in `PUID` and `PGID`, so an app that does not run as root can write to it.
 
 ### access
 
@@ -217,6 +219,5 @@ These are left out until an app needs them, so that the format stays small. `rec
 - Config files that IBRAMENU writes for the app, for example for Traefik.
 - Questions that depend on other apps, such as "which reverse proxy do you use?".
 - Health checks beyond "an address answers" and "the containers keep running".
-- Passwords and keys that the person types, such as VPN details.
 - Changes to the server itself, such as turning off a service that uses the same port.
 - Apps installed without Docker.
