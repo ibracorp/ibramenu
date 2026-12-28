@@ -455,7 +455,12 @@ export interface HostJob {
     | "docker-project-start"
     | "docker-project-stop"
     | "docker-project-restart"
-    | "docker-project-update";
+    | "docker-project-update"
+    | "app-install"
+    | "app-update"
+    | "app-adopt"
+    | "app-remove"
+    | "app-remove-data";
   subject?: string;
   /** "unknown" means that IBRAMENU could not find out how it ended. */
   state: "queued" | "running" | "ok" | "failed" | "unknown";
@@ -780,6 +785,136 @@ export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-r
 /** Deletes the guest that a failed run created. Needs its name and the password. */
 export const removeCreateRun = (id: number, confirm: string, password: string) =>
   send<CreateRun>("POST", `/create-runs/${id}/remove`, { confirm, password });
+
+/** A setting of an app that the person can choose. */
+export interface CatalogueInput {
+  name: string;
+  type: "port" | "path" | "text" | "password" | "url" | "number" | "boolean" | "choice";
+  label: string;
+  help?: string;
+  default?: string;
+  /** The server works the default out, for example from its own address. */
+  computed?: boolean;
+  required?: boolean;
+  choices?: string[];
+  advanced?: boolean;
+}
+
+/** One app of the catalogue, as it is shown before installing. */
+export interface CatalogueApp {
+  id: string;
+  name: string;
+  summary: string;
+  description?: string;
+  category: string;
+  website?: string;
+  maintainers: string[];
+  credits?: string[];
+  architectures: string[];
+  memoryMb?: number;
+  /** Apps that must be installed first. */
+  needs?: string[];
+  /** Names the exact recipe. It goes back with an install, so that what is installed is what was shown. */
+  recipe: string;
+  images: string[];
+  inputs: CatalogueInput[];
+  /** What the passwords are for that are created on the server. */
+  secrets?: string[];
+  storage: { label: string; where: string; backup: boolean }[];
+  /** Special access the app needs, each with the reason. */
+  access: { type: string; value?: string; reason: string }[];
+  hasWeb: boolean;
+  /** What the person must have outside their own server, such as a domain name. */
+  accounts?: string[];
+  /** Names of apps it cannot be on a server together with. */
+  conflicts?: string[];
+  /** True for a recipe that nobody has started yet. */
+  untested?: boolean;
+  backupFirst?: boolean;
+  upgradeNotes?: string;
+  /** IBRAMENU 2 had this app, so an existing install can be taken over. */
+  version2?: boolean;
+  version2Notes?: string;
+}
+
+export const getCatalogue = async (signal?: AbortSignal) =>
+  (await send<{ apps: CatalogueApp[] }>("GET", "/catalogue", undefined, signal)).apps;
+
+/** An app on a Linux server. */
+export interface HostApp {
+  id: string;
+  name: string;
+  /** "version-2": installed by IBRAMENU 2 and not taken over. "removed": containers gone, data kept. */
+  state: "installed" | "failed" | "removed" | "version-2";
+  folder: string;
+  detail?: string;
+  changedAt?: number;
+  containers: number;
+  running: number;
+  /** Where its web interface answers. */
+  address?: string;
+  /** The settings it runs with, without passwords. */
+  values?: Record<string, string>;
+  updateReady?: boolean;
+}
+
+export interface HostApps {
+  apps: HostApp[];
+  /** Apps whose recipe in the server's agent is not the one in this IBRAMENU. */
+  outdated: string[];
+  /** What the server's own policy allows apps. */
+  access: string[];
+  folders: string[];
+}
+
+/** Asks the server's agent now. Nothing changes on the server. */
+export const getHostApps = (id: number, signal?: AbortSignal) => send<HostApps>("GET", `/hosts/${id}/apps`, undefined, signal);
+
+export type AppMode = "install" | "update" | "adopt";
+
+/** What a change to an app would do, checked on the server itself. */
+export interface AppPlan {
+  app: string;
+  mode: AppMode;
+  /** False if a check says "stop". */
+  ok: boolean;
+  checks: { state: "ok" | "warning" | "stop"; text: string }[];
+  folder: string;
+  /** from: "chosen", "default", "kept", "version-2" or "new" (a password that will be created). */
+  values: { name: string; value?: string; secret?: boolean; from: string }[];
+  steps: string[];
+  images?: string[];
+  /** The folders that the app of IBRAMENU 2 uses now. */
+  mounts?: string[];
+}
+
+export const planApp = (id: number, app: string, mode: AppMode, values: Record<string, string>) =>
+  send<AppPlan>("POST", `/hosts/${id}/apps/${app}/plan`, { mode, values });
+
+/** Installs, updates or takes over an app, with the recipe that was shown. */
+export const applyApp = (id: number, app: string, mode: AppMode, recipe: string, values: Record<string, string>) =>
+  send<HostJob>("POST", `/hosts/${id}/apps/${app}/apply`, { mode, recipe, values });
+
+/** Removes an app's containers. Its data goes only with deleteData, which needs the password. */
+export const removeApp = (id: number, app: string, deleteData: boolean, password?: string) =>
+  send<HostJob>("POST", `/hosts/${id}/apps/${app}/remove`, { deleteData, password });
+
+export interface AppStep {
+  name: string;
+  state: "waiting" | "running" | "ok" | "failed" | "skipped";
+  output?: string;
+}
+
+/** The change to an app that is under way on a server, or the last one. */
+export interface AppProgress {
+  app?: string;
+  mode?: string;
+  running: boolean;
+  steps: AppStep[];
+  startedAt?: number;
+}
+
+export const getAppProgress = (id: number) => send<AppProgress>("GET", `/hosts/${id}/apps/progress`);
 
 /** What a check can look at. */
 export type CheckName = "health" | "updates" | "docker" | "proxmox";

@@ -16,6 +16,11 @@ export const hostActionWords: Record<HostJob["action"], string> = {
   "docker-project-stop": "Stop project",
   "docker-project-restart": "Restart project",
   "docker-project-update": "Update images of",
+  "app-install": "Install",
+  "app-update": "Update",
+  "app-adopt": "Take over",
+  "app-remove": "Remove",
+  "app-remove-data": "Remove, with its data,",
 };
 
 export const hostStateWords: Record<HostJob["state"], string> = {

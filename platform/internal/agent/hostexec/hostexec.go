@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/agent/apps"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/policy"
 )
@@ -46,6 +47,10 @@ type Executor struct {
 	RunDocker    func(ctx context.Context, args ...string) ([]byte, error)
 	dockerOnce   sync.Once
 	dockerHTTP   *http.Client
+
+	// Apps looks after apps from the catalogue. Nil means the usual one.
+	Apps     *apps.Manager
+	appsOnce sync.Once
 
 	// Update lets the agent replace itself. Nil means that it cannot.
 	Update *Updater
@@ -184,6 +189,9 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.serviceRestart(ctx, p)
+	}
+	if strings.HasPrefix(req.Op, "apps.") {
+		return e.appOps(ctx, req, pol)
 	}
 	if spec.Area == ops.Docker {
 		return e.docker(ctx, req)

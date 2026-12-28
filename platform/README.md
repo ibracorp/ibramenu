@@ -279,6 +279,49 @@ Nothing is deleted from here: no container, image, volume or network. Every chan
 before it is done, listed under "Latest changes" and written to the audit log. Docker without
 root rights and Podman use another socket and are not supported yet.
 
+### Apps
+
+**Apps** in the menu installs apps from the catalogue on a Linux server that runs Docker and whose
+policy file has `"docker": "manage"`. Choose the server, choose an app, fill in its settings and
+press **Check**. The server then answers what would happen: the folders and ports the app gets,
+the images it downloads, the special access it asks for, and anything that stands in the way,
+such as a port that is in use. Nothing changes until you press **Install**. Then the page shows
+each step as it runs and says plainly which step succeeded and which failed.
+
+- **Where things are.** An app's data is in `/opt/appdata/<app>/`, where IBRAMENU 2 kept it, with
+  a copy of its `compose.yaml` and `.env` beside it for you to read. The files that Docker Compose
+  is really given are in `/var/lib/ibramenu-apps/<app>/`, which only root can open, so an app that
+  can write to its own folder cannot change how it is started.
+- **Passwords and keys** that a recipe calls secrets are made on the server and stay there.
+  IBRAMENU never sees them. A password that you type yourself is sent to the server once; the
+  saved copy of that request is encrypted and wiped when the server has fetched it.
+- **Special access.** Some apps ask for more than a folder and a port: the Docker socket, the
+  host's network, a device. A server refuses those until its policy file allows them, for example
+  `"app_access": ["docker-socket", "host-network"]`. A value can be narrowed, such as
+  `"device:/dev/dri"`. Folders that you choose yourself, such as a media library, must be under
+  `/mnt`, `/media` or `/srv`, or under what `"app_folders": ["/data"]` names instead. Both can be
+  given when the agent is installed, with `--app-access` and `--app-folders`.
+- **When an install fails**, everything stays where it is, so you can read the step that failed,
+  change a setting and install again, or remove the app.
+- **Update** or **Change** writes the new files and starts the app again. The previous files are
+  kept first. If the app does not answer afterwards, they are put back and the app is started as
+  it was. An image that already moved its data to a newer form may not start with the older
+  version, and the page says when going back failed too.
+- **Remove** stops the app and removes its containers. Its data stays unless you tick **Also
+  delete its data** and type your password. Then the app's own folder under `/opt/appdata` and
+  its Docker volumes are deleted. A folder that you chose yourself is never deleted.
+- **Take over** appears for an app that IBRAMENU 2 installed. The server reads the old `.env` and
+  `compose.yaml` as text, never runs them, and shows which values it keeps and which version the
+  app moves to. Then it saves the old files, writes the new ones, downloads the images, removes
+  the old containers and starts the app on the same data. Nothing is moved, copied or
+  overwritten. If the app does not answer, the old files are put back and the old containers are
+  started again. Folders outside the app's own folder that the old install used, such as a media
+  library, are not carried over by themselves: compare the folders in the check with what the app
+  used before. Read the app's note about its version first, and make a backup if it says so.
+
+The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
+has a newer catalogue than a server, the page says so, and that server needs a newer agent first.
+
 ### Update the agent
 
 When IBRAMENU has a newer, signed version of the agent than a server runs, the server's card says
@@ -516,6 +559,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   time. Schedules only look so far. A patch run always follows the order of the list.
 - No signed releases of the agent exist yet, because the project's release key is not made yet.
   Until then a newer agent means running the command again after `uninstall`.
+- Apps have been installed, changed, removed and taken over with real Docker in a test
+  environment only. Going back after a failed update has only run against a stand-in for Docker.
+  An app whose record on the server was lost cannot be attached again from the web interface, and
+  an app's storage folders cannot be moved from there.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
   container that does not matter first.
@@ -614,6 +661,15 @@ secret store of the build service, and nowhere else.
   package manager offers at that moment. Only an upgrade of an installed package to exactly the
   offered version passes. So it cannot be used to install another package, to downgrade one, or to
   pass an option to `apt-get`.
+- Apps are five more operations: `apps.list`, `apps.plan` and `apps.progress` need Docker
+  `read-only`, `apps.apply` and `apps.remove` need `manage`. The catalogue is built into the agent.
+  A request names an app, the fingerprint of the recipe that the person was shown, and values for
+  the settings that the recipe declares. It cannot carry a Compose file, an image, a command, a
+  secret or the place of a storage folder, and the agent refuses it when its own recipe has
+  another fingerprint. Docker Compose is only given files from `/var/lib/ibramenu-apps`, which
+  the agent wrote itself. Everything written inside an app's folder goes through `os.Root`, so a
+  link that an app planted there leads nowhere. Special access and the folders a person may
+  point an app at are limited by `app_access` and `app_folders` in the policy file.
 - Changes are saved in the table `linux_jobs` before the agent is asked, and are handed to the agent
   once. The agent keeps calling IBRAMENU while a change runs, and delivers the outcome when it can.
 - The agent does not restart its own service.

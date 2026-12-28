@@ -124,6 +124,7 @@ type request struct {
 // Service keeps the list of Linux servers.
 type Service struct {
 	db       *sql.DB
+	box      *secrets.Box
 	now      func() time.Time
 	key      ed25519.PrivateKey
 	pin      string
@@ -151,7 +152,7 @@ type Service struct {
 // server by, if there is none yet. agentDir holds the agent programs that
 // new servers download.
 func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
-	s := &Service{db: db, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait,
+	s := &Service{db: db, box: box, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait,
 		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}}
 	var saved string
 	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)

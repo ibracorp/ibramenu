@@ -18,6 +18,16 @@ if [ ${#apps[@]} -eq 0 ]; then
     for folder in apps/*/; do apps+=("$(basename "$folder")"); done
 fi
 
+# On GitHub's machines a port is now and then busy for a moment, which has
+# stopped Nginx Proxy Manager at port 443. Say what holds the ports, and try
+# once more.
+again() {
+    echo "note  $app did not start. These listen on this machine:"
+    sudo ss -ltnpH 2>/dev/null | awk '{print "        " $4 " " $6}' || true
+    sleep 10
+    (cd "$work" && docker compose up -d --quiet-pull)
+}
+
 failed=0
 for app in "${apps[@]}"; do
     work="$(mktemp -d)"
@@ -43,7 +53,7 @@ for app in "${apps[@]}"; do
         fi
         url="Docker Compose, which must accept its files"
         seconds=0
-    elif ! (cd "$work" && docker compose up -d --quiet-pull); then
+    elif ! (cd "$work" && docker compose up -d --quiet-pull) && ! again; then
         url="${url:-its start}"
     elif [ -z "$url" ]; then
         # An app without a web address: its containers must still run after a while.
