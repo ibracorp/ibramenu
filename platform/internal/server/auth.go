@@ -161,7 +161,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrNotConfirmed):
 		slog.Warn("someone gave a wrong password or code", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
-	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
+	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSamePassword):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})

@@ -293,6 +293,9 @@ sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
 sudo systemctl restart ibramenu
 ```
 
+**Change your password** on the **Account** page. It asks for the current password, and signs you
+out on every other device.
+
 **Forgot your password?** This shows a new one and signs you out everywhere:
 
 ```bash
@@ -335,6 +338,9 @@ instead.
 
 - Passwords are saved as Argon2id hashes, and sessions as SHA-256 hashes. A session lasts seven days.
 - After five wrong attempts, an address waits a minute, and then longer each time, up to 15 minutes.
+- A new password is only accepted together with the current one, with the same limit on wrong
+  attempts. It ends every other session, so a device that was signed in with the old password is
+  not any more.
 - Changes that another website asks for in your browser are refused.
 - The API is closed by default. New routes go in `private` in `internal/server/server.go`.
 

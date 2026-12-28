@@ -37,6 +37,10 @@ export const signIn = (name: string, password: string) =>
 
 export const signOut = () => send<Session>("DELETE", "/session");
 
+/** Sets a new password. Every other session of the person ends. */
+export const changePassword = (current: string, next: string) =>
+  send<object>("POST", "/account/password", { current, new: next });
+
 /** A Proxmox server that IBRAMENU can read. */
 export interface Connection {
   id: number;

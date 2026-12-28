@@ -33,6 +33,7 @@ var (
 	ErrAlreadySetUp  = errors.New("IBRAMENU is already set up. Sign in instead.")
 	ErrName          = fmt.Errorf("Choose a name of 1 to %d characters.", maxName)
 	ErrPassword      = fmt.Errorf("Choose a password of %d to %d characters.", minPassword, maxPassword)
+	ErrSamePassword  = errors.New("The new password is the same as the old one.")
 )
 
 // TooManyAttempts says how long an address has to wait before it may try again.
@@ -183,6 +184,39 @@ func (s *Service) Confirm(ctx context.Context, address string, user User, passwo
 	}
 	s.limiter.succeeded(address)
 	return nil
+}
+
+// ChangePassword gives a signed-in user a new password, after checking the
+// current one. Every other session of the user ends, so someone who was signed
+// in with the old password is not any more. token is the session that stays.
+func (s *Service) ChangePassword(ctx context.Context, address string, user User, token, current, next string) error {
+	if err := checkPassword(next); err != nil {
+		return err
+	}
+	if err := s.Confirm(ctx, address, user, current); err != nil {
+		return err
+	}
+	if next == current {
+		return ErrSamePassword
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(next), user.ID); err != nil {
+		return err
+	}
+	if err := endOtherSessions(ctx, tx, user, token); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// endOtherSessions signs a user out everywhere except in the session of token.
+func endOtherSessions(ctx context.Context, tx *sql.Tx, user User, token string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", user.ID, tokenHash(token))
+	return err
 }
 
 // Session returns the user a token belongs to, or false if it is not valid.
