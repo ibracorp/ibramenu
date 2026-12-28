@@ -42,3 +42,13 @@ jobs:
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@latest ./...
           cd web && npm audit
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test the container image
+        run: platform/test-image.sh
+      - name: Check the compose file
+        run: docker compose -f platform/compose.yaml config -q

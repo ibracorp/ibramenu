@@ -35,13 +35,17 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" {
-		return errors.New("usage: ibramenu [reset-password]")
+	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" {
+		return errors.New("usage: ibramenu [reset-password | healthcheck]")
 	}
 
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
+	}
+
+	if len(args) == 1 && args[0] == "healthcheck" {
+		return healthcheck(ctx, cfg.Listen)
 	}
 
 	db, err := store.Open(ctx, cfg.DataDir)
@@ -103,6 +107,33 @@ func run(ctx context.Context, args []string) error {
 	defer cancel()
 	if err := srv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	return nil
+}
+
+// healthcheck asks the running server whether it works. Container software
+// uses it, because the image has no other program that could ask.
+func healthcheck(ctx context.Context, listen string) error {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "localhost" // the server listens on every address
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/api/v1/health", nil)
+	if err != nil {
+		return err
+	}
+	response, err := (&http.Client{Transport: &http.Transport{Proxy: nil}}).Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("the server answered with code %d", response.StatusCode)
 	}
 	return nil
 }
