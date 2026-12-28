@@ -11,7 +11,7 @@ Each app is a **recipe**: a folder in [`apps/`](apps) with two files.
 
 A recipe holds no scripts and no other files, and IBRAMENU never runs the installers of version 2. You do not need to know Go to add an app.
 
-> **Status:** format version 1. The apps of IBRAMENU 2 are being converted in batches. Installing from the web interface is a later milestone; today this folder contains the format, its checks and the recipes.
+> **Status:** format version 1. The apps of IBRAMENU 2 are being converted in batches. The web interface installs, updates, removes and takes over apps from this folder through the agent on a Linux server; see **Apps** in `platform/README.md`. The catalogue is built into the agent, so a new or changed recipe reaches a server with the next agent.
 
 ## Add an app
 
@@ -224,14 +224,16 @@ legacy:
 
 Every storage and every secret must be located. A new database password, for example, would lock the app out of its own database.
 
-How taking over is meant to work, once installing is built:
+How taking over works (`internal/agent/apps`):
 
-1. IBRAMENU finds the old folder and shows the app as "installed by version 2". Nothing changes yet, and the app can still be started and stopped.
-2. If the person chooses to take it over, IBRAMENU reads the old `.env` and `compose.yaml`, never runs them, and shows what will change: the new Compose file, the values it keeps and any change of version.
-3. It saves the old files, stops the old containers, writes the new `compose.yaml` and `.env` into the same folder with the storage names pointing at the old data, and starts the app. Data is not moved or copied.
-4. If the app does not pass its health check, IBRAMENU puts the old files back and starts the old containers again.
+1. The agent finds the old folder and shows the app as "installed by IBRAMENU 2". Nothing changes yet.
+2. If the person chooses to take it over, the agent reads the old `.env` and `compose.yaml` as text, never runs them, and shows what will change: the values it keeps, the folders, and any change of version. It also keeps the old shared network and the user, group and time zone that version 2 saved.
+3. It saves the old files in `/var/lib/ibramenu-apps/<app>/version-2/`, writes the new files, downloads the images, removes the old containers and starts the app with the storage names pointing at the old data. Data is not moved or copied.
+4. If the app does not pass its health check, the agent puts the old files back and starts the old containers again from the saved copy.
 
-The format and its checks are tested. The four steps above are a design: they are not built or tested yet.
+Folders outside the app's own folder that the old Compose file mounted are not mapped to inputs automatically; the person fills those in and compares them in the check.
+
+This has run with real Docker for Vaultwarden, both ways. The other recipes with a `legacy` part have only passed the format's checks.
 
 ## What the checks cover
 

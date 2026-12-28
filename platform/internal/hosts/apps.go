@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -196,6 +198,8 @@ func catalogueApp(id string) (CatalogueApp, bool) {
 type HostApp struct {
 	ops.App
 	Name string `json:"name"`
+	// Address is where the app's web interface answers, if it has one.
+	Address string `json:"address,omitempty"`
 	// UpdateReady is true if this IBRAMENU and the server's agent have a
 	// newer recipe than the one the app was installed from.
 	UpdateReady bool `json:"updateReady,omitempty"`
@@ -212,6 +216,8 @@ type HostApps struct {
 	Access  []string `json:"access"`
 	Folders []string `json:"folders"`
 }
+
+var hostAddressRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:-]{0,251}[A-Za-z0-9])?$`)
 
 var appStates = []string{ops.AppInstalled, ops.AppFailed, ops.AppRemoved, ops.AppVersion2}
 
@@ -241,6 +247,13 @@ func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
 		}}
 		if app.WebPort >= 1 && app.WebPort <= 65535 {
 			item.WebPort = app.WebPort
+			// Only an address that is a plain name or number becomes a link.
+			if at := app.Values["HOST_ADDRESS"]; known.HasWeb && hostAddressRE.MatchString(at) {
+				if strings.Contains(at, ":") {
+					at = "[" + at + "]"
+				}
+				item.Address = "http://" + at + ":" + strconv.Itoa(app.WebPort) + known.WebPath
+			}
 		}
 		// Only what could be sent back as a setting is passed on.
 		for _, in := range known.Inputs {

@@ -78,6 +78,48 @@ type oldFile struct {
 		Environment   yaml.Node `yaml:"environment"`
 		Volumes       []any     `yaml:"volumes"`
 	} `yaml:"services"`
+	Networks map[string]struct {
+		Name     string `yaml:"name"`
+		External any    `yaml:"external"`
+	} `yaml:"networks"`
+}
+
+// sharedNetwork returns the network that the old Compose file joins and
+// did not make itself: the one that IBRAMENU 2 shared with a reverse proxy.
+func (f oldFile) sharedNetwork() string {
+	names := make([]string, 0, len(f.Networks))
+	for name := range f.Networks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		network := f.Networks[name]
+		if external, _ := network.External.(bool); !external {
+			continue
+		}
+		if network.Name != "" {
+			name = network.Name
+		}
+		if networkRE.MatchString(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+var reference = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[-?+][^}]*)?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+
+// expand fills the values of a .env file into text of a Compose file, as
+// Docker Compose would: ${NAME}, $NAME, and ${NAME:?message} or
+// ${NAME:-default}, of which only the name is used.
+func expand(text string, values map[string]string) string {
+	return reference.ReplaceAllStringFunc(text, func(found string) string {
+		parts := reference.FindStringSubmatch(found)
+		if parts[1] != "" {
+			return values[parts[1]]
+		}
+		return values[parts[3]]
+	})
 }
 
 func (f oldFile) environment(name string) (string, bool) {
@@ -128,7 +170,7 @@ func images(compose []byte, values map[string]string) []string {
 	}
 	var list []string
 	for _, service := range sortedServices(file) {
-		image := os.Expand(file.Services[service].Image, func(name string) string { return values[name] })
+		image := expand(file.Services[service].Image, values)
 		if image != "" {
 			list = append(list, image)
 		}
@@ -323,13 +365,10 @@ func (m *Manager) givenByVersion2(w *work, keep func(name, value, from string)) 
 			value, found = env[where.Env]
 		case where.ComposeEnv != "":
 			value, found = old.environment(where.ComposeEnv)
-			if strings.Contains(value, "$") {
-				value = os.Expand(value, func(n string) string { return env[n] })
-			}
+			value = expand(value, env)
 		case where.ImageTag != "":
 			if service, ok := old.Services[where.ImageTag]; ok {
-				image := os.Expand(service.Image, func(n string) string { return env[n] })
-				value, found = imageTag(image)
+				value, found = imageTag(expand(service.Image, env))
 			}
 		}
 		if found && value != "" {
@@ -342,6 +381,10 @@ func (m *Manager) givenByVersion2(w *work, keep func(name, value, from string)) 
 			}
 		}
 	}
+	// The network that the app shares with a reverse proxy stays the same.
+	if network := old.sharedNetwork(); network != "" {
+		keep("SHARED_NETWORK", network, "version-2")
+	}
 	// The data stays where IBRAMENU 2 put it.
 	for name, place := range legacy.Storage {
 		keep(name, place, "version-2")
@@ -351,7 +394,7 @@ func (m *Manager) givenByVersion2(w *work, keep func(name, value, from string)) 
 	for _, service := range sortedServices(old) {
 		for _, volume := range old.Services[service].Volumes {
 			if text, ok := volume.(string); ok && len(w.plan.Mounts) < 40 {
-				w.plan.Mounts = append(w.plan.Mounts, os.Expand(text, func(n string) string { return env[n] }))
+				w.plan.Mounts = append(w.plan.Mounts, expand(text, env))
 			}
 		}
 	}
@@ -573,9 +616,9 @@ func (m *Manager) describe(w *work) {
 	case ops.AppAdopt:
 		w.plan.Images = changes(w.plan.Images, after)
 		say("Keep a copy of the files of IBRAMENU 2, where only root can read them")
-		say("Stop and remove the containers of IBRAMENU 2. The data in %s is not moved, copied or deleted", w.folder)
 		say("Write the new compose.yaml and .env to %s, pointing at the same data", w.folder)
 		say("Download %s", strings.Join(after, ", "))
+		say("Stop and remove the containers of IBRAMENU 2. The data in %s is not moved, copied or deleted", w.folder)
 		say("Start the app")
 		say("%s", health)
 		say("If it does not work, the files of IBRAMENU 2 are put back and its containers are started again.")

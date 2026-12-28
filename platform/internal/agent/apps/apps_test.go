@@ -58,7 +58,7 @@ legacy:
     CONFIG_DIR: .
   values:
     WEB_PORT: { env: PORTE }
-    DB_PASSWORD: { env: DB_PASS }
+    DB_PASSWORD: { compose_env: DB_PASS }
 `
 
 const demoCompose = `name: demo
@@ -560,23 +560,36 @@ func TestLinksInTheAppsFolderLeadNowhere(t *testing.T) {
 	}
 }
 
+// As the installers of IBRAMENU 2 wrote it.
 const oldCompose = `services:
-  demo:
-    image: example/demo:0.9
-    container_name: demo
+  service-name:
+    image: ${IMAGE:?err}
+    container_name: ${APP_NAME:?err}
     env_file:
       - /opt/appdata/.id.env
     volumes:
-      - /opt/appdata/Demo:/config
+      - /opt/appdata/${APP_NAME:?err}:/config
       - /mnt/films:/media
     ports:
-      - ${PORTE}:80
+      - ${PORTE:?err}:${PORTI:?err}
+    networks:
+      - proxy
+    restart: unless-stopped
+
+    environment:
+      - MODE=fast  # a note
+      - DB_PASS=old+secret/==
+
+networks:
+  proxy:
+    driver: bridge
+    external: true
 `
 
 func legacyHost(t *testing.T) *host {
 	h := newHost(t)
 	h.write("/opt/appdata/Demo/compose.yaml", oldCompose)
-	h.write("/opt/appdata/Demo/.env", "PORTE=7070\nDB_PASS=\"old secret\"\n")
+	h.write("/opt/appdata/Demo/.env", "APP_NAME=Demo\nIMAGE=example/demo:0.9\nPORTE=7070\nPORTI=80\n")
 	h.write("/opt/appdata/Demo/database", "years of data")
 	h.write("/opt/appdata/.id.env", "PUID=1001\nPGID=1002\n")
 	h.write("/opt/appdata/.timezone.env", "TZ=Europe/Berlin\n")
@@ -614,7 +627,7 @@ func TestTakeOverVersion2(t *testing.T) {
 	if v := shown["DB_PASSWORD"]; v.Value != "" || !v.Secret || v.From != "version-2" {
 		t.Errorf("the plan shows the password: %+v", v)
 	}
-	if len(plan.Images) != 1 || plan.Images[0] != "example/demo:0.9 -> example/demo:1.0" || len(plan.Mounts) != 2 {
+	if len(plan.Images) != 1 || plan.Images[0] != "example/demo:0.9 -> example/demo:1.0" || len(plan.Mounts) != 2 || plan.Mounts[0] != "/opt/appdata/Demo:/config" {
 		t.Errorf("images %q, mounts %q", plan.Images, plan.Mounts)
 	}
 	if len(h.calls) != 1 {
@@ -626,7 +639,7 @@ func TestTakeOverVersion2(t *testing.T) {
 		t.Fatalf("%v %+v", err, progress.Steps)
 	}
 	env := h.read("/opt/appdata/Demo/.env")
-	for _, want := range []string{"WEB_PORT=7070", "CONFIG_DIR=.", "MEDIA_PATH=/mnt/films", "PUID=1001", "PGID=1002", "DB_PASSWORD='old secret'"} {
+	for _, want := range []string{"WEB_PORT=7070", "CONFIG_DIR=.", "MEDIA_PATH=/mnt/films", "PUID=1001", "PGID=1002", "DB_PASSWORD=old+secret/==", "SHARED_NETWORK=proxy"} {
 		if !strings.Contains(env, want+"\n") {
 			t.Errorf(".env lacks %s:\n%s", want, env)
 		}
@@ -637,7 +650,7 @@ func TestTakeOverVersion2(t *testing.T) {
 	if h.read("/opt/appdata/Demo/database") != "years of data" || h.read("/mnt/films/film.mkv") != "a film" {
 		t.Error("data was touched")
 	}
-	if h.read(StateDir+"/demo/version-2/compose.yaml") != oldCompose || !strings.Contains(h.read(StateDir+"/demo/version-2/.env"), "old secret") {
+	if h.read(StateDir+"/demo/version-2/compose.yaml") != oldCompose || !strings.Contains(h.read(StateDir+"/demo/version-2/.env"), "PORTE=7070") {
 		t.Error("the files of version 2 were not kept")
 	}
 	// The old containers go by their project's name, and without their volumes.
@@ -674,11 +687,11 @@ func TestTakeOverGoesBack(t *testing.T) {
 
 	// A password that cannot be found stops the take-over before anything changes.
 	h.calls = nil
-	h.write("/opt/appdata/Demo/.env", "PORTE=7070\n")
+	h.write("/opt/appdata/Demo/compose.yaml", strings.Replace(oldCompose, "      - DB_PASS=old+secret/==\n", "", 1))
 	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppAdopt, nil), manage); err == nil || !strings.Contains(err.Error(), "lock the app out") {
 		t.Errorf("%v", err)
 	}
-	if h.called(" down") != 0 || h.read("/opt/appdata/Demo/compose.yaml") != oldCompose {
+	if h.called(" down") != 0 || !strings.Contains(h.read("/opt/appdata/Demo/compose.yaml"), "${IMAGE:?err}") {
 		t.Errorf("calls: %q", h.calls)
 	}
 }
