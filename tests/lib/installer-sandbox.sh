@@ -63,3 +63,20 @@ resolved_config() {
 builder_installers() {
     grep -rlZE '^app[[:space:]]*$' "$app_root/MenuOptions" --include='*.sh' | sort -z
 }
+
+# For live tests: some GitHub test machines use port 443 themselves, so publish
+# apps on 8443 there instead. The apps still use 443 inside their containers.
+avoid_port_443() {
+    find "$app_root/MenuOptions" -name '*.sh' -exec sed -i -E \
+        -e 's/^(porte[0-9]*)="443"/\1="8443"/' -e "s/^( +- ')443:443'/\18443:443'/" {} +
+}
+
+# For live tests, when an app does not start: shows what Docker said and which
+# programs on this machine already use the given ports.
+explain_failed_start() {
+    local port
+    grep -iE 'error|failed' "$sandbox/install.log" | tail -5 || true
+    for port in "$@"; do
+        sudo ss -Hltnp "sport = :$port" | sed "s/^/port $port in use: /" || true
+    done
+}

@@ -3,7 +3,7 @@
 # passes web traffic to another container, and still works after a restart.
 #
 # For CI or a disposable machine only: it starts and removes containers, and uses
-# ports 80, 443 and 8080. Needs a Docker server and sudo.
+# ports 80, 8080 and 8443. Needs a Docker server and sudo.
 set -euo pipefail
 
 # shellcheck source=tests/lib/installer-sandbox.sh
@@ -18,6 +18,7 @@ done
 
 # Use the real Docker here. The other system commands stay replaced.
 ln -sf "$real_docker" "$stubs/docker"
+avoid_port_443
 docker network inspect ibranet >/dev/null 2>&1 || docker network create ibranet >/dev/null
 trap 'docker rm -f Traefik traefik-test-app >/dev/null 2>&1 || true; sudo rm -rf "$sandbox"' EXIT
 
@@ -43,7 +44,7 @@ wait_for_app() {
     local answer=000
     for _ in $(seq 20); do
         answer="$(curl -sk -o /dev/null -m 3 -w '%{http_code}' --noproxy testapp.example.test \
-            --resolve testapp.example.test:443:127.0.0.1 https://testapp.example.test/ || true)"
+            --resolve testapp.example.test:8443:127.0.0.1 https://testapp.example.test:8443/ || true)"
         [ "$answer" = 200 ] && break
         sleep 1
     done
@@ -64,6 +65,8 @@ grep -iE 'deprecated|field not found' <<<"$logs" | sort -u && fail "Traefik reje
 if [ "$failed" -eq 0 ]; then
     echo "ok    Traefik starts, serves an app over HTTPS and survives a restart"
 else
+    docker ps -a --filter name=Traefik --format '{{.Names}}: {{.Status}} {{.Ports}}'
+    explain_failed_start 80 8443 8080
     tail -5 <<<"$logs" | cut -c1-300
 fi
 exit "$failed"
