@@ -15,6 +15,8 @@
     button.danger        an action that can lose work, such as Stop
     button.quiet         a lesser action beside the others, without a frame
     [aria-expanded]      a button that opens a panel; it is marked while open
+    .cards.apps          cards beside each other, for the app catalogue
+    ul.plain             a short list of facts inside a panel
 */
 
 :root {
@@ -867,4 +869,28 @@ svg.qr {
   max-width: 100%;
   margin: 1rem 0;
   border-radius: var(--round-small);
+}
+
+/* Apps: the catalogue is a grid of small cards, and lists inside a panel sit close. */
+
+.cards.apps {
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+}
+
+ul.plain {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+ul.plain li + li,
+.confirm ol li + li {
+  margin-top: 0.25rem;
+}
+
+.confirm details {
+  margin: 0.75rem 0;
+}
+
+.confirm details .field {
+  margin-top: 0.75rem;
 }

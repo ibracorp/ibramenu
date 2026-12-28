@@ -99,12 +99,28 @@ func (st *site) finished(host int64) Job {
 			st.t.Fatal(err)
 		}
 		if len(jobs) > 0 && jobs[0].State != "queued" && jobs[0].State != "running" {
+			st.audited(jobs[0].State)
 			return jobs[0]
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	st.t.Fatal("the job never ended")
 	return Job{}
+}
+
+// audited waits a moment for the audit line of a change that has just ended:
+// it is written right after the change is marked as ended.
+func (st *site) audited(state string) {
+	for range 400 {
+		var lines, jobs int
+		err := st.s.db.QueryRowContext(st.t.Context(), `SELECT
+			(SELECT count(*) FROM audit_log WHERE action != 'add Linux server' AND (result = ?1 OR result LIKE ?1 || ':%')),
+			(SELECT count(*) FROM linux_jobs WHERE state = ?1)`, state).Scan(&lines, &jobs)
+		if err != nil || lines >= jobs {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (st *site) auditLines() []string {

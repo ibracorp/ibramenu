@@ -210,6 +210,11 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 			answer(w, http.StatusOK, map[string]any{"id": job.id, "request": job.req})
 			return
 		}
+		// An agent that has gone must not take a question with it: the
+		// question stays for the agent's next call.
+		if r.Context().Err() != nil {
+			return
+		}
 		s.mu.Lock()
 		if queue := s.queue[id]; len(queue) > 0 {
 			// What a person is waiting for comes first.

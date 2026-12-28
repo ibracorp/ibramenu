@@ -143,7 +143,7 @@ func (s *Service) startWith(ctx context.Context, id int64, user, action, subject
 	}
 	result, err := tx.ExecContext(ctx,
 		"INSERT INTO linux_jobs (host_id, host_name, user, action, subject, request, token, state, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)",
-		id, job.HostName, user, action, subject, string(raw), rand.Text(), job.StartedAt)
+		id, job.HostName, user, action, subject, s.sealRequest(req.Op, raw), rand.Text(), job.StartedAt)
 	if err != nil {
 		return Job{}, err
 	}
@@ -192,7 +192,16 @@ func (s *Service) nextJob(ctx context.Context, id int64) (*request, error) {
 		return nil, err
 	}
 	var req ops.Request
-	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+	raw, err = s.openRequest(raw)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &req)
+	}
+	// It is handed out once, so it need not be kept. It may hold a
+	// password that the person typed for an app.
+	if _, err := s.db.ExecContext(ctx, "UPDATE linux_jobs SET request = '' WHERE id = ? AND request LIKE 'sealed:%'", jobID); err != nil {
+		slog.Error("a handed-out request could not be removed", "job", jobID, "error", err)
+	}
+	if err != nil {
 		s.finish(ctx, jobID, "failed", "The saved request could not be read.", ops.Outcome{})
 		return nil, nil
 	}
@@ -246,7 +255,8 @@ func (s *Service) finish(ctx context.Context, id int64, state, detail string, ou
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	var job Job
-	err := s.db.QueryRowContext(ctx, `UPDATE linux_jobs SET state = ?, detail = ?, output = ?, reboot_required = ?, finished_at = ?
+	err := s.db.QueryRowContext(ctx, `UPDATE linux_jobs SET state = ?, detail = ?, output = ?, reboot_required = ?, finished_at = ?,
+		request = CASE WHEN request LIKE 'sealed:%' THEN '' ELSE request END
 		WHERE id = ? AND state IN ('queued', 'running') RETURNING host_name, user, action, subject`,
 		state, detail, cleanOutput(outcome.Output, maxOutput), outcome.RebootRequired, s.now().Unix(), id).
 		Scan(&job.HostName, &job.User, &job.Action, &job.Subject)

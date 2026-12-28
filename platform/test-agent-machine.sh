@@ -203,6 +203,45 @@ COMPOSE
     else fail "updating a project's image" "$out"; fi
     check "while this went on, the machine stayed connected" [ "$(host | jq .connected)" = true ]
     sudo docker compose --project-name ibramenu-test down --volumes >/dev/null 2>&1
+
+    echo "An app from the catalogue, with the real Docker and Compose"
+    app_job() { # waits up to 5 minutes for the newest change, and prints it
+        for _ in $(seq 300); do
+            job="$(api GET "hosts/$id/jobs" | jq -c '.jobs[0]')"
+            case "$(jq -r .state <<<"$job")" in queued | running) sleep 1 ;; *) break ;; esac
+        done
+        echo "$job"
+    }
+    if sudo test -e /opt/appdata/vaultwarden || sudo test -e /var/lib/ibramenu-apps/vaultwarden; then
+        echo "  skip  this machine already has a Vaultwarden, so none is installed"
+    else
+        recipe="$(api GET catalogue | jq -r '.apps[] | select(.id == "vaultwarden") | .recipe')"
+        out="$(api POST "hosts/$id/apps/dozzle/plan" '{"mode":"install","values":{}}')"
+        if [ "$(jq '.ok == false and ([.checks[] | select(.state == "stop")] | length > 0)' <<<"$out")" = true ]; then
+            pass "an app that wants the Docker socket is stopped at the check, because this machine does not allow that"; else fail "special access that is not allowed" "$out"; fi
+        out="$(api POST "hosts/$id/apps/vaultwarden/apply" '{"mode":"install","recipe":"0000000000000000000000000000000000000000000000000000000000000000","values":{}}')"
+        if grep -q "recipe has changed" <<<"$out" && ! sudo test -e /opt/appdata/vaultwarden; then pass "a request for another recipe than the one shown is refused"; else fail "another recipe" "$out"; fi
+        api POST "hosts/$id/apps/vaultwarden/apply" "{\"mode\":\"install\",\"recipe\":\"$recipe\",\"values\":{}}" >/dev/null
+        out="$(app_job)"
+        app="$(api GET "hosts/$id/apps" | jq -c '.apps[] | select(.id == "vaultwarden")')"
+        if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(jq -r '.state + "|" + (.running > 0 | tostring)' <<<"$app")" = "installed|true" ] &&
+            curl -s -o /dev/null --fail "http://127.0.0.1:$(jq -r .webPort <<<"$app")/alive"; then
+            pass "it installs Vaultwarden, and the app answers"
+        else fail "installing an app" "$out $app"; fi
+        check "Compose was given the files that only root can open" sh -c "[ \"\$(sudo stat -c %a /var/lib/ibramenu-apps/vaultwarden)\" = 700 ] &&
+            sudo docker inspect -f '{{index .Config.Labels \"com.docker.compose.project.config_files\"}}' vaultwarden | grep -q '^/var/lib/ibramenu-apps/vaultwarden/compose.yaml\$'"
+        api POST "hosts/$id/apps/vaultwarden/remove" '{"deleteData":false}' >/dev/null
+        out="$(app_job)"
+        if [ "$(jq -r .state <<<"$out")" = ok ] && [ -z "$(sudo docker ps -aq --filter name=^vaultwarden\$)" ] && sudo test -d /opt/appdata/vaultwarden/data; then
+            pass "removing it keeps its data"; else fail "removing an app" "$out"; fi
+        out="$(api POST "hosts/$id/apps/vaultwarden/remove" '{"deleteData":true,"password":"wrong"}')"
+        if sudo test -d /opt/appdata/vaultwarden/data && [ "$(api GET "hosts/$id/jobs" | jq -r '.jobs[0].action')" = app-remove ]; then
+            pass "deleting its data is refused without the right password"; else fail "deleting data with a wrong password" "$out"; fi
+        api POST "hosts/$id/apps/vaultwarden/remove" '{"deleteData":true,"password":"correct horse battery"}' >/dev/null
+        out="$(app_job)"
+        if [ "$(jq -r .state <<<"$out")" = ok ] && ! sudo test -e /opt/appdata/vaultwarden && ! sudo test -e /var/lib/ibramenu-apps/vaultwarden; then
+            pass "with the password, its data and its files are deleted"; else fail "deleting an app's data" "$out"; fi
+    fi
 fi
 
 echo "The agent updates itself under systemd, and goes back if the new one cannot connect"
