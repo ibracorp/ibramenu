@@ -1,0 +1,295 @@
+package proxmoxtest
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The third token that the fake server accepts. It may create guests.
+const (
+	CreateTokenID = "ibramenu-create@pve!create"
+	CreateSecret  = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+)
+
+// Creator is what the role that IBRAMENU suggests for creating guests gives a token.
+func Creator() map[string]map[string]int {
+	return map[string]map[string]int{
+		"/vms": {"VM.Allocate": 1, "VM.Clone": 1, "VM.Config.CPU": 1, "VM.Config.Memory": 1, "VM.Config.Disk": 1, "VM.Config.Network": 1,
+			"VM.Config.Options": 1, "VM.Config.Cloudinit": 1, "VM.PowerMgmt": 1, "VM.Audit": 1},
+		"/storage":   {"Datastore.AllocateSpace": 1, "Datastore.Audit": 1},
+		"/sdn/zones": {"SDN.Use": 1},
+	}
+}
+
+// createTokenMay reports whether CreateRights has a right on any path.
+func (s *Server) createTokenMay(right string) bool {
+	paths, _ := s.CreateRights.(map[string]map[string]int)
+	for _, rights := range paths {
+		if rights[right] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// templateConfig is the template 9000 of Cluster: a Debian cloud image
+// with a Cloud-Init drive.
+func templateConfig() map[string]any {
+	return map[string]any{"name": "debian-13-template", "template": 1, "cores": 2, "sockets": 1, "memory": "2048",
+		"net0": "virtio,bridge=vmbr0", "scsi0": "local:9000/base-9000-disk-0.qcow2,size=8G",
+		"ide2": "local:cloudinit,media=cdrom", "boot": "order=scsi0;ide2", "scsihw": "virtio-scsi-single"}
+}
+
+// guestOf finds a guest in Resources. Callers hold s.mu.
+func (s *Server) guestOf(id int) (int, map[string]any) {
+	resources, _ := s.Resources.([]map[string]any)
+	for i, resource := range resources {
+		if resource["vmid"] == id {
+			return i, resource
+		}
+	}
+	return -1, nil
+}
+
+// addCreate adds what the create token can ask for.
+func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *http.Request) string, send func(http.ResponseWriter, any)) {
+	s.CreateRights = Creator()
+	s.Bridges = []string{"vmbr0", "vmbr1"}
+	s.Templates = []string{"debian-13-standard_13.1-2_amd64.tar.zst", "ubuntu-24.04-standard_24.04-2_amd64.tar.zst"}
+	if s.Configs == nil {
+		s.Configs = map[int]map[string]any{}
+	}
+	s.Configs[9000] = templateConfig()
+
+	// refuse answers like Proxmox when a right is missing.
+	refuse := func(w http.ResponseWriter, path, right string) {
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": "Permission check failed (" + path + ", " + right + ")\n"})
+	}
+	decline := func(w http.ResponseWriter, reason string) {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": reason + "\n"})
+	}
+	// begin checks the token and its rights. It returns false if it answered.
+	begin := func(w http.ResponseWriter, r *http.Request, path string, rights ...string) bool {
+		who := token(w, r)
+		if who == "" {
+			return false
+		}
+		for _, right := range rights {
+			if who != "create" || !s.createTokenMay(right) {
+				refuse(w, path, right)
+				return false
+			}
+		}
+		if s.DeclineActions != "" {
+			decline(w, s.DeclineActions)
+			return false
+		}
+		return true
+	}
+	// start adds a task and answers with its name. Callers hold s.mu.
+	start := func(w http.ResponseWriter, r *http.Request, kind, action string, id int) *Task {
+		r.ParseForm()
+		task := &Task{Node: r.PathValue("node"), Kind: kind, Action: action, GuestID: id, started: time.Now(), Parameters: map[string]string{}}
+		for name, values := range r.PostForm {
+			task.Parameters[name] = values[0]
+		}
+		task.UPID = fmt.Sprintf("UPID:%s:%08X:%08X:%08X:%s:%d:%s:", task.Node, 4000+len(s.tasks), 123456, task.started.Unix(),
+			map[string]string{"qemu": "qm", "lxc": "vz"}[kind]+action, id, CreateTokenID)
+		s.tasks = append(s.tasks, task)
+		send(w, task.UPID)
+		return task
+	}
+	mac := func(id int) string { return fmt.Sprintf("BC:24:11:%02X:%02X:%02X", id>>16&0xff, id>>8&0xff, id&0xff) }
+
+	mux.HandleFunc("GET /api2/json/cluster/nextid", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		id := 100
+		for ; ; id++ {
+			if at, _ := s.guestOf(id); at < 0 {
+				break
+			}
+		}
+		send(w, strconv.Itoa(id)) // Proxmox answers with text
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := []map[string]any{}
+		for _, bridge := range s.Bridges {
+			list = append(list, map[string]any{"iface": bridge, "type": "bridge", "active": 1})
+		}
+		send(w, list)
+	})
+	mux.HandleFunc("POST /api2/json/nodes/{node}/lxc", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PostFormValue("vmid"))
+		storage, _, _ := strings.Cut(r.PostFormValue("rootfs"), ":")
+		bridge := regexp.MustCompile(`bridge=([^,]+)`).FindStringSubmatch(r.PostFormValue("net0"))
+		if err != nil || bridge == nil || !begin(w, r, "/vms/"+r.PostFormValue("vmid"), "VM.Allocate") ||
+			!begin(w, r, "/storage/"+storage, "Datastore.AllocateSpace") || !begin(w, r, "/sdn/zones/localnetwork/"+bridge[1], "SDN.Use") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if at, _ := s.guestOf(id); at >= 0 {
+			decline(w, fmt.Sprintf("CT %d already exists on node '%s'", id, r.PathValue("node")))
+			return
+		}
+		task := start(w, r, "lxc", "create", id)
+		p := task.Parameters
+		cores, _ := strconv.Atoi(p["cores"])
+		memory, _ := strconv.Atoi(p["memory"])
+		resources, _ := s.Resources.([]map[string]any)
+		s.Resources = append(resources, map[string]any{"type": "lxc", "id": "lxc/" + p["vmid"], "vmid": id, "node": task.Node, "name": p["hostname"],
+			"status": "stopped", "template": 0, "cpu": 0, "maxcpu": cores, "mem": 0, "maxmem": memory << 20, "uptime": 0})
+		s.Configs[id] = map[string]any{"hostname": p["hostname"], "description": p["description"], "cores": cores, "memory": memory,
+			"rootfs": p["rootfs"] + "G", "net0": strings.Replace(p["net0"], "name=eth0,", "name=eth0,hwaddr="+mac(id)+",", 1),
+			"unprivileged": 1, "features": p["features"], "ostype": "debian", "arch": "amd64", "lock": "create"}
+	})
+	guest := "/api2/json/nodes/{node}/{kind}/{id}"
+	mux.HandleFunc("POST "+guest+"/clone", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PostFormValue("newid"))
+		from, _ := strconv.Atoi(r.PathValue("id"))
+		if err != nil || !begin(w, r, "/vms/"+r.PathValue("id"), "VM.Clone") || !begin(w, r, "/vms/"+r.PostFormValue("newid"), "VM.Allocate") ||
+			!begin(w, r, "/storage/"+r.PostFormValue("storage"), "Datastore.AllocateSpace") || !begin(w, r, "/sdn/zones/localnetwork/vmbr0", "SDN.Use") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		_, template := s.guestOf(from)
+		if at, _ := s.guestOf(id); at >= 0 || template == nil {
+			decline(w, fmt.Sprintf("unable to create VM %d: config file already exists", id))
+			return
+		}
+		task := start(w, r, "qemu", "clone", id)
+		config := maps.Clone(s.Configs[from])
+		delete(config, "template")
+		config["name"], config["description"], config["lock"] = task.Parameters["name"], task.Parameters["description"], "clone"
+		config["net0"] = "virtio=" + mac(id) + ",bridge=vmbr0"
+		config["scsi0"] = fmt.Sprintf("%s:%d/vm-%d-disk-0.qcow2,size=8G", task.Parameters["storage"], id, id)
+		s.Configs[id] = config
+		resources, _ := s.Resources.([]map[string]any)
+		s.Resources = append(resources, map[string]any{"type": "qemu", "id": "qemu/" + task.Parameters["newid"], "vmid": id, "node": task.Node,
+			"name": task.Parameters["name"], "status": "stopped", "template": 0, "cpu": 0, "maxcpu": template["maxcpu"], "mem": 0,
+			"maxmem": template["maxmem"], "uptime": 0})
+	})
+	// The right that each setting of a virtual machine needs.
+	settings := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory", "net0": "VM.Config.Network",
+		"ipconfig0": "VM.Config.Network", "nameserver": "VM.Config.Network", "ciuser": "VM.Config.Cloudinit", "sshkeys": "VM.Config.Cloudinit",
+		"onboot": "VM.Config.Options"}
+	mux.HandleFunc("POST "+guest+"/config", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		r.ParseForm()
+		for name := range r.PostForm {
+			right, known := settings[name]
+			if !known {
+				decline(w, "Parameter verification failed. ("+name+")")
+				return
+			}
+			if !begin(w, r, "/vms/"+r.PathValue("id"), right) {
+				return
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.Configs[id] == nil {
+			decline(w, "Configuration file does not exist")
+			return
+		}
+		start(w, r, r.PathValue("kind"), "config", id)
+	})
+	mux.HandleFunc("PUT "+guest+"/resize", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		if !begin(w, r, "/vms/"+r.PathValue("id"), "VM.Config.Disk") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if _, found := s.Configs[id][r.PostFormValue("disk")]; !found {
+			decline(w, "disk does not exist")
+			return
+		}
+		start(w, r, r.PathValue("kind"), "resize", id)
+	})
+	mux.HandleFunc("DELETE "+guest, func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		if !begin(w, r, "/vms/"+r.PathValue("id"), "VM.Allocate") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		_, found := s.guestOf(id)
+		switch {
+		case found == nil:
+			decline(w, "Configuration file does not exist")
+		case found["status"] == "running":
+			decline(w, fmt.Sprintf("unable to destroy guest %d: it is running", id))
+		default:
+			start(w, r, r.PathValue("kind"), "destroy", id)
+		}
+	})
+}
+
+// finishCreate ends a task that the create token started. It reports
+// whether the task was one of those. Callers hold s.mu.
+func (s *Server) finishCreate(task *Task, exit string) bool {
+	at, _ := s.guestOf(task.GuestID)
+	resources, _ := s.Resources.([]map[string]any)
+	remove := func() {
+		if at >= 0 {
+			// A new list, because another request may be reading the old one.
+			s.Resources = append(append([]map[string]any{}, resources[:at]...), resources[at+1:]...)
+		}
+		delete(s.Configs, task.GuestID)
+	}
+	change := func(with func(config map[string]any)) {
+		if config := maps.Clone(s.Configs[task.GuestID]); config != nil {
+			with(config)
+			s.Configs[task.GuestID] = config
+		}
+	}
+	switch task.Action {
+	case "create", "clone":
+		if exit != "OK" {
+			remove() // Proxmox clears away what it had begun
+		} else {
+			change(func(config map[string]any) { delete(config, "lock") })
+		}
+	case "config":
+		if exit == "OK" {
+			change(func(config map[string]any) {
+				for name, value := range task.Parameters {
+					config[name] = value
+				}
+			})
+		}
+	case "resize":
+		if exit == "OK" {
+			change(func(config map[string]any) {
+				disk, _ := config[task.Parameters["disk"]].(string)
+				config[task.Parameters["disk"]] = regexp.MustCompile(`size=\w+`).ReplaceAllString(disk, "size="+task.Parameters["size"])
+			})
+		}
+	case "destroy":
+		if exit == "OK" {
+			remove()
+		}
+	default:
+		return false
+	}
+	return true
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
@@ -89,6 +90,13 @@ func run(ctx context.Context, args []string) error {
 	}
 	go proxmoxService.Watch(ctx)
 
+	// Creates new guests step by step, and picks up where it was.
+	createService := provision.NewService(db, proxmoxService)
+	if err := createService.Resume(ctx); err != nil {
+		return fmt.Errorf("pick up the create runs: %w", err)
+	}
+	go createService.Watch(ctx)
+
 	agentDir := cfg.AgentDir
 	if agentDir == "" {
 		program, err := os.Executable()
@@ -145,7 +153,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           server.New(version, db, authService, proxmoxService, hostService, schedules, agentPort, web.Files()),
+		Handler:           server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

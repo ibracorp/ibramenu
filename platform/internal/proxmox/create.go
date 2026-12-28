@@ -1,0 +1,770 @@
+package proxmox
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// CreateProblem is why a guest cannot be created, in words for the person.
+type CreateProblem string
+
+func (e CreateProblem) Error() string { return string(e) }
+
+const (
+	ErrCreateOff    = CreateProblem("Creating is turned off for this server. Add a create token first.")
+	ErrNoCreate     = CreateProblem("The token works, but it cannot create a guest. Give it the right VM.Allocate.")
+	ErrKind         = CreateProblem("Choose what to create: a container or a virtual machine.")
+	ErrNode         = CreateProblem("Choose a node that is online.")
+	ErrGuestID      = CreateProblem("The ID is a number from 100 to 999999999.")
+	ErrIDTaken      = CreateProblem("Proxmox already has a guest with this ID. Choose another ID.")
+	ErrGuestName    = CreateProblem("The name can have up to 63 small letters, digits and dashes, and starts and ends with a letter or a digit.")
+	ErrNoTemplate   = CreateProblem("This template is not on the node any more. Choose another one.")
+	ErrDiskStorage  = CreateProblem("This storage cannot hold the disk of this guest on this node. Choose another one.")
+	ErrBridge       = CreateProblem("This network is not on the node. Choose another one.")
+	ErrCores        = CreateProblem("The number of processor cores is from 1 to the number that the node has.")
+	ErrMemory       = CreateProblem("The memory is from 128 MB up to what the node has.")
+	ErrDisk         = CreateProblem("The disk is from 2 to 4096 GB.")
+	ErrDiskSmaller  = CreateProblem("The disk cannot be smaller than the disk of the template.")
+	ErrAddressForm  = CreateProblem("Choose an automatic address, or enter one with its network size, such as 192.0.2.50/24.")
+	ErrGateway      = CreateProblem("Enter the address of the gateway, such as 192.0.2.1, in the same network as the address of the guest.")
+	ErrDNS          = CreateProblem("Enter the address of one DNS server, such as 192.0.2.1, or leave it empty.")
+	ErrSSHKey       = CreateProblem("That is not a public SSH key. It is one line that starts with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub.")
+	ErrKeyNeeded    = CreateProblem("A virtual machine needs your public SSH key, because that is the only way to sign in to it.")
+	ErrLoginName    = CreateProblem("The name to sign in with has up to 32 small letters, digits, dashes and underscores, starts with a letter, and is not root.")
+	ErrNoCloudInit  = CreateProblem("This template has no Cloud-Init drive, so Proxmox cannot give the new machine its name, address and key. Add one to the template in Proxmox, under Hardware.")
+	ErrNotOurs      = CreateProblem("This guest does not carry the mark of this run, so IBRAMENU leaves it alone.")
+	ErrStillCreated = CreateProblem("Proxmox is still working on this guest. Try again in a moment.")
+)
+
+// createRights is everything the create token can need. More rights than
+// these are only accepted after a warning.
+var createRights = []string{"VM.Allocate", "VM.Clone", "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Disk", "VM.Config.Network",
+	"VM.Config.Options", "VM.Config.Cloudinit", "VM.PowerMgmt", "Datastore.AllocateSpace", "SDN.Use"}
+
+// CreateRights lists the rights that IBRAMENU uses to create guests.
+func CreateRights() []string { return slices.Clone(createRights) }
+
+// SetCreateToken saves the token that may create guests on a connected
+// server. It returns MoreThanNeeded when the person has to confirm first.
+func (s *Service) SetCreateToken(ctx context.Context, id int64, tokenID, secret string, allowMore bool) (Connection, error) {
+	tokenID, secret = strings.TrimSpace(tokenID), strings.TrimSpace(secret)
+	if len(tokenID) > 200 || !tokenIDPattern.MatchString(tokenID) {
+		return Connection{}, ErrTokenID
+	}
+	if !validSecret(secret) {
+		return Connection{}, ErrSecret
+	}
+	c, err := s.connection(ctx, id)
+	if err != nil {
+		return Connection{}, err
+	}
+	// The same server and the same certificate as the connection.
+	client := NewClient(c.Address, tokenID, secret, c.Fingerprint)
+	defer client.Close()
+	if c.Version, err = client.Version(ctx); err != nil {
+		return Connection{}, saved(err)
+	}
+	_, changing, err := client.Rights(ctx)
+	if err != nil {
+		return Connection{}, saved(err)
+	}
+	if !slices.Contains(changing, "VM.Allocate") {
+		return Connection{}, ErrNoCreate
+	}
+	var more []string
+	for _, right := range changing {
+		if !slices.Contains(createRights, right) {
+			more = append(more, right)
+		}
+	}
+	if len(more) > 0 && !allowMore {
+		return Connection{}, MoreThanNeeded{more}
+	}
+	result, err := s.db.ExecContext(ctx, "UPDATE proxmox_connections SET create_token_id = ?, create_secret = ? WHERE id = ?",
+		tokenID, s.box.Seal(secret, createPurpose(c.Address)), id)
+	if err != nil {
+		return Connection{}, err
+	}
+	if changed, err := result.RowsAffected(); err != nil {
+		return Connection{}, err
+	} else if changed == 0 {
+		return Connection{}, ErrNotFound
+	}
+	c.CreateTokenID = tokenID
+	return c, nil
+}
+
+// RemoveCreateToken forgets the create token. It returns the address of the server.
+func (s *Service) RemoveCreateToken(ctx context.Context, id int64) (string, error) {
+	var address string
+	err := s.db.QueryRowContext(ctx,
+		"UPDATE proxmox_connections SET create_token_id = '', create_secret = NULL WHERE id = ? RETURNING address", id).Scan(&address)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return address, err
+}
+
+func createPurpose(address string) string { return "proxmox-create:" + address }
+
+// createClient returns a client that uses the create token.
+func (s *Service) createClient(ctx context.Context, id int64) (*Client, error) {
+	var address, tokenID, fingerprint string
+	var sealed []byte
+	err := s.db.QueryRowContext(ctx, "SELECT address, create_token_id, create_secret, fingerprint FROM proxmox_connections WHERE id = ?", id).
+		Scan(&address, &tokenID, &sealed, &fingerprint)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if tokenID == "" {
+		return nil, ErrCreateOff
+	}
+	secret, err := s.box.Open(sealed, createPurpose(address))
+	if err != nil {
+		return nil, ErrUnsealed
+	}
+	return NewClient(address, tokenID, secret, fingerprint), nil
+}
+
+// Address returns the address of a connected server.
+func (s *Service) Address(ctx context.Context, id int64) (string, error) {
+	c, err := s.connection(ctx, id)
+	return c.Address, err
+}
+
+// Spec is the guest that a person asks for.
+type Spec struct {
+	// Kind is "container" or "vm".
+	Kind string `json:"kind"`
+	Node string `json:"node"`
+	ID   int    `json:"id"`
+	// Name is the name of the guest, and its name on the network.
+	Name string `json:"name"`
+	// Template is what the guest is made from. For a container it is a
+	// volume such as local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst,
+	// for a virtual machine the ID of a template with a Cloud-Init drive.
+	Template string `json:"template"`
+	// Storage holds the disk.
+	Storage  string `json:"storage"`
+	DiskGB   int    `json:"diskGb"`
+	Cores    int    `json:"cores"`
+	MemoryMB int    `json:"memoryMb"`
+	// Bridge is the network of the node that the guest is attached to.
+	Bridge string `json:"bridge"`
+	// Address is "dhcp", or an address with its network size. Gateway and
+	// DNS go with an address that is entered.
+	Address string `json:"address"`
+	Gateway string `json:"gateway,omitempty"`
+	DNS     string `json:"dns,omitempty"`
+	// Login is the name to sign in with on a virtual machine. On a
+	// container it is always root.
+	Login string `json:"login,omitempty"`
+	// SSHKey is the person's public key. A public key is no secret.
+	SSHKey string `json:"sshKey,omitempty"`
+	// OnBoot starts the guest when its node starts.
+	OnBoot bool `json:"onBoot"`
+
+	// These are filled in by CheckSpec for a virtual machine, from its template.
+	Disk     string `json:"disk,omitempty"`     // the disk that is grown, such as scsi0
+	NetModel string `json:"netModel,omitempty"` // such as virtio
+}
+
+// CreateOptions is what a person can choose from when creating a guest.
+type CreateOptions struct {
+	// NextID is a free ID that Proxmox suggests.
+	NextID int          `json:"nextId"`
+	Nodes  []CreateNode `json:"nodes"`
+}
+
+// CreateNode is a node that is online, and what it offers.
+type CreateNode struct {
+	Name        string `json:"name"`
+	CPUs        int    `json:"cpus"`
+	MaxMemoryMB int    `json:"maxMemoryMb"`
+	// Bridges are the networks a guest can be attached to.
+	Bridges []string `json:"bridges"`
+	// ContainerStorage and VMStorage can hold the disk of a new guest.
+	ContainerStorage []StorageChoice `json:"containerStorage"`
+	VMStorage        []StorageChoice `json:"vmStorage"`
+	// ContainerTemplates are the downloaded templates for containers.
+	ContainerTemplates []ContainerTemplate `json:"containerTemplates"`
+	// VMTemplates are the templates for virtual machines on this node.
+	VMTemplates []VMTemplate `json:"vmTemplates"`
+	// Problem says what could not be read about this node.
+	Problem string `json:"problem,omitempty"`
+}
+
+// StorageChoice is a storage with its free space in bytes.
+type StorageChoice struct {
+	Name string `json:"name"`
+	Free int64  `json:"free"`
+}
+
+// ContainerTemplate is a downloaded image that containers are made from.
+type ContainerTemplate struct {
+	// Volume is how Proxmox names it. Name is the name of its file.
+	Volume string `json:"volume"`
+	Name   string `json:"name"`
+}
+
+// VMTemplate is a virtual machine that was turned into a template.
+type VMTemplate struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+	// CloudInit is true if it has a Cloud-Init drive. Without one it cannot be used.
+	CloudInit bool `json:"cloudInit"`
+	// DiskGB is the size of its disk, which a new machine cannot go below.
+	DiskGB   int `json:"diskGb"`
+	Cores    int `json:"cores"`
+	MemoryMB int `json:"memoryMb"`
+	// disk is the name of its first disk, and netModel the kind of its network card.
+	disk, netModel string
+}
+
+func hasContent(r resource, kind string) bool {
+	return slices.Contains(strings.Split(r.Content, ","), kind)
+}
+
+var (
+	bridgePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,19}$`)
+	// A volume of a container template: storage:vztmpl/file.
+	volumePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,98}[A-Za-z0-9]:vztmpl/[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$`)
+	namePattern   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	loginPattern  = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	nodePattern   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+	diskPattern   = regexp.MustCompile(`^(scsi|virtio|sata|ide)\d{1,2}$`)
+	sizePattern   = regexp.MustCompile(`(?:^|,)size=(\d+)([KMGT]?)(?:,|$)`)
+)
+
+// CreateOptions reads what a guest can be made from on a server. It only
+// reads, with the read-only token.
+func (s *Service) CreateOptions(ctx context.Context, id int64) (CreateOptions, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return CreateOptions{}, err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	options, err := client.createOptions(ctx)
+	return options, saved(err)
+}
+
+func (c *Client) createOptions(ctx context.Context) (CreateOptions, error) {
+	var resources []resource
+	if err := c.get(ctx, "/cluster/resources", &resources); err != nil {
+		return CreateOptions{}, err
+	}
+	options := CreateOptions{Nodes: []CreateNode{}}
+	var next number
+	if err := c.get(ctx, "/cluster/nextid", &next); err == nil {
+		options.NextID = int(next)
+	}
+	for _, r := range resources {
+		if r.Type != "node" || r.Status != "online" || !nodePattern.MatchString(r.Node) {
+			continue
+		}
+		node := CreateNode{Name: r.Node, CPUs: int(r.MaxCPU), MaxMemoryMB: int(int64(r.MaxMem) >> 20), Bridges: []string{},
+			ContainerStorage: []StorageChoice{}, VMStorage: []StorageChoice{}, ContainerTemplates: []ContainerTemplate{}, VMTemplates: []VMTemplate{}}
+		problem := func(err error) {
+			if node.Problem == "" && err != nil {
+				node.Problem = "Not everything about this node could be read. " + forLog(err)
+			}
+		}
+		var networks []struct{ Iface, Type string }
+		problem(c.get(ctx, "/nodes/"+url.PathEscape(r.Node)+"/network?type=any_bridge", &networks))
+		for _, network := range networks {
+			if bridgePattern.MatchString(network.Iface) {
+				node.Bridges = append(node.Bridges, network.Iface)
+			}
+		}
+		slices.Sort(node.Bridges)
+		for _, storage := range resources {
+			if storage.Type != "storage" || storage.Node != r.Node || storage.Status != "available" || !storagePattern.MatchString(storage.Storage) {
+				continue
+			}
+			choice := StorageChoice{storage.Storage, max(0, int64(storage.MaxDisk)-int64(storage.Disk))}
+			if hasContent(storage, "rootdir") {
+				node.ContainerStorage = append(node.ContainerStorage, choice)
+			}
+			if hasContent(storage, "images") {
+				node.VMStorage = append(node.VMStorage, choice)
+			}
+			if hasContent(storage, "vztmpl") {
+				var list []struct{ VolID string }
+				problem(c.get(ctx, "/nodes/"+url.PathEscape(r.Node)+"/storage/"+storage.Storage+"/content?content=vztmpl", &list))
+				for _, entry := range list {
+					if volumePattern.MatchString(entry.VolID) {
+						_, file, _ := strings.Cut(entry.VolID, "/")
+						node.ContainerTemplates = append(node.ContainerTemplates, ContainerTemplate{entry.VolID, file})
+					}
+				}
+			}
+		}
+		for _, guest := range resources {
+			if guest.Type != "qemu" || guest.Node != r.Node || guest.Template == 0 {
+				continue
+			}
+			template, err := c.vmTemplate(ctx, r.Node, int(guest.VMID))
+			problem(err)
+			if err == nil {
+				template.Name = guest.Name
+				node.VMTemplates = append(node.VMTemplates, template)
+			}
+		}
+		slices.SortFunc(node.ContainerTemplates, func(a, b ContainerTemplate) int { return strings.Compare(a.Volume, b.Volume) })
+		slices.SortFunc(node.ContainerStorage, func(a, b StorageChoice) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(node.VMStorage, func(a, b StorageChoice) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(node.VMTemplates, func(a, b VMTemplate) int { return a.ID - b.ID })
+		options.Nodes = append(options.Nodes, node)
+	}
+	slices.SortFunc(options.Nodes, func(a, b CreateNode) int { return strings.Compare(a.Name, b.Name) })
+	return options, nil
+}
+
+// config reads the settings of a guest as text.
+func (c *Client) config(ctx context.Context, node, kind string, id int) (map[string]string, error) {
+	var raw map[string]any
+	if err := c.get(ctx, guestAPI(node, kind, id)+"/config", &raw); err != nil {
+		return nil, err
+	}
+	config := make(map[string]string, len(raw))
+	for name, value := range raw {
+		switch v := value.(type) {
+		case string:
+			config[name] = v
+		case float64:
+			config[name] = strconv.FormatFloat(v, 'f', -1, 64)
+		}
+	}
+	return config, nil
+}
+
+// guestAPI is the address of a guest in the API. kind is "vm" or "container".
+func guestAPI(node, kind string, id int) string {
+	api := "/qemu/"
+	if kind == "container" {
+		api = "/lxc/"
+	}
+	return "/nodes/" + url.PathEscape(node) + api + strconv.Itoa(id)
+}
+
+// vmTemplate reads what a new machine inherits from a template.
+func (c *Client) vmTemplate(ctx context.Context, node string, id int) (VMTemplate, error) {
+	config, err := c.config(ctx, node, "vm", id)
+	if err != nil {
+		return VMTemplate{}, err
+	}
+	template := VMTemplate{ID: id, netModel: "virtio"}
+	cores, _ := strconv.Atoi(config["cores"])
+	sockets, _ := strconv.Atoi(config["sockets"])
+	template.Cores = max(1, cores) * max(1, sockets)
+	template.MemoryMB, _ = strconv.Atoi(config["memory"])
+	if model, _, _ := strings.Cut(config["net0"], ","); model != "" {
+		model, _, _ = strings.Cut(model, "=")
+		if slices.Contains([]string{"virtio", "e1000", "e1000e", "rtl8139", "vmxnet3"}, model) {
+			template.netModel = model
+		}
+	}
+	// The disk it starts from: the first one in the boot order, or the first disk.
+	var disks []string
+	for name, value := range config {
+		if !diskPattern.MatchString(name) {
+			continue
+		}
+		if strings.Contains(value, "cloudinit") {
+			template.CloudInit = true
+		} else if !strings.Contains(value, "media=cdrom") {
+			disks = append(disks, name)
+		}
+	}
+	slices.Sort(disks)
+	if order, found := strings.CutPrefix(config["boot"], "order="); found {
+		for _, name := range strings.Split(order, ";") {
+			if slices.Contains(disks, name) {
+				template.disk = name
+				break
+			}
+		}
+	}
+	if template.disk == "" && len(disks) > 0 {
+		template.disk = disks[0]
+	}
+	if size := sizePattern.FindStringSubmatch(config[template.disk]); size != nil {
+		n, _ := strconv.Atoi(size[1])
+		switch size[2] {
+		case "T":
+			template.DiskGB = n << 10
+		case "G":
+			template.DiskGB = n
+		default: // smaller than a gigabyte counts as one
+			template.DiskGB = 1
+		}
+	}
+	return template, nil
+}
+
+// CheckSpec checks what a person asked for against what the server has now,
+// and tidies it. It only reads.
+func (s *Service) CheckSpec(ctx context.Context, id int64, spec *Spec) error {
+	spec.Name = strings.TrimSpace(spec.Name)
+	spec.Address, spec.Gateway, spec.DNS = strings.TrimSpace(spec.Address), strings.TrimSpace(spec.Gateway), strings.TrimSpace(spec.DNS)
+	spec.Login = strings.TrimSpace(spec.Login)
+	spec.Disk, spec.NetModel = "", ""
+	switch {
+	case spec.Kind != "container" && spec.Kind != "vm":
+		return ErrKind
+	case spec.ID < 100 || spec.ID > 999999999:
+		return ErrGuestID
+	case !namePattern.MatchString(spec.Name):
+		return ErrGuestName
+	case spec.DiskGB < 2 || spec.DiskGB > 4096:
+		return ErrDisk
+	}
+	if spec.Address == "" || strings.EqualFold(spec.Address, "dhcp") {
+		spec.Address, spec.Gateway = "dhcp", ""
+	} else {
+		prefix, err := netip.ParsePrefix(spec.Address)
+		if err != nil || !prefix.Addr().Is4() || prefix.Bits() < 8 || prefix.Bits() > 30 {
+			return ErrAddressForm
+		}
+		spec.Address = prefix.String()
+		gateway, err := netip.ParseAddr(spec.Gateway)
+		if err != nil || !prefix.Masked().Contains(gateway) || gateway == prefix.Addr() {
+			return ErrGateway
+		}
+		spec.Gateway = gateway.String()
+	}
+	if spec.DNS != "" {
+		dns, err := netip.ParseAddr(spec.DNS)
+		if err != nil || !dns.Is4() {
+			return ErrDNS
+		}
+		spec.DNS = dns.String()
+	}
+	if strings.TrimSpace(spec.SSHKey) == "" {
+		spec.SSHKey = ""
+		if spec.Kind == "vm" {
+			return ErrKeyNeeded
+		}
+	} else {
+		// Read and written again, so that only a key in its usual form is passed on.
+		key, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(spec.SSHKey)))
+		if err != nil || len(strings.TrimSpace(string(rest))) > 0 {
+			return ErrSSHKey
+		}
+		spec.SSHKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	}
+	if spec.Kind == "container" {
+		spec.Login = ""
+	} else if !loginPattern.MatchString(spec.Login) || spec.Login == "root" {
+		return ErrLoginName
+	}
+
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	options, err := client.createOptions(ctx)
+	if err != nil {
+		return saved(err)
+	}
+	at := slices.IndexFunc(options.Nodes, func(n CreateNode) bool { return n.Name == spec.Node })
+	if at < 0 {
+		return ErrNode
+	}
+	node := options.Nodes[at]
+	storage := node.ContainerStorage
+	if spec.Kind == "vm" {
+		storage = node.VMStorage
+	}
+	switch {
+	case !slices.Contains(node.Bridges, spec.Bridge):
+		return ErrBridge
+	case !slices.ContainsFunc(storage, func(c StorageChoice) bool { return c.Name == spec.Storage }):
+		return ErrDiskStorage
+	case spec.Cores < 1 || spec.Cores > max(1, node.CPUs):
+		return ErrCores
+	case spec.MemoryMB < 128 || node.MaxMemoryMB > 0 && spec.MemoryMB > node.MaxMemoryMB:
+		return ErrMemory
+	}
+	if spec.Kind == "container" {
+		if !slices.ContainsFunc(node.ContainerTemplates, func(t ContainerTemplate) bool { return t.Volume == spec.Template }) {
+			return ErrNoTemplate
+		}
+	} else {
+		at := slices.IndexFunc(node.VMTemplates, func(t VMTemplate) bool { return strconv.Itoa(t.ID) == spec.Template })
+		if at < 0 {
+			return ErrNoTemplate
+		}
+		template := node.VMTemplates[at]
+		switch {
+		case !template.CloudInit:
+			return ErrNoCloudInit
+		case template.disk == "":
+			return ErrNoTemplate
+		case spec.DiskGB < template.DiskGB:
+			return ErrDiskSmaller
+		}
+		spec.Disk, spec.NetModel = template.disk, template.netModel
+	}
+	// The ID must be free in the whole cluster, also on nodes that are off.
+	if _, err := client.guest(ctx, spec.ID); err == nil {
+		return ErrIDTaken
+	} else if !errors.Is(err, ErrNoGuest) {
+		return saved(err)
+	}
+	return nil
+}
+
+// Mark is the line that a run writes into the notes of the guest it creates.
+func Mark(word string) string { return "Created by IBRAMENU (run " + word + ")" }
+
+// creating explains an error of a step that uses the create token.
+func creating(err error) error {
+	var refused forbidden
+	if errors.As(err, &refused) {
+		text := "Proxmox does not let the create token do this."
+		if refused.reason != "" && refused.reason != "Forbidden" {
+			text += " It said: " + refused.reason + "."
+		}
+		return CreateProblem(text + " Give the role of the token the right that is named, on that path or one above it.")
+	}
+	return saved(err)
+}
+
+// step sends one change with the create token. It returns the name of the
+// task that Proxmox started, or "" if the change was made at once.
+func (s *Service) step(ctx context.Context, id int64, method, path string, parameters url.Values) (string, error) {
+	client, err := s.createClient(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var answer any
+	if err := client.change(ctx, method, path, parameters, &answer); err != nil {
+		return "", creating(err)
+	}
+	// Some changes are tasks on one version of Proxmox and immediate on another.
+	if upid, ok := answer.(string); ok && strings.HasPrefix(upid, "UPID:") {
+		return upid, nil
+	}
+	return "", nil
+}
+
+func (spec Spec) network() string {
+	if spec.Address == "dhcp" {
+		return "ip=dhcp"
+	}
+	return "ip=" + spec.Address + ",gw=" + spec.Gateway
+}
+
+// CreateContainer asks Proxmox to make the container of a checked spec.
+// The container is never privileged. mark goes into its notes.
+func (s *Service) CreateContainer(ctx context.Context, id int64, spec Spec, mark string) (string, error) {
+	parameters := url.Values{
+		"vmid":         {strconv.Itoa(spec.ID)},
+		"hostname":     {spec.Name},
+		"ostemplate":   {spec.Template},
+		"rootfs":       {spec.Storage + ":" + strconv.Itoa(spec.DiskGB)},
+		"cores":        {strconv.Itoa(spec.Cores)},
+		"memory":       {strconv.Itoa(spec.MemoryMB)},
+		"net0":         {"name=eth0,bridge=" + spec.Bridge + "," + spec.network()},
+		"unprivileged": {"1"},
+		// Current Debian and Ubuntu need this to start their services.
+		"features":    {"nesting=1"},
+		"description": {mark},
+	}
+	if spec.DNS != "" {
+		parameters.Set("nameserver", spec.DNS)
+	}
+	if spec.SSHKey != "" {
+		parameters.Set("ssh-public-keys", spec.SSHKey)
+	}
+	if spec.OnBoot {
+		parameters.Set("onboot", "1")
+	}
+	return s.step(ctx, id, http.MethodPost, "/nodes/"+url.PathEscape(spec.Node)+"/lxc", parameters)
+}
+
+// CloneVM asks Proxmox to copy the template of a checked spec into a new,
+// independent virtual machine.
+func (s *Service) CloneVM(ctx context.Context, id int64, spec Spec, mark string) (string, error) {
+	template, err := strconv.Atoi(spec.Template)
+	if err != nil {
+		return "", ErrNoTemplate
+	}
+	parameters := url.Values{"newid": {strconv.Itoa(spec.ID)}, "name": {spec.Name}, "full": {"1"}, "storage": {spec.Storage},
+		"description": {mark}}
+	return s.step(ctx, id, http.MethodPost, guestAPI(spec.Node, "vm", template)+"/clone", parameters)
+}
+
+// ConfigureVM gives a cloned machine its size, network and sign-in.
+func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec) (string, error) {
+	parameters := url.Values{
+		"cores":     {strconv.Itoa(spec.Cores)},
+		"memory":    {strconv.Itoa(spec.MemoryMB)},
+		"net0":      {spec.NetModel + ",bridge=" + spec.Bridge},
+		"ipconfig0": {spec.network()},
+		"ciuser":    {spec.Login},
+		// Proxmox wants the keys encoded once more, with %20 for a space.
+		"sshkeys": {strings.ReplaceAll(url.QueryEscape(spec.SSHKey), "+", "%20")},
+		"onboot":  {map[bool]string{false: "0", true: "1"}[spec.OnBoot]},
+	}
+	if spec.DNS != "" {
+		parameters.Set("nameserver", spec.DNS)
+	}
+	return s.step(ctx, id, http.MethodPost, guestAPI(spec.Node, "vm", spec.ID)+"/config", parameters)
+}
+
+// GrowDisk makes the disk of a cloned machine as large as asked. It returns
+// done if the disk already has that size.
+func (s *Service) GrowDisk(ctx context.Context, id int64, spec Spec) (upid string, done bool, err error) {
+	reading, err := s.client(ctx, id)
+	if err != nil {
+		return "", false, err
+	}
+	defer reading.Close()
+	now, err := reading.vmTemplate(ctx, spec.Node, spec.ID)
+	if err != nil {
+		return "", false, saved(err)
+	}
+	if now.disk != spec.Disk {
+		return "", false, CreateProblem("The new machine does not have the disk " + spec.Disk + " of its template.")
+	}
+	if now.DiskGB >= spec.DiskGB {
+		return "", true, nil
+	}
+	upid, err = s.step(ctx, id, http.MethodPut, guestAPI(spec.Node, "vm", spec.ID)+"/resize",
+		url.Values{"disk": {spec.Disk}, "size": {strconv.Itoa(spec.DiskGB) + "G"}})
+	return upid, false, err
+}
+
+// Power starts or stops a guest with the create token. action is "start" or "stop".
+func (s *Service) Power(ctx context.Context, id int64, node, kind string, guest int, action string) (string, error) {
+	if action != "start" && action != "stop" {
+		return "", ErrAction
+	}
+	return s.step(ctx, id, http.MethodPost, guestAPI(node, kind, guest)+"/status/"+action, nil)
+}
+
+// Created describes a guest that a run may have made.
+type Created struct {
+	// Exists is false if Proxmox has no guest with the ID.
+	Exists bool
+	// Ours is true if the guest is where the run put it and carries its mark.
+	Ours bool
+	// Busy is true while Proxmox is still working on it.
+	Busy    bool
+	Running bool
+}
+
+// Find looks for the guest of a run. It only reads.
+func (s *Service) Find(ctx context.Context, id int64, node, kind string, guest int, mark string) (Created, error) {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return Created{}, err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	found, err := client.guest(ctx, guest)
+	if errors.Is(err, ErrNoGuest) {
+		return Created{}, nil
+	} else if err != nil {
+		return Created{}, saved(err)
+	}
+	created := Created{Exists: true, Running: found.Status == "running"}
+	if found.Node != node || found.Kind != kind || found.Template {
+		return created, nil
+	}
+	config, err := client.config(ctx, node, kind, guest)
+	if err != nil {
+		return created, saved(err)
+	}
+	// The notes come back with other lines, if the person added some.
+	created.Ours = mark != "" && slices.Contains(strings.Split(strings.ReplaceAll(config["description"], "\r", ""), "\n"), Mark(mark))
+	created.Busy = config["lock"] != ""
+	return created, nil
+}
+
+// Delete removes the guest of a run, with its disks. It refuses any guest
+// that does not carry the mark of the run, or that is running.
+func (s *Service) Delete(ctx context.Context, id int64, node, kind string, guest int, mark string) (string, error) {
+	created, err := s.Find(ctx, id, node, kind, guest, mark)
+	switch {
+	case err != nil:
+		return "", err
+	case !created.Exists:
+		return "", ErrNoGuest
+	case !created.Ours:
+		return "", ErrNotOurs
+	case created.Running:
+		return "", ErrRunning
+	}
+	return s.step(ctx, id, http.MethodDelete, guestAPI(node, kind, guest), nil)
+}
+
+// TaskState is how a task of Proxmox is doing.
+type TaskState struct {
+	Done, OK bool
+	// Detail is what Proxmox said about a task that failed or had warnings.
+	Detail string
+}
+
+// Task asks how a task is doing that the create token started.
+func (s *Service) Task(ctx context.Context, id int64, node, upid string) (TaskState, error) {
+	client, err := s.createClient(ctx, id)
+	if err != nil {
+		return TaskState{}, err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var task struct{ Status, ExitStatus string }
+	if err := client.get(ctx, "/nodes/"+url.PathEscape(node)+"/tasks/"+url.PathEscape(upid)+"/status", &task); err != nil {
+		return TaskState{}, saved(err)
+	}
+	switch {
+	case task.Status != "stopped":
+		return TaskState{}, nil
+	case task.ExitStatus == "OK":
+		return TaskState{Done: true, OK: true}, nil
+	case strings.HasPrefix(task.ExitStatus, "WARNINGS"):
+		return TaskState{Done: true, OK: true, Detail: "Proxmox finished it with warnings. Its task history has the details."}, nil
+	}
+	return TaskState{Done: true, Detail: fmt.Sprintf("Proxmox said: %s", clean(task.ExitStatus))}, nil
+}
+
+// Explain is what a history says about an error: its own words if they are
+// meant for the person, and a pointer to the log otherwise.
+func Explain(err error) string { return forLog(err) }
+
+// CreateReady reports whether a server has a create token.
+func (s *Service) CreateReady(ctx context.Context, id int64) error {
+	client, err := s.createClient(ctx, id)
+	if err != nil {
+		return err
+	}
+	client.Close()
+	return nil
+}
