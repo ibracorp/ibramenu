@@ -1,47 +1,265 @@
-<a href="https://ibramenu.io"><img src="/ibramenu-logo.png" align="left" height="500" width="500" ></a>
+<div align="center">
+
+<img src="ibramenu-logo.png" alt="IBRAMENU logo" width="300">
 
 # IBRAMENU
 
-[![Feedback](https://img.shields.io/badge/IBRAMENU-Feedback-brightgreen?style=plastic)](https://feedback.ibracorp.io/ibramenu)
-[![Ubuntu](https://img.shields.io/badge/Works%20best%20with-Ubuntu-E95420?style=plastic&logo=ubuntu&logoColor=white)](https://ubuntu.com)
-[![IBRADOCS](https://img.shields.io/badge/IBRA-Docs-blue?style=plastic)](https://docs.ibracorp.io)
+**Self-hosting made simple. Free and open source, for everyone.**
 
-This README is actively maintained alongside the documentation. You can also reference the
-documentation page below for deeper guides and walkthroughs.
+Today, a friendly menu that installs self-hosted apps with Docker.<br>
+Next, one web interface for your whole homelab.
 
-## Table of Contents
+[![Tests](https://github.com/ibracorp/ibramenu/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ibracorp/ibramenu/actions/workflows/tests.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/ibracorp/ibramenu)](https://github.com/ibracorp/ibramenu/stargazers)
+[![Discord](https://img.shields.io/discord/595508571135803403?label=Discord&logo=discord&logoColor=white)](https://discord.gg/VWAG7rZ)
 
-- [Installation](#installation)
-- [Uninstall](#uninstall)
-- [Supported Platforms & Prerequisites](#supported-platforms--prerequisites)
-- [Docker Usage](#docker-usage)
-- [Debug Mode](#debug-mode)
-- [Network Override](#network-override)
-- [Support](#support)
+[Install](#install) ·
+[Apps](#apps) ·
+[Version 3.0](#version-30) ·
+[Free for everyone](#free-for-everyone) ·
+[Contributing](#contributing) ·
+[Discord](https://discord.gg/VWAG7rZ)
 
-## Suggested Improvements & Roadmap
+</div>
 
-Below is a curated list of improvements to make IBRAMENU best-in-class for what it does.
-These are grouped by impact and effort so contributors can pick quick wins or bigger initiatives.
+---
 
-### Quick wins (high impact, low effort)
-- **Documentation refresh:** expand quickstart, troubleshooting, and upgrade notes, plus a versioned changelog.
-- **Menu search & filtering:** add a searchable menu with tags (e.g., Media, Networking, Security).
-- **Favorites & recent installs:** allow users to pin frequently used apps.
-- **Pre-flight checks:** validate Docker/Compose availability, OS compatibility, and permissions before install.
+> [!IMPORTANT]
+> **What works today is version 2.x, the Bash menu.** Version 3.0 is planned and approved, but there is
+> nothing to install yet. This page always says which one it is talking about.
 
-### Medium effort improvements
-- **App manifests:** define a standard `manifest.yml` for each app to generate menus and docs consistently.
-- **Compose enhancements:** support health checks, resource limits, and optional security hardening profiles.
-- **Network management:** create the Docker network if missing and allow custom network selection per app.
-- **Debug mode & logs:** structured logging and a diagnostics command for easier support.
+> [!WARNING]
+> **Did you install Code Server, Traefik or Dockerproxy with version 2.4 or earlier?** Each has a security problem that
+> updating alone does not fix. [See what to do](#security), starting with Code Server.
 
-### Long-term initiatives
-- **Release channels:** stable vs. beta channels, plus signed releases or checksums.
-- **Extensible plugin system:** allow community extensions without touching core scripts.
-- **CI quality gates:** ShellCheck, linting, and minimal integration tests for compose generation.
+## What is IBRAMENU?
 
-## Security Notices
+IBRAMENU takes the hard part out of running your own apps. Pick one from a menu, and IBRAMENU writes the
+Docker Compose file, starts the app and shows you its address.
+
+- **About 40 apps,** from Plex and Jellyfin to Vaultwarden and Uptime Kuma.
+- **Plain Docker Compose.** Every app gets its own folder in `/opt/appdata`, with a normal `compose.yaml` that you
+  can read, edit and run without IBRAMENU.
+- **Server tools too,** such as system information, updates, benchmarks and basic Docker controls.
+- **No account and no cloud service** needed to run it.
+
+## Install
+
+You need a server running **Ubuntu 22.04** and a user with `sudo` rights. Docker is installed for you if it is missing.
+
+```bash
+wget -qO ibrainit.sh https://raw.githubusercontent.com/ibracorp/ibramenu/main/ibrainit.sh
+less ibrainit.sh   # optional: read it before you run it
+sudo bash ibrainit.sh
+```
+
+Reboot after the first install, then open the menu:
+
+```bash
+ibramenu
+```
+
+Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
+
+| Command | What it does |
+|---|---|
+| `ibramenu` | Opens the menu |
+| `ibraupdate` | Updates IBRAMENU. When it asks for the Docker network, type `ibranet`, or your own network name if you changed it. Do not leave it blank |
+| `ibrauninstall` | Removes IBRAMENU. Your apps and `/opt/appdata` stay where they are |
+
+> [!CAUTION]
+> The installer and menu run as root, and some apps start without a login. Keep new apps on your local network
+> until you have set a password, and do not open them directly to the internet.
+
+### Supported systems
+
+| System | Status |
+|---|---|
+| Ubuntu 22.04 | Recommended |
+| Ubuntu 20.04 | Works, but standard Ubuntu support has ended |
+| Debian | Experimental, and last checked on versions 10 and 11. Install [Docker for Debian](https://docs.docker.com/engine/install/debian/) first, because the IBRAMENU installer uses Ubuntu's Docker packages |
+| Other versions | Untested. The installer asks before it continues |
+| Unraid and others | Not supported. The [container](#run-it-in-a-container) may work |
+
+### Known problems in 2.4
+
+- **Traefik** does not start with its current version, because of an outdated setting.
+- **Linkwarden** cannot reach its database.
+
+These are on the list for 2.5, the repair release that comes before 3.0.
+
+### Run it in a container
+
+<details>
+<summary>Experimental, for systems that are not supported</summary>
+<br>
+
+This is a work in progress, and it gives the container control of Docker on your server.
+
+```bash
+git clone https://github.com/ibracorp/ibramenu.git
+cd ibramenu
+```
+
+In `compose.yaml`, remove the `#` in front of `- /opt/appdata:/opt/appdata`, so that your app files are kept outside the
+container. Then start it and open the menu:
+
+```bash
+docker compose up -d --build
+docker exec -it ibramenu /opt/ibracorp/ibramenu/ibramenu.sh
+```
+
+</details>
+
+### Settings and debug log
+
+<details>
+<summary>Change the Docker network, or record more detail</summary>
+<br>
+
+Set these when you start the menu:
+
+| Setting | What it does |
+|---|---|
+| `IBRAMENU_DOCKER_NETWORK` | Uses a different Docker network from the default, `ibranet` |
+| `IBRAMENU_DEBUG=1` | Writes extra detail to `/opt/appdata/ibramenu/ibramenu.log` |
+
+```bash
+sudo IBRAMENU_DEBUG=1 /opt/ibracorp/ibramenu/ibramenu.sh
+```
+
+</details>
+
+## Apps
+
+| Category | Apps |
+|---|---|
+| Media players | Plex, Jellyfin, Emby, Plex Meta Manager |
+| Media requests | Overseerr, Jellyseerr, Ombi, Wizarr |
+| Media libraries | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr, plus 4K versions of Sonarr and Radarr |
+| Downloads | qBittorrent, qBittorrent with VPN, SABnzbd, Unpackerr |
+| Networking | Traefik, SWAG, Nginx Proxy Manager, Cloudflare Tunnel, AdGuard Home, Dockerproxy |
+| Security | Authentik, Vaultwarden, ClamAV |
+| Monitoring | Uptime Kuma, Tautulli, Dozzle |
+| Docker | Portainer, Watchtower |
+| Dashboards and tools | Homarr, Organizr, FreshRSS, Linkwarden, code-server |
+| Reading | Komga, Komf |
+
+There is also a Minecraft modpack server (FTB Direwolf20 1.19). Some of these projects have moved on since they were
+added, so check an app's own page before you rely on it.
+
+## Version 3.0
+
+Running a homelab usually means jumping between Proxmox, SSH, a Docker tool, a monitoring page and a folder of scripts.
+**IBRAMENU 3.0 aims to bring that work into one web interface,** where you can act on what you see and not only look at it.
+
+```mermaid
+flowchart LR
+    You([Your browser]) --> I[IBRAMENU 3.0]
+    I -->|official API| P[Proxmox VE]
+    I <-->|small agent| L[Linux servers]
+    I <-->|small agent| D[Docker hosts]
+    P -.-> L
+    L -.-> D
+    D -.-> C[Projects and containers]
+```
+
+**What it means for you**
+
+- **One place to work.** Go from a Proxmox node to a VM, to its Docker host, to a single container.
+- **Guided setup.** Create a server, install Docker, deploy an app and check that it is backed up, in one flow.
+- **Safe by design.** It starts read-only. Risky actions ask for confirmation, and each server sets its own limit on what
+  IBRAMENU may do there.
+- **Light to run.** One program and one database file, with no extra services to look after.
+- **Never locked in.** If IBRAMENU goes away, your servers, apps and backups keep running as normal.
+
+### Roadmap
+
+Each step should be useful on its own, and the next one starts when the last one works. There are no dates yet.
+
+| Step | What you will be able to do | Status |
+|---|---|---|
+| 2.5 | Install and update 2.x with security and reliability problems fixed | **In progress** |
+| 1 | See your Proxmox nodes, guests, storage and health | Planned |
+| 2 | Start, stop, snapshot and back up guests | Planned |
+| 3 | Manage Linux servers: services, logs and approved updates | Planned |
+| 4 | Manage Docker containers, projects and image updates | Planned |
+| 5 | Install apps from a new catalogue, and bring in your 2.x apps | Planned |
+| 6 | Create a VM or LXC, through to a running and backed-up app | Planned |
+| 7 | Schedule maintenance and automate routine work | Planned |
+
+Steps 1 to 6 will be public previews. Version 3.0 is the full release after step 7 and an outside security review.
+
+<details>
+<summary><b>I use 2.x. What happens to my setup?</b></summary>
+<br>
+
+Nothing changes for now. The Bash menu stays available, and 3.0 is being built separately from it. The plan is for 3.0 to find
+apps you installed with 2.x and let you choose whether to bring each one in, with its data left in place.
+
+</details>
+
+<details>
+<summary><b>What will 3.0 be built with?</b></summary>
+<br>
+
+A single Go program with a built-in React interface and an SQLite database, plus an optional small agent for Linux and Docker
+hosts. Proxmox is managed through its official API. Apps will be described in plain YAML and Compose files, so
+adding one will not require writing Go.
+
+</details>
+
+## Free for everyone
+
+**IBRAMENU is becoming completely free for the community.** We are ending the paid Supporter edition. There will be one
+edition with every feature, and no paid tier.
+
+**Already a supporter?** Nothing changes for you. Thank you for helping this project get here.
+
+The 2.x menu still has a Supporter section that asks for a token. It will be opened up in a later update, so please do not
+buy a token to use it.
+
+## In memory of DiscDuck
+
+```text
+              _
+          .__(.)<
+           \___)
+    ~~~~~~~~~~~~~~~~~~~
+```
+
+DiscDuck helped build IBRAMENU, and his name is still at the top of almost every script in it. DiscDuck has since
+passed away, and is missed.
+
+**How we use AI.** Since then, we have used AI tools to help keep the project alive. They help us write code, tests and
+documentation, including this page. People still decide where the project goes, and a maintainer approves every
+change before it is merged. If something looks wrong, please tell us.
+
+## Contributing
+
+You do not need to be a developer to help.
+
+- **Suggest an app or feature** by [opening an issue](https://github.com/ibracorp/ibramenu/issues).
+- **Report a bug** there too. Include your IBRAMENU version, your operating system and the
+  debug log if you have one.
+- **Fix something.** Fork the repository, make a small change on its own branch, and open a pull request against `main` that
+  says what you changed and how you tested it.
+
+To add an app to 2.x, copy a simple one such as [Dozzle](MenuOptions/Submenu%20Tools/Dozzle/Dozzle.sh) and change its
+settings. Run the checks before you open a pull request. They need Docker Compose, but do not install anything on
+your machine:
+
+```bash
+for test in tests/test-*.sh; do "$test" || break; done
+```
+
+## Security
+
+**Found a security problem?** Please do not post the details in public.
+[Report it privately on GitHub](https://github.com/ibracorp/ibramenu/security/advisories/new) instead.
+
+**Notices for current users**
 
 - [Cloudflare token shared with other apps](docs/security-traefik-token.md): affects anyone who
   installed Traefik from version 2.4 or earlier. Updating alone does not fix apps already installed.
@@ -50,145 +268,26 @@ These are grouped by impact and effort so contributors can pick quick wins or bi
 - [Code Server installed without a password](docs/security-code-server-password.md): affects anyone
   who installed Code Server from version 2.4 or earlier. **Fix this one first.**
 
-## Maintenance Status
+## Help and community
 
-Development has begun again, with ongoing updates focused on reliability and usability. If you're
-running this in production, keep pinning versions and review updates as they land. Community
-contributions are welcome.
+- [Discord](https://discord.gg/VWAG7rZ) for questions, ideas and help from other users
+- [IBRADOCS](https://docs.ibracorp.io) for self-hosting guides
+- [YouTube](https://www.youtube.com/@IBRACORP) for video tutorials
 
-## Installation
+## Credits
 
-### As root user
+Created by [Sycotix](https://github.com/ibracorp-sycotix), and built with [DiscDuck](https://github.com/DiscDuck),
+[Taos15](https://github.com/taos15) and [everyone who has contributed](https://github.com/ibracorp/ibramenu/graphs/contributors).
 
-```bash
-wget -qO ./i https://raw.githubusercontent.com/ibracorp/ibramenu/main/ibrainit.sh &&\
-chmod +x i &&\
-./i
-```
+IBRAMENU also stands on the work of the people behind the apps it installs. If you rely on one, consider supporting it.
 
-The `ibrainit.sh` script bootstraps the install (downloads dependencies and configures the
-application). Inspect it before running if you’d like, for example:
+## License
 
-```bash
-curl -L https://raw.githubusercontent.com/ibracorp/ibramenu/main/ibrainit.sh | less
-# or
-wget -qO- https://raw.githubusercontent.com/ibracorp/ibramenu/main/ibrainit.sh | less
-```
+[GPL-3.0](LICENSE). You are free to use, change and share IBRAMENU under its terms.
 
-### As non root user
+<div align="center">
+<br>
 
-``` bash
-sudo wget -qO ./i https://raw.githubusercontent.com/ibracorp/ibramenu/main/ibrainit.sh &&\
-sudo chmod +x i &&\
-sudo ./i
-```
+Another fine product brought to you by **IBRACORP™**
 
-## Supported Platforms & Prerequisites
-
-### Supported OS targets
-- Ubuntu 22.04 LTS (recommended)
-- Ubuntu 20.04 LTS
-
-### Minimum container tooling
-- Docker Engine 24.0+
-- Docker Compose plugin 2.20+
-
-### Required tools
-- `mdless` (used by pre-flight checks)
-- `bash`, `curl`/`wget`, and standard GNU utilities available on Ubuntu
-
-### Non-supported platforms
-Platforms like Unraid are not officially supported. You may get IBRAMENU running via the
-container workflow below, but expect limited troubleshooting support and potential feature gaps
-around OS detection, permissions, and path assumptions.
-
-## Uninstall
-
-### As root user
-
-```bash
-/opt/ibracorp/ibramenu/ibrauninstall.sh
-```
-
-### As non root user
-
-```bash
-sudo /opt/ibracorp/ibramenu/ibrauninstall.sh
-```
-
-## Docker Usage
-
-### From a non-supported OS like Unraid
-
-This is not supported and a WIP. Run the following commands.
-
-```bash
-git clone -b main --single-branch https://github.com/ibracorp/ibramenu.git
-cd ibramenu
-docker compose up -d --build --force-recreate
-```
-
-### Access the container
-
-To generate the docker compose file for your apps you need to run ibramenu from within the container, run the following command.
-
-```bash
-docker run -it ibramenu /bin/bash
-```
-
-### Pre-flight checks
-
-On launch, IBRAMENU validates that Docker, the Docker Compose plugin, and `mdless` are available,
-and that the Docker daemon is accessible. Fix any missing dependencies before continuing.
-
-### Compose File Example
-
-Change the `/opt/appdata` to the location that you want your docker files to be generated to.
-
-```yaml
----
-services:
-  ibramenu:
-    image: ibramenu:v0.0.0-1alpha
-    container_name: ibramenu
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=Etc/EST
-    volumes:
-      - /opt/appdata:/opt/appdata
-      - /var/run/docker.sock:/var/run/docker.sock
-    restart: unless-stopped
-```
-#### Open Ibramenu inside the container
-- Run the following command to open and shell
-
-```sh
-docker exec -it ibramenu bash
-```
-- In the shell that opens run the following command to start ibramenu
-
-```sh
-ibramenu
-```
-
-## Debug Mode
-
-To enable additional logging, set `IBRAMENU_DEBUG=1`. Logs are written to
-`/opt/appdata/ibramenu/ibramenu.log`.
-
-## Network Override
-
-By default IBRAMENU uses the network defined in `.profile` (`ibranet`). You can override this by
-exporting `IBRAMENU_DOCKER_NETWORK` before launching the menu.
-
-## Support
-
-[![Install](https://img.shields.io/badge/Install-IBRAMENU-brightgreen?style=plastic)](https://docs.ibracorp.io/ibramenu)
-Make requests here: <https://feedback.ibracorp.io/ibramenu>
-
-**Want to Support Us and Get Perks?** <br>
-[![Supporter](https://img.shields.io/badge/Become%20a-Supporter-brightgreen?style=plastic)](https://ibramenu.io/store/)
-
-**Join us on Discord** <br>
-[![Discord](https://img.shields.io/discord/595508571135803403?label=Discord&logo=Discord&style=plastic)](https://i.ibracorp.io/discord)
+</div>
