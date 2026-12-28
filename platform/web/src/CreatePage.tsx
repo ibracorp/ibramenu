@@ -1,0 +1,802 @@
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  getCreateOptions,
+  getCreateRuns,
+  listProxmox,
+  removeCreateRun,
+  removeCreateToken,
+  retryCreateRun,
+  setCreateToken,
+  startCreateRun,
+  type Connection,
+  type CreateNode,
+  type CreateOptions,
+  type CreateRun,
+  type CreateStep,
+  type GuestSpec,
+} from "./api";
+import { Field, Form } from "./Form";
+import { formatBytes, formatTime } from "./format";
+
+const checkEvery = 2_000; // milliseconds, while a run is under way
+
+const rights =
+  "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options " +
+  "VM.Config.Cloudinit VM.PowerMgmt VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use";
+
+const underWay = (run: CreateRun) => run.state === "running" || run.state === "removing";
+const kindWord = (kind: CreateRun["kind"]) => (kind === "vm" ? "virtual machine" : "container");
+
+/** Creates new virtual machines and containers on connected Proxmox servers. */
+export function CreatePage() {
+  const [connections, setConnections] = useState<Connection[]>();
+  const [runs, setRuns] = useState<CreateRun[]>();
+  const [problem, setProblem] = useState("");
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const list = await listProxmox(signal);
+      const latest = await getCreateRuns(signal);
+      if (signal?.aborted) return;
+      setConnections(list);
+      setRuns(latest);
+      setProblem("");
+    } catch (error) {
+      if (!signal?.aborted) setProblem((error as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    try {
+      setRuns(await getCreateRuns());
+      setProblem("");
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }, []);
+
+  /** Shows a run as the server just answered it, before the list is read again. */
+  const changed = useCallback((run: CreateRun) => {
+    setRuns((before) => [run, ...(before ?? []).filter((other) => other.id !== run.id)].sort((a, b) => b.id - a.id));
+  }, []);
+
+  const busy = runs?.some(underWay) ?? false;
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => void refresh(), checkEvery);
+    return () => clearInterval(timer);
+  }, [busy, refresh]);
+
+  const connected = connections?.filter((connection) => connection.version) ?? [];
+
+  return (
+    <>
+      <h1>Create a server</h1>
+      <p>
+        Make a new container or virtual machine on a Proxmox server. IBRAMENU takes one step at a time and shows each
+        one. If a step fails it stops there, and nothing is removed unless you say so.
+      </p>
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+      {!connections && !problem && <p role="status">Loading…</p>}
+      {connections && connected.length === 0 && (
+        <p className="empty">
+          {connections.length === 0
+            ? "No Proxmox server is connected yet. Connect one on the Proxmox page first."
+            : "No connected Proxmox server answers at the moment. The Proxmox page says why."}
+        </p>
+      )}
+      {connected.length > 0 && (
+        <ul className="cards">
+          {connected.map((connection) => (
+            <ConnectionCard key={connection.id} connection={connection} onChanged={load} onStarted={changed} />
+          ))}
+        </ul>
+      )}
+      {runs && runs.length > 0 && (
+        <div role="group" aria-labelledby="runs-heading">
+          <h2 id="runs-heading">Latest runs</h2>
+          <ul className="cards">
+            {runs.map((run) => (
+              <RunCard key={run.id} run={run} onChanged={changed} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+interface CardProps {
+  connection: Connection;
+  onChanged: () => Promise<void>;
+  onStarted: (run: CreateRun) => void;
+}
+
+function ConnectionCard({ connection, onChanged, onStarted }: CardProps) {
+  const [open, setOpen] = useState<"token" | "form">();
+  const [problem, setProblem] = useState("");
+  const name = connection.address.replace("https://", "");
+
+  async function turnOff() {
+    try {
+      await removeCreateToken(connection.id);
+      setOpen(undefined);
+      await onChanged();
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
+  return (
+    <li>
+      <div className="row">
+        <strong>{name}</strong>
+        {connection.createTokenId && (
+          <button
+            type="button"
+            aria-expanded={open === "form"}
+            aria-label={`Create a server on ${name}`}
+            onClick={() => setOpen(open === "form" ? undefined : "form")}
+          >
+            Create a server
+          </button>
+        )}
+      </div>
+      <div className="row">
+        <p className="muted grow">
+          {connection.createTokenId
+            ? `Creating is on, with token ${connection.createTokenId}.`
+            : "Creating is off: IBRAMENU cannot make new guests on this server."}
+        </p>
+        {connection.createTokenId ? (
+          <button type="button" className="quiet" aria-label={`Turn off creating for ${name}`} onClick={() => void turnOff()}>
+            Turn off creating
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open === "token"}
+            aria-label={`Turn on creating for ${name}`}
+            onClick={() => setOpen(open === "token" ? undefined : "token")}
+          >
+            Turn on creating
+          </button>
+        )}
+      </div>
+      {open === "token" && !connection.createTokenId && (
+        <CreateToken
+          id={connection.id}
+          onCancel={() => setOpen(undefined)}
+          onSaved={async () => {
+            setOpen(undefined);
+            await onChanged();
+          }}
+        />
+      )}
+      {open === "form" && connection.createTokenId && (
+        <CreateForm
+          connection={connection}
+          onCancel={() => setOpen(undefined)}
+          onStarted={(run) => {
+            setOpen(undefined);
+            onStarted(run);
+          }}
+        />
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+    </li>
+  );
+}
+
+interface TokenProps {
+  id: number;
+  onSaved: () => Promise<void>;
+  onCancel: () => void;
+}
+
+/** Asks for the third token, which lets IBRAMENU create guests. */
+function CreateToken({ id, onSaved, onCancel }: TokenProps) {
+  // The token is kept while the person confirms its rights.
+  const [typed, setTyped] = useState<{ tokenId: string; secret: string }>();
+  const [more, setMore] = useState<string[]>();
+
+  async function save(tokenId: string, secret: string, allowMore?: boolean) {
+    const answer = await setCreateToken(id, tokenId, secret, allowMore);
+    if (answer.state === "saved") {
+      await onSaved();
+    } else {
+      setTyped({ tokenId, secret });
+      setMore(answer.rights);
+    }
+  }
+
+  const cancel = (
+    <button type="button" onClick={onCancel}>
+      Cancel
+    </button>
+  );
+
+  if (more && typed) {
+    return (
+      <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
+        <p>
+          <strong>This token can do more than IBRAMENU needs.</strong> A token with less is safer if it ever gets into
+          the wrong hands. Beyond what creating needs, it has these rights:
+        </p>
+        <p>
+          <code className="wrap">{more.join(", ")}</code>
+        </p>
+      </Form>
+    );
+  }
+
+  return (
+    <Form
+      button="Turn on creating"
+      onSend={(values) => save(String(values.get(`createTokenId-${id}`)), String(values.get(`createSecret-${id}`)))}
+      extra={cancel}
+    >
+      <p>
+        Creating a guest needs more rights in Proxmox than starting and stopping one, so it has a token of its own. You
+        can leave it out: everything else in IBRAMENU works without it.
+      </p>
+      <p>
+        <strong>What this token can do.</strong> Proxmox has one right, VM.Allocate, for both creating and deleting a
+        guest. A token that can create can therefore also delete, on the paths you give it. IBRAMENU itself only ever
+        deletes a guest that one of its own runs created, when you ask for that and confirm with your password.
+      </p>
+      <Field
+        name={`createTokenId-${id}`}
+        label="Create token ID"
+        hint="For example ibramenu-create@pve!create."
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+      />
+      <Field
+        name={`createSecret-${id}`}
+        label="Create token secret"
+        hint="IBRAMENU saves it encrypted and never shows it again."
+        type="password"
+        autoComplete="off"
+      />
+      <details>
+        <summary>How do I create this token?</summary>
+        <p>
+          Run these commands on the Proxmox server, as root. They make a role with the rights for creating, and a user
+          with a token that has that role. The last one shows the secret.
+        </p>
+        <pre>
+          {`pveum role add IbramenuCreate --privs "${rights}"\n` +
+            "pveum user add ibramenu-create@pve\n" +
+            "pveum acl modify /vms --users ibramenu-create@pve --roles IbramenuCreate\n" +
+            "pveum acl modify /storage --users ibramenu-create@pve --roles IbramenuCreate\n" +
+            "pveum acl modify /sdn/zones --users ibramenu-create@pve --roles IbramenuCreate\n" +
+            "pveum user token add ibramenu-create@pve create --privsep 0"}
+        </pre>
+        <p>
+          <code>/vms</code> lets it create guests, and copy your templates. <code>/storage</code> lets it use space
+          for their disks, and <code>/sdn/zones</code> lets it attach them to your networks. To limit it, use narrower
+          paths, such as <code>/storage/local-lvm</code> for one storage or <code>/sdn/zones/localnetwork/vmbr0</code>{" "}
+          for one network. If a right is missing, the step that needs it fails and names it.
+        </p>
+      </details>
+    </Form>
+  );
+}
+
+interface FormProps {
+  connection: Connection;
+  onStarted: (run: CreateRun) => void;
+  onCancel: () => void;
+}
+
+interface Typed {
+  kind: GuestSpec["kind"];
+  node: string;
+  template: string;
+  storage: string;
+  bridge: string;
+  id: string;
+  name: string;
+  cores: string;
+  memory: string;
+  disk: string;
+  network: "dhcp" | "fixed";
+  address: string;
+  gateway: string;
+  dns: string;
+  login: string;
+  sshKey: string;
+  onBoot: boolean;
+}
+
+/** The choices that fit a kind of guest on a node. */
+function choices(node: CreateNode | undefined, kind: GuestSpec["kind"]) {
+  const templates =
+    kind === "vm"
+      ? (node?.vmTemplates ?? []).map((t) => ({
+          value: String(t.id),
+          label: `${t.name || "Template"} (${t.id})${t.cloudInit ? "" : ", no Cloud-Init drive"}`,
+          usable: t.cloudInit,
+        }))
+      : (node?.containerTemplates ?? []).map((t) => ({ value: t.volume, label: t.name, usable: true }));
+  return { templates, storage: (kind === "vm" ? node?.vmStorage : node?.containerStorage) ?? [] };
+}
+
+/** The guided form for one new guest. */
+function CreateForm({ connection, onStarted, onCancel }: FormProps) {
+  const [options, setOptions] = useState<CreateOptions>();
+  const [problem, setProblem] = useState("");
+  const [typed, setTyped] = useState<Typed>();
+  const [review, setReview] = useState<GuestSpec>();
+  const [sending, setSending] = useState(false);
+  const field = (name: string) => `create-${name}-${connection.id}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const answer = await getCreateOptions(connection.id, controller.signal);
+        if (controller.signal.aborted) return;
+        setOptions(answer);
+        const node = answer.nodes[0];
+        const first = choices(node, "container");
+        setTyped({
+          kind: "container",
+          node: node?.name ?? "",
+          template: first.templates[0]?.value ?? "",
+          storage: first.storage[0]?.name ?? "",
+          bridge: node?.bridges[0] ?? "",
+          id: answer.nextId > 0 ? String(answer.nextId) : "",
+          name: "",
+          cores: "2",
+          memory: "2048",
+          disk: "16",
+          network: "dhcp",
+          address: "",
+          gateway: "",
+          dns: "",
+          login: "",
+          sshKey: "",
+          onBoot: true,
+        });
+      } catch (error) {
+        if (!controller.signal.aborted) setProblem((error as Error).message);
+      }
+    })();
+    return () => controller.abort();
+  }, [connection.id]);
+
+  if (problem) {
+    return (
+      <p role="alert" className="bad">
+        {problem}
+      </p>
+    );
+  }
+  if (!options || !typed) return <p role="status">Asking Proxmox what a new server can be made from…</p>;
+  if (options.nodes.length === 0) return <p className="empty">No node of this server is online.</p>;
+
+  const node = options.nodes.find((n) => n.name === typed.node);
+  const { templates, storage } = choices(node, typed.kind);
+  const vmTemplate = typed.kind === "vm" ? node?.vmTemplates.find((t) => String(t.id) === typed.template) : undefined;
+
+  const set = (change: Partial<Typed>) => setTyped({ ...typed, ...change });
+  /** Another kind or node has other templates and storage. */
+  function move(kind: GuestSpec["kind"], nodeName: string) {
+    const next = options?.nodes.find((n) => n.name === nodeName);
+    const fit = choices(next, kind);
+    const template = fit.templates.find((t) => t.usable) ?? fit.templates[0];
+    const from = kind === "vm" ? next?.vmTemplates.find((t) => String(t.id) === template?.value) : undefined;
+    set({
+      kind,
+      node: nodeName,
+      template: template?.value ?? "",
+      storage: fit.storage[0]?.name ?? "",
+      bridge: next?.bridges.includes(typed!.bridge) ? typed!.bridge : (next?.bridges[0] ?? ""),
+      disk: from ? String(Math.max(from.diskGb, Number(typed!.disk) || 0)) : typed!.disk,
+    });
+  }
+
+  const select = (name: keyof Typed, label: string, list: ReactNode, hint?: ReactNode) => (
+    <div className="field">
+      <label htmlFor={field(name)}>{label}</label>
+      <select
+        id={field(name)}
+        value={String(typed[name])}
+        aria-describedby={hint ? field(`${name}-hint`) : undefined}
+        onChange={(event) => {
+          if (name === "kind") move(event.target.value as GuestSpec["kind"], typed.node);
+          else if (name === "node") move(typed.kind, event.target.value);
+          else set({ [name]: event.target.value });
+        }}
+      >
+        {list}
+      </select>
+      {hint && (
+        <p id={field(`${name}-hint`)} className="muted">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+  const input = (name: keyof Typed, label: string, hint?: ReactNode, more?: object) => (
+    <Field
+      name={field(name)}
+      label={label}
+      hint={hint}
+      value={String(typed[name])}
+      onChange={(event) => set({ [name]: event.target.value })}
+      autoComplete="off"
+      autoCapitalize="none"
+      spellCheck={false}
+      {...more}
+    />
+  );
+  const number = { inputMode: "numeric", pattern: "[0-9]+" };
+
+  async function check() {
+    const spec: GuestSpec = {
+      kind: typed!.kind,
+      node: typed!.node,
+      id: Number(typed!.id),
+      name: typed!.name.trim(),
+      template: typed!.template,
+      storage: typed!.storage,
+      diskGb: Number(typed!.disk),
+      cores: Number(typed!.cores),
+      memoryMb: Number(typed!.memory),
+      bridge: typed!.bridge,
+      address: typed!.network === "dhcp" ? "dhcp" : typed!.address.trim(),
+      gateway: typed!.network === "dhcp" ? undefined : typed!.gateway.trim(),
+      dns: typed!.dns.trim() || undefined,
+      login: typed!.kind === "vm" ? typed!.login.trim() : undefined,
+      sshKey: typed!.sshKey.trim() || undefined,
+      onBoot: typed!.onBoot,
+    };
+    if (!spec.template) {
+      throw new Error(
+        spec.kind === "vm"
+          ? "This node has no template for virtual machines. Make one in Proxmox first: the guide says how."
+          : "This node has no container template. Download one in Proxmox first: open a storage, CT Templates, Templates.",
+      );
+    }
+    if (!spec.storage) throw new Error("No storage on this node can hold the disk of this kind of guest.");
+    if (!spec.bridge) throw new Error("This node has no network to attach the guest to.");
+    setReview(spec);
+  }
+
+  async function start() {
+    if (!review || sending) return;
+    setSending(true);
+    try {
+      onStarted(await startCreateRun(connection.id, review));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  if (review) {
+    const what = kindWord(review.kind);
+    return (
+      <Form
+        button={`Yes, create this ${what}`}
+        onSend={start}
+        extra={
+          <button type="button" onClick={() => setReview(undefined)}>
+            Change something
+          </button>
+        }
+      >
+        <p>
+          <strong>
+            Create the {what} {review.name} with ID {review.id} on {review.node}?
+          </strong>
+        </p>
+        <p>
+          {review.cores} {review.cores === 1 ? "core" : "cores"}, {review.memoryMb} MB of memory and a disk of{" "}
+          {review.diskGb} GB on {review.storage}. Network {review.bridge},{" "}
+          {review.address === "dhcp" ? "address given by your network" : `address ${review.address}`}.{" "}
+          {review.onBoot ? "It starts with its node." : "It does not start with its node."}
+        </p>
+        <p>
+          {review.kind === "vm"
+            ? `IBRAMENU copies the template, sets its size, network and sign-in, grows its disk and starts it. You sign in as ${review.login} with your SSH key.`
+            : `IBRAMENU makes the container from ${review.template.split("/").pop()} and starts it. It is never a privileged container.` +
+              (review.sshKey
+                ? " You sign in as root with your SSH key."
+                : " Without a key, you sign in through its console in Proxmox.")}
+        </p>
+        <p className="muted">
+          If a step fails, IBRAMENU stops and shows which one. What was made until then stays, until you decide.
+        </p>
+      </Form>
+    );
+  }
+
+  return (
+    <Form
+      button="Review"
+      onSend={check}
+      extra={
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      }
+    >
+      <h3>What to create</h3>
+      {select(
+        "kind",
+        "Kind",
+        <>
+          <option value="container">Container (LXC)</option>
+          <option value="vm">Virtual machine</option>
+        </>,
+        typed.kind === "vm"
+          ? "A virtual machine is a whole computer of its own. It is the recommended home for Docker."
+          : "A container shares the node's system, so it is light and starts fast. Docker in a container is possible, but it can break with updates: use a virtual machine for Docker unless you know why not.",
+      )}
+      {options.nodes.length > 1 &&
+        select(
+          "node",
+          "Node",
+          options.nodes.map((n) => <option key={n.name}>{n.name}</option>),
+        )}
+      {node?.problem && <p className="bad">{node.problem}</p>}
+      {select(
+        "template",
+        typed.kind === "vm" ? "Template to copy" : "Template",
+        templates.length === 0 ? (
+          <option value="">None on this node</option>
+        ) : (
+          templates.map((t) => (
+            <option key={t.value} value={t.value} disabled={!t.usable}>
+              {t.label}
+            </option>
+          ))
+        ),
+        typed.kind === "vm"
+          ? "A template is a virtual machine that was prepared once and is copied from then on. It needs a Cloud-Init drive, which is how Proxmox gives the copy its name, address and key."
+          : "Templates are downloaded in Proxmox: open a storage, CT Templates, Templates.",
+      )}
+      {input("name", "Name", "Also its name on the network. Small letters, digits and dashes, such as media-1.", {
+        maxLength: 63,
+      })}
+      {input("id", "ID", "Proxmox suggests the next free number.", number)}
+
+      <h3>Size</h3>
+      {input("cores", "Processor cores", node ? `This node has ${node.cpus}.` : undefined, number)}
+      {input(
+        "memory",
+        "Memory in MB",
+        node ? `This node has ${node.maxMemoryMb} MB in all. 2048 MB is 2 GB.` : undefined,
+        number,
+      )}
+      {input(
+        "disk",
+        "Disk in GB",
+        vmTemplate ? `The template's disk has ${vmTemplate.diskGb} GB, so not less than that.` : undefined,
+        number,
+      )}
+      {select(
+        "storage",
+        "Storage for the disk",
+        storage.length === 0 ? (
+          <option value="">None on this node</option>
+        ) : (
+          storage.map((s) => (
+            <option key={s.name} value={s.name}>
+              {s.name} ({formatBytes(s.free)} free)
+            </option>
+          ))
+        ),
+      )}
+
+      <h3>Network</h3>
+      {select(
+        "bridge",
+        "Network of the node",
+        (node?.bridges ?? []).map((bridge) => <option key={bridge}>{bridge}</option>),
+      )}
+      {select(
+        "network",
+        "Address",
+        <>
+          <option value="dhcp">Given by my network (DHCP)</option>
+          <option value="fixed">I enter one</option>
+        </>,
+      )}
+      {typed.network === "fixed" && (
+        <>
+          {input("address", "Address with network size", "For example 192.0.2.50/24.")}
+          {input("gateway", "Gateway", "Usually the address of your router, such as 192.0.2.1.")}
+        </>
+      )}
+      {input("dns", "DNS server", "Leave empty to use the one of the node.", { required: false })}
+
+      <h3>Signing in</h3>
+      {typed.kind === "vm" && input("login", "Name to sign in with", "For example your first name in small letters. Not root.")}
+      {input(
+        "sshKey",
+        "Your public SSH key",
+        typed.kind === "vm"
+          ? "One line from a file such as id_ed25519.pub. It is the only way to sign in to the new machine."
+          : "One line from a file such as id_ed25519.pub. Leave empty to sign in through the console in Proxmox only.",
+        { required: typed.kind === "vm" },
+      )}
+      <label>
+        <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start
+        it when its node starts
+      </label>
+    </Form>
+  );
+}
+
+const stepWords: Record<CreateStep["name"], string> = {
+  create: "Create the container from its template",
+  clone: "Copy the template into a new virtual machine",
+  configure: "Set its size, network and sign-in",
+  resize: "Grow its disk",
+  start: "Start it",
+  stop: "Stop it",
+  delete: "Delete it, with its disks",
+};
+
+const stepStates: Record<CreateStep["state"], string> = {
+  waiting: "Not started",
+  running: "Under way",
+  ok: "Done",
+  skipped: "Not needed",
+  failed: "Failed",
+  unknown: "Outcome unknown",
+};
+
+const runStates: Record<CreateRun["state"], string> = {
+  running: "Under way",
+  failed: "Stopped at a failed step",
+  ok: "Created and running",
+  removing: "Being removed",
+  removed: "Removed again",
+};
+
+/** One run, with every step and what can be done after a failure. */
+function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRun) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const title = `${run.name} (${kindWord(run.kind)} ${run.guestId})`;
+  const removal = run.steps.some((step) => step.name === "stop" || step.name === "delete");
+  const made = run.steps.some((step) => (step.name === "create" || step.name === "clone") && step.state === "ok");
+
+  async function retry() {
+    if (busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      onChanged(await retryCreateRun(run.id));
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li>
+      <div className="row">
+        <strong>{title}</strong>
+        <span
+          role={underWay(run) ? "status" : undefined}
+          className={run.state === "ok" ? "good" : run.state === "failed" ? "bad" : run.state === "removed" ? "muted" : undefined}
+        >
+          {runStates[run.state] ?? run.state}
+        </span>
+      </div>
+      <p className="muted">
+        On {run.address.replace("https://", "")}, node {run.node} · {run.user}, {formatTime(run.startedAt)}
+      </p>
+      <ul className="jobs" aria-label={`Steps for ${run.name}`}>
+        {run.steps.map((step) => (
+          <li key={step.name}>
+            <p>
+              <strong>{stepWords[step.name] ?? step.name}</strong>
+              {": "}
+              <span
+                className={
+                  step.state === "ok"
+                    ? "good"
+                    : step.state === "failed" || step.state === "unknown"
+                      ? "bad"
+                      : step.state === "running"
+                        ? undefined
+                        : "muted"
+                }
+              >
+                {stepStates[step.state] ?? step.state}
+              </span>
+            </p>
+            {step.detail && <p className="wrap">{step.detail}</p>}
+          </li>
+        ))}
+      </ul>
+      {run.state === "ok" && (
+        <p>
+          It is listed on the Proxmox page, where you can stop it, take snapshots and back it up. To see its system
+          and its updates here, add it on the Linux servers page.
+        </p>
+      )}
+      {run.state === "failed" && !asking && (
+        <div className="confirm">
+          <p>
+            {removal
+              ? "Removing stopped at the step marked Failed. Nothing else was touched."
+              : made
+                ? "The steps marked Done stay as they are: the new guest exists in Proxmox, and nothing was removed. You can try the failed step again, keep the guest as it is and finish it in Proxmox, or have IBRAMENU remove it."
+                : "Nothing was made in Proxmox. You can try again, for example after changing what the step complains about."}
+          </p>
+          <div className="row">
+            <button type="button" aria-disabled={busy} aria-label={`Try again for ${run.name}`} onClick={() => void retry()}>
+              {removal ? "Try removing again" : "Try the failed step again"}
+            </button>
+            {!removal && made && (
+              <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
+                Remove what was created
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {asking && run.state === "failed" && (
+        <div className="confirm ask">
+          <Form
+            button="Yes, delete it"
+            onSend={async (values) => {
+              onChanged(
+                await removeCreateRun(run.id, String(values.get(`confirm-${run.id}`)), String(values.get(`password-${run.id}`))),
+              );
+              setAsking(false);
+            }}
+            extra={
+              <button type="button" onClick={() => setAsking(false)}>
+                Keep it
+              </button>
+            }
+          >
+            <p>
+              <strong>Delete {title}?</strong> IBRAMENU stops it if it runs, and deletes it with its disks. That cannot
+              be undone. It only deletes the guest that this run created, and checks that first.
+            </p>
+            <Field
+              name={`confirm-${run.id}`}
+              label={`Type ${run.name} to confirm`}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <Field name={`password-${run.id}`} label="Your password" type="password" autoComplete="current-password" />
+          </Form>
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+    </li>
+  );
+}

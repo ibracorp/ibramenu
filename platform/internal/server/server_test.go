@@ -13,6 +13,7 @@ import (
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
@@ -53,7 +54,8 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, handler := build("9.9.9", db, service, proxmox.NewService(db, box), hostService, "8443", files)
+	proxmoxService := proxmox.NewService(db, box)
+	srv, handler := build("9.9.9", db, service, proxmoxService, hostService, provision.NewService(db, proxmoxService), "8443", files)
 	return testSite{t, handler, service.SetupCode(), db.Close, db, srv}
 }
 

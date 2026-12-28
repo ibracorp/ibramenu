@@ -12,6 +12,7 @@ import (
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 )
 
@@ -21,6 +22,7 @@ type server struct {
 	auth    *auth.Service
 	proxmox *proxmox.Service
 	hosts   *hosts.Service
+	create  *provision.Service
 	// agentPort is the port number that agents call. Empty: turned off.
 	agentPort string
 	// guests remembers the guests of all Proxmox servers, to say which
@@ -32,15 +34,16 @@ type server struct {
 // agentPort is the port number that the agents of Linux servers call, or
 // empty if that port is turned off.
 func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
-	hostService *hosts.Service, agentPort string, files fs.FS) http.Handler {
-	_, handler := build(version, db, authService, proxmoxService, hostService, agentPort, files)
+	hostService *hosts.Service, createService *provision.Service, agentPort string, files fs.FS) http.Handler {
+	_, handler := build(version, db, authService, proxmoxService, hostService, createService, agentPort, files)
 	return handler
 }
 
 // build is New, and also returns the server behind the handler, for tests.
 func build(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
-	hostService *hosts.Service, agentPort string, files fs.FS) (*server, http.Handler) {
-	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, agentPort: agentPort}
+	hostService *hosts.Service, createService *provision.Service, agentPort string, files fs.FS) (*server, http.Handler) {
+	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, create: createService,
+		agentPort: agentPort}
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
@@ -60,6 +63,13 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("GET /api/v1/proxmox/{id}/guests/{guest}/snapshots", s.guestSnapshots)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/guests/{guest}/backups", s.guestBackups)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/jobs", s.proxmoxJobs)
+	private.HandleFunc("PUT /api/v1/proxmox/{id}/create-token", s.setCreateToken)
+	private.HandleFunc("DELETE /api/v1/proxmox/{id}/create-token", s.removeCreateToken)
+	private.HandleFunc("GET /api/v1/proxmox/{id}/create-options", s.createOptions)
+	private.HandleFunc("GET /api/v1/create-runs", s.createRuns)
+	private.HandleFunc("POST /api/v1/create-runs", s.startCreateRun)
+	private.HandleFunc("POST /api/v1/create-runs/{id}/retry", s.retryCreateRun)
+	private.HandleFunc("POST /api/v1/create-runs/{id}/remove", s.removeCreateRun)
 	private.HandleFunc("GET /api/v1/activity/jobs", s.jobHistory)
 	private.HandleFunc("GET /api/v1/activity/host-jobs", s.hostJobHistory)
 	private.HandleFunc("GET /api/v1/activity/audit", s.auditLog)

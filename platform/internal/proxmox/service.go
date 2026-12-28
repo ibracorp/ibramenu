@@ -37,7 +37,7 @@ func ForPerson(err error) bool {
 		}
 	}
 	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange)) ||
-		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded)) || errors.As(err, new(MissingRight))
+		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded)) || errors.As(err, new(MissingRight)) || errors.As(err, new(CreateProblem))
 }
 
 // Connection is a Proxmox server that IBRAMENU can read. It never includes the
@@ -49,6 +49,8 @@ type Connection struct {
 	// ActionTokenID is the second token, which may change things. Without
 	// it, IBRAMENU can only read this server.
 	ActionTokenID string `json:"actionTokenId,omitempty"`
+	// CreateTokenID is the third token, which may create guests.
+	CreateTokenID string `json:"createTokenId,omitempty"`
 	// Fingerprint is the certificate the administrator confirmed, if any.
 	Fingerprint string `json:"fingerprint,omitempty"`
 	// Version is filled in when the server answers, and Problem when it does not.
@@ -148,7 +150,7 @@ func purpose(address string) string { return "proxmox:" + address }
 
 // List returns all connections, and asks each server whether it answers.
 func (s *Service) List(ctx context.Context) ([]Connection, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, action_token_id, fingerprint FROM proxmox_connections ORDER BY address")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, address, token_id, action_token_id, create_token_id, fingerprint FROM proxmox_connections ORDER BY address")
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +158,7 @@ func (s *Service) List(ctx context.Context) ([]Connection, error) {
 	connections := []Connection{}
 	for rows.Next() {
 		var c Connection
-		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &c.ActionTokenID, &c.Fingerprint); err != nil {
+		if err := rows.Scan(&c.ID, &c.Address, &c.TokenID, &c.ActionTokenID, &c.CreateTokenID, &c.Fingerprint); err != nil {
 			return nil, err
 		}
 		connections = append(connections, c)
