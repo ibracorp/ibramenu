@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { getHealth, type Health } from "./api";
-
-type State = { kind: "loading" } | { kind: "failed" } | { kind: "loaded"; health: Health };
+import { getSession, signOut, type Session } from "./api";
+import { SetupPage } from "./SetupPage";
+import { SignInPage } from "./SignInPage";
 
 export function App() {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const [session, setSession] = useState<Session>();
+  const [problem, setProblem] = useState("");
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const health = await getHealth(signal);
-      if (!signal?.aborted) setState({ kind: "loaded", health });
-    } catch {
-      if (!signal?.aborted) setState({ kind: "failed" });
+      const current = await getSession(signal);
+      if (!signal?.aborted) setSession(current);
+    } catch (error) {
+      if (!signal?.aborted) setProblem((error as Error).message);
     }
   }, []);
 
@@ -21,41 +22,72 @@ export function App() {
     return () => controller.abort();
   }, [load]);
 
-  return (
-    <main>
-      <h1>IBRAMENU</h1>
-      <p>This is an early development version. There is nothing to manage yet.</p>
-      <section aria-live="polite">
-        <Status state={state} />
-      </section>
-      {state.kind === "failed" && (
-        <button
-          type="button"
-          onClick={() => {
-            setState({ kind: "loading" });
-            void load();
-          }}
-        >
-          Try again
-        </button>
-      )}
-    </main>
-  );
+  if (!session) {
+    return (
+      <main>
+        <h1>IBRAMENU</h1>
+        {problem ? (
+          <>
+            <p role="alert" className="bad">
+              {problem}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setProblem("");
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          </>
+        ) : (
+          <p role="status">Loading…</p>
+        )}
+      </main>
+    );
+  }
+  if (session.state === "setup") return <SetupPage onDone={setSession} />;
+  if (session.state === "signed-out") return <SignInPage onDone={setSession} />;
+  return <HomePage name={session.name} version={session.version} onSignOut={setSession} />;
 }
 
-function Status({ state }: { state: State }) {
-  if (state.kind === "loading") return <p>Checking the server…</p>;
-  if (state.kind === "failed") return <p className="bad">The server does not answer.</p>;
+interface HomeProps {
+  name: string;
+  version: string;
+  onSignOut: (session: Session) => void;
+}
 
-  const healthy = state.health.status === "ok";
+function HomePage({ name, version, onSignOut }: HomeProps) {
+  const [problem, setProblem] = useState("");
+
+  async function leave() {
+    try {
+      onSignOut(await signOut());
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
   return (
-    <dl>
-      <dt>Server</dt>
-      <dd className="good">Running</dd>
-      <dt>Database</dt>
-      <dd className={healthy ? "good" : "bad"}>{healthy ? "Ready" : "Not available"}</dd>
-      <dt>Version</dt>
-      <dd>{state.health.version}</dd>
-    </dl>
+    <>
+      <header>
+        <strong>IBRAMENU</strong>
+        <span className="name">{name}</span>
+        <button type="button" onClick={() => void leave()}>
+          Sign out
+        </button>
+      </header>
+      <main>
+        {problem && (
+          <p role="alert" className="bad">
+            {problem}
+          </p>
+        )}
+        <h1>Nothing to manage yet</h1>
+        <p>This is an early development version. Connecting a Proxmox server comes next.</p>
+        <p className="muted">Version {version}</p>
+      </main>
+    </>
   );
 }

@@ -2,36 +2,53 @@
 package server
 
 import (
-	"context"
+	"database/sql"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/ibracorp/ibramenu/platform/internal/auth"
 )
 
-// Database is what the server needs to know whether the database works.
-type Database interface {
-	PingContext(ctx context.Context) error
+type server struct {
+	version string
+	db      *sql.DB
+	auth    *auth.Service
 }
 
 // New returns the handler for the whole site. files is the built web interface.
-func New(version string, db Database, files fs.FS) http.Handler {
+func New(version string, db *sql.DB, authService *auth.Service, files fs.FS) http.Handler {
+	s := &server{version: version, db: db, auth: authService}
+
+	// Everything in the API needs a signed-in user, except what is listed below it.
+	private := http.NewServeMux()
+	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusNotFound, problem{"This address does not exist."})
+	})
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		status, code := "ok", http.StatusOK
-		if err := db.PingContext(r.Context()); err != nil {
-			slog.Error("the database does not answer", "error", err)
-			status, code = "database unavailable", http.StatusServiceUnavailable
-		}
-		writeJSON(w, code, map[string]string{"status": status, "version": version})
-	})
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
-	})
+	mux.Handle("/api/", s.signedInOnly(private))
+	mux.HandleFunc("GET /api/v1/health", s.health)
+	mux.HandleFunc("GET /api/v1/session", s.getSession)
+	mux.HandleFunc("POST /api/v1/setup", s.setUp)
+	mux.HandleFunc("POST /api/v1/session", s.signIn)
+	mux.HandleFunc("DELETE /api/v1/session", s.signOut)
 	mux.Handle("/", webInterface(files))
-	return secure(mux)
+
+	// Refuse changes that another website asks for in this person's browser.
+	return secure(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	if err := s.db.PingContext(r.Context()); err != nil {
+		slog.Error("the database does not answer", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "database unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // webInterface serves the built files. Any other address gets the start page,
