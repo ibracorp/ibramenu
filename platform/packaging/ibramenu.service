@@ -1,0 +1,51 @@
+# Runs IBRAMENU 3.0 without Docker. The guide in platform/README.md has the steps.
+
+[Unit]
+Description=IBRAMENU
+Documentation=https://github.com/ibracorp/ibramenu/tree/v3/platform
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/ibramenu
+User=ibramenu
+Group=ibramenu
+# Makes /var/lib/ibramenu, which only the ibramenu user can open.
+StateDirectory=ibramenu
+StateDirectoryMode=0700
+Environment=IBRAMENU_DATA_DIR=/var/lib/ibramenu
+# Only this computer can open it. Put a reverse proxy with HTTPS in front
+# before others may connect.
+Environment=IBRAMENU_LISTEN=127.0.0.1:8090
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+
+# The program needs no rights, and writes only to its data folder.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

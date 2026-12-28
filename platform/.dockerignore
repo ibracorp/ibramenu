@@ -1,0 +1,6 @@
+# Everything that the build makes itself, and local data.
+bin
+data
+web/node_modules
+web/dist/*
+!web/dist/.gitkeep

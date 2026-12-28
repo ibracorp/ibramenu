@@ -1,0 +1,43 @@
+#!/bin/bash
+# Builds the container image and checks it the way compose.yaml runs it:
+# without root, without rights, with a read-only system and 512 MB of memory.
+# Give the name of an image as the argument to check that one without building.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+image="${1:-}"
+name="ibramenu-test-$$"
+port=18092
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$name" >/dev/null 2>&1 || true' EXIT
+fail() { echo "FAIL  $1"; docker logs "$name" 2>&1 | tail -20 || true; exit 1; }
+
+if [ -z "$image" ]; then
+    image="ibramenu:test"
+    docker build -q -t "$image" . >/dev/null
+fi
+docker run -d --name "$name" -p "127.0.0.1:$port:8090" -v "$name:/data" \
+    --user 65532:65532 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+    --memory 512m --cpus 1 "$image" >/dev/null
+
+# Docker's own health check uses the program's "healthcheck" command.
+for _ in $(seq 60); do
+    state="$(docker inspect -f '{{.State.Health.Status}}' "$name")"
+    [ "$state" = healthy ] && break
+    [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the container stopped"
+    sleep 1
+done
+[ "$state" = healthy ] || fail "the container does not become healthy"
+
+grep -q '/assets/' <<<"$(curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$port/")" || fail "the web interface is not in the image"
+grep -q '"setup code"=' <<<"$(docker logs "$name" 2>&1)" || fail "the log has no setup code"
+[ "$(docker inspect -f '{{.Config.User}}' "$image")" = "65532:65532" ] || fail "the image runs as root"
+grep -q "no administrator yet" <<<"$(docker exec "$name" /ibramenu reset-password 2>&1 || true)" || fail "reset-password does not run in the container"
+! docker exec "$name" /bin/sh -c true >/dev/null 2>&1 || fail "the image has a shell"
+
+# The data must survive a new container.
+docker rm -f "$name" >/dev/null
+docker run -d --name "$name" -v "$name:/data" --user 65532:65532 --read-only --tmpfs /tmp --cap-drop ALL "$image" >/dev/null
+sleep 2
+[ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "a second container cannot use the data"
+
+echo "ok    the image works ($(docker image inspect -f '{{.Size}}' "$image" | awk '{printf "%.0f MB", $1/1000000}'))"

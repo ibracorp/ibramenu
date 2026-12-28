@@ -1,27 +1,76 @@
 # IBRAMENU 3.0
 
-The web platform that will follow the Bash menu. **It is an early start for developers.** You can
+The web platform that will follow the Bash menu. **This is an early development version.** You can
 create an account, sign in, connect Proxmox VE servers and see their nodes, virtual machines,
-containers and storage. It cannot change anything on them, and there is nothing to install yet. To use IBRAMENU today, see the
-[main page](../README.md).
+containers and storage. It only reads: it cannot change anything on your servers.
 
-3.0 is developed on the `v3` branch, so that nothing here can reach 2.x installs.
+To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
+nothing here can reach 2.x installs. There is no release to download yet, so both ways to install
+start from the code.
 
-## Try it
+## Install
 
-You need Go 1.27, Node.js 24 and `make`.
+IBRAMENU is one small program. It needs about 35 MB of memory, and no database server.
+
+Put it on a machine that can reach your Proxmox servers, such as a small VM or container. It does
+not have to run on a Proxmox node, and it is safer not to.
+
+### With Docker
 
 ```bash
-cd platform
-make run
+git clone --branch v3 https://github.com/ibracorp/ibramenu.git
+cd ibramenu/platform
+docker compose up -d --build
+docker compose logs ibramenu    # shows the setup code
 ```
 
-Then open <http://127.0.0.1:8090> and enter the setup code that is in the output. The code makes sure
-that nobody else can claim your new installation. A new one is made at every start until there is an
-account.
+The container runs without root, without any extra rights and with a read-only system. Its data is
+in the volume `ibramenu-data`.
 
-Only your own computer can open it by default. IBRAMENU has no HTTPS of its own, so put a reverse proxy
-with HTTPS in front of it before you let other computers connect.
+### Without Docker
+
+You need Go 1.27, Node.js 24 and `make` to build it, on any computer. The server itself only needs
+the finished program.
+
+```bash
+git clone --branch v3 https://github.com/ibracorp/ibramenu.git
+cd ibramenu/platform
+make build
+
+sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
+sudo useradd --system --home-dir /var/lib/ibramenu --shell /usr/sbin/nologin ibramenu
+sudo install -m 644 packaging/ibramenu.service /etc/systemd/system/ibramenu.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now ibramenu
+sudo journalctl -u ibramenu     # shows the setup code
+```
+
+The service runs as its own user without any rights, and keeps its data in `/var/lib/ibramenu`.
+
+## First setup
+
+1. Open <http://127.0.0.1:8090> on the machine where IBRAMENU runs.
+2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
+   nobody else can claim your new installation. A new one is made at every start until there is an
+   account.
+3. Under "Connect a Proxmox server", enter the address and an API token. The page shows the
+   commands that create a read-only token.
+4. Compare the certificate fingerprint on the page with the one Proxmox shows for `pve-ssl.pem`
+   under your node, System, Certificates. Then confirm.
+
+## Open it from other computers
+
+Only the machine itself can open IBRAMENU after installing. **IBRAMENU has no HTTPS of its own**, so
+passwords would cross your network unencrypted. Put a reverse proxy with HTTPS in front of it, such
+as Caddy, Traefik or Nginx Proxy Manager, and let it pass requests on to port 8090.
+
+- With Docker, add the proxy to the same Docker network and remove the `ports` lines, or change
+  `127.0.0.1:8090:8090` if the proxy runs elsewhere.
+- Without Docker, change `IBRAMENU_LISTEN` with `sudo systemctl edit ibramenu`.
+
+Do not open it to the internet. It is made for your own network or a VPN.
+
+## Settings
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -29,46 +78,102 @@ with HTTPS in front of it before you let other computers connect.
 | `IBRAMENU_DATA_DIR` | `data` | Folder that holds the database |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
 
-Forgot your password? This shows a new one and signs you out everywhere. Use the same
-`IBRAMENU_DATA_DIR` as the server:
+The container image and the service file set the first two for you.
+
+## Look after it
+
+**Back up** the whole data folder while IBRAMENU is stopped. It holds the database and the key
+file, and you need both: without the key file, Proxmox connections have to be added again.
 
 ```bash
-./bin/ibramenu reset-password
+# Docker
+docker compose stop
+docker run --rm -v platform_ibramenu-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/ibramenu-backup.tar.gz -C /data .
+docker compose start
+
+# Without Docker
+sudo systemctl stop ibramenu
+sudo tar czf ibramenu-backup.tar.gz -C /var/lib/ibramenu .
+sudo systemctl start ibramenu
 ```
+
+The backup contains the key, so keep it as safe as a password.
+
+**Update** by getting the new code and building again. The database is updated at the next start.
+Make a backup first: an older version refuses to open a database from a newer one.
+
+```bash
+git pull
+
+# Docker
+docker compose up -d --build
+
+# Without Docker
+make build
+sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
+sudo systemctl restart ibramenu
+```
+
+**Forgot your password?** This shows a new one and signs you out everywhere:
+
+```bash
+# Docker
+docker compose exec ibramenu /ibramenu reset-password
+
+# Without Docker. Run it as the ibramenu user, not as root, so the files keep their owner.
+sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
+```
+
+**Remove it** with `docker compose down --volumes`, or by stopping the service and deleting
+`/var/lib/ibramenu`, the service file and the program. Then delete the API token in Proxmox.
+
+## What it does not do yet
+
+- It cannot start, stop, create or change anything. That comes in later milestones.
+- One administrator, no other roles, no two-factor codes, no single sign-on.
+- No page for the audit log, and no history or charts.
+- Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
+  others wait too.
+- It has been tested against a fake Proxmox server, not yet against real Proxmox VE 8 and 9.
+
+Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
+problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
+instead.
 
 ## How sign-in works
 
 - Passwords are saved as Argon2id hashes, and sessions as SHA-256 hashes. A session lasts seven days.
 - After five wrong attempts, an address waits a minute, and then longer each time, up to 15 minutes.
-  Behind a reverse proxy, everyone shares one address, so one person's wrong attempts make others wait too.
+- Changes that another website asks for in your browser are refused.
 - The API is closed by default. New routes go in `private` in `internal/server/server.go`.
-- Two-factor codes come later.
 
 ## How Proxmox connections work
 
 - IBRAMENU reads Proxmox through its API with an API token. It only reads for now, so the token needs
-  no more than the `PVEAuditor` role. The page shows the commands that create such a token.
+  no more than the `PVEAuditor` role.
 - A token that can do more than read is only accepted after a warning that lists what it can do.
 - Proxmox makes its own certificate. You confirm its fingerprint once, and from then on IBRAMENU only
   talks to a server with exactly that certificate. The token is never sent before that check.
-- The secret of a token is encrypted with the key file, and never shown again. Back up the key file
-  together with the database: without it, connections have to be added again.
+- The secret of a token is encrypted with the key file, and never shown again.
 - The overview comes from one request to Proxmox (`/cluster/resources`) for each server, repeated
   every 30 seconds while the page is visible. Nothing from it is saved.
 - The `audit_log` table records who signed in, and who connected or removed a server.
 
 ## Work on it
 
+You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <http://127.0.0.1:8090>.
+
 | Command | What it does |
 |---|---|
 | `make test` | Checks and tests the server and the web interface |
 | `make build` | Builds one program, `bin/ibramenu`, with the web interface inside |
 | `./test-app.sh` | Tests the program that `make build` made |
+| `./test-image.sh` | Builds the container image and tests it |
 | `cd web && npm run dev` | Shows changes to the web interface at once. Keep `./bin/ibramenu` running beside it |
 
 | Folder | What is in it |
 |---|---|
-| `cmd/ibramenu` | Starts and stops the server |
+| `cmd/ibramenu` | Starts and stops the server. Also `reset-password` and `healthcheck` |
 | `internal/config` | Settings needed at start-up |
 | `internal/auth` | First setup, passwords and sessions |
 | `internal/secrets` | Encrypts API tokens with the key file |
@@ -76,5 +181,6 @@ Forgot your password? This shows a new one and signs you out everywhere. Use the
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |
 | `internal/server` | The API and the web interface |
 | `web` | The web interface, in React and TypeScript |
+| `packaging` | The systemd service file |
 
 Please send pull requests for 3.0 to `v3`, not `main`.

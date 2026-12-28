@@ -54,8 +54,10 @@ expect "setup" '"signed-in"' "$(post setup "{\"code\":\"$code\",\"name\":\"ada\"
 [ "$(stat -c %a "$work/data/secret.key")" = 600 ] || { echo "FAIL  other users can read the key file"; exit 1; }
 expect "Proxmox servers, signed out" 'Sign in first' "$(get_any /api/v1/proxmox)"
 expect "Proxmox servers" '{"connections":[]}' "$(get_any /api/v1/proxmox -b "$work/cookies")"
+IBRAMENU_LISTEN="$address" ./bin/ibramenu healthcheck || { echo "FAIL  healthcheck fails while the program runs"; exit 1; }
 echo "memory in use: $(($(awk '/VmRSS/ {print $2}' "/proc/$pid/status") / 1024)) MB, program size: $(du -m bin/ibramenu | cut -f1) MB"
 stop
+! IBRAMENU_LISTEN="$address" ./bin/ibramenu healthcheck 2>/dev/null || { echo "FAIL  healthcheck passes while the program is stopped"; exit 1; }
 
 start
 ! grep -q "setup code" "$work/log" || { echo "FAIL  there is a setup code after setup"; exit 1; }
