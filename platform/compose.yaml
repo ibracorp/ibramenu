@@ -7,11 +7,11 @@ services:
     image: ibramenu:dev
     restart: unless-stopped
     ports:
-      # Only this computer can open it, unless you set IBRAMENU_BIND, for example
-      # to 0.0.0.0 for every address of this machine. IBRAMENU has no HTTPS of
-      # its own, so passwords cross your network unencrypted then: for more
-      # than a test, put a reverse proxy with HTTPS in front instead.
-      - "${IBRAMENU_BIND:-127.0.0.1}:${IBRAMENU_PORT:-8090}:8090"
+      # Every computer on your network can open it on port 8090. IBRAMENU has
+      # no HTTPS of its own, so add a reverse proxy with HTTPS if passwords
+      # must not cross your network unencrypted. To keep others out, set
+      # IBRAMENU_BIND=127.0.0.1 in a file named .env beside this one.
+      - "${IBRAMENU_BIND:-0.0.0.0}:${IBRAMENU_PORT:-8090}:8090"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

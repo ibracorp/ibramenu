@@ -53,5 +53,5 @@ jobs:
       - name: Check the compose file
         run: |
           cd platform
-          docker compose config | grep 'host_ip: 127.0.0.1'
-          IBRAMENU_BIND=0.0.0.0 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 0.0.0.0' | grep 'published: "9000"' 
+          docker compose config | grep 'host_ip: 0.0.0.0'
+          IBRAMENU_BIND=127.0.0.1 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 127.0.0.1' | grep 'published: "9000"' 
