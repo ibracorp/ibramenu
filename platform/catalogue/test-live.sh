@@ -26,6 +26,13 @@ for app in "${apps[@]}"; do
     url="$(sed -n 's/^IBRAMENU_HEALTH_URL=//p' "$work/.env")"
     seconds="$(sed -n 's/^IBRAMENU_START_SECONDS=//p' "$work/.env")"
 
+    # As IBRAMENU will: make each storage folder, owned by the app's user.
+    owner="$(sed -n 's/^PUID=//p' "$work/.env"):$(sed -n 's/^PGID=//p' "$work/.env")"
+    for folder in $(sed -n 's/^[A-Z0-9_]*=\(\.\/.*\)$/\1/p' "$work/.env"); do
+        mkdir -p "$work/$folder"
+        sudo chown "$owner" "$work/$folder"
+    done
+
     answer=000
     if ! (cd "$work" && docker compose up -d --quiet-pull); then
         url="${url:-its start}"

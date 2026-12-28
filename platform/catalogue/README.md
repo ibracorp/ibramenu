@@ -121,7 +121,7 @@ storage:
     backup: false
 ```
 
-Prefer folders. They are easy to find, back up and move.
+Prefer folders. They are easy to find, back up and move. IBRAMENU creates each folder before the app starts, owned by the user and group in `PUID` and `PGID`, so an app that does not run as root can write to it.
 
 ### access
 

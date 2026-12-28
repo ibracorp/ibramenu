@@ -1,0 +1,21 @@
+name: homarr
+
+services:
+  homarr:
+    image: ghcr.io/homarr-labs/homarr:v2.17.1
+    container_name: homarr
+    environment:
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY}
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/appdata"
+    ports:
+      - "${WEB_PORT}:7575"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true
