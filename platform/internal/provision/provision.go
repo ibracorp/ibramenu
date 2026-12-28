@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
 
@@ -27,7 +28,7 @@ func (e Problem) Error() string { return string(e) }
 const (
 	ErrNotFound  = Problem("This run is not in the list any more.")
 	ErrBusy      = Problem("Another run is already working on a guest with this ID on this server. Wait until it has ended.")
-	ErrNotFailed = Problem("This can only be done with a run that has stopped at a failed step.")
+	ErrNotFailed = Problem("This can only be done with a run that has stopped and waits for you.")
 	ErrConfirm   = Problem("To confirm, type the name of the new guest exactly as it is shown.")
 )
 
@@ -39,11 +40,14 @@ const giveUpAfter = 24 * time.Hour
 
 // Step is one thing that a run does.
 type Step struct {
-	// Name is "create", "clone", "configure", "resize" or "start", and
-	// "stop" or "delete" when the person has the new guest removed again.
+	// Name is "create", "clone", "configure", "resize", "keyctl", "start",
+	// "address", "agent", "docker", "key" or "backup", and "stop" or
+	// "delete" when the person has the new guest removed again.
 	Name string `json:"name"`
-	// State is "waiting", "running", "ok", "skipped", "failed", or
-	// "unknown" if IBRAMENU could not find out how it ended.
+	// State is "waiting", "running", "ok", "skipped", "failed", "unknown"
+	// if IBRAMENU could not find out how it ended, "asking" if the person
+	// has to do something first, or "attention" for a step that worked and
+	// found something the person should know.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	// Unix times, 0 until then.
@@ -53,6 +57,9 @@ type Step struct {
 	position int
 	upid     string
 }
+
+// done reports whether a step needs nothing more.
+func (s Step) done() bool { return s.State == "ok" || s.State == "skipped" || s.State == "attention" }
 
 // removes reports whether a step belongs to removing the guest again.
 func (s Step) removes() bool { return s.Name == "stop" || s.Name == "delete" }
@@ -69,16 +76,23 @@ type Run struct {
 	Node    string `json:"node"`
 	GuestID int    `json:"guestId"`
 	Name    string `json:"name"`
-	// State is "running", "failed", "ok", "removing" or "removed". A failed
-	// run waits for the person: try the step again, keep what there is, or
-	// remove what the run created.
-	State      string `json:"state"`
-	StartedAt  int64  `json:"startedAt"`
-	FinishedAt int64  `json:"finishedAt,omitempty"`
-	Steps      []Step `json:"steps"`
+	// State is "running", "failed", "paused", "ok", "kept", "removing" or
+	// "removed". A failed run waits for the person: try the step again,
+	// keep what there is, or remove what the run created. A paused run
+	// waits for something only the person can do.
+	State string `json:"state"`
+	// Setup is what was asked for beyond creating the guest.
+	Setup *Setup `json:"setup,omitempty"`
+	// HostAddress is where the new server was found on the network.
+	HostAddress string `json:"hostAddress,omitempty"`
+	StartedAt   int64  `json:"startedAt"`
+	FinishedAt  int64  `json:"finishedAt,omitempty"`
+	Steps       []Step `json:"steps"`
 
-	mark string
-	spec proxmox.Spec
+	mark    string
+	spec    proxmox.Spec
+	key     []byte // the temporary private key, encrypted
+	hostKey string
 }
 
 // Service keeps the runs and takes their steps.
@@ -88,18 +102,42 @@ type Service struct {
 	now     func() time.Time
 	// One step at a time, also when a person and the clock ask at once.
 	mu sync.Mutex
+
+	// What setting up a new server needs. Without box it is turned off.
+	box       *secrets.Box
+	hosts     Hosts
+	agentPort string
+	shell     Shell
+	// How long a new server may take to get an address and to answer.
+	addressWait, shellWait, shellPause time.Duration
+	// working holds the runs that are setting up their server right now.
+	wmu     sync.Mutex
+	working map[int64]bool
+	jobs    sync.WaitGroup
 }
 
 // NewService returns a Service that creates guests through proxmoxService.
 func NewService(db *sql.DB, proxmoxService *proxmox.Service) *Service {
-	return &Service{db: db, proxmox: proxmoxService, now: time.Now}
+	return &Service{db: db, proxmox: proxmoxService, now: time.Now, shell: sshShell{}, working: map[int64]bool{},
+		addressWait: 3 * time.Minute, shellWait: 5 * time.Minute, shellPause: 5 * time.Second}
 }
 
-func stepsFor(kind string) []string {
-	if kind == "vm" {
-		return []string{"clone", "configure", "resize", "start"}
+func stepsFor(spec proxmox.Spec, setup *Setup) []string {
+	steps := []string{"create"}
+	if spec.Kind == "vm" {
+		steps = []string{"clone", "configure", "resize"}
+	} else if setup != nil && setup.Docker {
+		steps = append(steps, "keyctl")
 	}
-	return []string{"create", "start"}
+	steps = append(steps, "start")
+	if setup != nil {
+		steps = append(steps, "address", "agent")
+		if setup.Docker {
+			steps = append(steps, "docker")
+		}
+		steps = append(steps, "key")
+	}
+	return append(steps, "backup")
 }
 
 func auditName(kind string) string {
@@ -128,7 +166,7 @@ func (s *Service) audit(ctx context.Context, user, action, target, result string
 
 // Start checks what the person asked for and saves a run for it. The steps
 // are then taken by Watch.
-func (s *Service) Start(ctx context.Context, connectionID int64, spec proxmox.Spec, user string) (Run, error) {
+func (s *Service) Start(ctx context.Context, connectionID int64, spec proxmox.Spec, setup *Setup, user string) (Run, error) {
 	address, err := s.proxmox.Address(ctx, connectionID)
 	if err != nil {
 		return Run{}, err
@@ -145,6 +183,20 @@ func (s *Service) Start(ctx context.Context, connectionID int64, spec proxmox.Sp
 	}
 	run := Run{ConnectionID: connectionID, Address: address, User: user, Kind: spec.Kind, Node: spec.Node, GuestID: spec.ID,
 		Name: spec.Name, State: "running", StartedAt: s.now().Unix(), Steps: []Step{}, mark: rand.Text(), spec: spec}
+	if setup != nil && setup.Level == "" {
+		setup = nil
+	}
+	savedSetup := ""
+	if setup != nil {
+		if run.key, err = s.checkSetup(spec, setup, run.mark); err != nil {
+			return Run{}, err
+		}
+		text, err := json.Marshal(setup)
+		if err != nil {
+			return Run{}, err
+		}
+		run.Setup, savedSetup = setup, string(text)
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -159,16 +211,16 @@ func (s *Service) Start(ctx context.Context, connectionID int64, spec proxmox.Sp
 	if busy > 0 {
 		return Run{}, ErrBusy
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO create_runs (connection_id, address, user, kind, node, guest_id, name, mark, spec, state, started_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
-		connectionID, address, user, run.Kind, run.Node, run.GuestID, run.Name, run.mark, string(saved), run.StartedAt)
+	result, err := tx.ExecContext(ctx, `INSERT INTO create_runs (connection_id, address, user, kind, node, guest_id, name, mark, spec, setup, setup_key, state, started_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
+		connectionID, address, user, run.Kind, run.Node, run.GuestID, run.Name, run.mark, string(saved), savedSetup, run.key, run.StartedAt)
 	if err != nil {
 		return Run{}, err
 	}
 	if run.ID, err = result.LastInsertId(); err != nil {
 		return Run{}, err
 	}
-	for i, name := range stepsFor(spec.Kind) {
+	for i, name := range stepsFor(spec, setup) {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO create_steps (run_id, position, name, state) VALUES (?, ?, ?, 'waiting')", run.ID, i, name); err != nil {
 			return Run{}, err
 		}
@@ -213,10 +265,10 @@ func (s *Service) Runs(ctx context.Context) ([]Run, error) {
 
 func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 	run := Run{ID: id, Steps: []Step{}}
-	var spec string
-	err := s.db.QueryRowContext(ctx, `SELECT connection_id, address, user, kind, node, guest_id, name, mark, spec, state, started_at, finished_at
-		FROM create_runs WHERE id = ?`, id).Scan(&run.ConnectionID, &run.Address, &run.User, &run.Kind, &run.Node, &run.GuestID, &run.Name,
-		&run.mark, &spec, &run.State, &run.StartedAt, &run.FinishedAt)
+	var spec, setup string
+	err := s.db.QueryRowContext(ctx, `SELECT connection_id, address, user, kind, node, guest_id, name, mark, spec, setup, setup_key, host_address, host_key,
+		state, started_at, finished_at FROM create_runs WHERE id = ?`, id).Scan(&run.ConnectionID, &run.Address, &run.User, &run.Kind, &run.Node,
+		&run.GuestID, &run.Name, &run.mark, &spec, &setup, &run.key, &run.HostAddress, &run.hostKey, &run.State, &run.StartedAt, &run.FinishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, ErrNotFound
 	} else if err != nil {
@@ -224,6 +276,12 @@ func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 	}
 	if err := json.Unmarshal([]byte(spec), &run.spec); err != nil {
 		return Run{}, err
+	}
+	if setup != "" {
+		run.Setup = &Setup{}
+		if err := json.Unmarshal([]byte(setup), run.Setup); err != nil {
+			return Run{}, err
+		}
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT position, name, CASE state WHEN 'starting' THEN 'running' ELSE state END, upid, detail, started_at, finished_at
 		FROM create_steps WHERE run_id = ? ORDER BY position`, id)
@@ -245,7 +303,9 @@ func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 // step that Proxmox had accepted is simply followed again. A step that was
 // cut off before Proxmox answered cannot be followed, and says so.
 func (s *Service) Resume(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, "SELECT run_id, position FROM create_steps WHERE state = 'starting'")
+	// Setting up a server is work of IBRAMENU itself, which a restart ends.
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id, position FROM create_steps
+		WHERE state = 'starting' OR state = 'running' AND upid = ''`)
 	if err != nil {
 		return err
 	}
@@ -272,7 +332,7 @@ func (s *Service) Resume(ctx context.Context) error {
 			return err
 		}
 		if err := s.fail(ctx, run, run.Steps[slices.IndexFunc(run.Steps, func(s Step) bool { return s.position == c.position })], "unknown",
-			"IBRAMENU stopped before Proxmox answered. Try the step again: IBRAMENU first looks at what is there."); err != nil {
+			"IBRAMENU stopped before this step had ended. Try the step again: IBRAMENU first looks at what is there."); err != nil {
 			return err
 		}
 	}
@@ -330,7 +390,7 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 	}
 	removing := run.State == "removing"
 	for _, step := range run.Steps {
-		if step.removes() != removing || step.State == "ok" || step.State == "skipped" {
+		if step.removes() != removing || step.done() {
 			continue
 		}
 		switch {
@@ -338,6 +398,11 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 			return s.begin(ctx, run, step)
 		case step.State == "running" && step.upid != "":
 			return s.follow(ctx, run, step)
+		case step.State == "running":
+			if s.isWorking(run.ID) {
+				return nil
+			}
+			return s.fail(ctx, run, step, "unknown", "IBRAMENU stopped before this step had ended. Try the step again.")
 		}
 		// A step that failed while the run still counted as under way.
 		return s.fail(ctx, run, step, step.State, step.Detail)
@@ -354,12 +419,28 @@ func (s *Service) begin(ctx context.Context, run Run, step Step) error {
 	// From here on the step is finished even if IBRAMENU is asked to stop.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
+	// A step that waits for something keeps the time at which it began.
+	if step.StartedAt == 0 {
+		step.StartedAt = s.now().Unix()
+	}
 	if _, err := s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'starting', detail = '', started_at = ?, finished_at = 0 WHERE run_id = ? AND position = ?",
-		s.now().Unix(), run.ID, step.position); err != nil {
+		step.StartedAt, run.ID, step.position); err != nil {
 		return err
 	}
 	upid, note, skipped, err := s.take(ctx, run, step)
+	var ask asking
 	switch {
+	case errors.Is(err, errNotYet):
+		_, err := s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'waiting', detail = ? WHERE run_id = ? AND position = ?", note, run.ID, step.position)
+		return err
+	case errors.Is(err, errInBackground):
+		_, err := s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'running', upid = '', detail = ? WHERE run_id = ? AND position = ?", note, run.ID, step.position)
+		if err == nil {
+			s.work(run, step)
+		}
+		return err
+	case errors.As(err, &ask):
+		return s.stop(ctx, run, step, "asking", "paused", string(ask))
 	case err != nil && !proxmox.ForPerson(err) && !ForPerson(err):
 		slog.Error("a step of a run failed", "run", run.ID, "step", step.Name, "error", err)
 		return s.fail(ctx, run, step, "failed", "Something went wrong. The server's log has the details.")
@@ -372,6 +453,8 @@ func (s *Service) begin(ctx context.Context, run Run, step Step) error {
 	state := "ok"
 	if skipped {
 		state = "skipped"
+	} else if step.Name == "backup" && note != "" {
+		state = "attention"
 	}
 	_, err = s.db.ExecContext(ctx, "UPDATE create_steps SET state = ?, detail = ?, finished_at = ? WHERE run_id = ? AND position = ?",
 		state, note, s.now().Unix(), run.ID, step.position)
@@ -397,7 +480,7 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		case found.Exists:
 			return "", "Proxmox had already made it.", false, nil
 		case step.Name == "create":
-			upid, err = s.proxmox.CreateContainer(ctx, id, spec, proxmox.Mark(run.mark))
+			upid, err = s.proxmox.CreateContainer(ctx, id, spec, proxmox.Mark(run.mark), run.setupKey())
 		default:
 			upid, err = s.proxmox.CloneVM(ctx, id, spec, proxmox.Mark(run.mark))
 		}
@@ -427,8 +510,11 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		return "", "", false, proxmox.ErrStillCreated
 	}
 	switch step.Name {
+	case "keyctl", "address", "agent", "docker", "key", "backup":
+		note, err = s.setUp(ctx, run, step)
+		return "", note, false, err
 	case "configure":
-		upid, err = s.proxmox.ConfigureVM(ctx, id, spec)
+		upid, err = s.proxmox.ConfigureVM(ctx, id, spec, run.setupKey())
 	case "resize":
 		var done bool
 		upid, done, err = s.proxmox.GrowDisk(ctx, id, spec)
@@ -469,6 +555,11 @@ func (s *Service) follow(ctx context.Context, run Run, step Step) error {
 
 // fail stops a run at a step. Nothing is undone: the person decides.
 func (s *Service) fail(ctx context.Context, run Run, step Step, state, detail string) error {
+	return s.stop(ctx, run, step, state, "failed", detail)
+}
+
+// stop ends the work on a run until the person says how to go on.
+func (s *Service) stop(ctx context.Context, run Run, step Step, state, runState, detail string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	now := s.now().Unix()
@@ -481,7 +572,7 @@ func (s *Service) fail(ctx context.Context, run Run, step Step, state, detail st
 		state, detail, now, run.ID, step.position); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = 'failed', finished_at = ? WHERE id = ? AND state IN ('running', 'removing')", now, run.ID)
+	result, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = ? WHERE id = ? AND state IN ('running', 'removing')", runState, now, run.ID)
 	if err != nil {
 		return err
 	}
@@ -493,6 +584,9 @@ func (s *Service) fail(ctx context.Context, run Run, step Step, state, detail st
 		if step.removes() {
 			action = "remove created guest"
 		}
+		if runState == "paused" {
+			state = "paused"
+		}
 		s.audit(ctx, run.User, action, run.target(), state+" at step "+step.Name+": "+detail)
 	}
 	return nil
@@ -501,7 +595,8 @@ func (s *Service) fail(ctx context.Context, run Run, step Step, state, detail st
 func (s *Service) end(ctx context.Context, run Run, state string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	result, err := s.db.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = ? WHERE id = ? AND state IN ('running', 'removing')",
+	// The temporary key is of no use any more, so its private half goes.
+	result, err := s.db.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = ?, setup_key = NULL WHERE id = ? AND state IN ('running', 'removing')",
 		state, s.now().Unix(), run.ID)
 	if err != nil {
 		return err
@@ -525,7 +620,7 @@ func (s *Service) Retry(ctx context.Context, id int64, user string) (Run, error)
 	if err != nil {
 		return Run{}, err
 	}
-	if run.State != "failed" {
+	if run.State != "failed" && run.State != "paused" {
 		return Run{}, ErrNotFailed
 	}
 	state := "running"
@@ -548,14 +643,14 @@ func (s *Service) again(ctx context.Context, run Run, state string) error {
 	}
 	defer tx.Rollback()
 	for _, step := range run.Steps {
-		if step.removes() == (state == "removing") && step.State != "ok" && step.State != "skipped" {
+		if step.removes() == (state == "removing") && !step.done() {
 			if _, err := tx.ExecContext(ctx, "UPDATE create_steps SET state = 'waiting', upid = '', detail = '', started_at = 0, finished_at = 0 WHERE run_id = ? AND position = ?",
 				run.ID, step.position); err != nil {
 				return err
 			}
 		}
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = 0 WHERE id = ? AND state = 'failed'", state, run.ID)
+	result, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = 0 WHERE id = ? AND state IN ('failed', 'paused')", state, run.ID)
 	if err != nil {
 		return err
 	}
@@ -575,7 +670,7 @@ func (s *Service) Remove(ctx context.Context, id int64, confirm, user string) (R
 	if err != nil {
 		return Run{}, err
 	}
-	if run.State != "failed" {
+	if run.State != "failed" && run.State != "paused" {
 		return Run{}, ErrNotFailed
 	}
 	if confirm != run.Name {

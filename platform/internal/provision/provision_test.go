@@ -116,21 +116,22 @@ func (f fixture) auditLog(t *testing.T) []string {
 
 func TestCreateContainer(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	if _, got := f.run(t); got != "running: create=waiting start=waiting" {
+	if _, got := f.run(t); got != "running: create=waiting start=waiting backup=waiting" {
 		t.Fatalf("a new run is %s", got)
 	}
-	f.expect(t, "running: create=running start=waiting")
+	f.expect(t, "running: create=running start=waiting backup=waiting")
 	// Nothing goes on while Proxmox works.
-	f.expect(t, "running: create=running start=waiting")
+	f.expect(t, "running: create=running start=waiting backup=waiting")
 	f.fake.Finish("OK")
-	f.expect(t, "running: create=ok start=waiting")
-	f.expect(t, "running: create=ok start=running")
+	f.expect(t, "running: create=ok start=waiting backup=waiting")
+	f.expect(t, "running: create=ok start=running backup=waiting")
 	f.fake.Finish("OK")
-	f.expect(t, "running: create=ok start=ok")
-	run := f.expect(t, "ok: create=ok start=ok")
+	f.expect(t, "running: create=ok start=ok backup=waiting")
+	f.expect(t, "running: create=ok start=ok backup=ok")
+	run := f.expect(t, "ok: create=ok start=ok backup=ok")
 	if run.FinishedAt == 0 || run.Name != "media" || run.GuestID != 120 {
 		t.Errorf("the finished run is %+v", run)
 	}
@@ -161,25 +162,26 @@ func TestCreateContainer(t *testing.T) {
 
 func TestCreateVirtualMachine(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.service.Start(t.Context(), f.id, machine(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, machine(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"running: clone=running configure=waiting resize=waiting start=waiting",
-		"running: clone=ok configure=waiting resize=waiting start=waiting",
-		"running: clone=ok configure=running resize=waiting start=waiting",
-		"running: clone=ok configure=ok resize=waiting start=waiting",
-		"running: clone=ok configure=ok resize=running start=waiting",
-		"running: clone=ok configure=ok resize=ok start=waiting",
-		"running: clone=ok configure=ok resize=ok start=running",
-		"running: clone=ok configure=ok resize=ok start=ok",
+		"running: clone=running configure=waiting resize=waiting start=waiting backup=waiting",
+		"running: clone=ok configure=waiting resize=waiting start=waiting backup=waiting",
+		"running: clone=ok configure=running resize=waiting start=waiting backup=waiting",
+		"running: clone=ok configure=ok resize=waiting start=waiting backup=waiting",
+		"running: clone=ok configure=ok resize=running start=waiting backup=waiting",
+		"running: clone=ok configure=ok resize=ok start=waiting backup=waiting",
+		"running: clone=ok configure=ok resize=ok start=running backup=waiting",
+		"running: clone=ok configure=ok resize=ok start=ok backup=waiting",
 	} {
 		f.expect(t, want)
 		if strings.Contains(want, "=running") {
 			f.fake.Finish("OK")
 		}
 	}
-	f.expect(t, "ok: clone=ok configure=ok resize=ok start=ok")
+	f.expect(t, "running: clone=ok configure=ok resize=ok start=ok backup=ok")
+	f.expect(t, "ok: clone=ok configure=ok resize=ok start=ok backup=ok")
 
 	tasks := f.fake.Tasks()
 	if len(tasks) != 4 {
@@ -207,20 +209,20 @@ func TestCreateVirtualMachine(t *testing.T) {
 
 func TestAFailedStepKeepsWhatThereIs(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "running: create=running start=waiting")
+	f.expect(t, "running: create=running start=waiting backup=waiting")
 	f.fake.Finish("OK")
-	f.expect(t, "running: create=ok start=waiting")
-	f.expect(t, "running: create=ok start=running")
+	f.expect(t, "running: create=ok start=waiting backup=waiting")
+	f.expect(t, "running: create=ok start=running backup=waiting")
 	f.fake.Finish("startup for container '120' failed")
-	run := f.expect(t, "failed: create=ok start=failed")
+	run := f.expect(t, "failed: create=ok start=failed backup=waiting")
 	if got := run.Steps[1].Detail; got != "Proxmox said: startup for container '120' failed" {
 		t.Errorf("the failed step says %q", got)
 	}
 	// Nothing is taken back by itself.
-	f.expect(t, "failed: create=ok start=failed")
+	f.expect(t, "failed: create=ok start=failed backup=waiting")
 	if f.guest(120) == nil || len(f.fake.Tasks()) != 2 {
 		t.Fatal("the new guest was touched after the failure")
 	}
@@ -229,9 +231,9 @@ func TestAFailedStepKeepsWhatThereIs(t *testing.T) {
 	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "running: create=ok start=running")
+	f.expect(t, "running: create=ok start=running backup=waiting")
 	f.fake.Finish("startup for container '120' failed")
-	f.expect(t, "failed: create=ok start=failed")
+	f.expect(t, "failed: create=ok start=failed backup=waiting")
 
 	// Removing needs the name, and then deletes the guest of this run.
 	if _, err := f.service.Remove(t.Context(), run.ID, "pihole", "Ada"); !errors.Is(err, provision.ErrConfirm) {
@@ -240,11 +242,11 @@ func TestAFailedStepKeepsWhatThereIs(t *testing.T) {
 	if _, err := f.service.Remove(t.Context(), run.ID, "media", "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "removing: create=ok start=failed stop=skipped delete=waiting")
-	f.expect(t, "removing: create=ok start=failed stop=skipped delete=running")
+	f.expect(t, "removing: create=ok start=failed backup=waiting stop=skipped delete=waiting")
+	f.expect(t, "removing: create=ok start=failed backup=waiting stop=skipped delete=running")
 	f.fake.Finish("OK")
-	f.expect(t, "removing: create=ok start=failed stop=skipped delete=ok")
-	f.expect(t, "removed: create=ok start=failed stop=skipped delete=ok")
+	f.expect(t, "removing: create=ok start=failed backup=waiting stop=skipped delete=ok")
+	f.expect(t, "removed: create=ok start=failed backup=waiting stop=skipped delete=ok")
 	if f.guest(120) != nil {
 		t.Error("the guest is still there")
 	}
@@ -260,28 +262,28 @@ func TestAFailedStepKeepsWhatThereIs(t *testing.T) {
 func TestRemoveStopsARunningGuestFirst(t *testing.T) {
 	f := newFixture(t)
 	spec := machine()
-	if _, err := f.service.Start(t.Context(), f.id, spec, "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, spec, nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "running: clone=running configure=waiting resize=waiting start=waiting")
+	f.expect(t, "running: clone=running configure=waiting resize=waiting start=waiting backup=waiting")
 	f.fake.Finish("OK")
-	f.expect(t, "running: clone=ok configure=waiting resize=waiting start=waiting")
-	f.expect(t, "running: clone=ok configure=running resize=waiting start=waiting")
+	f.expect(t, "running: clone=ok configure=waiting resize=waiting start=waiting backup=waiting")
+	f.expect(t, "running: clone=ok configure=running resize=waiting start=waiting backup=waiting")
 	f.fake.Finish("can't lock file")
-	run := f.expect(t, "failed: clone=ok configure=failed resize=waiting start=waiting")
+	run := f.expect(t, "failed: clone=ok configure=failed resize=waiting start=waiting backup=waiting")
 	// The person starts it by hand in Proxmox, and then removes it after all.
 	f.guest(121)["status"] = "running"
 	if _, err := f.service.Remove(t.Context(), run.ID, "docker-2", "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	const before = "removing: clone=ok configure=failed resize=waiting start=waiting"
+	const before = "removing: clone=ok configure=failed resize=waiting start=waiting backup=waiting"
 	f.expect(t, before+" stop=running delete=waiting")
 	f.fake.Finish("OK")
 	f.expect(t, before+" stop=ok delete=waiting")
 	f.expect(t, before+" stop=ok delete=running")
 	f.fake.Finish("OK")
 	f.expect(t, before+" stop=ok delete=ok")
-	f.expect(t, "removed: clone=ok configure=failed resize=waiting start=waiting stop=ok delete=ok")
+	f.expect(t, "removed: clone=ok configure=failed resize=waiting start=waiting backup=waiting stop=ok delete=ok")
 	if f.guest(121) != nil {
 		t.Error("the guest is still there")
 	}
@@ -291,22 +293,22 @@ func TestRemoveStopsARunningGuestFirst(t *testing.T) {
 // has the same ID.
 func TestRemoveLeavesOtherGuestsAlone(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
 	// Someone else creates a guest with this ID before the run gets to it.
 	f.fake.Resources = append(f.fake.Resources.([]map[string]any), map[string]any{"type": "lxc", "vmid": 120, "node": "pve1",
 		"name": "media", "status": "stopped", "template": 0})
 	f.fake.Configs[120] = map[string]any{"hostname": "media", "description": "Created by IBRAMENU (run someoneelse)"}
-	run := f.expect(t, "failed: create=failed start=waiting")
+	run := f.expect(t, "failed: create=failed start=waiting backup=waiting")
 	if got := run.Steps[0].Detail; got != string(proxmox.ErrIDTaken) {
 		t.Errorf("the failed step says %q", got)
 	}
 	if _, err := f.service.Remove(t.Context(), run.ID, "media", "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	run = f.expect(t, "failed: create=failed start=waiting stop=failed delete=waiting")
-	if got := run.Steps[2].Detail; got != string(proxmox.ErrNotOurs) {
+	run = f.expect(t, "failed: create=failed start=waiting backup=waiting stop=failed delete=waiting")
+	if got := run.Steps[3].Detail; got != string(proxmox.ErrNotOurs) {
 		t.Errorf("the failed step says %q", got)
 	}
 	if f.guest(120) == nil || len(f.fake.Tasks()) != 0 {
@@ -319,9 +321,9 @@ func TestRemoveLeavesOtherGuestsAlone(t *testing.T) {
 	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "removing: create=failed start=waiting stop=skipped delete=waiting")
-	f.expect(t, "removing: create=failed start=waiting stop=skipped delete=skipped")
-	f.expect(t, "removed: create=failed start=waiting stop=skipped delete=skipped")
+	f.expect(t, "removing: create=failed start=waiting backup=waiting stop=skipped delete=waiting")
+	f.expect(t, "removing: create=failed start=waiting backup=waiting stop=skipped delete=skipped")
+	f.expect(t, "removed: create=failed start=waiting backup=waiting stop=skipped delete=skipped")
 	if len(f.fake.Tasks()) != 0 {
 		t.Errorf("Proxmox was asked for %+v", f.fake.Tasks())
 	}
@@ -332,10 +334,10 @@ func TestAMissingRightIsNamed(t *testing.T) {
 	rights := proxmoxtest.Creator()
 	delete(rights, "/sdn/zones")
 	f.fake.CreateRights = rights
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	run := f.expect(t, "failed: create=failed start=waiting")
+	run := f.expect(t, "failed: create=failed start=waiting backup=waiting")
 	want := "Proxmox does not let the create token do this. It said: Permission check failed (/sdn/zones/localnetwork/vmbr0, SDN.Use). " +
 		"Give the role of the token the right that is named, on that path or one above it."
 	if got := run.Steps[0].Detail; got != want {
@@ -349,24 +351,24 @@ func TestAMissingRightIsNamed(t *testing.T) {
 	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "running: create=running start=waiting")
+	f.expect(t, "running: create=running start=waiting backup=waiting")
 }
 
 // A restart between asking Proxmox and its answer leaves a step that
 // nobody can follow. Trying it again looks first, and makes nothing twice.
 func TestARestartInTheMiddleLosesNothing(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, "running: create=running start=waiting")
+	f.expect(t, "running: create=running start=waiting backup=waiting")
 	// A restart while Proxmox works: the task is simply followed again.
 	again := provision.NewService(f.db, f.proxmox)
 	if err := again.Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	f.service = again
-	f.expect(t, "running: create=running start=waiting")
+	f.expect(t, "running: create=running start=waiting backup=waiting")
 
 	// A restart before the answer was saved.
 	if _, err := f.db.Exec("UPDATE create_steps SET state = 'starting', upid = '' WHERE name = 'create'"); err != nil {
@@ -376,14 +378,14 @@ func TestARestartInTheMiddleLosesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, got := f.run(t)
-	if got != "failed: create=unknown start=waiting" {
+	if got != "failed: create=unknown start=waiting backup=waiting" {
 		t.Fatalf("after the restart the run is %s", got)
 	}
 	// Proxmox is still at it: not yet.
 	if _, err := again.Retry(t.Context(), run.ID, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	run = f.expect(t, "failed: create=failed start=waiting")
+	run = f.expect(t, "failed: create=failed start=waiting backup=waiting")
 	if run.Steps[0].Detail != string(proxmox.ErrStillCreated) {
 		t.Errorf("the step says %q", run.Steps[0].Detail)
 	}
@@ -391,7 +393,7 @@ func TestARestartInTheMiddleLosesNothing(t *testing.T) {
 	if _, err := again.Retry(t.Context(), run.ID, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	run = f.expect(t, "running: create=ok start=waiting")
+	run = f.expect(t, "running: create=ok start=waiting backup=waiting")
 	if run.Steps[0].Detail != "Proxmox had already made it." {
 		t.Errorf("the step says %q", run.Steps[0].Detail)
 	}
@@ -442,13 +444,13 @@ func TestStartRefuses(t *testing.T) {
 		"VM template":       {vm(func(s *proxmox.Spec) { s.Template = "100" }), proxmox.ErrNoTemplate},
 		"VM smaller disk":   {vm(func(s *proxmox.Spec) { s.DiskGB = 4 }), proxmox.ErrDiskSmaller},
 	} {
-		if _, err := f.service.Start(t.Context(), f.id, test.spec, "Ada"); !errors.Is(err, test.want) {
+		if _, err := f.service.Start(t.Context(), f.id, test.spec, nil, "Ada"); !errors.Is(err, test.want) {
 			t.Errorf("%s: got %v, want %v", name, err, test.want)
 		}
 	}
 	// A template without a Cloud-Init drive cannot be given a name or a key.
 	delete(f.fake.Configs[9000], "ide2")
-	if _, err := f.service.Start(t.Context(), f.id, machine(), "Ada"); !errors.Is(err, proxmox.ErrNoCloudInit) {
+	if _, err := f.service.Start(t.Context(), f.id, machine(), nil, "Ada"); !errors.Is(err, proxmox.ErrNoCloudInit) {
 		t.Errorf("no Cloud-Init drive: got %v", err)
 	}
 	if runs, _ := f.service.Runs(t.Context()); len(runs) != 0 {
@@ -456,10 +458,10 @@ func TestStartRefuses(t *testing.T) {
 	}
 
 	// One run at a time for an ID, and none without a create token.
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); err != nil {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Start(t.Context(), f.id, container(), "Ada"); !errors.Is(err, provision.ErrBusy) {
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); !errors.Is(err, provision.ErrBusy) {
 		t.Errorf("a second run for the same ID: got %v", err)
 	}
 	if _, err := f.proxmox.RemoveCreateToken(t.Context(), f.id); err != nil {
@@ -467,7 +469,7 @@ func TestStartRefuses(t *testing.T) {
 	}
 	spec := container()
 	spec.ID = 130
-	if _, err := f.service.Start(t.Context(), f.id, spec, "Ada"); !errors.Is(err, proxmox.ErrCreateOff) {
+	if _, err := f.service.Start(t.Context(), f.id, spec, nil, "Ada"); !errors.Is(err, proxmox.ErrCreateOff) {
 		t.Errorf("without a create token: got %v", err)
 	}
 }
