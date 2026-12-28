@@ -61,6 +61,8 @@ const icons = {
   proxmox: "M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01",
   linux: "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h3",
   activity: "M3 12h4l3-7 4 14 3-7h4",
+  docker: "M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8",
+  account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
 } as const;
 
 /** A small line drawing beside a word. It says nothing by itself, so screen readers skip it. */
