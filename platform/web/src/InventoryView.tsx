@@ -1,13 +1,79 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { getInventory, type Guest, type Inventory } from "./api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { actOnGuest, getInventory, getJobs, type Action, type Guest, type Inventory, type Job } from "./api";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 30_000; // milliseconds
+const jobsEvery = 2_000; // while an action runs
+
+/** What each action is called, and what the person is told before it happens. */
+const actionWords: Record<Action, { button: string; done: string; warning?: string }> = {
+  start: { button: "Start", done: "Start" },
+  shutdown: {
+    button: "Shut down",
+    done: "Shut down",
+    warning: "Everything that runs in it stops until you start it again.",
+  },
+  reboot: { button: "Restart", done: "Restart", warning: "Everything that runs in it is interrupted while it restarts." },
+  stop: {
+    button: "Stop",
+    done: "Stop",
+    warning:
+      "This is like pulling the power cord: work that it has not saved can be lost. Try Shut down first, and use Stop when that does not work.",
+  },
+};
+
+interface InventoryProps {
+  id: number;
+  /** True if the server has an action token, so guests can be started and stopped. */
+  canAct?: boolean;
+}
 
 /** Shows what one Proxmox server holds, and keeps it up to date. */
-export function InventoryView({ id }: { id: number }) {
+export function InventoryView({ id, canAct = false }: InventoryProps) {
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [asking, setAsking] = useState<{ guest: Guest; action: Action }>();
+  const [actionProblem, setActionProblem] = useState("");
+  // Counts up to read the inventory again, after an action has finished.
+  const [round, setRound] = useState(0);
+  const working = jobs.some((job) => job.state === "running");
+  const wasWorking = useRef(false);
+
+  useEffect(() => {
+    if (wasWorking.current && !working) setRound((n) => n + 1);
+    wasWorking.current = working;
+  }, [working]);
+
+  useEffect(() => {
+    if (!canAct) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const next = await getJobs(id, controller.signal);
+        if (!controller.signal.aborted) setJobs(next);
+      } catch {
+        // The next look tries again.
+      }
+    }
+    void load();
+    const timer = working ? setInterval(() => void load(), jobsEvery) : undefined;
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [id, canAct, working]);
+
+  async function act(guest: Guest, action: Action) {
+    setAsking(undefined);
+    setActionProblem("");
+    try {
+      const job = await actOnGuest(id, guest.id, action);
+      setJobs((before) => [job, ...before].slice(0, 10));
+    } catch (error) {
+      setActionProblem((error as Error).message);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -30,7 +96,7 @@ export function InventoryView({ id }: { id: number }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [id]);
+  }, [id, round]);
 
   if (!inventory) {
     return problem ? <p className="bad">{problem}</p> : <p role="status">Reading the inventory…</p>;
@@ -77,9 +143,33 @@ export function InventoryView({ id }: { id: number }) {
         ))}
       </Table>
 
+      {asking && (
+        <div className="confirm" role="group" aria-label="Confirm the action">
+          <p>
+            <strong>
+              {actionWords[asking.action].button} {label(asking.guest)}?
+            </strong>{" "}
+            {actionWords[asking.action].warning}
+          </p>
+          <div className="row">
+            <button type="button" onClick={() => void act(asking.guest, asking.action)}>
+              Yes, {actionWords[asking.action].button.toLowerCase()} {asking.guest.name || asking.guest.id}
+            </button>
+            <button type="button" onClick={() => setAsking(undefined)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {actionProblem && (
+        <p role="alert" className="bad">
+          {actionProblem}
+        </p>
+      )}
+
       <Table
         title="Virtual machines and containers"
-        columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory", "Backup"]}
+        columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory", "Backup", ...(canAct ? ["Actions"] : [])]}
         empty="There are no virtual machines or containers."
       >
         {guests.map((guest) => {
@@ -98,10 +188,45 @@ export function InventoryView({ id }: { id: number }) {
               <td className={guest.noBackup && !guest.template ? "bad" : ""}>
                 {!backupProblem && (guest.noBackup ? "No backup job" : "In a backup job")}
               </td>
+              {canAct && (
+                <td>
+                  {jobs.some((job) => job.state === "running" && job.guestId === guest.id) ? (
+                    <span role="status">Working…</span>
+                  ) : (
+                    <span className="actions">
+                      {possible(guest).map((action) => (
+                        <button
+                          key={action}
+                          type="button"
+                          aria-label={`${actionWords[action].button} ${guest.name || guest.id}`}
+                          // Starting harms nothing, so it needs no second click.
+                          onClick={() => (action === "start" ? void act(guest, action) : setAsking({ guest, action }))}
+                        >
+                          {actionWords[action].button}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </td>
+              )}
             </tr>
           );
         })}
       </Table>
+
+      {canAct && jobs.length > 0 && (
+        <Table title="Latest actions" columns={["When", "Action", "Guest", "By", "Result"]} empty="">
+          {jobs.map((job) => (
+            <tr key={job.id}>
+              <td>{formatTime(job.startedAt)}</td>
+              <td>{actionWords[job.action]?.done ?? job.action}</td>
+              <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId}</th>
+              <td>{job.user}</td>
+              <td className={job.state === "ok" ? "good" : job.state === "running" ? "" : "bad wrap"}>{result(job)}</td>
+            </tr>
+          ))}
+        </Table>
+      )}
 
       <Table title="Storage" columns={["Storage", "Node", "Type", "Status", "In use"]} empty="Proxmox reports no storage.">
         {storage.map((place) => (
@@ -162,6 +287,28 @@ function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): s
     if (bare.length > 1) lines.push(`No backup job covers these ${bare.length} guests: ${names}.`);
   }
   return lines;
+}
+
+const label = (guest: Guest) => (guest.name ? `${guest.name} (${guest.id})` : String(guest.id));
+
+/** The actions that make sense for a guest in its current state. */
+function possible(guest: Guest): Action[] {
+  if (guest.template) return [];
+  if (guest.status === "running") return ["shutdown", "reboot", "stop"];
+  return guest.status === "stopped" ? ["start"] : [];
+}
+
+function result(job: Job): string {
+  switch (job.state) {
+    case "running":
+      return "Running…";
+    case "ok":
+      return job.detail ? `Done. ${job.detail}` : "Done";
+    case "failed":
+      return `Failed: ${job.detail}`;
+    default:
+      return `Not known. ${job.detail}`;
+  }
 }
 
 const cpus = (count: number) => (count === 1 ? "1 CPU" : `${count} CPUs`);

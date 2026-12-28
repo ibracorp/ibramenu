@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import {
   addProxmox,
   listProxmox,
+  removeActionToken,
   removeProxmox,
+  setActionToken,
   type Connection,
   type ProxmoxAnswer,
   type ProxmoxRequest,
@@ -55,8 +57,18 @@ export function ProxmoxPage() {
 
 function ConnectionCard({ connection, onRemoved }: { connection: Connection; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
+  const [addingToken, setAddingToken] = useState(false);
   const [problem, setProblem] = useState("");
   const name = connection.address.replace("https://", "");
+
+  async function turnOff() {
+    try {
+      await removeActionToken(connection.id);
+      await onRemoved();
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
 
   async function remove() {
     try {
@@ -83,7 +95,37 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         <p className="bad">{connection.problem}</p>
       )}
       <p className="muted">Token {connection.tokenId}</p>
-      {connection.version && <InventoryView id={connection.id} />}
+      {connection.version && (
+        <div className="row">
+          <p className="muted grow">
+            {connection.actionTokenId
+              ? `Actions are on, with token ${connection.actionTokenId}.`
+              : "Actions are off: IBRAMENU can only read this server."}
+          </p>
+          {connection.actionTokenId ? (
+            <button type="button" aria-label={`Turn off actions for ${name}`} onClick={() => void turnOff()}>
+              Turn off actions
+            </button>
+          ) : (
+            !addingToken && (
+              <button type="button" aria-label={`Turn on actions for ${name}`} onClick={() => setAddingToken(true)}>
+                Turn on actions
+              </button>
+            )
+          )}
+        </div>
+      )}
+      {addingToken && !connection.actionTokenId && (
+        <ActionToken
+          id={connection.id}
+          onCancel={() => setAddingToken(false)}
+          onSaved={async () => {
+            setAddingToken(false);
+            await onRemoved();
+          }}
+        />
+      )}
+      {connection.version && <InventoryView id={connection.id} canAct={!!connection.actionTokenId} />}
       {asking && (
         <>
           <p>Remove this server? IBRAMENU forgets the token. Nothing changes on the Proxmox server.</p>
@@ -103,6 +145,94 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         </p>
       )}
     </li>
+  );
+}
+
+interface ActionTokenProps {
+  id: number;
+  onSaved: () => Promise<void>;
+  onCancel: () => void;
+}
+
+/** Asks for the second token, which lets IBRAMENU start and stop guests. */
+function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
+  // The token is kept while the person confirms its rights.
+  const [typed, setTyped] = useState<{ tokenId: string; secret: string }>();
+  const [more, setMore] = useState<string[]>();
+
+  async function save(tokenId: string, secret: string, allowMore?: boolean) {
+    const answer = await setActionToken(id, tokenId, secret, allowMore);
+    if (answer.state === "saved") {
+      await onSaved();
+    } else {
+      setTyped({ tokenId, secret });
+      setMore(answer.rights);
+    }
+  }
+
+  const cancel = (
+    <button type="button" onClick={onCancel}>
+      Cancel
+    </button>
+  );
+
+  if (more && typed) {
+    return (
+      <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
+        <p>
+          <strong>This token can do more than IBRAMENU needs.</strong> To start and stop guests it only needs the right
+          VM.PowerMgmt. A token with less is safer if it ever gets into the wrong hands. It also has these rights:
+        </p>
+        <p>
+          <code className="wrap">{more.join(", ")}</code>
+        </p>
+      </Form>
+    );
+  }
+
+  return (
+    <Form
+      button="Turn on actions"
+      onSend={(values) => save(String(values.get(`actionTokenId-${id}`)), String(values.get(`actionSecret-${id}`)))}
+      extra={cancel}
+    >
+      <p>
+        With a second token, IBRAMENU can start, shut down, restart and stop virtual machines and containers. The first
+        token stays read-only and is still used for everything else. Every action is recorded with your name.
+      </p>
+      <Field
+        name={`actionTokenId-${id}`}
+        label="Action token ID"
+        hint="For example ibramenu-actions@pve!actions."
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+      />
+      <Field
+        name={`actionSecret-${id}`}
+        label="Action token secret"
+        hint="IBRAMENU saves it encrypted and never shows it again."
+        type="password"
+        autoComplete="off"
+      />
+      <details>
+        <summary>How do I create this token?</summary>
+        <p>
+          Run these commands on the Proxmox server, as root. They make a role that can only start and stop guests. The
+          last one shows the secret.
+        </p>
+        <pre>
+          {"pveum role add IbramenuPower --privs VM.PowerMgmt\n" +
+            "pveum user add ibramenu-actions@pve\n" +
+            "pveum acl modify /vms --users ibramenu-actions@pve --roles IbramenuPower\n" +
+            "pveum user token add ibramenu-actions@pve actions --privsep 0"}
+        </pre>
+        <p>
+          To let IBRAMENU control only some guests, give the role on a path such as <code>/vms/105</code> for each of
+          them, in place of <code>/vms</code>.
+        </p>
+      </details>
+    </Form>
   );
 }
 
@@ -154,8 +284,9 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
       {confirm?.state === "confirm-rights" && request && (
         <Form button="Connect anyway" onSend={() => send({ ...request, allowChanges: true })} extra={cancel}>
           <p>
-            <strong>This token can do more than read.</strong> IBRAMENU only reads for now, so a read-only token is
-            safer if it ever gets into the wrong hands. Beyond reading, it has these rights:
+            <strong>This token can do more than read.</strong> IBRAMENU only reads with this token, so a read-only one
+            is safer if it ever gets into the wrong hands. To start and stop guests, you add a second token later.
+            Beyond reading, it has these rights:
           </p>
           <p>
             <code className="wrap">{confirm.rights.join(", ")}</code>

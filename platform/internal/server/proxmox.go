@@ -85,3 +85,97 @@ func (s *server) removeProxmox(w http.ResponseWriter, r *http.Request) {
 	s.record(r, signedInUser(r).Name, "remove Proxmox", address, "ok")
 	writeJSON(w, http.StatusOK, struct{}{})
 }
+
+// tokenAnswer tells the web interface whether the action token is saved, or
+// what the person has to confirm first.
+type tokenAnswer struct {
+	// State is "saved" or "confirm-rights".
+	State      string              `json:"state"`
+	Connection *proxmox.Connection `json:"connection,omitempty"`
+	Rights     []string            `json:"rights,omitempty"`
+}
+
+func (s *server) setActionToken(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	var in struct {
+		TokenID, Secret string
+		AllowMore       bool
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	connection, err := s.proxmox.SetActionToken(r.Context(), id, in.TokenID, in.Secret, in.AllowMore)
+	var more proxmox.MoreThanNeeded
+	switch {
+	case errors.As(err, &more):
+		writeJSON(w, http.StatusOK, tokenAnswer{State: "confirm-rights", Rights: more.Rights})
+	case err != nil:
+		result := "failed"
+		if proxmox.ForPerson(err) {
+			result = "failed: " + err.Error()
+		}
+		s.record(r, signedInUser(r).Name, "turn on actions", "", result)
+		writeError(w, r, err)
+	default:
+		s.record(r, signedInUser(r).Name, "turn on actions", connection.Address, "ok")
+		writeJSON(w, http.StatusOK, tokenAnswer{State: "saved", Connection: &connection})
+	}
+}
+
+func (s *server) removeActionToken(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	address, err := s.proxmox.RemoveActionToken(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.record(r, signedInUser(r).Name, "turn off actions", address, "ok")
+	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+// actOnGuest starts, shuts down, restarts or stops a guest. The audit log is
+// written where the guest is looked up, in the proxmox package.
+func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	guest, err := strconv.Atoi(r.PathValue("guest"))
+	if err != nil || guest <= 0 {
+		writeError(w, r, proxmox.ErrNoGuest)
+		return
+	}
+	var in struct{ Action string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	job, err := s.proxmox.Act(r.Context(), id, guest, in.Action, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *server) proxmoxJobs(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	jobs, err := s.proxmox.Jobs(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+}

@@ -21,14 +21,15 @@ import (
 
 // These errors are written for the person who is connecting a server.
 var (
-	ErrAddress     = errors.New("Enter the address of the Proxmox server, such as pve.example.net or https://192.0.2.10:8006.")
-	ErrTokenID     = errors.New("The token ID must look like user@realm!name, for example ibramenu@pve!ibramenu.")
-	ErrSecret      = errors.New("Enter the secret of the token. Proxmox showed it once, when the token was created.")
-	ErrRefused     = errors.New("Proxmox refused the token. Check the token ID and the secret.")
-	ErrNoRights    = errors.New("The token works, but it has no rights, so it cannot see anything. Give it the PVEAuditor role on the path /.")
-	ErrForbidden   = errors.New("Proxmox does not let the token read this. Give it the PVEAuditor role on the path /.")
-	ErrNotProxmox  = errors.New("The server at this address does not answer like Proxmox VE.")
-	ErrCertChanged = errors.New("The certificate of this server is not the one you confirmed. If you replaced it, remove the connection and add it again.")
+	ErrAddress         = errors.New("Enter the address of the Proxmox server, such as pve.example.net or https://192.0.2.10:8006.")
+	ErrTokenID         = errors.New("The token ID must look like user@realm!name, for example ibramenu@pve!ibramenu.")
+	ErrSecret          = errors.New("Enter the secret of the token. Proxmox showed it once, when the token was created.")
+	ErrRefused         = errors.New("Proxmox refused the token. Check the token ID and the secret.")
+	ErrNoRights        = errors.New("The token works, but it has no rights, so it cannot see anything. Give it the PVEAuditor role on the path /.")
+	ErrForbidden       = errors.New("Proxmox does not let the token read this. Give it the PVEAuditor role on the path /.")
+	ErrNotProxmox      = errors.New("The server at this address does not answer like Proxmox VE.")
+	ErrActionForbidden = errors.New("Proxmox does not let the action token do this. Give it the right VM.PowerMgmt on this guest, or on the path /vms.")
+	ErrCertChanged     = errors.New("The certificate of this server is not the one you confirmed. If you replaced it, remove the connection and add it again.")
 )
 
 // Unreachable says that no connection could be made.
@@ -124,7 +125,17 @@ func fingerprintOf(state tls.ConnectionState) string {
 
 // get reads one address of the API into into.
 func (c *Client) get(ctx context.Context, path string, into any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.address+"/api2/json"+path, nil)
+	return c.send(ctx, http.MethodGet, path, into)
+}
+
+// post asks the server to do something. No request of IBRAMENU needs
+// parameters yet, so none are sent.
+func (c *Client) post(ctx context.Context, path string, into any) error {
+	return c.send(ctx, http.MethodPost, path, into)
+}
+
+func (c *Client) send(ctx context.Context, method, path string, into any) error {
+	request, err := http.NewRequestWithContext(ctx, method, c.address+"/api2/json"+path, nil)
 	if err != nil {
 		return err
 	}
@@ -134,22 +145,56 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 		return c.explain(ctx, err)
 	}
 	defer response.Body.Close()
+	var answer struct {
+		Data    json.RawMessage
+		Message string
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&answer)
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
 		return ErrRefused
-	case response.StatusCode == http.StatusForbidden:
+	case response.StatusCode == http.StatusForbidden && method == http.MethodGet:
 		return ErrForbidden
+	case response.StatusCode == http.StatusForbidden:
+		return ErrActionForbidden
+	case response.StatusCode != http.StatusOK && method != http.MethodGet:
+		// Proxmox says why in the answer, or after the code in the status line.
+		reason := answer.Message
+		if reason == "" {
+			_, reason, _ = strings.Cut(response.Status, " ")
+		}
+		return Declined{clean(reason)}
 	case response.StatusCode != http.StatusOK:
 		return fmt.Errorf("%w (code %d for %s)", ErrNotProxmox, response.StatusCode, path)
 	}
-	var answer struct{ Data json.RawMessage }
-	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&answer); err != nil || answer.Data == nil {
+	if decodeErr != nil || answer.Data == nil {
 		return ErrNotProxmox
 	}
 	if err := json.Unmarshal(answer.Data, into); err != nil {
 		return ErrNotProxmox
 	}
 	return nil
+}
+
+// Declined says that Proxmox would not do what was asked, in Proxmox's words.
+type Declined struct{ Reason string }
+
+func (e Declined) Error() string {
+	if e.Reason == "" {
+		return "Proxmox did not accept the action."
+	}
+	return "Proxmox did not accept the action: " + e.Reason
+}
+
+// clean makes text from a Proxmox server safe to keep and show: one line of
+// limited length.
+func clean(text string) string {
+	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r < ' ' || r == 0x7f }), " ")
+	text = strings.TrimSpace(text)
+	if len(text) > 300 {
+		text = strings.ToValidUTF8(text[:300], "") + "…"
+	}
+	return text
 }
 
 // explain turns a failed connection into an error for the person. The original

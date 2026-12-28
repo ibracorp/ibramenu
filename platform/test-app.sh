@@ -1,13 +1,15 @@
 #!/bin/bash
 # Starts the finished program in an empty folder and checks it from the outside:
-# the web interface, setup, sign-in, private data, a new password and a second start.
+# the web interface, setup, sign-in, private data, a new password, a second start,
+# and an action on a fake Proxmox server that is under way while the program restarts.
 # Build it first with: make build
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 work="$(mktemp -d)"
 pid=""
-trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$work"' EXIT
+fake_pid=""
+trap 'kill $pid $fake_pid 2>/dev/null || true; rm -rf "$work"' EXIT
 address="127.0.0.1:18090"
 
 start() {
@@ -67,5 +69,32 @@ expect "session after a new password" '"signed-out"' "$(session)"
 expect "old password" '"error"' "$(post session "{\"name\":\"ada\",\"password\":\"$password\"}")"
 expect "new password" '"signed-in"' "$(post session "{\"name\":\"ada\",\"password\":\"$new_password\"}")"
 ! grep -qF -e "$password" -e "$new_password" "$work/log" || { echo "FAIL  the log has a password"; exit 1; }
+
+# A fake Proxmox server, whose tasks take two seconds.
+go build -o "$work/fakeproxmox" ./internal/proxmox/proxmoxtest/fakeproxmox
+"$work/fakeproxmox" -task-time 2s >"$work/fake" &
+fake_pid=$!
+for _ in $(seq 50); do grep -q '^action_secret=' "$work/fake" && break; sleep 0.1; done
+fake() { sed -n "s/^$1=//p" "$work/fake"; }
+send() { # send METHOD PATH JSON
+    curl -s --noproxy 127.0.0.1 -b "$work/cookies" -X "$1" -H 'Content-Type: application/json' -d "$3" "http://$address/api/v1/$2"
+}
+expect "connect Proxmox" '"connected"' "$(send POST proxmox \
+    "{\"address\":\"$(fake address)\",\"tokenId\":\"$(fake token_id)\",\"secret\":\"$(fake secret)\",\"fingerprint\":\"$(fake fingerprint)\"}")"
+expect "action without an action token" 'Actions are turned off' "$(send POST proxmox/1/guests/101/actions '{"action":"start"}')"
+expect "turn on actions" '"saved"' "$(send PUT proxmox/1/action-token \
+    "{\"tokenId\":\"$(fake action_token_id)\",\"secret\":\"$(fake action_secret)\"}")"
+expect "start a guest" '"state":"running"' "$(send POST proxmox/1/guests/101/actions '{"action":"start"}')"
+stop # in the middle of the job
+start
+for _ in $(seq 100); do
+    jobs="$(get_any /api/v1/proxmox/1/jobs -b "$work/cookies")"
+    grep -q '"state":"ok"' <<<"$jobs" && break
+    sleep 0.1
+done
+expect "the job after a restart" '"guestName":"windows-test","guestKind":"vm","state":"ok"' "$jobs"
+expect "the guest after the job" '"name":"windows-test","kind":"vm","node":"pve1","status":"running"' "$(get_any /api/v1/proxmox/1/inventory -b "$work/cookies")"
+! grep -qF -e "$(fake secret)" -e "$(fake action_secret)" "$work/log" || { echo "FAIL  the log has a token"; exit 1; }
+! grep -aqF -e "$(fake secret)" -e "$(fake action_secret)" "$work/data/ibramenu.db"* || { echo "FAIL  the database has a token as text"; exit 1; }
 stop
 echo "ok    the finished program works"

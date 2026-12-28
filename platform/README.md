@@ -2,7 +2,8 @@
 
 The web platform that will follow the Bash menu. **This is an early development version.** You can
 create an account, sign in, connect Proxmox VE servers and see their nodes, virtual machines,
-containers, storage and backup jobs, and what needs attention. It only reads: it cannot change anything on your servers.
+containers, storage and backup jobs, and what needs attention. It only reads, until you turn on
+actions for a server. Then it can also start, shut down, restart and stop virtual machines and containers.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs. There is no release to download yet, so both ways to install
@@ -57,6 +58,29 @@ The service runs as its own user without any rights, and keeps its data in `/var
    commands that create a read-only token.
 4. Compare the certificate fingerprint on the page with the one Proxmox shows for `pve-ssl.pem`
    under your node, System, Certificates. Then confirm.
+
+## Start and stop guests
+
+After connecting, IBRAMENU can only read a server. To let it start, shut down, restart and stop
+virtual machines and containers, press "Turn on actions" on the server and enter a second API token.
+The page shows the commands that create one that can do nothing else:
+
+```bash
+pveum role add IbramenuPower --privs VM.PowerMgmt
+pveum user add ibramenu-actions@pve
+pveum acl modify /vms --users ibramenu-actions@pve --roles IbramenuPower
+pveum user token add ibramenu-actions@pve actions --privsep 0
+```
+
+To let IBRAMENU control only some guests, give the role on a path such as `/vms/105` for each of
+them, in place of `/vms`.
+
+- **Start** happens at once. **Shut down**, **Restart** and **Stop** ask first. Stop is like pulling
+  the power cord, so try Shut down first.
+- "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
+  working, the action carries on in Proxmox and IBRAMENU picks it up again.
+- "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
+- Do not shut down the guest that IBRAMENU itself runs in, unless you can start it again from Proxmox.
 
 ## Who can open it
 
@@ -166,7 +190,9 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 
 ## What it does not do yet
 
-- It cannot start, stop, create or change anything. That comes in later milestones.
+- It cannot take snapshots, start backups, or create or change guests. That comes in later steps.
+- Starting and stopping has only been tested against a fake Proxmox server. Try it on a guest that
+  does not matter first.
 - One administrator, no other roles, no two-factor codes, no single sign-on.
 - No page for the audit log, and no history or charts.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
@@ -187,8 +213,16 @@ instead.
 
 ## How Proxmox connections work
 
-- IBRAMENU reads Proxmox through its API with an API token. It only reads for now, so the token needs
-  no more than the `PVEAuditor` role.
+- IBRAMENU reads Proxmox through its API with an API token. That token is only used to read, so it
+  needs no more than the `PVEAuditor` role.
+- Actions use a second token, which is asked for separately and only needs the right `VM.PowerMgmt`.
+  One with more rights is only accepted after a warning that lists them. It is used for the action
+  itself and to ask Proxmox how the task ended, and for nothing else.
+- Before an action, IBRAMENU asks Proxmox where the guest is and what state it is in. It refuses
+  templates, guests on a node that is off, and a second action while one is running for the same guest.
+- Every action is saved in the `jobs` table before Proxmox is asked, together with the name Proxmox
+  gives its task. After a restart, IBRAMENU asks Proxmox about every job that was still running. A job
+  that was cut off before Proxmox answered is shown as "Not known", with a hint to check in Proxmox.
 - A token that can do more than read is only accepted after a warning that lists what it can do.
 - Proxmox makes its own certificate. You confirm its fingerprint once, and from then on IBRAMENU only
   talks to a server with exactly that certificate. The token is never sent before that check.
@@ -198,7 +232,8 @@ instead.
   page is visible. Nothing from it is saved.
 - "Needs attention" lists nodes that are offline, storage that is not available or at least 90% full,
   and guests that no backup job covers. Templates are not counted.
-- The `audit_log` table records who signed in, and who connected or removed a server.
+- The `audit_log` table records who signed in, who connected or removed a server, who turned actions
+  on or off, and every action on a guest: when it was asked for or refused, and how it ended.
 
 ## Work on it
 
@@ -208,7 +243,8 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 |---|---|
 | `make test` | Checks and tests the server and the web interface |
 | `make build` | Builds one program, `bin/ibramenu`, with the web interface inside |
-| `./test-app.sh` | Tests the program that `make build` made |
+| `./test-app.sh` | Tests the program that `make build` made, including a restart in the middle of an action |
+| `go run ./internal/proxmox/proxmoxtest/fakeproxmox` | Runs a fake Proxmox server to try IBRAMENU with, and prints what to enter |
 | `./test-image.sh` | Builds the container image and tests it |
 | `cd web && npm run dev` | Shows changes to the web interface at once. Keep `./bin/ibramenu` running beside it |
 
