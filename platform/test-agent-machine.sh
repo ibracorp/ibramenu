@@ -4,7 +4,9 @@
 # service as root and removes them again at the end.
 #
 # Only for a throwaway machine, such as GitHub's. It refuses to start unless
-# IBRAMENU_THROWAWAY_MACHINE=yes is set. Needs sudo, curl and jq.
+# IBRAMENU_THROWAWAY_MACHINE=yes is set. Needs sudo, curl and jq. With Docker
+# and its Compose plugin on the machine, it also starts a throwaway Compose
+# project named ibramenu-test and removes it again.
 # Build first with: make build
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -19,6 +21,7 @@ checks=0
 fails=0
 agent=/usr/local/lib/ibramenu-agent/ibramenu-agent
 cleanup() {
+    sudo docker compose --project-name ibramenu-test down --volumes >/dev/null 2>&1
     [ -x "$agent" ] && sudo "$agent" uninstall >/dev/null 2>&1
     sudo rm -rf /etc/systemd/system/ibramenu-agent.service.d
     if [ -e /etc/systemd/system/ibramenu-test.service ]; then
@@ -136,6 +139,68 @@ if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "no longer offered at the
     pass "a version that the package manager does not offer is not installed"; else fail "a version that is not offered" "$out"; fi
 check "while this went on, the machine stayed connected" [ "$(host | jq .connected)" = true ]
 
+if ! command -v docker >/dev/null || ! sudo docker compose version >/dev/null 2>&1; then
+    echo "  note  this machine has no Docker with the Compose plugin, so the Docker checks are skipped"
+else
+    echo "Docker, with this machine's real Docker service and a throwaway Compose project"
+    out="$(api GET "hosts/$id/docker")"
+    if grep -q 'allows \\"off\\" for its docker' <<<"$out"; then pass "while the machine keeps Docker to itself, IBRAMENU cannot look"; else fail "Docker that is off" "$out"; fi
+    echo '{"system":"manage","services":"manage","docker":"read-only"}' | sudo tee /etc/ibramenu-agent/policy.json >/dev/null
+    wait_for '.connected and .limits.docker == "read-only"' 60 || fail "the new limit for Docker shows" "$(host)"
+    refuse "the agent's network half cannot open the Docker socket" sudo -u ibramenu-agent test -r /var/run/docker.sock -o -w /var/run/docker.sock
+    # An older image under the name of a newer one, so that there is an update to find.
+    sudo docker pull -q busybox:1.35 >/dev/null && sudo docker tag busybox:1.35 busybox:1.36
+    mkdir "$work/demo"
+    cat >"$work/demo/compose.yaml" <<'COMPOSE'
+services:
+  web:
+    image: busybox:1.36
+    command: ["sh", "-c", "echo web is up; sleep 3600"]
+    stop_grace_period: 1s
+    environment:
+      DB_PASSWORD: hunter2-must-not-leave
+COMPOSE
+    sudo docker compose --project-name ibramenu-test --project-directory "$work/demo" up --detach >/dev/null 2>&1
+    out="$(api GET "hosts/$id/docker")"
+    if [ "$(jq -c '[.facts.running, (.facts.compose | length > 0), (.containers[] | select(.name == "ibramenu-test-web-1") | [.state, .project, .service])]' <<<"$out")" = '[true,true,["running","ibramenu-test","web"]]' ]; then
+        pass "it shows this machine's Docker $(jq -r .facts.version <<<"$out") and the container with its Compose project"
+    else fail "the Docker view" "$out"; fi
+    cid="$(jq -r '.containers[] | select(.name == "ibramenu-test-web-1") | .id' <<<"$out")"
+    check "it reads the container's log" sh -c "curl -s -b '$work/cookies' 'http://$web/api/v1/hosts/$id/docker/containers/$cid/log?lines=20' | jq -e '.text | test(\"web is up\")'"
+    out="$(api GET "hosts/$id/docker/containers/$cid")"
+    if [ "$(jq -r .name <<<"$out")" = ibramenu-test-web-1 ] && ! grep -q hunter2 <<<"$out"; then pass "the details name the container and leave its environment out"; else fail "the details of a container" "$out"; fi
+    check "it lists images, networks and volumes" sh -c "[ \"\$(curl -s -b '$work/cookies' http://$web/api/v1/hosts/$id/docker/images | jq '.images | length > 0')\" = true ] &&
+        [ \"\$(curl -s -b '$work/cookies' http://$web/api/v1/hosts/$id/docker/networks | jq '[.networks[].name] | index(\"ibramenu-test_default\") != null')\" = true ] &&
+        [ \"\$(curl -s -b '$work/cookies' http://$web/api/v1/hosts/$id/docker/volumes | jq '.volumes | type == \"array\"')\" = true ]"
+    out="$(api GET "hosts/$id/docker/image-updates")"
+    digest="$(jq -r '.images[] | select(.image == "busybox:1.36" and .state == "update") | .digest' <<<"$out")"
+    if [ -n "$digest" ]; then pass "the real registry has a newer busybox:1.36 than this machine, and IBRAMENU says so"; else fail "the check for image updates" "$out"; fi
+    out="$(api POST "hosts/$id/docker/containers/$cid/actions" '{"action":"stop"}')"
+    if grep -q "does not allow changes to its docker" <<<"$out" && [ "$(sudo docker inspect -f '{{.State.Status}}' "$cid")" = running ]; then
+        pass "while the machine only allows reading Docker, no change is sent"; else fail "a Docker change on a read-only machine" "$out"; fi
+
+    echo '{"system":"manage","services":"manage","docker":"manage"}' | sudo tee /etc/ibramenu-agent/policy.json >/dev/null
+    wait_for '.connected and .limits.docker == "manage"' 60 || fail "the new limit for Docker shows" "$(host)"
+    api POST "hosts/$id/docker/containers/$cid/actions" '{"action":"stop"}' >/dev/null
+    out="$(job_ends)"
+    if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(sudo docker inspect -f '{{.State.Status}}' "$cid")" = exited ]; then pass "Docker stops a container when IBRAMENU asks"; else fail "stopping a container" "$out"; fi
+    api POST "hosts/$id/docker/projects/ibramenu-test/actions" '{"action":"start"}' >/dev/null
+    out="$(job_ends)"
+    if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(sudo docker inspect -f '{{.State.Status}}' "$cid")" = running ]; then pass "Docker starts a Compose project when IBRAMENU asks"; else fail "starting a project" "$out"; fi
+    api POST "hosts/$id/docker/projects/ibramenu-test/update" '{"images":[{"image":"busybox:1.36","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}]}' >/dev/null
+    out="$(job_ends)"
+    if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "has changed since it was approved" <<<"$out" && [ "$(sudo docker inspect -f '{{.State.Status}}' "$cid")" = running ]; then
+        pass "an image that is not the approved one is not downloaded, and the container is left alone"; else fail "an approval that does not match" "$out"; fi
+    api POST "hosts/$id/docker/projects/ibramenu-test/update" "{\"images\":[{\"image\":\"busybox:1.36\",\"digest\":\"$digest\"}]}" >/dev/null
+    out="$(job_ends)"
+    new="$(sudo docker ps -q --no-trunc --filter name=ibramenu-test-web-1)"
+    if [ "$(jq -r .state <<<"$out")" = ok ] && [ -n "$new" ] && [ "$new" != "$cid" ] &&
+        [ "$(api GET "hosts/$id/docker/image-updates" | jq -r '.images[] | select(.image == "busybox:1.36") | .state')" = current ]; then
+        pass "the real Compose downloads the approved image and makes the container again, and it is then up to date"
+    else fail "updating a project's image" "$out"; fi
+    check "while this went on, the machine stayed connected" [ "$(host | jq .connected)" = true ]
+    sudo docker compose --project-name ibramenu-test down --volumes >/dev/null 2>&1
+fi
 
 echo "The agent updates itself under systemd, and goes back if the new one cannot connect"
 # A new version gets 10 seconds to reach IBRAMENU, instead of 3 minutes.
