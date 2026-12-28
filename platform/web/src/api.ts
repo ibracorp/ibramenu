@@ -189,3 +189,70 @@ export const actOnGuest = (id: number, guest: number, action: Action, details?: 
 
 export const getJobs = async (id: number, signal?: AbortSignal) =>
   (await send<{ jobs: Job[] }>("GET", `/proxmox/${id}/jobs`, undefined, signal)).jobs;
+
+/** How much a Linux server allows in one area. Only root on that server can change it. */
+export type Level = "off" | "read-only" | "manage";
+
+export interface Limits {
+  system: Level;
+  services: Level;
+  docker: Level;
+}
+
+/** What the agent last read about a Linux server's system. */
+export interface SystemFacts {
+  hostname: string;
+  /** The name for people, such as "Debian GNU/Linux 12 (bookworm)". */
+  os: string;
+  kernel: string;
+  arch: string;
+  /** Such as "kvm" or "lxc". Empty on a physical machine. */
+  virtualization: string;
+  uptimeSeconds: number;
+  cpus: number;
+  load1: number;
+  /** Bytes. */
+  memoryTotal: number;
+  memoryUsed: number;
+  /** Bytes, of the root file system. */
+  diskTotal: number;
+  diskUsed: number;
+  rebootRequired: boolean;
+}
+
+/** A Linux server that runs the IBRAMENU agent. */
+export interface Host {
+  id: number;
+  name: string;
+  /** True while the agent keeps calling. */
+  connected: boolean;
+  /** Unix time, or 0 if the agent never called. */
+  lastSeen: number;
+  agentVersion?: string;
+  limits?: Limits;
+  facts?: SystemFacts;
+  /** Why the facts could not be read. */
+  problem?: string;
+}
+
+/** Where agents call. Needed for the command that adds a server. */
+export interface AgentPort {
+  port: string;
+  /** The fingerprint of the key that agents recognise this IBRAMENU by. */
+  pin: string;
+  /** The kinds of processor that an agent program is at hand for. */
+  architectures: string[];
+}
+
+export interface LinuxServers {
+  hosts: Host[];
+  /** Missing when the agent port is turned off. */
+  agentPort?: AgentPort;
+}
+
+export const listHosts = (signal?: AbortSignal) => send<LinuxServers>("GET", "/hosts", undefined, signal);
+
+/** Makes the single-use code that adds one Linux server. */
+export const newHostCode = () => send<{ code: string; expiresAt: number }>("POST", "/hosts/codes", {});
+
+export const removeHost = (id: number) => send<object>("DELETE", `/hosts/${id}`);

@@ -302,3 +302,23 @@ td.wrap {
 .confirm p {
   margin: 0 0 0.75rem;
 }
+
+header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+header nav button[aria-current="page"] {
+  border-color: var(--accent, currentColor);
+  font-weight: 600;
+}
+
+pre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tiles dd.small {
+  font-size: 1rem;
+}

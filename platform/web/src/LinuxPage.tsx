@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useState } from "react";
+import { listHosts, newHostCode, removeHost, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
+import { Field, Form } from "./Form";
+import { formatPart, formatTime, formatUptime, formatUse } from "./format";
+
+const refreshEvery = 10_000; // milliseconds
+
+export function LinuxPage() {
+  const [servers, setServers] = useState<LinuxServers>();
+  const [problem, setProblem] = useState("");
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const answer = await listHosts(signal);
+      if (signal?.aborted) return;
+      setServers(answer);
+      setProblem("");
+    } catch (error) {
+      if (!signal?.aborted) setProblem((error as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    const timer = setInterval(() => void load(controller.signal), refreshEvery);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [load]);
+
+  return (
+    <>
+      <h1>Linux servers</h1>
+      {problem && (
+        <p role="alert" className="bad">
+          {servers ? `This may be out of date. ${problem}` : problem}
+        </p>
+      )}
+      {!servers && !problem && <p role="status">Loading…</p>}
+      {servers?.hosts.length === 0 && <p>No Linux server is added yet.</p>}
+      {servers && servers.hosts.length > 0 && (
+        <ul className="cards">
+          {servers.hosts.map((host) => (
+            <HostCard key={host.id} host={host} onRemoved={load} />
+          ))}
+        </ul>
+      )}
+      {servers && <AddHost port={servers.agentPort} />}
+    </>
+  );
+}
+
+const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only", manage: "manage" };
+
+function HostCard({ host, onRemoved }: { host: Host; onRemoved: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const { facts, limits } = host;
+
+  async function remove() {
+    try {
+      await removeHost(host.id);
+      await onRemoved();
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
+  return (
+    <li>
+      <div className="row">
+        <strong>{host.name}</strong>
+        {!asking && (
+          <button type="button" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
+            Remove
+          </button>
+        )}
+      </div>
+      {host.connected ? (
+        <p className="good">Connected{host.agentVersion ? `, agent ${host.agentVersion}` : ""}</p>
+      ) : (
+        <p className="bad">
+          {host.lastSeen
+            ? `Not connected. Its agent last called on ${formatTime(host.lastSeen)}.`
+            : "Its agent has not called yet. That takes up to a minute after the command has run."}
+        </p>
+      )}
+      {facts && (
+        <>
+          <p>
+            {[facts.os, facts.virtualization && kindOfMachine(facts.virtualization), facts.arch].filter(Boolean).join(", ")}
+          </p>
+          <dl className="tiles">
+            <Tile name="Running for" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
+            <Tile name="Memory" value={formatUse(facts.memoryUsed, facts.memoryTotal)} />
+            <Tile name="Disk" value={formatUse(facts.diskUsed, facts.diskTotal)} />
+            <Tile name="Load" value={`${facts.load1.toFixed(2)} on ${facts.cpus} ${facts.cpus === 1 ? "CPU" : "CPUs"}`} />
+          </dl>
+          {facts.rebootRequired && <p className="bad">An installed update needs a restart of this server.</p>}
+          {facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9 && (
+            <p className="bad">The disk is {formatPart(facts.diskUsed / facts.diskTotal)} full.</p>
+          )}
+          <p className="muted">Kernel {facts.kernel}</p>
+        </>
+      )}
+      {!facts && limits?.system === "off" && (
+        <p className="muted">This server does not let IBRAMENU read its system.</p>
+      )}
+      {host.problem && <p className="bad">Its system could not be read: {host.problem}</p>}
+      {limits && (
+        <p className="muted">
+          It allows IBRAMENU: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
+          {levelWords[limits.docker]}. Only root on that server can change this, in{" "}
+          <code>/etc/ibramenu-agent/policy.json</code>.
+        </p>
+      )}
+      {asking && (
+        <>
+          <p>
+            Remove this server? IBRAMENU forgets its key, so its agent is no longer served. Nothing changes on the
+            server. To take the agent off it too, run this there as root:
+          </p>
+          <pre>/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall</pre>
+          <div className="row">
+            <button type="button" aria-label={`Yes, remove ${host.name}`} onClick={() => void remove()}>
+              Yes, remove
+            </button>
+            <button type="button" onClick={() => setAsking(false)}>
+              Keep
+            </button>
+          </div>
+        </>
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+    </li>
+  );
+}
+
+function Tile({ name, value }: { name: string; value: string }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd className="small">{value}</dd>
+    </div>
+  );
+}
+
+/** Says what systemd's word for the kind of machine means. */
+function kindOfMachine(virtualization: string): string {
+  if (virtualization === "lxc") return "container (LXC)";
+  if (["kvm", "qemu"].includes(virtualization)) return "virtual machine";
+  return virtualization;
+}
+
+/** Puts a value in a shell command so that the shell takes it as it is. */
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** The command that installs the agent on a server and adds the server. */
+export function installCommand(address: string, pin: string, code: string): string {
+  const server = quote(address);
+  return (
+    `curl -fsSk --pinnedpubkey ${quote(pin)} ${server}/agent/v1/install.sh | sudo sh -s -- ` +
+    `--server ${server} --pin ${quote(pin)} --code ${quote(code)} ` +
+    "--system read-only --services read-only --docker read-only"
+  );
+}
+
+/** Reads what was typed as the address of this IBRAMENU, as agents reach it. */
+export function agentAddress(typed: string, port: string): string | undefined {
+  let text = typed.trim();
+  if (!text) return undefined;
+  if (!/^[a-z]+:\/\//i.test(text)) text = `https://${text}`;
+  try {
+    const url = new URL(text);
+    if (url.protocol !== "https:" || url.username || url.pathname !== "/" || url.search || url.hash) return undefined;
+    // Only what a name or an IP address is made of, although the command quotes it too.
+    if (!/^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)$/i.test(url.hostname)) return undefined;
+    return `https://${url.hostname}:${url.port || port}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function AddHost({ port }: { port?: AgentPort }) {
+  const [command, setCommand] = useState<{ text: string; expiresAt: number }>();
+  const [copied, setCopied] = useState(false);
+
+  if (!port) {
+    return (
+      <section aria-labelledby="add-host-heading">
+        <h2 id="add-host-heading">Add a Linux server</h2>
+        <p>
+          The port that agents call is turned off, so no server can be added. It is on unless the setting{" "}
+          <code>IBRAMENU_AGENT_LISTEN</code> says <code>off</code>.
+        </p>
+      </section>
+    );
+  }
+
+  async function make(values: FormData) {
+    const address = agentAddress(String(values.get("agentAddress")), port!.port);
+    if (!address) throw new Error("Type the name or IP address of this IBRAMENU server, such as 192.0.2.20.");
+    const { code, expiresAt } = await newHostCode();
+    setCopied(false);
+    setCommand({ text: installCommand(address, port!.pin, code), expiresAt });
+  }
+
+  async function copy() {
+    if (!command) return;
+    try {
+      await navigator.clipboard.writeText(command.text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="add-host-heading">
+      <h2 id="add-host-heading">Add a Linux server</h2>
+      <p>
+        IBRAMENU reaches a Linux server through a small agent that you install on it. The agent calls IBRAMENU, so the
+        server opens no port. It is tested on Debian and Ubuntu.
+      </p>
+      {port.architectures.length === 0 && (
+        <p className="bad">
+          This IBRAMENU has no agent program to hand out, so the command below will fail. The guide says where the
+          programs belong, under "Linux servers".
+        </p>
+      )}
+      <Form button={command ? "Make a new command" : "Show the command"} onSend={make}>
+        <Field
+          name="agentAddress"
+          label="Address of this IBRAMENU, as the Linux server reaches it"
+          hint={`A name or IP address. Agents call port ${port.port}, which must be reachable from the server.`}
+          defaultValue={window.location.hostname}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+      </Form>
+      {command && (
+        <>
+          <p>
+            Run this on the Linux server, as a user who may use <code>sudo</code>. It works once, until{" "}
+            {formatTime(command.expiresAt)}.
+          </p>
+          <pre className="wrap" data-testid="install-command">
+            {command.text}
+          </pre>
+          <div className="row">
+            <button type="button" onClick={() => void copy()}>
+              {copied ? "Copied" : "Copy the command"}
+            </button>
+          </div>
+          <p className="muted">
+            The last three words say what the server allows. It starts read-only: IBRAMENU can look, and cannot change
+            anything. Change a word to <code>off</code> before you run the command, and IBRAMENU cannot even look at
+            that part. Later, only root on that server can change it.
+          </p>
+          <p className="muted">
+            The command checks the key of this IBRAMENU ({port.pin}) before it downloads or sends anything, so it only
+            talks to this one.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

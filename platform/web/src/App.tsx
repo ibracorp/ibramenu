@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSession, signOut, type Session } from "./api";
+import { LinuxPage } from "./LinuxPage";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
@@ -61,6 +62,13 @@ interface HomeProps {
 
 function HomePage({ name, version, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
+  // The address keeps the page, so that a reload stays on it.
+  const [page, setPage] = useState(() => (window.location.hash === "#linux" ? "linux" : "proxmox"));
+
+  function show(next: string) {
+    window.history.replaceState(null, "", next === "proxmox" ? window.location.pathname : `#${next}`);
+    setPage(next);
+  }
 
   async function leave() {
     try {
@@ -74,6 +82,16 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
     <>
       <header>
         <strong>IBRAMENU</strong>
+        <nav aria-label="Pages">
+          {[
+            ["proxmox", "Proxmox"],
+            ["linux", "Linux servers"],
+          ].map(([id, label]) => (
+            <button key={id} type="button" aria-current={page === id ? "page" : undefined} onClick={() => show(id!)}>
+              {label}
+            </button>
+          ))}
+        </nav>
         <span className="name">{name}</span>
         <button type="button" onClick={() => void leave()}>
           Sign out
@@ -85,7 +103,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
             {problem}
           </p>
         )}
-        <ProxmoxPage />
+        {page === "linux" ? <LinuxPage /> : <ProxmoxPage />}
         <p className="muted">IBRAMENU {version}, an early development version.</p>
       </main>
     </>

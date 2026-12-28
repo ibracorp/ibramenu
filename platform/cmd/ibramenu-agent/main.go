@@ -1,0 +1,341 @@
+// Command ibramenu-agent lets an IBRAMENU server look after the Linux host
+// it is installed on, within limits that only root on that host can set.
+//
+// It runs as two processes from one program:
+//
+//   - The network half runs as the user ibramenu-agent with no special
+//     rights. It holds the agent's key, calls the server, and passes
+//     requests on.
+//   - The root half never touches the network. It checks every request
+//     against the host's policy file and carries it out.
+//
+// A fault in the network code therefore gives an attacker the rights of an
+// ordinary user, who can only ask the root half for what the policy allows.
+//
+//	ibramenu-agent enrol --server URL --pin PIN --code CODE [--system L] [--services L] [--docker L]
+//	ibramenu-agent run        the service: both halves
+//	ibramenu-agent status     what this host allows, and its server
+//	ibramenu-agent uninstall  removes the agent and everything it made on this host
+//	ibramenu-agent op         one request on standard input, answered on standard output
+//	ibramenu-agent version
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/helper"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/hostexec"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/link"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/policy"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
+)
+
+// version is set when a release is built.
+var version = "3.0.0-dev"
+
+const (
+	agentUser  = "ibramenu-agent"
+	stateDir   = "/var/lib/ibramenu-agent"
+	keyPath    = stateDir + "/agent.key"
+	serverPath = stateDir + "/server.json"
+	runDir     = "/run/ibramenu-agent"
+	socketPath = runDir + "/helper.sock"
+	libDir     = "/usr/local/lib/ibramenu-agent"
+	unitPath   = "/etc/systemd/system/ibramenu-agent.service"
+	usage      = "use: ibramenu-agent enrol | run | status | uninstall | op | version"
+)
+
+func main() {
+	log.SetFlags(0)
+	// Whatever the caller's setting is, nothing the agent makes can be
+	// changed by other users.
+	syscall.Umask(0o022)
+	if len(os.Args) < 2 {
+		log.Fatal(usage)
+	}
+	switch os.Args[1] {
+	case "enrol":
+		enrol(os.Args[2:])
+	case "run":
+		runHelper()
+	case "link":
+		// Started by "run", as the unprivileged user.
+		runLink()
+	case "status":
+		status()
+	case "op":
+		runOp()
+	case "uninstall":
+		uninstall()
+	case "version", "--version":
+		fmt.Println(version)
+	default:
+		log.Fatal(usage)
+	}
+}
+
+func executor() *hostexec.Executor {
+	return &hostexec.Executor{Version: version, PolicyPath: policy.Path, StrictPolicy: true, Run: hostexec.RunCommand}
+}
+
+func agentIDs() (uid, gid uint32) {
+	u, err := user.Lookup(agentUser)
+	if err != nil {
+		log.Fatalf("the user %s does not exist: the installer creates it", agentUser)
+	}
+	a, errA := strconv.ParseUint(u.Uid, 10, 32)
+	b, errB := strconv.ParseUint(u.Gid, 10, 32)
+	if errA != nil || errB != nil || a == 0 {
+		log.Fatalf("the user %s must be an ordinary user, not root", agentUser)
+	}
+	return uint32(a), uint32(b)
+}
+
+func needRoot() {
+	if os.Geteuid() != 0 {
+		log.Fatal("this needs root")
+	}
+}
+
+func must(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+// serverInfo is what the network half needs to find its server again.
+type serverInfo struct {
+	URL string `json:"url"`
+	Pin string `json:"pin"`
+}
+
+// ---- enrol ----
+
+func enrol(args []string) {
+	fs := flag.NewFlagSet("enrol", flag.ExitOnError)
+	server := fs.String("server", "", "address of the server's agent port, such as https://ibramenu.example:8443")
+	pin := fs.String("pin", "", "fingerprint of the server's key")
+	code := fs.String("code", "", "single-use code from the server")
+	pol := policy.Default
+	fs.StringVar(&pol.System, "system", pol.System, "what this host allows for its system: off, read-only or manage")
+	fs.StringVar(&pol.Services, "services", pol.Services, "what this host allows for its services: off, read-only or manage")
+	fs.StringVar(&pol.Docker, "docker", pol.Docker, "what this host allows for Docker: off, read-only or manage")
+	fs.Parse(args)
+	needRoot()
+	if *server == "" || *pin == "" || *code == "" || fs.NArg() > 0 {
+		log.Fatal("--server, --pin and --code are all needed, and nothing else after them")
+	}
+	address, err := link.CheckServer(*server)
+	must(err)
+	must(pol.Check())
+	uid, gid := agentIDs()
+	if _, err := os.Stat(serverPath); err == nil {
+		log.Fatalf("this host is already enrolled: to start again, stop the service and remove %s", stateDir)
+	}
+
+	// The key is made here and never leaves this host. It is saved before
+	// the server learns it, so that a host the server knows always has its key.
+	key, err := trust.NewKey()
+	must(err)
+	must(os.MkdirAll(stateDir, 0o700))
+	os.Remove(keyPath) // left by an attempt that did not finish
+	must(trust.SaveKey(keyPath, key))
+	name, _ := os.Hostname()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := link.Enrol(ctx, address, *pin, *code, name, key); err != nil {
+		os.Remove(keyPath)
+		log.Fatalf("could not enrol: %v", err)
+	}
+	raw, _ := json.Marshal(serverInfo{URL: address, Pin: *pin})
+	must(os.WriteFile(serverPath, raw, 0o600))
+	for _, p := range []string{stateDir, keyPath, serverPath} {
+		must(os.Chown(p, int(uid), int(gid)))
+	}
+
+	// The policy is written once, from what the person at this host typed.
+	// An existing policy is never replaced.
+	must(os.MkdirAll(filepath.Dir(policy.Path), 0o755))
+	if _, err := os.Stat(policy.Path); errors.Is(err, os.ErrNotExist) {
+		must(policy.Save(policy.Path, pol))
+		fmt.Printf("Enrolled with %s.\n", address)
+	} else {
+		fmt.Printf("Enrolled with %s. Kept the policy that was already in %s.\n", address, policy.Path)
+	}
+	printLimits()
+}
+
+func printLimits() {
+	pol, err := policy.Load(policy.Path, true)
+	if err != nil {
+		fmt.Printf("The policy cannot be used, so this host allows nothing: %v\n", err)
+		return
+	}
+	limits := pol.Limits()
+	fmt.Printf("This host allows IBRAMENU: system %s, services %s, Docker %s.\n", limits.System, limits.Services, limits.Docker)
+	fmt.Printf("Only root on this host can change that, in %s.\n", policy.Path)
+}
+
+func status() {
+	fmt.Printf("ibramenu-agent %s\n", version)
+	printLimits()
+	// Only root and the agent's user can read which server it is.
+	if raw, err := os.ReadFile(serverPath); err == nil {
+		var info serverInfo
+		if json.Unmarshal(raw, &info) == nil {
+			fmt.Printf("Server: %s (key %s)\n", info.URL, info.Pin)
+		}
+	} else if errors.Is(err, os.ErrNotExist) {
+		fmt.Println("This host is not enrolled with a server.")
+	}
+}
+
+// ---- the root half ----
+
+func runHelper() {
+	needRoot()
+	uid, gid := agentIDs()
+	exe, err := os.Executable()
+	must(err)
+
+	// Only root and the agent's group can reach the socket.
+	must(os.MkdirAll(runDir, 0o750))
+	must(os.Chown(runDir, 0, int(gid)))
+	must(os.Chmod(runDir, 0o750))
+	os.Remove(socketPath)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	must(err)
+	must(os.Chown(socketPath, 0, int(gid)))
+	must(os.Chmod(socketPath, 0o660))
+	go helper.Serve(ln, executor(), uid)
+
+	// Start the network half as the unprivileged user, and start it again if
+	// it stops. It gets no groups, no capabilities and an empty environment.
+	var child *exec.Cmd
+	exited := make(chan struct{}, 1)
+	start := func() {
+		child = exec.Command(exe, "link")
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		child.Env = []string{"PATH=/usr/bin:/bin"}
+		child.Dir = "/"
+		child.SysProcAttr = &syscall.SysProcAttr{
+			Credential: &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{}},
+			// The network half must not outlive the root half.
+			Pdeathsig: syscall.SIGKILL,
+		}
+		if err := child.Start(); err != nil {
+			log.Printf("helper: could not start the network half: %v", err)
+			child = nil
+			time.AfterFunc(0, func() { exited <- struct{}{} })
+			return
+		}
+		go func(c *exec.Cmd) { c.Wait(); exited <- struct{}{} }(child)
+	}
+	// Pdeathsig follows the thread that started the child, so keep it.
+	runtime.LockOSThread()
+	start()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+	log.Printf("helper: version %s is running, and the network half runs as %s", version, agentUser)
+	for {
+		select {
+		case <-exited:
+			time.Sleep(2 * time.Second)
+			start()
+		case <-stop:
+			if child != nil {
+				child.Process.Kill()
+			}
+			ln.Close()
+			return
+		}
+	}
+}
+
+// ---- the network half ----
+
+func runLink() {
+	if os.Geteuid() == 0 {
+		log.Fatal("the network half must not run as root")
+	}
+	raw, err := os.ReadFile(serverPath)
+	if err != nil {
+		log.Fatal("link: this host is not enrolled yet")
+	}
+	var info serverInfo
+	must(json.Unmarshal(raw, &info))
+	key, err := trust.LoadKey(keyPath)
+	must(err)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	l := link.Link{
+		Server: info.URL, ServerPin: info.Pin, Key: key, Version: version,
+		Ask:  func(req ops.Request) ops.Result { return helper.Ask(socketPath, req) },
+		Logf: log.Printf,
+	}
+	must(l.Run(ctx))
+}
+
+// ---- op: one request without the network half ----
+
+// runOp carries out one request on this host with the same checks as the
+// service. It is what an SSH or Ansible carrier would call.
+func runOp() {
+	needRoot()
+	raw, err := io.ReadAll(io.LimitReader(os.Stdin, helper.MaxRequest))
+	must(err)
+	res := ops.Result{Code: ops.CodeInvalid, Error: "the request is not valid"}
+	if req, err := ops.DecodeRequest(raw); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		res = executor().Do(ctx, req)
+	}
+	json.NewEncoder(os.Stdout).Encode(res)
+	if !res.OK {
+		os.Exit(1)
+	}
+}
+
+// ---- uninstall ----
+
+// uninstall removes what the installer and the agent made on this host. The
+// IBRAMENU server keeps the host in its list until someone removes it there.
+func uninstall() {
+	needRoot()
+	run := func(name string, args ...string) {
+		cmd := exec.Command(name, args...)
+		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Printf("note: %s %v: %v %s\n", name, args, err, out)
+		}
+	}
+	if _, err := os.Stat(unitPath); err == nil {
+		run("systemctl", "disable", "--now", "ibramenu-agent.service")
+		must(os.Remove(unitPath))
+		run("systemctl", "daemon-reload")
+	}
+	for _, dir := range []string{stateDir, runDir, filepath.Dir(policy.Path), libDir} {
+		must(os.RemoveAll(dir))
+	}
+	if _, err := user.Lookup(agentUser); err == nil {
+		run("userdel", agentUser)
+	}
+	fmt.Println("The agent is removed from this host. Remove the host in IBRAMENU too, so that it leaves the list.")
+}

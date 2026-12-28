@@ -15,6 +15,12 @@ type Config struct {
 	DataDir string
 	// KeyFile holds the key that encrypts saved secrets, such as API tokens.
 	KeyFile string
+	// AgentListen is the address and port that the agents of Linux servers
+	// call. Empty means that the agent port is turned off.
+	AgentListen string
+	// AgentDir holds the agent programs that new Linux servers download.
+	// Empty means the folder "agents" beside the IBRAMENU program.
+	AgentDir string
 }
 
 // Load reads the settings with getenv, normally os.Getenv.
@@ -24,6 +30,10 @@ func Load(getenv func(string) string) (Config, error) {
 		// has no HTTPS of its own to protect passwords on the network.
 		Listen:  "127.0.0.1:8090",
 		DataDir: "data",
+		// Agents are on other computers, and the port does its own
+		// encryption, so it is open to the network.
+		AgentListen: "0.0.0.0:8443",
+		AgentDir:    getenv("IBRAMENU_AGENT_DIR"),
 	}
 	if v := getenv("IBRAMENU_LISTEN"); v != "" {
 		cfg.Listen = v
@@ -36,6 +46,16 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
 		return Config{}, fmt.Errorf("IBRAMENU_LISTEN must look like 127.0.0.1:8090: %w", err)
+	}
+	switch v := getenv("IBRAMENU_AGENT_LISTEN"); v {
+	case "":
+	case "off":
+		cfg.AgentListen = ""
+	default:
+		if _, _, err := net.SplitHostPort(v); err != nil {
+			return Config{}, fmt.Errorf("IBRAMENU_AGENT_LISTEN must be off or look like 0.0.0.0:8443: %w", err)
+		}
+		cfg.AgentListen = v
 	}
 	return cfg, nil
 }

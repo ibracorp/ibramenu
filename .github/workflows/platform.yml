@@ -38,6 +38,10 @@ jobs:
         run: ./test-app.sh
       - name: Build for ARM servers
         run: CGO_ENABLED=0 GOARCH=arm64 go build -o /dev/null ./cmd/ibramenu
+      - name: Test the agent in Debian and Ubuntu containers
+        run: ./test-agent.sh
+      - name: Install the agent on this machine with the real systemd
+        run: IBRAMENU_THROWAWAY_MACHINE=yes ./test-agent-machine.sh
       - name: Look for known security problems
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@latest ./...

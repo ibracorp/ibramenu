@@ -12,6 +12,9 @@ services:
       # must not cross your network unencrypted. To keep others out, set
       # IBRAMENU_BIND=127.0.0.1 in a file named .env beside this one.
       - "${IBRAMENU_BIND:-0.0.0.0}:${IBRAMENU_PORT:-8090}:8090"
+      # Where the agents of Linux servers call. This port encrypts by itself
+      # and must be reached directly, not through a reverse proxy.
+      - "${IBRAMENU_AGENT_BIND:-0.0.0.0}:${IBRAMENU_AGENT_PORT:-8443}:8443"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

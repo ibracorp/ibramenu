@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
@@ -162,7 +163,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
 	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
-	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot):
+	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning),
 		errors.Is(err, proxmox.ErrSnapshotExists):

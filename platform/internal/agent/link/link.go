@@ -1,0 +1,233 @@
+// Package link is the half of the agent that talks to the IBRAMENU server.
+// It runs without root rights. It holds the agent's key, calls the server,
+// and passes each request on to the root half, which decides.
+//
+// The agent always calls the server, so a managed host opens no port.
+package link
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
+)
+
+// The longest request the server may send, in bytes.
+const maxRequest = 64 << 10
+
+// CheckServer reports whether text is a usable address of a server's agent
+// port, and returns it without a slash at the end.
+func CheckServer(text string) (string, error) {
+	u, err := url.Parse(text)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		strings.Trim(u.Path, "/") != "" {
+		return "", fmt.Errorf("the server's address must look like https://ibramenu.example:8443")
+	}
+	return "https://" + u.Host, nil
+}
+
+func client(key ed25519.PrivateKey, serverPin string, timeout time.Duration) (*http.Client, error) {
+	if !trust.ValidPin(serverPin) {
+		return nil, errors.New("the fingerprint of the server's key must look like sha256//…=")
+	}
+	cert, err := trust.Certificate(key, "ibramenu-agent")
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			TLSClientConfig: trust.ClientConfig(cert, serverPin),
+			// The server's address is the one that was typed on this host.
+			// A proxy named in the environment is not used.
+			Proxy: nil,
+		},
+		// The server has no reason to send the agent elsewhere.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, nil
+}
+
+// Enrol presents a single-use code to the server, which then remembers this
+// host's key. The server's key is checked before the code is sent.
+func Enrol(ctx context.Context, server, serverPin, code, name string, key ed25519.PrivateKey) error {
+	c, err := client(key, serverPin, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.CloseIdleConnections()
+	body, _ := json.Marshal(map[string]string{"code": code, "name": name})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/agent/v1/enrol", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("could not reach the server: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		var out struct{ Error string }
+		json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out)
+		if out.Error == "" {
+			out.Error = resp.Status
+		}
+		return fmt.Errorf("the server refused: %s", out.Error)
+	}
+	return nil
+}
+
+// Link calls the server for work.
+type Link struct {
+	Server    string // such as https://ibramenu.example:8443
+	ServerPin string
+	Key       ed25519.PrivateKey
+	Version   string
+	// Ask passes a request to the root half and returns its answer.
+	Ask func(ops.Request) ops.Result
+	// Logf reports what happens. It may be nil.
+	Logf func(format string, a ...any)
+
+	// Waits between attempts. Zero means the normal values.
+	MinWait, MaxWait time.Duration
+}
+
+type answer struct {
+	ID     string     `json:"id"`
+	Result ops.Result `json:"result"`
+}
+
+type hello struct {
+	Version string     `json:"version"`
+	Limits  ops.Limits `json:"limits"`
+}
+
+// Run calls the server until ctx ends.
+func (l *Link) Run(ctx context.Context) error {
+	// The server holds a call open for up to 25 seconds while it has no work.
+	c, err := client(l.Key, l.ServerPin, 90*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.CloseIdleConnections()
+	logf := l.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	minWait, maxWait := l.MinWait, l.MaxWait
+	if minWait == 0 {
+		minWait = time.Second
+	}
+	if maxWait == 0 {
+		maxWait = 5 * time.Minute
+	}
+	wait := minWait
+	// pause waits a little longer after each failure in a row.
+	pause := func(why string) bool {
+		logf("link: %s, trying again in %s", why, wait)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(wait):
+		}
+		if wait *= 2; wait > maxWait {
+			wait = maxWait
+		}
+		return true
+	}
+	post := func(path string, in any) (*http.Response, error) {
+		body, _ := json.Marshal(in)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.Server+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return c.Do(req)
+	}
+
+	var pending []answer
+	connected := false
+	for ctx.Err() == nil {
+		// Answers that could not be delivered are sent first.
+		for len(pending) > 0 {
+			resp, err := post("/agent/v1/result", pending[0])
+			if err != nil {
+				break
+			}
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+			resp.Body.Close()
+			if resp.StatusCode >= 500 {
+				break
+			}
+			// Delivered, or the server no longer wants it.
+			pending = pending[1:]
+		}
+		if len(pending) > 0 {
+			connected = false
+			if !pause("cannot reach the server") {
+				break
+			}
+			continue
+		}
+
+		// What this host allows is read again for every call, so a change
+		// to the policy file shows up without a restart.
+		in := hello{Version: l.Version}
+		if info := l.Ask(ops.Request{Op: ops.AgentInfo}); info.OK {
+			var facts ops.AgentFacts
+			if json.Unmarshal(info.Data, &facts) == nil {
+				in.Limits = facts.Limits
+			}
+		}
+		resp, err := post("/agent/v1/poll", in)
+		if err != nil {
+			connected = false
+			if ctx.Err() != nil || !pause("cannot reach the server") {
+				break
+			}
+			continue
+		}
+		switch resp.StatusCode {
+		case http.StatusNoContent:
+			resp.Body.Close()
+		case http.StatusOK:
+			var job struct {
+				ID      string      `json:"id"`
+				Request ops.Request `json:"request"`
+			}
+			err := json.NewDecoder(io.LimitReader(resp.Body, maxRequest)).Decode(&job)
+			resp.Body.Close()
+			if err != nil || job.ID == "" {
+				if !pause("the server sent something unreadable") {
+					return nil
+				}
+				continue
+			}
+			pending = append(pending, answer{ID: job.ID, Result: l.Ask(job.Request)})
+		default:
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+			resp.Body.Close()
+			connected = false
+			if !pause(fmt.Sprintf("the server does not accept this host (%s)", resp.Status)) {
+				return nil
+			}
+			continue
+		}
+		if !connected {
+			logf("link: connected to %s", l.Server)
+			connected = true
+		}
+		wait = minWait
+	}
+	return nil
+}
