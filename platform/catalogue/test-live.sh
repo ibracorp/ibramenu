@@ -22,7 +22,7 @@ failed=0
 for app in "${apps[@]}"; do
     work="$(mktemp -d)"
     cp "apps/$app/compose.yaml" "$work/"
-    /tmp/ibramenu-catalogue env "apps/$app" >"$work/.env"
+    /tmp/ibramenu-catalogue env -test "apps/$app" >"$work/.env"
     url="$(sed -n 's/^IBRAMENU_HEALTH_URL=//p' "$work/.env")"
     seconds="$(sed -n 's/^IBRAMENU_START_SECONDS=//p' "$work/.env")"
 
