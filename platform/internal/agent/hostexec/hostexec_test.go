@@ -103,3 +103,57 @@ func TestRunCommandUsesNoShell(t *testing.T) {
 		t.Errorf("got %q %v", out, err)
 	}
 }
+
+func TestServiceLogs(t *testing.T) {
+	e, ran := executor(t, "")
+	long := strings.Repeat("a line of the log\n", maxLog/10)
+	e.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		*ran = append(*ran, strings.Join(append([]string{name}, args...), " "))
+		return []byte(long + "the last line\xff\n"), nil
+	}
+	res := e.Do(t.Context(), ops.Request{Op: ops.ServiceLogs, Params: json.RawMessage(`{"unit":"ssh.service","lines":1000}`)})
+	var log ops.ServiceLog
+	if err := json.Unmarshal(res.Data, &log); !res.OK || err != nil {
+		t.Fatalf("got %+v %v", res, err)
+	}
+	// The newest part is kept, from the start of a line, as valid text.
+	if !log.Cut || len(log.Text) > maxLog+8 || !strings.HasPrefix(log.Text, "a line of the log\n") || !strings.HasSuffix(log.Text, "the last line\uFFFD\n") {
+		t.Errorf("log: cut %v, %d bytes, starts %q", log.Cut, len(log.Text), log.Text[:20])
+	}
+	if len(*ran) != 1 || (*ran)[0] != "journalctl --unit=ssh.service --lines=1000 --no-pager --quiet --output=short-iso" {
+		t.Errorf("it ran %v", *ran)
+	}
+
+	*ran = nil
+	for _, params := range []string{
+		`{"unit":"ssh.service","lines":1001}`, `{"unit":"ssh.service","lines":0}`, `{"unit":"ssh.service"}`,
+		`{"unit":"--merge","lines":5}`, `{"unit":"ssh.service; reboot","lines":5}`, `{"unit":"ssh.socket","lines":5}`,
+		`{"unit":"ssh.service","lines":5,"since":"1970"}`, `{"unit":"ssh.service","lines":5} {}`, ``, `[]`,
+	} {
+		res := e.Do(t.Context(), ops.Request{Op: ops.ServiceLogs, Params: json.RawMessage(params)})
+		if res.OK || res.Code != ops.CodeInvalid {
+			t.Errorf("%s: got %+v", params, res)
+		}
+	}
+	if len(*ran) != 0 {
+		t.Errorf("it ran %v", *ran)
+	}
+
+	// With services off, neither the list nor a log is read.
+	off, ran := executor(t, `{"system":"manage","services":"off","docker":"manage"}`)
+	for _, req := range []ops.Request{{Op: ops.ServicesList}, {Op: ops.ServiceLogs, Params: json.RawMessage(`{"unit":"ssh.service","lines":5}`)}} {
+		if res := off.Do(t.Context(), req); res.OK || res.Code != ops.CodeRefused {
+			t.Errorf("%s with services off: %+v", req.Op, res)
+		}
+	}
+	if len(*ran) != 0 {
+		t.Errorf("it ran %v", *ran)
+	}
+}
+
+func TestServicesListFailsWithoutSystemd(t *testing.T) {
+	e, _ := executor(t, "") // its Run always fails
+	if res := e.Do(t.Context(), ops.Request{Op: ops.ServicesList}); res.OK || res.Code != ops.CodeFailed {
+		t.Errorf("got %+v", res)
+	}
+}

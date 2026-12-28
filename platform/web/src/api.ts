@@ -296,3 +296,29 @@ export const listHosts = (signal?: AbortSignal) => send<LinuxServers>("GET", "/h
 export const newHostCode = () => send<{ code: string; expiresAt: number }>("POST", "/hosts/codes", {});
 
 export const removeHost = (id: number) => send<object>("DELETE", `/hosts/${id}`);
+
+/** One systemd service on a Linux server. */
+export interface Service {
+  /** Such as "nginx.service". */
+  unit: string;
+  description: string;
+  /** "active", "inactive", "failed", "activating" and so on. */
+  active: string;
+  /** The detail, such as "running", "exited" or "dead". */
+  sub: string;
+}
+
+/** Asks the server's agent now. Failed services come first. */
+export const getServices = async (id: number, signal?: AbortSignal) =>
+  (await send<{ services: Service[] }>("GET", `/hosts/${id}/services`, undefined, signal)).services;
+
+export interface ServiceLog {
+  unit: string;
+  /** The latest lines, oldest first. */
+  text: string;
+  /** True if the start was left out because the text was too long. */
+  cut: boolean;
+}
+
+export const getServiceLog = (id: number, unit: string, lines: number) =>
+  send<ServiceLog>("GET", `/hosts/${id}/services/${encodeURIComponent(unit)}/log?lines=${lines}`);

@@ -72,6 +72,12 @@ check "only root can change the files the installer made" \
     [ "$(stat -c '%U %a' /usr/local/lib/ibramenu-agent "$agent" /etc/systemd/system/ibramenu-agent.service /etc/ibramenu-agent/policy.json | tr '\n' ' ')" = "root 755 root 755 root 644 root 644 " ]
 check "an ordinary user can see what this machine allows" sh -c "$agent status | grep -q 'system read-only, services read-only, Docker read-only'"
 refuse "an ordinary user cannot reach the root half" sh -c ": >/run/ibramenu-agent/helper.sock"
+id="$(host | jq .id)"
+check "it lists this machine's real services, with the agent's own as running" \
+    [ "$(api GET "hosts/$id/services" | jq -c '.services[] | select(.unit == "ibramenu-agent.service") | [.active, .sub]')" = '["active","running"]' ]
+echo "  note  $(api GET "hosts/$id/services" | jq -r '"\(.services | length) services, \([.services[] | select(.active == "failed")] | length) failed"')"
+check "it reads the real log of a service" \
+    sh -c "curl -s -b '$work/cookies' 'http://$web/api/v1/hosts/$id/services/ibramenu-agent.service/log?lines=50' | jq -e '.text | test(\"helper: version\")'"
 out="$(install "$(api POST hosts/codes '{}' | jq -r .code)" 2>&1)"
 if [ $? != 0 ] && grep -q "already has an agent" <<<"$out"; then pass "a second install is refused, with what to do"; else fail "a second install" "$out"; fi
 

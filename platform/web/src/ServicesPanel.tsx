@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useState } from "react";
+import { getServiceLog, getServices, type Service, type ServiceLog } from "./api";
+
+const logLines = 200;
+
+/** Says what state a service is in, in words. */
+function stateWords(service: Service): string {
+  if (service.active === "failed") return "Failed";
+  if (service.active === "active") return service.sub === "running" ? "Running" : `Active (${service.sub})`;
+  if (service.active === "inactive") return "Not running";
+  return `${service.active} (${service.sub})`;
+}
+
+/** The services of one Linux server, and the log of one of them. */
+export function ServicesPanel({ id, name }: { id: number; name: string }) {
+  const [services, setServices] = useState<Service[]>();
+  const [problem, setProblem] = useState("");
+  const [all, setAll] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [log, setLog] = useState<ServiceLog>();
+  const [logProblem, setLogProblem] = useState("");
+  const [reading, setReading] = useState("");
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const list = await getServices(id, signal);
+        if (signal?.aborted) return;
+        setServices(list);
+        setProblem("");
+      } catch (error) {
+        if (!signal?.aborted) setProblem((error as Error).message);
+      }
+    },
+    [id],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  async function readLog(unit: string) {
+    setReading(unit);
+    setLogProblem("");
+    try {
+      setLog(await getServiceLog(id, unit, logLines));
+    } catch (error) {
+      setLog(undefined);
+      setLogProblem((error as Error).message);
+    } finally {
+      setReading("");
+    }
+  }
+
+  const failed = services?.filter((service) => service.active === "failed") ?? [];
+  const running = services?.filter((service) => service.active === "active" && service.sub === "running") ?? [];
+  const words = filter.trim().toLowerCase();
+  const shown = services?.filter(
+    (service) =>
+      (all || service.active === "failed" || (service.active === "active" && service.sub === "running")) &&
+      (!words || service.unit.toLowerCase().includes(words) || service.description.toLowerCase().includes(words)),
+  );
+
+  return (
+    <div className="confirm">
+      <h3>Services on {name}</h3>
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+      {!services && !problem && <p role="status">Asking the server…</p>}
+      {services && shown && (
+        <>
+          <p className={failed.length > 0 ? "bad" : "muted"}>
+            {failed.length === 0
+              ? `No service has failed. ${running.length} are running.`
+              : `${failed.length} ${failed.length === 1 ? "service has" : "services have"} failed. ${running.length} are running.`}
+          </p>
+          <div className="row">
+            <label htmlFor={`service-filter-${id}`}>Find</label>
+            <input
+              id={`service-filter-${id}`}
+              className="short"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <label>
+              <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> Also show
+              services that are not running
+            </label>
+            <button type="button" onClick={() => void load()}>
+              Ask again
+            </button>
+          </div>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Service</th>
+                  <th scope="col">State</th>
+                  <th scope="col">What it is</th>
+                  <th scope="col">
+                    <span className="hidden">Log</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((service) => (
+                  <tr key={service.unit}>
+                    <th scope="row">{service.unit.replace(/\.service$/, "")}</th>
+                    <td className={service.active === "failed" ? "bad" : undefined}>{stateWords(service)}</td>
+                    <td className="wrap">{service.description}</td>
+                    <td>
+                      <button
+                        type="button"
+                        aria-label={`Log of ${service.unit.replace(/\.service$/, "")}`}
+                        aria-disabled={reading === service.unit}
+                        onClick={() => void readLog(service.unit)}
+                      >
+                        Log
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {shown.length === 0 && <p className="muted">No service matches.</p>}
+        </>
+      )}
+      {logProblem && (
+        <p role="alert" className="bad">
+          {logProblem}
+        </p>
+      )}
+      {log && (
+        <>
+          <h3>Log of {log.unit.replace(/\.service$/, "")}</h3>
+          <p className="muted">
+            {log.text
+              ? `The latest ${logLines} lines at most, oldest first${log.cut ? ". The start was left out because it is long" : ""}.`
+              : "This service has written nothing to the log."}
+          </p>
+          {log.text && (
+            <pre className="log" tabIndex={0} aria-label={`Log of ${log.unit}`}>
+              {log.text}
+            </pre>
+          )}
+          <div className="row">
+            <button type="button" onClick={() => void readLog(log.unit)}>
+              Read again
+            </button>
+            <button type="button" onClick={() => setLog(undefined)}>
+              Close the log
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

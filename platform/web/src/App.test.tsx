@@ -567,3 +567,58 @@ test("says when no Linux server can be added", async () => {
   expect(await screen.findByText(/has no agent program to hand out/)).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
+
+test("shows the services of a Linux server and the log of one", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const services = [
+    { unit: "nginx.service", description: "A high performance web server", active: "failed", sub: "failed" },
+    { unit: "apt-daily.service", description: "Daily apt download activities", active: "inactive", sub: "dead" },
+    { unit: "cron.service", description: "Regular background program processing daemon", active: "active", sub: "running" },
+    { unit: "networking.service", description: "Raise network interfaces", active: "active", sub: "exited" },
+  ];
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [{ ...linuxHost, limits: { ...linuxHost.limits, services: "read-only" } }], agentPort }],
+    [200, { services }],
+    [200, { unit: "nginx.service", text: "line one\nline two\n", cut: true }],
+    [422, { error: 'The server refused: this host allows "off" for its services' }],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  press("Services on media");
+  await screen.findByText("1 service has failed. 1 are running.");
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts/4/services");
+
+  // Failed and running services are shown first. The others are one tick away.
+  const names = () => Array.from(document.querySelectorAll("tbody th")).map((cell) => cell.textContent);
+  expect(names()).toEqual(["nginx", "cron"]);
+  expect(cells("nginx").slice(0, 3)).toEqual(["nginx", "Failed", "A high performance web server"]);
+  fireEvent.click(screen.getByLabelText(/Also show services that are not running/));
+  expect(names()).toEqual(["nginx", "apt-daily", "cron", "networking"]);
+  expect(cells("apt-daily")[1]).toBe("Not running");
+  expect(cells("networking")[1]).toBe("Active (exited)");
+  type("Find", "DAILY");
+  expect(names()).toEqual(["apt-daily"]);
+  type("Find", "");
+
+  press("Log of nginx");
+  const log = await screen.findByLabelText("Log of nginx.service");
+  expect(log.textContent).toBe("line one\nline two\n");
+  expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/hosts/4/services/nginx.service/log?lines=200");
+  expect(screen.getByText(/The start was left out because it is long/)).toBeTruthy();
+
+  press("Log of cron");
+  expect((await screen.findByRole("alert")).textContent).toContain("The server refused");
+  expect(screen.queryByLabelText("Log of nginx.service")).toBeNull();
+  window.history.replaceState(null, "", "/");
+});
+
+test("offers no services for a server that keeps them to itself", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const away = { ...linuxHost, id: 9, name: "away", connected: false, limits: { ...linuxHost.limits, services: "read-only" } };
+  serverAnswers([200, signedIn], [200, { hosts: [linuxHost, away], agentPort }]);
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  expect(screen.queryByRole("button", { name: /^Services on/ })).toBeNull();
+  window.history.replaceState(null, "", "/");
+});

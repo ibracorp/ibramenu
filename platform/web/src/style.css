@@ -329,3 +329,28 @@ pre.wrap {
 .tiles dd.small {
   font-size: 1rem;
 }
+
+/* For screen readers only. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+input.short {
+  width: 12rem;
+  max-width: 100%;
+}
+
+input[type="checkbox"] {
+  width: auto;
+}
+
+pre.log {
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.8125rem;
+}

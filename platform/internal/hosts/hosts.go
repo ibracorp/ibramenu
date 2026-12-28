@@ -15,6 +15,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,9 @@ const (
 	// A request that an agent has not answered after this long is forgotten.
 	requestLife = 5 * time.Minute
 
+	// askWait is how long a person's question waits for an agent's answer.
+	askWait = 20 * time.Second
+
 	maxName    = 100 // characters
 	maxProblem = 300 // characters
 	keySetting = "agent_port_key"
@@ -45,7 +49,10 @@ const (
 
 // These errors are written for the person.
 var (
-	ErrNotFound = errors.New("This Linux server is not in the list any more.")
+	ErrNotFound     = errors.New("This Linux server is not in the list any more.")
+	ErrNotConnected = errors.New("This server's agent is not connected, so it cannot be asked.")
+	ErrNoAnswer     = errors.New("The server's agent did not answer in time. Try again.")
+	ErrUnit         = errors.New("That is not the name of a service.")
 
 	errCode     = errors.New("the code is wrong, used or expired")
 	errTooMany  = errors.New("too many wrong codes, wait a minute")
@@ -86,10 +93,14 @@ type AgentPort struct {
 	Architectures []string `json:"architectures"`
 }
 
+// request is something an agent was asked, or is about to be asked.
 type request struct {
+	id   string
 	host int64
-	op   string
+	req  ops.Request
 	at   time.Time
+	// reply gets the answer. It is nil for the facts, which are saved instead.
+	reply chan ops.Result
 }
 
 // Service keeps the list of Linux servers.
@@ -103,14 +114,20 @@ type Service struct {
 
 	mu       sync.Mutex
 	failures []time.Time
+	// queue holds, for each server, what its agent has not fetched yet.
+	queue map[int64][]request
+	// requests holds what agents have fetched and not answered yet.
 	requests map[string]request
+	// wake ends the waiting call of a server's agent when there is work.
+	wake map[int64]chan struct{}
 }
 
 // NewService returns a Service. It makes the key that agents recognise this
 // server by, if there is none yet. agentDir holds the agent programs that
 // new servers download.
 func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
-	s := &Service{db: db, now: time.Now, agentDir: agentDir, pollWait: pollWait, requests: map[string]request{}}
+	s := &Service{db: db, now: time.Now, agentDir: agentDir, pollWait: pollWait,
+		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}}
 	var saved string
 	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)
 	switch {
@@ -314,4 +331,147 @@ func (s *Service) Remove(ctx context.Context, id int64) (string, error) {
 		return "", ErrNotFound
 	}
 	return name, err
+}
+
+// Refused is the answer of an agent that did not do what it was asked: its
+// server's policy forbids it, or it failed there.
+type Refused struct{ Text string }
+
+func (e Refused) Error() string { return e.Text }
+
+// ForPerson reports whether the text of an error is meant for the person.
+func ForPerson(err error) bool {
+	return errors.Is(err, ErrNotConnected) || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnit) || errors.As(err, new(Refused))
+}
+
+// cut shortens text to at most max characters.
+func cut(text string, max int) string {
+	if runes := []rune(text); len(runes) > max {
+		return string(runes[:max])
+	}
+	return text
+}
+
+// ask sends one request to a server's agent and waits for its answer.
+func (s *Service) ask(ctx context.Context, id int64, req ops.Request) (ops.Result, error) {
+	var lastSeen int64
+	err := s.db.QueryRowContext(ctx, "SELECT last_seen FROM linux_hosts WHERE id = ?", id).Scan(&lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ops.Result{}, ErrNotFound
+	}
+	if err != nil {
+		return ops.Result{}, err
+	}
+	now := s.now()
+	if now.Sub(time.Unix(lastSeen, 0)) >= 2*s.pollWait+15*time.Second {
+		return ops.Result{}, ErrNotConnected
+	}
+	r := request{id: rand.Text(), host: id, req: req, at: now, reply: make(chan ops.Result, 1)}
+	s.mu.Lock()
+	s.queue[id] = append(s.queue[id], r)
+	if wake, ok := s.wake[id]; ok {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+	s.mu.Unlock()
+
+	// A waiting agent is woken at once, so this is time for the work itself.
+	// It is shorter than the time the web interface's server allows an answer.
+	timer := time.NewTimer(askWait)
+	defer timer.Stop()
+	select {
+	case result := <-r.reply:
+		return result, nil
+	case <-timer.C:
+		err = ErrNoAnswer
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	// Nobody waits for the answer any more.
+	s.mu.Lock()
+	s.queue[id] = slices.DeleteFunc(s.queue[id], func(q request) bool { return q.id == r.id })
+	delete(s.requests, r.id)
+	s.mu.Unlock()
+	return ops.Result{}, err
+}
+
+// askFor asks, and reads the answer into a typed value.
+func (s *Service) askFor(ctx context.Context, id int64, op string, params, into any) error {
+	req := ops.Request{Op: op}
+	if params != nil {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		req.Params = raw
+	}
+	result, err := s.ask(ctx, id, req)
+	if err != nil {
+		return err
+	}
+	if !result.OK {
+		// The agent's words, kept short and without anything a terminal
+		// or a page could take as more than text.
+		text := cut(cleanName(result.Error), maxProblem)
+		if result.Code == ops.CodeRefused {
+			return Refused{"The server refused: " + text}
+		}
+		return Refused{"It did not work on the server: " + text}
+	}
+	if err := json.Unmarshal(result.Data, into); err != nil {
+		return Refused{"The agent's answer could not be read."}
+	}
+	return nil
+}
+
+// Services asks a server for its systemd services. Failed ones come first.
+func (s *Service) Services(ctx context.Context, id int64) ([]ops.Service, error) {
+	var answer ops.ServiceList
+	if err := s.askFor(ctx, id, ops.ServicesList, nil, &answer); err != nil {
+		return nil, err
+	}
+	list := []ops.Service{}
+	for _, service := range answer.Services {
+		if !ops.ValidUnit(service.Unit) || len(list) == 2000 {
+			continue
+		}
+		service.Description = cut(cleanName(service.Description), 200)
+		service.Load, service.Active, service.Sub = cut(cleanName(service.Load), 40), cut(cleanName(service.Active), 40), cut(cleanName(service.Sub), 40)
+		list = append(list, service)
+	}
+	slices.SortStableFunc(list, func(a, b ops.Service) int {
+		if af, bf := a.Active == "failed", b.Active == "failed"; af != bf {
+			if af {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.Unit), strings.ToLower(b.Unit))
+	})
+	return list, nil
+}
+
+// ServiceLog asks a server for the latest log lines of one service.
+func (s *Service) ServiceLog(ctx context.Context, id int64, unit string, lines int) (ops.ServiceLog, error) {
+	request := ops.LogRequest{Unit: unit, Lines: min(max(lines, 1), ops.MaxLogLines)}
+	if request.Validate() != nil {
+		return ops.ServiceLog{}, ErrUnit
+	}
+	var answer ops.ServiceLog
+	if err := s.askFor(ctx, id, ops.ServiceLogs, request, &answer); err != nil {
+		return ops.ServiceLog{}, err
+	}
+	// Keep line breaks and tabs, and drop what a terminal would act on.
+	text := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || !unicode.IsControl(r) {
+			return r
+		}
+		return -1
+	}, strings.ToValidUTF8(answer.Text, "\uFFFD"))
+	if len(text) > 256<<10 {
+		text, answer.Cut = text[len(text)-(256<<10):], true
+	}
+	return ops.ServiceLog{Unit: unit, Text: text, Cut: answer.Cut}, nil
 }

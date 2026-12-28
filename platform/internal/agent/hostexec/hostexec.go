@@ -96,6 +96,17 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return done(e.systemInfo(ctx))
+	case ops.ServicesList:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		return e.servicesList(ctx)
+	case ops.ServiceLogs:
+		var p ops.LogRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		return e.serviceLogs(ctx, p)
 	}
 	return refused("%s is planned and not built yet", req.Op)
 }
@@ -171,4 +182,60 @@ func (e *Executor) systemInfo(ctx context.Context) ops.SystemFacts {
 		facts.Virtualization = virt
 	}
 	return facts
+}
+
+// maxServices is the most services that are listed.
+const maxServices = 2000
+
+// ParseServices reads the lines of "systemctl list-units --plain --no-legend":
+// unit, load, active, sub, and the description to the end of the line.
+func ParseServices(out []byte) []ops.Service {
+	list := []ops.Service{}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || !ops.ValidUnit(fields[0]) || len(list) == maxServices {
+			continue
+		}
+		list = append(list, ops.Service{
+			Unit: fields[0], Load: fields[1], Active: fields[2], Sub: fields[3],
+			Description: strings.Join(fields[4:], " "),
+		})
+	}
+	return list
+}
+
+func (e *Executor) servicesList(ctx context.Context) ops.Result {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := e.Run(ctx, "systemctl", "list-units", "--type=service", "--all", "--plain", "--no-legend", "--no-pager", "--full")
+	if err != nil {
+		return failed(fmt.Errorf("systemd did not list its services: %w", err))
+	}
+	return done(ops.ServiceList{Services: ParseServices(out)})
+}
+
+// maxLog is the most log text that is sent, in bytes.
+const maxLog = 200 << 10
+
+func (e *Executor) serviceLogs(ctx context.Context, p ops.LogRequest) ops.Result {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	// The name is one argument of its own and has passed ValidUnit, so it
+	// can neither be an option nor reach a shell.
+	out, err := e.Run(ctx, "journalctl", "--unit="+p.Unit, "--lines="+strconv.Itoa(p.Lines),
+		"--no-pager", "--quiet", "--output=short-iso")
+	if err != nil {
+		return failed(fmt.Errorf("the log of %s could not be read: %w", p.Unit, err))
+	}
+	log := ops.ServiceLog{Unit: p.Unit}
+	if len(out) > maxLog {
+		// Keep the newest part, from the start of a line.
+		out = out[len(out)-maxLog:]
+		if i := strings.IndexByte(string(out), '\n'); i >= 0 {
+			out = out[i+1:]
+		}
+		log.Cut = true
+	}
+	log.Text = strings.ToValidUTF8(string(out), "\uFFFD")
+	return done(log)
 }

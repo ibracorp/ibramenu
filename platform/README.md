@@ -107,9 +107,10 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 
 ## Add a Linux server
 
-IBRAMENU reaches a Linux server through a small agent that you install on it. This first step only
+IBRAMENU reaches a Linux server through a small agent that you install on it. So far it only
 reads: the server appears under **Linux servers** with its system, uptime, memory, disk and load.
-Services, logs and updates come in later steps. The agent is tested on Debian and Ubuntu, and needs
+**Services** on a server lists its systemd services, the failed ones first, and shows the latest log
+lines of any of them. Updates come in a later step. The agent is tested on Debian and Ubuntu, and needs
 systemd and `curl`.
 
 1. Open **Linux servers**, check the address under "Add a Linux server", and press **Show the
@@ -119,6 +120,8 @@ systemd and `curl`.
 
 The command ends with what the server allows: `--system read-only --services read-only --docker
 read-only`. Change a word to `off` before you run it, and IBRAMENU cannot even look at that part.
+A log can hold what a service printed by mistake, such as a password. If that worries you for a
+server, set its `services` to `off`.
 `manage` is for changes that later steps bring, such as installing updates that you approve. Nothing
 uses it yet. Afterwards only root on that server can change it, in `/etc/ibramenu-agent/policy.json`,
 and a change counts at once. `ibramenu-agent status` shows it.
@@ -246,7 +249,8 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   later milestones.
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
-- For Linux servers it only reads the system so far: no services, logs or updates yet. The agent
+- For Linux servers it only reads so far: the system, services and their logs. No updates, and no
+  restarting of services yet. The agent
   cannot update itself yet, so a newer agent means running the command again after `uninstall`.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
   container that does not matter first.
@@ -307,13 +311,16 @@ instead.
   system, its services and Docker: `off`, `read-only` or `manage`. The root half reads it for every
   request. Nothing that IBRAMENU sends can change it. Without the file, everything is read-only.
 - The agent only carries out operations from a fixed list in `internal/agent/ops`. So far that is
-  `agent.info` (its version and what the server allows) and `system.info` (a chosen set of facts
-  about the system). It never runs a command that IBRAMENU sends, and never uses a shell.
+  `agent.info` (its version and what the server allows), `system.info` (a chosen set of facts
+  about the system), `services.list` and `service.logs` (the latest lines of one service, at most
+  1000 lines and 200 KB). It never runs a command that IBRAMENU sends, and never uses a shell.
 - A server is added with a single-use code. IBRAMENU keeps only the hash of the code. The agent
   makes its own key on the server, checks the key of IBRAMENU before it sends the code, and from then
   on each side recognises the other by its key alone. There is no certificate authority.
 - After ten wrong codes, everyone waits a minute. Removing a server makes IBRAMENU forget its key.
 - What an agent says about its server is saved in a fixed form, and only the facts IBRAMENU knows.
+- Services and logs are asked for when you open them, and are not saved. The name of a service is
+  checked by IBRAMENU and again by the agent, and is passed to `journalctl` as one argument.
 - The same operations can be run on the server itself: `echo '{"op":"system.info"}' | sudo
   ibramenu-agent op`, with the same checks. A later SSH or Ansible carrier would use this.
 - A break-in to IBRAMENU can still do whatever a server's policy allows. That is why the default is

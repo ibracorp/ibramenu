@@ -517,4 +517,8 @@ func TestLinuxServers(t *testing.T) {
 
 	s.expect(s.send("DELETE", "/api/v1/hosts/7", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
 	s.expect(s.send("DELETE", "/api/v1/hosts/x", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services/cron.service/log", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services/--file=x/log", "", signedIn), 422, `{"error":"That is not the name of a service."}`)
 }
