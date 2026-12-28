@@ -1,0 +1,44 @@
+name: Platform
+
+on:
+  pull_request:
+    paths: ["platform/**", ".github/workflows/platform.yml"]
+  push:
+    branches: [v3]
+    paths: ["platform/**", ".github/workflows/platform.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
+      - name: Check and test
+        run: make test
+      - name: Look for data races
+        run: go test -race ./...
+      - name: Build
+        run: make build
+      - name: Test the finished program
+        run: ./test-app.sh
+      - name: Build for ARM servers
+        run: CGO_ENABLED=0 GOARCH=arm64 go build -o /dev/null ./cmd/ibramenu
+      - name: Look for known security problems
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+          cd web && npm audit
