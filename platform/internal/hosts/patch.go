@@ -289,6 +289,17 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 			free>>20, minFreeDisk>>20))
 	}
 	// Which services had failed already is noted, so that only new failures count.
+	// Another program that installs packages right now would make the updates fail halfway.
+	waiting, err := s.Updates(ctx, step.HostID)
+	if err != nil {
+		if !ForPerson(err) && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		return s.failPatchStep(ctx, run, step, "Check before the updates: "+personText(err))
+	}
+	if waiting.Busy {
+		return s.failPatchStep(ctx, run, step, "Check before the updates: another program is using the package manager on this server.")
+	}
 	// A server that keeps its services to itself is patched without that check.
 	var limits string
 	if err := s.db.QueryRowContext(ctx, "SELECT limits FROM linux_hosts WHERE id = ?", step.HostID).Scan(&limits); err != nil && !errors.Is(err, sql.ErrNoRows) {

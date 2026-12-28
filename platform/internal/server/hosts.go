@@ -232,3 +232,7 @@ func (s *server) stopPatchRun(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
 }
+
+func (s *server) updateHostAgent(w http.ResponseWriter, r *http.Request) {
+	s.changeHost(w, r, func(id int64, user string) (any, error) { return s.hosts.UpdateAgent(r.Context(), id, user) })
+}

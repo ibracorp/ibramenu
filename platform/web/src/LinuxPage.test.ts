@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { agentAddress, installCommand } from "./LinuxPage";
+import { agentAddress, installCommand, newerVersion } from "./LinuxPage";
 
 test("reads the address of this IBRAMENU", () => {
   expect(agentAddress("ibramenu.lan", "8443")).toBe("https://ibramenu.lan:8443");
@@ -13,4 +13,14 @@ test("reads the address of this IBRAMENU", () => {
 
 test("quotes what goes into the command", () => {
   expect(installCommand("https://a:1", "p'in", "co de")).toContain("--pin 'p'\\''in' --code 'co de' --system read-only");
+});
+
+test("compares versions of the agent", () => {
+  expect(newerVersion("3.0.1", "3.0.0")).toBe(true);
+  expect(newerVersion("3.0.10", "3.0.9")).toBe(true);
+  expect(newerVersion("3.1.0", "3.0.0-dev")).toBe(true);
+  expect(newerVersion("3.0.0", "3.0.0-dev")).toBe(false);
+  expect(newerVersion("3.0.0", "3.0.1")).toBe(false);
+  expect(newerVersion("latest", "3.0.1")).toBe(false);
+  expect(newerVersion("3.0", "2.0.0")).toBe(false);
 });

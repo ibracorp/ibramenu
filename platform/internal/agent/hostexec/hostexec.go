@@ -36,6 +36,11 @@ type Executor struct {
 	Root string
 	// Run starts a program and returns its output. Tests replace it.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+	// Update lets the agent replace itself. Nil means that it cannot.
+	Update *Updater
+	// Note returns how the last update went, if it went wrong. It may be nil.
+	Note func() string
 }
 
 // RunCommand is the normal Run: a fixed search path, a plain environment,
@@ -121,7 +126,16 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 		if err := ops.NoParams(req.Params); err != nil {
 			return invalid(err)
 		}
-		return done(ops.AgentFacts{Version: e.Version, Limits: pol.Limits()})
+		facts := ops.AgentFacts{Version: e.Version, Limits: pol.Limits()}
+		if e.Note != nil {
+			facts.Note = e.Note()
+		}
+		return done(facts)
+	case ops.AgentUpdate:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		return e.agentUpdate()
 	case ops.SystemInfo:
 		if err := ops.NoParams(req.Params); err != nil {
 			return invalid(err)
@@ -333,12 +347,30 @@ func (e *Executor) rebootRequired() bool {
 	return err == nil
 }
 
+// packagesBusy reports whether another program holds the package manager's
+// lock. It only looks, and never takes the lock itself.
+func (e *Executor) packagesBusy() bool {
+	for _, name := range []string{"/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"} {
+		f, err := os.OpenFile(filepath.Join(e.Root, name), os.O_RDWR, 0)
+		if err != nil {
+			continue
+		}
+		lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: 0}
+		err = syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock)
+		f.Close()
+		if err == nil && lock.Type != syscall.F_UNLCK {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Executor) updatesList(ctx context.Context) ops.Result {
 	updates, err := e.simulate(ctx)
 	if err != nil {
 		return failed(err)
 	}
-	list := ops.UpdateList{Updates: updates, RebootRequired: e.rebootRequired()}
+	list := ops.UpdateList{Updates: updates, RebootRequired: e.rebootRequired(), Busy: e.packagesBusy()}
 	// The newest file among the package lists says when they were fetched.
 	dir := filepath.Join(e.Root, "/var/lib/apt/lists")
 	if entries, err := os.ReadDir(dir); err == nil {

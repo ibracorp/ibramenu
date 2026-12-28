@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
@@ -33,6 +34,7 @@ func (s *Service) AgentHandler() http.Handler {
 		w.Write(installScript)
 	})
 	mux.HandleFunc("GET /agent/v1/agent/{arch}", s.download)
+	mux.HandleFunc("GET /agent/v1/signature/{arch}", s.download)
 	mux.HandleFunc("POST /agent/v1/enrol", s.handleEnrol)
 	mux.HandleFunc("POST /agent/v1/poll", s.known(s.poll))
 	mux.HandleFunc("POST /agent/v1/result", s.known(s.result))
@@ -75,7 +77,13 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeFile(w, r, s.agentFile(arch))
+	file := s.agentFile(arch)
+	if strings.HasPrefix(r.URL.Path, "/agent/v1/signature/") {
+		// The project's signature for that program. Agents check it
+		// themselves before they update, so IBRAMENU only passes it on.
+		file += ".sig"
+	}
+	http.ServeFile(w, r, file)
 }
 
 func (s *Service) handleEnrol(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +146,7 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 	var in struct {
 		Version string
 		Limits  ops.Limits
+		Note    string
 	}
 	if !read(w, r, &in) {
 		return
@@ -151,11 +160,14 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 	if in.Version != "" {
 		in.Version = cleanName(in.Version)
 	}
+	if in.Note != "" {
+		in.Note = cut(strings.Join(strings.Fields(cleanOutput(in.Note, 2000)), " "), 400)
+	}
 	now := s.now()
 	var factsAt int64
 	err := s.db.QueryRowContext(r.Context(),
-		"UPDATE linux_hosts SET last_seen = ?, agent_version = ?, limits = ? WHERE id = ? RETURNING facts_at",
-		now.Unix(), in.Version, string(limits), id).Scan(&factsAt)
+		"UPDATE linux_hosts SET last_seen = ?, agent_version = ?, limits = ?, agent_note = ? WHERE id = ? RETURNING facts_at",
+		now.Unix(), in.Version, string(limits), in.Note, id).Scan(&factsAt)
 	if err != nil {
 		refuse(w, http.StatusUnauthorized, errUnknown) // removed a moment ago
 		return
@@ -172,7 +184,13 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 		}
 		s.mu.Unlock()
 	}()
-	timer := time.NewTimer(s.pollWait)
+	// An agent that only wants to know whether it is still welcome, such as
+	// a new version on trial, asks not to be kept waiting.
+	hold := s.pollWait
+	if r.URL.Query().Get("wait") == "0" {
+		hold = 0
+	}
+	timer := time.NewTimer(hold)
 	defer timer.Stop()
 	for {
 		s.mu.Lock()

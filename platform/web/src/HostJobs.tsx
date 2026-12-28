@@ -8,6 +8,7 @@ const actionWords: Record<HostJob["action"], string> = {
   "install-updates": "Install updates",
   "refresh-lists": "Fetch package lists",
   "restart-service": "Restart",
+  "update-agent": "Update the agent",
 };
 
 const stateWords: Record<HostJob["state"], string> = {

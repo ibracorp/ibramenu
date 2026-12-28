@@ -20,6 +20,7 @@ fails=0
 agent=/usr/local/lib/ibramenu-agent/ibramenu-agent
 cleanup() {
     [ -x "$agent" ] && sudo "$agent" uninstall >/dev/null 2>&1
+    sudo rm -rf /etc/systemd/system/ibramenu-agent.service.d
     if [ -e /etc/systemd/system/ibramenu-test.service ]; then
         sudo systemctl stop ibramenu-test.service
         sudo rm -f /etc/systemd/system/ibramenu-test.service
@@ -37,7 +38,17 @@ refuse() { local what=$1; shift; if "$@" >/dev/null 2>&1; then fail "$what"; els
 
 web=127.0.0.1:18090
 url=https://127.0.0.1:18443
-IBRAMENU_LISTEN="$web" IBRAMENU_AGENT_LISTEN=127.0.0.1:18443 IBRAMENU_DATA_DIR="$work/data" ./bin/ibramenu 2>"$work/log" &
+# The agent of this test accepts releases signed with a key that is made here.
+arch="$(go env GOARCH)"
+mkdir "$work/served"
+release_public="$(go run ./cmd/ibramenu-release keygen "$work/release.key")" || exit 1
+build_agent() { # build_agent VERSION FILE
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$1 -X github.com/ibracorp/ibramenu/platform/internal/agent/release.PublicKeys=$release_public" \
+        -o "$2" ./cmd/ibramenu-agent
+}
+served="$work/served/ibramenu-agent-linux-$arch"
+build_agent 3.0.0 "$served" || exit 1
+IBRAMENU_LISTEN="$web" IBRAMENU_AGENT_LISTEN=127.0.0.1:18443 IBRAMENU_AGENT_DIR="$work/served" IBRAMENU_DATA_DIR="$work/data" ./bin/ibramenu 2>"$work/log" &
 pid=$!
 for _ in $(seq 50); do curl -sf "http://$web/api/v1/health" >/dev/null && break; sleep 0.1; done
 api() { curl -s -b "$work/cookies" -c "$work/cookies" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "http://$web/api/v1/$2"; }
@@ -126,6 +137,43 @@ if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "no longer offered at the
 check "while this went on, the machine stayed connected" [ "$(host | jq .connected)" = true ]
 
 
+echo "The agent updates itself under systemd, and goes back if the new one cannot connect"
+# A new version gets 10 seconds to reach IBRAMENU, instead of 3 minutes.
+sudo mkdir -p /etc/systemd/system/ibramenu-agent.service.d
+printf '[Service]\nEnvironment=IBRAMENU_AGENT_TRIAL_WAIT=10\n' | sudo tee /etc/systemd/system/ibramenu-agent.service.d/test.conf >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl restart ibramenu-agent.service
+before="$(date +%s)"
+wait_for ".connected and .lastSeen >= $before" 60 || fail "the agent comes back after a restart of its service" "$(host)"
+main="$(systemctl show -p MainPID --value ibramenu-agent.service)"
+sign() { cp "$2" "$work/signing" && go run ./cmd/ibramenu-release sign "$work/release.key" "$1" "$arch" "$work/signing" && mv "$work/signing.sig" "$3"; }
+serve() { cp "$1" "$served.next" && mv "$served.next" "$served" && cp "$2" "$served.sig"; }
+printf '#!/bin/sh\n[ "$1" = version ] && echo 3.0.2 && exit 0\nsleep 600\n' >"$work/silent"
+sign 3.0.2 "$work/silent" "$work/silent.sig"
+serve "$work/silent" "$work/silent.sig"
+api POST "hosts/$id/agent/update" '{}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = ok ]; then pass "the agent accepts a signed newer release and tries it"; else fail "trying a signed release" "$out"; fi
+if wait_for '.connected and (.agentNote // "" | test("3.0.2 .* was undone: the new version did not reach IBRAMENU"))' 90; then
+    pass "a new version that stays silent is undone by the watchdog"; else fail "the watchdog undoes a silent version" "$(host)"; fi
+if systemctl is-active --quiet ibramenu-agent.service && [ "$(systemctl show -p MainPID --value ibramenu-agent.service)" = "$main" ] &&
+    [ "$("$agent" version)" = 3.0.0 ] && [ ! -e "$agent.new" ]; then
+    pass "the old agent runs again, and systemd saw no stop"; else fail "the old agent after an undone update" "$(systemctl status ibramenu-agent.service --no-pager | head -12)"; fi
+
+build_agent 3.0.1 "$work/agent-3.0.1"
+sign 3.0.1 "$work/agent-3.0.1" "$work/good.sig"
+serve "$work/agent-3.0.1" "$work/good.sig"
+api POST "hosts/$id/agent/update" '{}' >/dev/null
+out="$(job_ends)"
+for _ in $(seq 240); do [ -e "$agent.old" ] && [ ! -e "$agent.new" ] && break; sleep 0.25; done
+if [ "$(jq -r .state <<<"$out")" = ok ] && wait_for '.connected and .agentVersion == "3.0.1" and (.agentNote // "") == ""' 90; then
+    pass "a signed newer release that reaches IBRAMENU takes over"; else fail "updating the agent" "$out $(host)"; fi
+lp="$(link_pid)"
+if systemctl is-active --quiet ibramenu-agent.service && [ "$(systemctl show -p MainPID --value ibramenu-agent.service)" = "$main" ] &&
+    [ "$("$agent" version)" = 3.0.1 ] && [ -n "$lp" ] && [ "$(awk '/^Uid:/{print $2}' "/proc/$lp/status")" != 0 ]; then
+    pass "the new agent runs in the same service, with its network half without root"; else fail "the new agent under systemd" "$(systemctl status ibramenu-agent.service --no-pager | head -12)"; fi
+check "the updated agent still answers" [ "$(api GET "hosts/$id/services" | jq '.services | length > 0')" = true ]
+
 sudo kill -9 "$lp"
 before="$(date +%s)"
 if wait_for ".connected and .lastSeen > $before" 60 && [ "$(link_pid)" != "$lp" ]; then pass "the network half comes back after it is killed"; else fail "the network half comes back" "$(host)"; fi
@@ -135,6 +183,7 @@ before="$(date +%s)"
 if wait_for ".connected and .lastSeen >= $before" 60 && systemctl is-active --quiet ibramenu-agent.service; then
     pass "systemd starts the whole agent again after it is killed"; else fail "systemd restarts the agent" "$(host)"; fi
 
+sudo rm -rf /etc/systemd/system/ibramenu-agent.service.d
 check "uninstall finishes" sudo "$agent" uninstall
 refuse "uninstall leaves no service, program, key, policy or user" sh -c "systemctl is-active --quiet ibramenu-agent.service ||
     [ -e /etc/systemd/system/ibramenu-agent.service ] || [ -e /usr/local/lib/ibramenu-agent ] || [ -e /var/lib/ibramenu-agent ] ||

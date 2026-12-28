@@ -86,6 +86,9 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
             {(!list.listsAt || now - list.listsAt >= staleAfter) && " Newer updates may exist."}
           </p>
           {list.rebootRequired && <p className="bad">An installed update needs a restart of this server.</p>}
+          {list.busy && (
+            <p className="bad">Another program is using the package manager on this server right now. Updates wait for it.</p>
+          )}
           {list.updates.length > 0 && (
             <div className="scroll">
               <table>

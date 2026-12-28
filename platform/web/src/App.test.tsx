@@ -871,3 +871,28 @@ test("offers no patch run when no server allows changes", async () => {
   expect(screen.queryByRole("heading", { name: "Patch several servers" })).toBeNull();
   window.history.replaceState(null, "", "/");
 });
+
+test("offers a newer signed agent and says when an update was undone", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const port = { ...agentPort, releases: { amd64: "3.0.1", arm64: "3.0.1" } };
+  const managed = { ...linuxHost, limits: { system: "manage", services: "off", docker: "off" } };
+  const undone = "The update to version 3.0.2 on 28 December 2026, 05:23 UTC was undone: the new version did not reach IBRAMENU within 3m0s. Version 3.0.0 runs again.";
+  const reading = { ...linuxHost, id: 5, name: "books", agentNote: undone };
+  const current = { ...managed, id: 6, name: "current", agentVersion: "3.0.1" };
+  const job = { id: 9, hostId: 4, hostName: "media", user: "Ada", action: "update-agent", state: "queued", startedAt: 1_800_000_000 };
+  const fetch = serverAnswers([200, signedIn], [200, { hosts: [managed, reading, current], agentPort: port }], [202, job]);
+  render(<App />);
+  await screen.findAllByText("Connected, agent 3.0.0");
+  // Only a server that allows changes to its system gets the button.
+  expect(screen.getAllByText(/Version 3\.0\.1 of the agent is at hand/)).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /^Update the agent on/ })).toHaveLength(1);
+  expect(screen.getByText(/so its agent is not updated from here/)).toBeTruthy();
+  expect(screen.getByText(undone).className).toBe("bad");
+  press("Update the agent on media");
+  await screen.findByText("Waiting for the server");
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts/4/agent/update");
+  // The button stays, greyed out, and the change is listed under it.
+  expect(screen.getByRole("button", { name: "Update the agent on media" }).getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByText("Update the agent", { selector: "strong" })).toBeTruthy();
+  window.history.replaceState(null, "", "/");
+});
