@@ -312,6 +312,10 @@ EOF
 # List Links
 appfinalization() {
   ibralogo
+  if [ -z "$porte" ]; then
+    msgbox "All Done! $title is running."
+    return
+  fi
   msgbox "All Done! Here is the link to $title:"
   echo
   ip=$(hostname -I | awk '{print $1}')

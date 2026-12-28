@@ -45,6 +45,8 @@ These are grouped by impact and effort so contributors can pick quick wins or bi
 
 - [Cloudflare token shared with other apps](docs/security-traefik-token.md): affects anyone who
   installed Traefik from version 2.4 or earlier. Updating alone does not fix apps already installed.
+- [Docker API open to the network through Dockerproxy](docs/security-dockerproxy-port.md): affects
+  anyone who installed Dockerproxy from version 2.4 or earlier. It also needs a manual step.
 
 ## Maintenance Status
 
