@@ -49,6 +49,8 @@ These are grouped by impact and effort so contributors can pick quick wins or bi
   anyone who installed Dockerproxy from version 2.4 or earlier. It also needs a manual step.
 - [Code Server installed without a password](docs/security-code-server-password.md): affects anyone
   who installed Code Server from version 2.4 or earlier. **Fix this one first.**
+- [Apps installed without AppArmor protection](docs/security-apparmor.md): affects most apps
+  installed from version 2.4 or earlier. Less urgent than the notices above.
 
 ## Maintenance Status
 

@@ -49,8 +49,7 @@ services:
       - ./work:/opt/adguardhome/work
       - ./conf:/opt/adguardhome/conf
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 EOF
   docker compose up -d --force-recreate
 }

@@ -19,3 +19,13 @@ jobs:
         run: ./tests/test-docker-api-exposure.sh
       - name: Code Server needs a password
         run: ./tests/test-code-server-password.sh
+      - name: Apps keep AppArmor protection
+        run: ./tests/test-apparmor.sh
+
+  live-apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Real apps work with AppArmor active
+        run: ./tests/test-apparmor-live.sh

@@ -39,8 +39,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 EOF
   docker compose up -d --force-recreate
 }

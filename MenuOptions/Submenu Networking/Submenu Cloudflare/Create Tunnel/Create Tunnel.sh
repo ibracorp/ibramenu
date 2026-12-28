@@ -46,9 +46,9 @@ tunnelcreation () {
   echo "Please follow the Cloudflare link and authorize the correct Domain"
   echo
 
-  docker run -it --rm --security-opt apparmor=unconfined -v /opt/appdata/cloudflared:/home/nonroot/.cloudflared/ cloudflare/cloudflared tunnel login
+  docker run -it --rm $apparmor_run -v /opt/appdata/cloudflared:/home/nonroot/.cloudflared/ cloudflare/cloudflared tunnel login
 
-  docker run -it --rm --security-opt apparmor=unconfined -v /opt/appdata/cloudflared:/home/nonroot/.cloudflared/ cloudflare/cloudflared tunnel create $tunnel
+  docker run -it --rm $apparmor_run -v /opt/appdata/cloudflared:/home/nonroot/.cloudflared/ cloudflare/cloudflared tunnel create $tunnel
 
   jid=$(basename *.json .json)
 
@@ -61,8 +61,7 @@ services:
     command: tunnel --config /home/nonroot/.cloudflared/config.yml run $jid
     volumes:
       - /opt/appdata/cloudflared:/home/nonroot/.cloudflared/
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 EOF
   tee <<-EOF > config.yml
 tunnel: $jid

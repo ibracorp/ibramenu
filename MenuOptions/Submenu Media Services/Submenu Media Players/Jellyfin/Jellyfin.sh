@@ -44,8 +44,7 @@ services:
     networks:
       - $dockernet
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 
 networks:
   $dockernet:

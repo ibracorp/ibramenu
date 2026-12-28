@@ -18,6 +18,25 @@ if [[ -n "${IBRAMENU_DOCKER_NETWORK:-}" ]]; then
   dockernet="$IBRAMENU_DOCKER_NETWORK"
 fi
 
+# AppArmor limits what a container can do to the server, so apps keep Docker's
+# default protection. Docker inside an LXC often cannot load that protection and
+# then fails to start apps, so it stays off there, as in earlier versions.
+# IBRAMENU_APPARMOR=on or off overrides the choice.
+apparmor_compose=""
+apparmor_run=""
+apparmor_mode="${IBRAMENU_APPARMOR:-}"
+if [ -z "$apparmor_mode" ]; then
+  apparmor_mode="on"
+  if [ "$(systemd-detect-virt --container 2>/dev/null || true)" = "lxc" ]; then
+    apparmor_mode="off"
+  fi
+fi
+if [ "$apparmor_mode" = "off" ]; then
+  apparmor_compose="    security_opt:
+      - apparmor:unconfined"
+  apparmor_run="--security-opt apparmor=unconfined"
+fi
+
 log_debug() {
   if [[ -n "${IBRAMENU_DEBUG:-}" ]]; then
     mkdir -p /opt/appdata/ibramenu
@@ -298,8 +317,7 @@ EOF
     networks:
       - $dockernet
     restart: unless-stopped
-    security_opt:
-      - apparmor:unconfined
+$apparmor_compose
 $extrapayload
 networks:
   $dockernet:
