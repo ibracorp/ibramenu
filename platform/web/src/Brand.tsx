@@ -42,6 +42,13 @@ export function Entrance({ children }: { children: ReactNode }) {
   );
 }
 
+/** Says what kind of version this is, so that a report of a problem can name it. */
+function stage(version: string) {
+  if (version.includes("-preview")) return ", an early preview. Not for servers you depend on yet.";
+  if (version.includes("-dev")) return ", built from the code in development.";
+  return "";
+}
+
 /** The foot of every page. */
 export function Footer({ version }: { version?: string }) {
   return (
@@ -52,7 +59,12 @@ export function Footer({ version }: { version?: string }) {
           IBRACORP™
         </a>
       </p>
-      {version && <p>IBRAMENU {version}, an early development version.</p>}
+      {version && (
+        <p>
+          IBRAMENU {version}
+          {stage(version)}
+        </p>
+      )}
     </footer>
   );
 }
