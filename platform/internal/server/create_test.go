@@ -33,6 +33,8 @@ func TestCreateRuns(t *testing.T) {
 		{"GET", "/api/v1/create-runs", ""},
 		{"POST", "/api/v1/create-runs", guest},
 		{"POST", "/api/v1/create-runs/1/retry", ""},
+		{"POST", "/api/v1/create-runs/1/keep", ""},
+		{"POST", "/api/v1/create-runs/1/address", `{"address":"192.0.2.50"}`},
 		{"POST", "/api/v1/create-runs/1/remove", `{"confirm":"media","password":"correct horse battery"}`},
 	} {
 		s.expect(s.send(request[0], request[1], request[2]), 401, `{"error":"Sign in first."}`)
@@ -90,6 +92,7 @@ func TestCreateRuns(t *testing.T) {
 	}
 	// Nothing was made, so there is nothing to keep.
 	s.expect(s.send("POST", "/api/v1/create-runs/1/keep", "", signedIn), 422, `{"error":"`+string(provision.ErrNothingMade)+`"}`)
+	s.expect(s.send("POST", "/api/v1/create-runs/1/address", `{"address":"192.0.2.50"}`, signedIn), 422, `{"error":"`+string(provision.ErrNoQuestion)+`"}`)
 	// Removing cannot be undone: it needs the password and the name.
 	s.expect(s.send("POST", "/api/v1/create-runs/1/remove", `{"confirm":"media","password":"wrong"}`, signedIn),
 		403, `{"error":"`+auth.ErrNotConfirmed.Error()+`"}`)

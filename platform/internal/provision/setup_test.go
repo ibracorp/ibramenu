@@ -286,8 +286,6 @@ func TestSetupRefuses(t *testing.T) {
 		t.Errorf("with the agent port off: got %v", err)
 	}
 	f.withSetup(t)
-	dhcp := machine()
-	dhcp.Address, dhcp.Gateway = "dhcp", ""
 	for name, test := range map[string]struct {
 		spec  proxmox.Spec
 		setup provision.Setup
@@ -298,7 +296,6 @@ func TestSetupRefuses(t *testing.T) {
 		"no server":      {container(), provision.Setup{Level: "manage"}, provision.ErrServer},
 		"server words":   {container(), provision.Setup{Level: "manage", Server: "https://192.0.2.20:8443'; reboot; '"}, provision.ErrServer},
 		"no port":        {container(), provision.Setup{Level: "manage", Server: "https://192.0.2.20"}, provision.ErrServer},
-		"VM with DHCP":   {dhcp, *manage(false), provision.ErrNeedsAddress},
 	} {
 		if _, err := f.service.Start(t.Context(), f.id, test.spec, &test.setup, "Ada"); !errors.Is(err, test.want) {
 			t.Errorf("%s: got %v, want %v", name, err, test.want)
@@ -311,6 +308,86 @@ func TestSetupRefuses(t *testing.T) {
 	// Without setup, nothing of this is needed.
 	if _, err := f.service.Start(t.Context(), f.id, container(), &provision.Setup{}, "Ada"); err != nil {
 		t.Errorf("no setup: %v", err)
+	}
+}
+
+func TestSetUpAVirtualMachineWithDHCPAsksForItsAddress(t *testing.T) {
+	f := newFixture(t)
+	shell := f.withSetup(t)
+	spec := machine()
+	spec.Address, spec.Gateway = "dhcp", ""
+	if _, err := f.service.Start(t.Context(), f.id, spec, manage(false), "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+	}
+	const made = "clone=ok configure=ok resize=ok start=ok"
+	// The template has no guest agent, so only the person knows the address.
+	run := f.settle(t, "paused: "+made+" address=asking agent=waiting key=waiting backup=waiting")
+	if !run.AsksAddress || !strings.HasPrefix(run.Steps[4].Detail, "The machine gets its address from your network") {
+		t.Errorf("the run asks %v, %q", run.AsksAddress, run.Steps[4].Detail)
+	}
+	// Going on without an address asks again.
+	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, "paused: "+made+" address=asking agent=waiting key=waiting backup=waiting")
+	for _, wrong := range []string{"", "media", "127.0.0.1", "192.0.2.300", "fe80::1", "192.0.2.9; reboot", "0.0.0.0"} {
+		if _, err := f.service.SetAddress(t.Context(), run.ID, wrong, "Ada"); !errors.Is(err, provision.ErrAddress) {
+			t.Errorf("address %q: got %v", wrong, err)
+		}
+	}
+	if _, err := f.service.SetAddress(t.Context(), run.ID, " 192.0.2.88 ", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	run = f.settle(t, "running: "+made+" address=ok agent=waiting key=waiting backup=waiting")
+	if run.HostAddress != "192.0.2.88" {
+		t.Errorf("the address is %q", run.HostAddress)
+	}
+	// It was the wrong one: nothing answers there. The person corrects it.
+	shell.unreachable = 1 << 20
+	run = f.settle(t, "failed: "+made+" address=ok agent=failed key=waiting backup=waiting")
+	shell.unreachable = 0
+	if _, err := f.service.SetAddress(t.Context(), run.ID, "192.0.2.89", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, "running: "+made+" address=ok agent=ok key=waiting backup=waiting")
+	if shell.calls[0][:15] != "ada@192.0.2.89:" {
+		t.Errorf("the server was asked: %q", shell.calls[0])
+	}
+	// Once IBRAMENU has been on the server, the address stays.
+	if _, err := f.service.SetAddress(t.Context(), run.ID, "192.0.2.90", "Ada"); !errors.Is(err, provision.ErrNoQuestion) {
+		t.Errorf("a late change: got %v", err)
+	}
+}
+
+func TestSetUpAVirtualMachineWithDHCPAndAGuestAgent(t *testing.T) {
+	f := newFixture(t)
+	f.withSetup(t)
+	spec := machine()
+	spec.Address, spec.Gateway = "dhcp", ""
+	if _, err := f.service.Start(t.Context(), f.id, spec, manage(false), "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+	}
+	const made = "clone=ok configure=ok resize=ok start=ok"
+	f.fake.Configs[121]["agent"] = "1"
+	// The agent in the machine has not started yet.
+	run := f.settle(t, "running: "+made+" address=waiting agent=waiting key=waiting backup=waiting")
+	if run.Steps[4].Detail != "Waiting for the machine to report its address through the QEMU guest agent." {
+		t.Errorf("the address step says %q", run.Steps[4].Detail)
+	}
+	f.fake.Addresses = map[int]string{121: "192.0.2.91"}
+	run = f.settle(t, "running: "+made+" address=ok agent=waiting key=waiting backup=waiting")
+	if run.HostAddress != "192.0.2.91" {
+		t.Errorf("the address is %q", run.HostAddress)
 	}
 }
 

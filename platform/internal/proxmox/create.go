@@ -830,6 +830,42 @@ func (s *Service) ContainerAddress(ctx context.Context, id int64, node string, g
 	return "", nil
 }
 
+// MachineAddress asks the QEMU guest agent of a running virtual machine for
+// its IPv4 address. It is "" when the machine has no agent, the agent does
+// not answer yet, or the read-only token may not ask it.
+func (s *Service) MachineAddress(ctx context.Context, id int64, node string, guest int) string {
+	client, err := s.client(ctx, id)
+	if err != nil {
+		return ""
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var answer struct {
+		Result []struct {
+			Name      string
+			Addresses []struct {
+				Address string `json:"ip-address"`
+				Type    string `json:"ip-address-type"`
+			} `json:"ip-addresses"`
+		}
+	}
+	if err := client.get(ctx, guestAPI(node, "vm", guest)+"/agent/network-get-interfaces", &answer); err != nil {
+		return ""
+	}
+	for _, card := range answer.Result {
+		for _, found := range card.Addresses {
+			if found.Type != "ipv4" {
+				continue
+			}
+			if address, err := netip.ParseAddr(found.Address); err == nil && address.Is4() && !address.IsLoopback() && !address.IsLinkLocalUnicast() {
+				return address.String()
+			}
+		}
+	}
+	return ""
+}
+
 // Covered reports whether a backup job of the server covers a guest. It only reads.
 func (s *Service) Covered(ctx context.Context, id int64, guest int) (bool, error) {
 	inventory, err := s.Inventory(ctx, id)

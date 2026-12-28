@@ -182,8 +182,11 @@ server you can manage here. It is a choice: "Only create it" leaves the guest un
 - At the end the key's line is removed from the server and the private half is destroyed, also
   when a step failed and you choose "Keep it as it is". The run shows the fingerprint of the key
   that the new server presented, and stops if another machine answers at that address later.
-- A virtual machine needs an address that you enter, because IBRAMENU cannot ask Proxmox where a
-  machine without a guest agent is. A container may get its address from your network.
+- A container may get its address from your network (DHCP): Proxmox tells IBRAMENU which one. For
+  a virtual machine with DHCP, Proxmox only knows the address when the template has the QEMU guest
+  agent installed and turned on. Without it, the run pauses after the start and asks you for the
+  address, which your router lists and the machine prints on its console while it starts. A wrong
+  address can be corrected after the agent step fails. A fixed address avoids the question.
 - **Docker in a container** needs the setting `keyctl`, which Proxmox lets only root on the node
   change, not a token. The run pauses before the container starts and shows the one command to run
   in the node's shell (`pct set ID --features nesting=1,keyctl=1`), then goes on when you say so.

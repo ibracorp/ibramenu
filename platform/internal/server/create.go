@@ -167,3 +167,23 @@ func (s *server) keepCreateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, run)
 }
+
+// addressCreateRun takes where a new virtual machine is on the network,
+// which Proxmox cannot say, and lets the run go on.
+func (s *server) addressCreateRun(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, provision.ErrNotFound)
+		return
+	}
+	var in struct{ Address string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	run, err := s.create.SetAddress(r.Context(), id, in.Address, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}

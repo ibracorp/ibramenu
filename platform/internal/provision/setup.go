@@ -22,13 +22,14 @@ import (
 )
 
 const (
-	ErrSetupOff     = Problem("This IBRAMENU cannot set up a new server, because the port that agents call is turned off. Create the guest without that, or turn the port on.")
-	ErrNoAgent      = Problem("This IBRAMENU has no agent program to hand out, so it cannot set up a new server. The guide says where the agent programs belong.")
-	ErrLevel        = Problem("Choose what IBRAMENU may do on the new server: only look, or look and change.")
-	ErrServer       = Problem("Enter the address at which the new server reaches this IBRAMENU, such as 192.0.2.20.")
-	ErrNeedsAddress = Problem("IBRAMENU can only find a new virtual machine on the network when you give it an address. Enter one, or create it without setting it up.")
-	ErrDockerLevel  = Problem("Docker is only installed on a server that IBRAMENU may look at and change.")
-	ErrNothingMade  = Problem("This run did not make a guest, so there is nothing to keep. Try it again, or leave it.")
+	ErrSetupOff    = Problem("This IBRAMENU cannot set up a new server, because the port that agents call is turned off. Create the guest without that, or turn the port on.")
+	ErrNoAgent     = Problem("This IBRAMENU has no agent program to hand out, so it cannot set up a new server. The guide says where the agent programs belong.")
+	ErrLevel       = Problem("Choose what IBRAMENU may do on the new server: only look, or look and change.")
+	ErrServer      = Problem("Enter the address at which the new server reaches this IBRAMENU, such as 192.0.2.20.")
+	ErrNoQuestion  = Problem("This run does not wait for an address.")
+	ErrAddress     = Problem("Enter the address that the new machine has on your network, such as 192.0.2.50.")
+	ErrDockerLevel = Problem("Docker is only installed on a server that IBRAMENU may look at and change.")
+	ErrNothingMade = Problem("This run did not make a guest, so there is nothing to keep. Try it again, or leave it.")
 )
 
 // Setup is what a run does on the new server once it runs.
@@ -87,8 +88,6 @@ func (s *Service) checkSetup(spec proxmox.Spec, setup *Setup, mark string) ([]by
 		return nil, ErrDockerLevel
 	case !serverPattern.MatchString(setup.Server):
 		return nil, ErrServer
-	case spec.Kind == "vm" && spec.Address == "dhcp":
-		return nil, ErrNeedsAddress
 	}
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -145,7 +144,22 @@ func (s *Service) setUp(ctx context.Context, run Run, step Step) (note string, e
 		return "", asking(fmt.Sprintf("pct set %d --features nesting=1,keyctl=1", run.GuestID))
 	case "address":
 		address := ""
-		if run.spec.Address != "dhcp" {
+		if run.asksAddress() {
+			// Proxmox does not know where a virtual machine is on the network,
+			// unless the machine runs the QEMU guest agent.
+			address = run.HostAddress
+			agent, _ := s.proxmox.Setting(ctx, run.ConnectionID, run.Node, run.Kind, run.GuestID, "agent")
+			hasAgent := agent == "1" || strings.HasPrefix(agent, "1,") || strings.Contains(agent, "enabled=1")
+			if address == "" && hasAgent {
+				address = s.proxmox.MachineAddress(ctx, run.ConnectionID, run.Node, run.GuestID)
+				if address == "" && s.now().Sub(time.Unix(step.StartedAt, 0)) <= s.addressWait {
+					return "Waiting for the machine to report its address through the QEMU guest agent.", errNotYet
+				}
+			}
+			if address == "" {
+				return "", asking("The machine gets its address from your network, and Proxmox cannot tell IBRAMENU which one it got.")
+			}
+		} else if run.spec.Address != "dhcp" {
 			prefix, err := netip.ParsePrefix(run.spec.Address)
 			if err != nil {
 				return "", err
@@ -357,6 +371,44 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 		return "The temporary key is removed from the server and destroyed.", nil
 	}
 	return "", fmt.Errorf("unknown step %q", step.Name)
+}
+
+// asksAddress reports whether only the person, or the machine's guest
+// agent, can say where the new server is.
+func (r Run) asksAddress() bool {
+	return r.Setup != nil && r.Kind == "vm" && r.spec.Address == "dhcp"
+}
+
+// SetAddress takes the address of a new virtual machine from the person and
+// lets the run go on. It also corrects an address that turned out wrong.
+func (s *Service) SetAddress(ctx context.Context, id int64, text, user string) (Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run, err := s.run(ctx, id)
+	if err != nil {
+		return Run{}, err
+	}
+	if !run.asksAddress() || (run.State != "failed" && run.State != "paused") || slices.ContainsFunc(run.Steps, Step.removes) {
+		return Run{}, ErrNoQuestion
+	}
+	for _, step := range run.Steps {
+		if (step.Name == "agent" || step.Name == "docker" || step.Name == "key") && step.done() {
+			return Run{}, ErrNoQuestion // IBRAMENU has been on the server already
+		}
+	}
+	address, err := netip.ParseAddr(strings.TrimSpace(text))
+	if err != nil || !address.Is4() || address.IsLoopback() || address.IsUnspecified() || address.IsMulticast() || address.IsLinkLocalUnicast() {
+		return Run{}, ErrAddress
+	}
+	// Another address is another machine as far as its key goes.
+	if _, err := s.db.ExecContext(ctx, "UPDATE create_runs SET host_address = ?, host_key = '' WHERE id = ?", address.String(), run.ID); err != nil {
+		return Run{}, err
+	}
+	if err := s.again(ctx, run, "running"); err != nil {
+		return Run{}, err
+	}
+	s.audit(ctx, user, "give the address of a new guest", run.target()+" at "+address.String(), "ok")
+	return s.run(ctx, id)
 }
 
 // lastWords is the end of what a script printed, on one line.

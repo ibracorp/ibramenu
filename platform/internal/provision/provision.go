@@ -85,6 +85,9 @@ type Run struct {
 	Setup *Setup `json:"setup,omitempty"`
 	// HostAddress is where the new server was found on the network.
 	HostAddress string `json:"hostAddress,omitempty"`
+	// AsksAddress says that the person may have to say where the new
+	// server is, and can correct that.
+	AsksAddress bool   `json:"asksAddress,omitempty"`
 	StartedAt   int64  `json:"startedAt"`
 	FinishedAt  int64  `json:"finishedAt,omitempty"`
 	Steps       []Step `json:"steps"`
@@ -283,6 +286,7 @@ func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 			return Run{}, err
 		}
 	}
+	run.AsksAddress = run.asksAddress()
 	rows, err := s.db.QueryContext(ctx, `SELECT position, name, CASE state WHEN 'starting' THEN 'running' ELSE state END, upid, detail, started_at, finished_at
 		FROM create_steps WHERE run_id = ? ORDER BY position`, id)
 	if err != nil {

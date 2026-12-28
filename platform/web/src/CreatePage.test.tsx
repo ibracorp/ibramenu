@@ -213,15 +213,46 @@ test("sets up the new server when the agent port is open", async () => {
   });
 });
 
-test("a virtual machine with an address from the network cannot be set up", async () => {
-  open([200, { connections: [withToken] }], [200, { runs: [], setupPort: "8443" }], [200, options]);
+test("a virtual machine with an address from the network is asked for it later", async () => {
+  const paused = {
+    ...run,
+    state: "paused",
+    asksAddress: true,
+    setup: { level: "manage", docker: false, server: "https://localhost:8443" },
+    steps: [
+      { name: "clone", state: "ok" },
+      { name: "start", state: "ok" },
+      { name: "address", state: "asking", detail: "The machine gets its address from your network." },
+      { name: "agent", state: "waiting" },
+    ],
+  };
+  const fetch = open(
+    [200, { connections: [withToken] }],
+    [200, { runs: [], setupPort: "8443" }],
+    [200, options],
+    [202, paused],
+    [202, { ...paused, state: "running", hostAddress: "192.0.2.88", steps: paused.steps.map((s) => ({ ...s, state: "ok" })) }],
+  );
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
   fireEvent.change(await screen.findByLabelText("Kind"), { target: { value: "vm" } });
   type("Name", "docker-2");
   type("Name to sign in with", "ada");
   type("Your public SSH key", "ssh-ed25519 AAAA ada@laptop");
   press("Review");
-  expect((await screen.findByRole("alert")).textContent).toContain("IBRAMENU has to know its address");
+  expect(await screen.findByText("You may be asked for the machine's address.")).toBeTruthy();
+  press("Yes, create this virtual machine");
+  type(await screen.findByLabelText("Address of docker-2").then((f) => f.getAttribute("aria-label") ?? "Address of docker-2"), "192.0.2.88");
+  press("Go on");
+  await screen.findByText("Under way");
+  expect(fetch.mock.calls[5]?.[0]).toBe("/api/v1/create-runs/7/address");
+  expect(JSON.parse(String(fetch.mock.calls[5]?.[1]?.body))).toEqual({ address: "192.0.2.88" });
+});
+
+test("only creating needs no address of IBRAMENU", async () => {
+  open([200, { connections: [withToken] }], [200, { runs: [], setupPort: "8443" }], [200, options]);
+  press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
+  await screen.findByLabelText("Kind");
+  type("Name", "media-1");
   fireEvent.change(screen.getByLabelText("Set it up"), { target: { value: "none" } });
   expect(screen.queryByLabelText("Address of this IBRAMENU")).toBeNull();
   press("Review");

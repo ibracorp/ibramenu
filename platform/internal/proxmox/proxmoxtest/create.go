@@ -135,6 +135,24 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 		}
 		send(w, list)
 	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/qemu/{id}/agent/network-get-interfaces", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		address := s.Addresses[id]
+		if address == "" {
+			http.Error(w, `{"data":null,"message":"No QEMU guest agent configured\n"}`, http.StatusInternalServerError)
+			return
+		}
+		send(w, map[string]any{"result": []map[string]any{
+			{"name": "lo", "ip-addresses": []map[string]any{{"ip-address": "127.0.0.1", "ip-address-type": "ipv4"}}},
+			{"name": "eth0", "ip-addresses": []map[string]any{
+				{"ip-address": "fe80::1", "ip-address-type": "ipv6"}, {"ip-address": address, "ip-address-type": "ipv4"}}},
+		}})
+	})
 	mux.HandleFunc("GET /api2/json/nodes/{node}/lxc/{id}/interfaces", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) != "read" {
 			return

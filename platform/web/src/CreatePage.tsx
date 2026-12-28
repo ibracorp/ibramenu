@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   getCreateOptions,
+  addressCreateRun,
   getCreateRuns,
   keepCreateRun,
   listProxmox,
@@ -530,11 +531,6 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           "Enter the address of this IBRAMENU as the new server reaches it: a name or an IP address, such as 192.0.2.10.",
         );
       }
-      if (spec.kind === "vm" && spec.address === "dhcp") {
-        throw new Error(
-          "To set up a virtual machine, IBRAMENU has to know its address. Choose \"I enter one\" under Network, or choose \"Only create it\".",
-        );
-      }
       setup = { level: typed!.setup, docker: typed!.setup === "manage" && typed!.docker, server };
     }
     setReview({ spec, setup });
@@ -591,6 +587,13 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
               {setup.server}. At the end the key is removed from the server and destroyed, and IBRAMENU checks whether a
               backup job covers the new server.
             </p>
+            {spec.kind === "vm" && spec.address === "dhcp" && (
+              <p>
+                <strong>You may be asked for the machine's address.</strong> Proxmox cannot tell IBRAMENU which address
+                your network gave a virtual machine, unless the template has the QEMU guest agent. Without it, the run
+                pauses after the start and asks you. Entering a fixed address under Network avoids that.
+              </p>
+            )}
             {setup.docker && spec.kind === "container" && (
               <p>
                 <strong>Docker in a container needs one setting that only root on the node may change.</strong> The run
@@ -988,7 +991,36 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           were not taken.
         </p>
       )}
-      {run.state === "paused" && question && !asking && (
+      {run.state === "paused" && question?.name === "address" && !asking && (
+        <div className="confirm ask">
+          <p>
+            <strong>One step is yours.</strong> The machine is running and got its address from your network. Proxmox
+            cannot tell IBRAMENU which one, so enter it here and the run goes on.
+          </p>
+          <Form
+            button={"Go on"}
+            onSend={async (values) => onChanged(await addressCreateRun(run.id, String(values.get(`address-${run.id}`))))}
+          >
+            <Field
+              name={`address-${run.id}`}
+              label={`Address of ${run.name}`}
+              hint="For example 192.0.2.50. Your router lists it among the devices it gave an address to, under the machine's name. The machine also prints it on its console in Proxmox while it starts."
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Form>
+          <div className="row">
+            <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as it is`} onClick={() => void keep()}>
+              Keep it as it is
+            </button>
+            <button type="button" className="danger" aria-label={`Remove ${run.name}`} onClick={() => setAsking(true)}>
+              Remove what was created
+            </button>
+          </div>
+        </div>
+      )}
+      {run.state === "paused" && question && question.name !== "address" && !asking && (
         <div className="confirm ask">
           <p>
             <strong>One step is yours.</strong> Docker in a container needs a setting that Proxmox lets only root on
@@ -1036,6 +1068,24 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
               </button>
             )}
           </div>
+        </div>
+      )}
+      {run.state === "failed" && run.asksAddress && !removal && !asking && run.steps.some((s) => s.name === "agent" && s.state === "failed") && (
+        <div className="confirm">
+          <p>If the address{run.hostAddress ? ` ${run.hostAddress}` : ""} was not the machine's, enter the right one to try again there.</p>
+          <Form
+            button={"Try at this address"}
+            onSend={async (values) => onChanged(await addressCreateRun(run.id, String(values.get(`address-${run.id}`))))}
+          >
+            <Field
+              name={`address-${run.id}`}
+              label={`Address of ${run.name}`}
+              hint="For example 192.0.2.50. Your router lists it among the devices it gave an address to, under the machine's name. The machine also prints it on its console in Proxmox while it starts."
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Form>
         </div>
       )}
       {asking && stopped && (
