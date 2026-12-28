@@ -1,0 +1,23 @@
+name: sonarr4k
+
+services:
+  sonarr4k:
+    image: linuxserver/sonarr:4.0.20
+    container_name: sonarr4k
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+      - "${MEDIA_PATH}:/media"
+    ports:
+      - "${WEB_PORT}:8989"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

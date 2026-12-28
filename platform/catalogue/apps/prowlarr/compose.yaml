@@ -1,0 +1,22 @@
+name: prowlarr
+
+services:
+  prowlarr:
+    image: linuxserver/prowlarr:3.2.1
+    container_name: prowlarr
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+    ports:
+      - "${WEB_PORT}:9696"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true
