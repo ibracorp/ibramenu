@@ -14,9 +14,10 @@ Group=ibramenu
 StateDirectory=ibramenu
 StateDirectoryMode=0700
 Environment=IBRAMENU_DATA_DIR=/var/lib/ibramenu
-# Only this computer can open it. Put a reverse proxy with HTTPS in front
-# before others may connect.
-Environment=IBRAMENU_LISTEN=127.0.0.1:8090
+# Every computer on your network can open it on port 8090. To keep others
+# out, for example behind a reverse proxy, change this to 127.0.0.1:8090
+# with: systemctl edit ibramenu
+Environment=IBRAMENU_LISTEN=0.0.0.0:8090
 Restart=on-failure
 RestartSec=5
 MemoryMax=512M

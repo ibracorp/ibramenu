@@ -49,39 +49,37 @@ The service runs as its own user without any rights, and keeps its data in `/var
 
 ## First setup
 
-1. Open <http://127.0.0.1:8090> on the machine where IBRAMENU runs.
+1. Open `http://<address of the machine>:8090` in your browser.
 2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
-   nobody else can claim your new installation. A new one is made at every start until there is an
+   nobody else on your network can claim your new installation. A new one is made at every start until there is an
    account.
 3. Under "Connect a Proxmox server", enter the address and an API token. The page shows the
    commands that create a read-only token.
 4. Compare the certificate fingerprint on the page with the one Proxmox shows for `pve-ssl.pem`
    under your node, System, Certificates. Then confirm.
 
-## Open it from other computers
+## Who can open it
 
-Only the machine itself can open IBRAMENU after installing. **IBRAMENU has no HTTPS of its own**, so
-passwords would cross your network unencrypted. Put a reverse proxy with HTTPS in front of it, such
-as Caddy, Traefik or Nginx Proxy Manager, and let it pass requests on to port 8090.
+After installing, every computer on your network can open IBRAMENU on port 8090, like most apps of
+this kind. **IBRAMENU has no HTTPS of its own**, so your password crosses your network unencrypted
+when you sign in. On a home network that you trust, that is a common choice. To avoid it, put a
+reverse proxy with HTTPS in front, such as Caddy, Traefik or Nginx Proxy Manager, let it pass
+requests on to port 8090, and then keep everyone else away from that port:
 
-- With Docker, add the proxy to the same Docker network and remove the `ports` lines.
-- Without Docker, change `IBRAMENU_LISTEN` with `sudo systemctl edit ibramenu`.
+- With Docker, add `IBRAMENU_BIND=127.0.0.1` to a file named `.env` in the `platform` folder if the
+  proxy runs on the same machine, or remove the `ports` lines if it shares a Docker network with
+  IBRAMENU. Then run `docker compose up -d`. `IBRAMENU_PORT` changes the port.
+- Without Docker, run `sudo systemctl edit ibramenu`, add the two lines below, and restart the
+  service.
 
-**For a quick test without a proxy**, on a network you trust and with a throwaway password, you can
-open it on the machine's own address. With Docker:
+  ```
+  [Service]
+  Environment=IBRAMENU_LISTEN=127.0.0.1:8090
+  ```
 
-```bash
-echo "IBRAMENU_BIND=0.0.0.0" >> .env
-docker compose up -d
-```
-
-Then open `http://<address of the machine>:8090`. `IBRAMENU_BIND` can also be one address of the
-machine, and `IBRAMENU_PORT` changes the port. Without Docker, set
-`Environment=IBRAMENU_LISTEN=0.0.0.0:8090` under `[Service]` with `sudo systemctl edit ibramenu`,
-and restart the service.
-
-Or leave it closed and open a tunnel from your own computer, which needs no change on the server:
-`ssh -L 8090:127.0.0.1:8090 <user>@<address of the machine>`, then open <http://127.0.0.1:8090>.
+With the port closed like this, you can still reach it without a proxy through a tunnel from your
+own computer: `ssh -L 8090:127.0.0.1:8090 <user>@<address of the machine>`, then open
+<http://127.0.0.1:8090>.
 
 Do not open it to the internet. It is made for your own network or a VPN.
 
@@ -93,7 +91,8 @@ Do not open it to the internet. It is made for your own network or a VPN.
 | `IBRAMENU_DATA_DIR` | `data` | Folder that holds the database |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
 
-The container image and the service file set the first two for you.
+The container image and the service file set the first two for you. Started by hand, as with
+`make run`, only the machine itself can open it.
 
 ## Look after it
 
