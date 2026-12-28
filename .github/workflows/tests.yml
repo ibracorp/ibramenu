@@ -29,3 +29,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Real apps work with AppArmor active
         run: ./tests/test-apparmor-live.sh
+      - name: Traefik starts and serves an app
+        if: ${{ !cancelled() }}
+        run: ./tests/test-traefik-starts-live.sh

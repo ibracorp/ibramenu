@@ -23,7 +23,7 @@ source /opt/ibracorp/ibramenu/ibrafunc.sh
 # App Info
 app="Traefik"          # App Name
 title="Traefik"        # Readable App Title
-image="traefik:latest" # Image and Tag
+image="traefik:v3" # Stay on v3, because a new major version can reject these settings
 volumes="    volumes:
       - /opt/appdata/\${APP_NAME:?err}:/etc/traefik
       - /var/run/docker.sock:/var/run/docker.sock:ro" # Volumes
@@ -40,11 +40,8 @@ extrapayload="    environment:
 
     " # Extra Payload to add to the Compose add 4 spance to the top group for example environment: and 6 for the childs (if copy and pasting you just need to add the space to the parent).
 
-# Execute
-app
-sleep 2
-
-#create file for certificates
+# Write the settings before starting Traefik, because it only reads traefik.yml at startup
+# Create file for certificates
 sudo touch /opt/appdata/Traefik/acme.json
 sudo chmod 600 /opt/appdata/Traefik/acme.json
 
@@ -124,7 +121,6 @@ providers:
     network: ${dockernet} # Add Your Docker Network Name Here
     # Default host rule to containername.domain.example
     defaultRule: "Host(\`{{ index .Labels \"com.docker.compose.service\"}}.${YOURDOMAIN}\`)" # Make sure to check the guide if it is blank
-    swarmModeRefreshSeconds: 15s
     exposedByDefault: false
     #endpoint: "tcp://Dockerproxy:2375" # Uncomment if you are using docker socket proxy
     endpoint: "unix:///var/run/docker.sock" # comment if using docker socket proxy
@@ -148,8 +144,9 @@ certificatesResolvers:
       #caServer: "https://acme-v02.api.letsencrypt.org/directory" # uncomment this after you are able to get a certificate to use in production
       dnsChallenge:
         provider: cloudflare
-        delayBeforeCheck: 60 # comment this after you are able to get a certificate
-        disablePropagationCheck: true # uncomment this if you have issues pulling certificates through cloudflare, By setting this flag to true disables the need to wait for the propagation of the TXT record to all authoritative name servers.
+        propagation:
+          delayBeforeChecks: 60 # comment this after you are able to get a certificate
+          disableChecks: true # uncomment this if you have issues pulling certificates through cloudflare, By setting this flag to true disables the need to wait for the propagation of the TXT record to all authoritative name servers.
         # Used to make sure the dns challenge is propagated to the rights dns servers
         resolvers:
           - "1.1.1.1:53"
@@ -191,7 +188,7 @@ http:
   middlewares:
     # Only Allow Local networks
     local-ipwhitelist:
-      ipWhiteList:
+      ipAllowList:
         sourceRange:
           - 127.0.0.1/32 # localhost
           - 192.168.1.1/24 # LAN Subnet
@@ -252,3 +249,6 @@ tls:
         - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
         - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
 EOF
+
+# Execute
+app

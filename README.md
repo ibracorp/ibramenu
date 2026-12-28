@@ -269,6 +269,8 @@ for test in tests/test-*.sh; do "$test" || break; done
   who installed Code Server from version 2.4 or earlier. **Fix this one first.**
 - [Apps installed without AppArmor protection](docs/security-apparmor.md): affects most apps
   installed from version 2.4 or earlier. Less urgent than the notices above.
+- [Traefik stops working after a restart](docs/fix-traefik-start.md): not a security problem. Affects
+  anyone who installed Traefik from version 2.4 or earlier and now runs Traefik 3.
 
 ## Help and community
 
