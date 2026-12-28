@@ -1,0 +1,396 @@
+package hosts
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/ibracorp/ibramenu/platform/catalogue"
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+)
+
+// Actions that change the apps of a Linux server.
+const (
+	AppInstall    = "app-install"
+	AppUpdate     = "app-update"
+	AppAdopt      = "app-adopt"
+	AppRemove     = "app-remove"
+	AppRemoveData = "app-remove-data"
+)
+
+func init() {
+	for action, words := range map[string]string{
+		AppInstall: "install app", AppUpdate: "update app", AppAdopt: "take over app of IBRAMENU 2",
+		AppRemove: "remove app", AppRemoveData: "remove app and delete its data",
+	} {
+		actionWords[action] = words
+	}
+}
+
+// These errors are written for the person.
+var (
+	errApp     = Refused{"The catalogue has no such app."}
+	errMode    = Refused{"Choose install, update or take over."}
+	errRecipe  = Refused{"The app's recipe has changed since this page was loaded. Load the page again and look at what the app needs before you go on."}
+	errValues  = Refused{"One of the settings cannot be used. A value is one line of at most 2000 characters."}
+	errNoAgent = Refused{"The agent on this server is older than this IBRAMENU and does not know the app catalogue. Update the agent first."}
+)
+
+// sealedPrefix marks a saved request that is encrypted, because it can
+// hold a password that the person typed for an app.
+const (
+	sealedPrefix  = "sealed:"
+	requestSecret = "linux job request"
+)
+
+// CatalogueInput is one setting of an app that the person can choose.
+type CatalogueInput struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Label string `json:"label"`
+	Help  string `json:"help,omitempty"`
+	// Default is empty for a setting that must be filled in, and for one
+	// whose default the server works out, which Computed says.
+	Default  string   `json:"default,omitempty"`
+	Computed bool     `json:"computed,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Choices  []string `json:"choices,omitempty"`
+	Advanced bool     `json:"advanced,omitempty"`
+}
+
+// CatalogueStorage is one place where an app keeps data.
+type CatalogueStorage struct {
+	Label  string `json:"label"`
+	Where  string `json:"where"` // a folder inside the app's folder, or "Docker volume …"
+	Backup bool   `json:"backup"`
+}
+
+// CatalogueAccess is special access that an app needs, with the reason.
+type CatalogueAccess struct {
+	Type   string `json:"type"`
+	Value  string `json:"value,omitempty"`
+	Reason string `json:"reason"`
+}
+
+// CatalogueApp is one app of the catalogue, as the person sees it before
+// installing.
+type CatalogueApp struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Summary       string   `json:"summary"`
+	Description   string   `json:"description,omitempty"`
+	Category      string   `json:"category"`
+	Website       string   `json:"website,omitempty"`
+	Maintainers   []string `json:"maintainers"`
+	Credits       []string `json:"credits,omitempty"`
+	Architectures []string `json:"architectures"`
+	MemoryMB      int      `json:"memoryMb,omitempty"`
+	Needs         []string `json:"needs,omitempty"` // apps that must be installed first
+	// Recipe names the exact content of the recipe. It goes back with an
+	// install, so that what is installed is what was shown here.
+	Recipe  string             `json:"recipe"`
+	Images  []string           `json:"images"`
+	Inputs  []CatalogueInput   `json:"inputs"`
+	Secrets []string           `json:"secrets,omitempty"` // what the passwords it creates are for
+	Storage []CatalogueStorage `json:"storage"`
+	Access  []CatalogueAccess  `json:"access"`
+	HasWeb  bool               `json:"hasWeb"`
+	WebPath string             `json:"webPath,omitempty"`
+	// BackupFirst and UpgradeNotes are shown before an update.
+	BackupFirst  bool   `json:"backupFirst,omitempty"`
+	UpgradeNotes string `json:"upgradeNotes,omitempty"`
+	// Version2 is true if IBRAMENU 2 had this app, so that an existing
+	// install can be taken over. Version2Notes is what to know before.
+	Version2      bool   `json:"version2,omitempty"`
+	Version2Notes string `json:"version2Notes,omitempty"`
+}
+
+var (
+	catalogueOnce sync.Once
+	catalogueApps []CatalogueApp
+)
+
+// Catalogue returns the apps that are built into this IBRAMENU.
+func Catalogue() []CatalogueApp {
+	catalogueOnce.Do(func() {
+		apps := catalogue.Apps()
+		for _, id := range catalogue.IDs(apps) {
+			r, problems := catalogue.Load(apps, id)
+			print, err := catalogue.Fingerprint(apps, id)
+			if r == nil || len(problems) > 0 || err != nil {
+				continue // the catalogue's own checks keep this from happening
+			}
+			app := CatalogueApp{
+				ID: r.ID, Name: r.Name, Summary: r.Summary, Description: strings.TrimSpace(r.Description), Category: r.Category, Website: r.Website,
+				Maintainers: r.Maintainers, Credits: r.Credits, Architectures: r.Architectures, MemoryMB: r.Requires.MemoryMB, Needs: r.Requires.Apps,
+				Recipe: print, Images: []string{}, Inputs: []CatalogueInput{}, Storage: []CatalogueStorage{}, Access: []CatalogueAccess{},
+				UpgradeNotes: strings.TrimSpace(r.Upgrade.Notes), BackupFirst: r.Upgrade.BackupFirst != nil && *r.Upgrade.BackupFirst,
+			}
+			for _, in := range r.Inputs {
+				input := CatalogueInput{Name: in.Name, Type: in.Type, Label: in.Label, Help: strings.TrimSpace(in.Help), Choices: in.Choices, Advanced: in.Advanced}
+				switch {
+				case in.Default == nil:
+					input.Required = true
+				case strings.Contains(*in.Default, "${"):
+					input.Computed = true
+				default:
+					input.Default = *in.Default
+				}
+				app.Inputs = append(app.Inputs, input)
+			}
+			for _, s := range r.Secrets {
+				app.Secrets = append(app.Secrets, s.Label)
+			}
+			for _, s := range r.Storage {
+				where := s.Folder
+				if where == "" {
+					where = "Docker volume " + s.Volume
+				}
+				app.Storage = append(app.Storage, CatalogueStorage{Label: s.Label, Where: where, Backup: s.Backup != nil && *s.Backup})
+			}
+			for _, a := range r.Access {
+				app.Access = append(app.Access, CatalogueAccess{Type: a.Type, Value: a.Value, Reason: strings.TrimSpace(a.Reason)})
+			}
+			if r.Web != nil {
+				app.HasWeb, app.WebPath = true, r.Web.Path
+			}
+			if r.Legacy != nil {
+				app.Version2, app.Version2Notes = true, strings.TrimSpace(r.Legacy.Notes)
+			}
+			if compose, err := catalogue.Compose(apps, id); err == nil {
+				var file struct {
+					Services map[string]struct {
+						Image string `yaml:"image"`
+					} `yaml:"services"`
+				}
+				if yaml.Unmarshal(compose, &file) == nil {
+					for _, service := range file.Services {
+						app.Images = append(app.Images, service.Image)
+					}
+					sort.Strings(app.Images)
+				}
+			}
+			catalogueApps = append(catalogueApps, app)
+		}
+	})
+	return catalogueApps
+}
+
+func catalogueApp(id string) (CatalogueApp, bool) {
+	for _, app := range Catalogue() {
+		if app.ID == id {
+			return app, true
+		}
+	}
+	return CatalogueApp{}, false
+}
+
+// HostApp is one app on a Linux server.
+type HostApp struct {
+	ops.App
+	Name string `json:"name"`
+	// UpdateReady is true if this IBRAMENU and the server's agent have a
+	// newer recipe than the one the app was installed from.
+	UpdateReady bool `json:"updateReady,omitempty"`
+}
+
+// HostApps is what a Linux server says about its apps.
+type HostApps struct {
+	Apps []HostApp `json:"apps"`
+	// Outdated lists the apps whose recipe in the server's agent is not
+	// the one in this IBRAMENU. They can be installed once both are of the
+	// same version.
+	Outdated []string `json:"outdated"`
+	// Access and Folders are what the server's own policy allows apps.
+	Access  []string `json:"access"`
+	Folders []string `json:"folders"`
+}
+
+var appStates = []string{ops.AppInstalled, ops.AppFailed, ops.AppRemoved, ops.AppVersion2}
+
+// Apps asks a server which apps it has.
+func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
+	var answer ops.AppList
+	if err := s.askFor(ctx, id, ops.AppsList, nil, &answer); err != nil {
+		if strings.Contains(err.Error(), "not on the list of operations") {
+			return HostApps{}, errNoAgent
+		}
+		return HostApps{}, err
+	}
+	out := HostApps{Apps: []HostApp{}, Outdated: []string{}, Access: cleanList(answer.Access, 100), Folders: cleanList(answer.Folders, 300)}
+	for _, known := range Catalogue() {
+		if answer.Catalogue[known.ID] != known.Recipe {
+			out.Outdated = append(out.Outdated, known.ID)
+		}
+	}
+	for _, app := range answer.Apps {
+		known, ok := catalogueApp(app.ID)
+		if !ok || !slices.Contains(appStates, app.State) || len(out.Apps) == 500 {
+			continue
+		}
+		item := HostApp{Name: known.Name, App: ops.App{
+			ID: app.ID, State: app.State, Folder: clean(app.Folder, 300), Detail: clean(app.Detail, 600), ChangedAt: app.ChangedAt,
+			Containers: min(max(app.Containers, 0), 1000), Running: min(max(app.Running, 0), 1000), Values: map[string]string{},
+		}}
+		if app.WebPort >= 1 && app.WebPort <= 65535 {
+			item.WebPort = app.WebPort
+		}
+		// Only what could be sent back as a setting is passed on.
+		for _, in := range known.Inputs {
+			if value, ok := app.Values[in.Name]; ok && in.Type != "password" {
+				item.Values[in.Name] = clean(value, ops.MaxValueLength)
+			}
+		}
+		if ops.ValidFingerprint(app.Recipe) {
+			item.Recipe = app.Recipe
+			item.UpdateReady = app.State == ops.AppInstalled && app.Recipe != known.Recipe && !slices.Contains(out.Outdated, app.ID)
+		}
+		out.Apps = append(out.Apps, item)
+	}
+	return out, nil
+}
+
+func appRequest(app, mode, recipe string, values map[string]string) (ops.AppRequest, CatalogueApp, error) {
+	known, ok := catalogueApp(app)
+	if !ok {
+		return ops.AppRequest{}, known, errApp
+	}
+	if mode != ops.AppInstall && mode != ops.AppUpdate && mode != ops.AppAdopt {
+		return ops.AppRequest{}, known, errMode
+	}
+	if recipe != known.Recipe {
+		return ops.AppRequest{}, known, errRecipe
+	}
+	request := ops.AppRequest{App: app, Recipe: known.Recipe, Mode: mode, Values: values}
+	if request.Validate() != nil {
+		return ops.AppRequest{}, known, errValues
+	}
+	return request, known, nil
+}
+
+// AppPlan asks a server to check a change to an app and to say what it
+// would do. Nothing changes on the server.
+func (s *Service) AppPlan(ctx context.Context, id int64, app, mode string, values map[string]string) (ops.AppPlan, error) {
+	known, _ := catalogueApp(app)
+	request, _, err := appRequest(app, mode, known.Recipe, values)
+	if err != nil {
+		return ops.AppPlan{}, err
+	}
+	var answer ops.AppPlan
+	if err := s.askFor(ctx, id, ops.AppsPlan, request, &answer); err != nil {
+		if strings.Contains(err.Error(), "not on the list of operations") {
+			return ops.AppPlan{}, errNoAgent
+		}
+		return ops.AppPlan{}, err
+	}
+	plan := ops.AppPlan{App: app, Mode: mode, OK: answer.OK, Folder: clean(answer.Folder, 300),
+		Checks: []ops.AppCheck{}, Values: []ops.AppValue{}, Steps: cleanList(answer.Steps, 400), Images: cleanList(answer.Images, 400), Mounts: cleanList(answer.Mounts, 400)}
+	for _, check := range answer.Checks {
+		if len(plan.Checks) == 50 {
+			break
+		}
+		if check.State != ops.CheckOK && check.State != ops.CheckWarn {
+			// Anything else stops, whatever the agent called it.
+			check.State, plan.OK = ops.CheckStop, false
+		}
+		plan.Checks = append(plan.Checks, ops.AppCheck{State: check.State, Text: clean(check.Text, 600)})
+	}
+	for _, value := range answer.Values {
+		if len(plan.Values) == 2*ops.MaxValues {
+			break
+		}
+		item := ops.AppValue{Name: clean(value.Name, 60), Secret: value.Secret, From: clean(value.From, 20)}
+		if !value.Secret {
+			item.Value = clean(value.Value, ops.MaxValueLength)
+		}
+		plan.Values = append(plan.Values, item)
+	}
+	return plan, nil
+}
+
+// AppApply asks a server to install an app, update it, or take over an
+// install of IBRAMENU 2. recipe is the one the person was shown.
+func (s *Service) AppApply(ctx context.Context, id int64, user, app, mode, recipe string, values map[string]string) (Job, error) {
+	request, known, err := appRequest(app, mode, recipe, values)
+	if err != nil {
+		return Job{}, err
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return Job{}, err
+	}
+	action := map[string]string{ops.AppInstall: AppInstall, ops.AppUpdate: AppUpdate, ops.AppAdopt: AppAdopt}[mode]
+	return s.start(ctx, id, user, action, known.Name, ops.Request{Op: ops.AppsApply, Params: raw})
+}
+
+// AppRemove asks a server to remove an app's containers, and its data only
+// if deleteData says so.
+func (s *Service) AppRemove(ctx context.Context, id int64, user, app string, deleteData bool) (Job, error) {
+	known, ok := catalogueApp(app)
+	if !ok {
+		return Job{}, errApp
+	}
+	raw, err := json.Marshal(ops.AppRemoveRequest{App: app, DeleteData: deleteData})
+	if err != nil {
+		return Job{}, err
+	}
+	action := AppRemove
+	if deleteData {
+		action = AppRemoveData
+	}
+	return s.start(ctx, id, user, action, known.Name, ops.Request{Op: ops.AppsRemove, Params: raw})
+}
+
+// AppProgress asks a server how far its change to an app has come.
+func (s *Service) AppProgress(ctx context.Context, id int64) (ops.AppProgress, error) {
+	var answer ops.AppProgress
+	if err := s.askFor(ctx, id, ops.AppsProgress, nil, &answer); err != nil {
+		return ops.AppProgress{}, err
+	}
+	out := ops.AppProgress{Running: answer.Running, StartedAt: answer.StartedAt, Steps: []ops.AppStep{}, Mode: clean(answer.Mode, 20)}
+	if ops.ValidApp(answer.App) {
+		out.App = answer.App
+	}
+	states := []string{ops.StepWaiting, ops.StepRunning, ops.StepOK, ops.StepFailed, ops.StepSkipped}
+	for _, step := range answer.Steps {
+		if len(out.Steps) == 20 {
+			break
+		}
+		if !slices.Contains(states, step.State) {
+			step.State = ops.StepWaiting
+		}
+		out.Steps = append(out.Steps, ops.AppStep{Name: clean(step.Name, 100), State: step.State, Output: cleanOutput(step.Output, 64<<10)})
+	}
+	return out, nil
+}
+
+// sealRequest encrypts a request that can hold a password someone typed.
+func (s *Service) sealRequest(op string, raw []byte) string {
+	if op != ops.AppsApply || s.box == nil {
+		return string(raw)
+	}
+	return sealedPrefix + base64.StdEncoding.EncodeToString(s.box.Seal(string(raw), requestSecret))
+}
+
+// openRequest reads a saved request, encrypted or not.
+func (s *Service) openRequest(saved string) (string, error) {
+	text, sealed := strings.CutPrefix(saved, sealedPrefix)
+	if !sealed {
+		return saved, nil
+	}
+	if s.box == nil {
+		return "", errors.New("no key")
+	}
+	raw, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		return "", err
+	}
+	return s.box.Open(raw, requestSecret)
+}
