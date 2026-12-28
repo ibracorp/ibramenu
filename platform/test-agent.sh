@@ -177,6 +177,11 @@ for name in ibramenu-demo ibramenu-other; do
             printf '#!/bin/sh\nsleep 6\n' >"$d/DEBIAN/postinst"
             chmod 755 "$d/DEBIAN/postinst"
         fi
+        if [ "$name-$v" = ibramenu-other-2.0 ]; then
+            # This update breaks a service, for the patch run further down.
+            printf '#!/bin/sh\necho broken.service >>/var/lib/failed-units\n' >"$d/DEBIAN/postinst"
+            chmod 755 "$d/DEBIAN/postinst"
+        fi
         dpkg-deb --build "$d" "/tmp/${name}_${v}_all.deb" >/dev/null
     done
     dpkg -i "/tmp/${name}_1.0_all.deb" >/dev/null
@@ -196,6 +201,10 @@ cat >/usr/bin/systemctl <<'FAKE'
 #!/bin/sh
 echo "systemctl $*" >>/var/log/called.log
 [ "$1" = is-active ] && echo active
+if [ "$1" = list-units ]; then
+    echo "  cron.service loaded active running Cron"
+    for unit in $(cat /var/lib/failed-units 2>/dev/null); do echo "  $unit loaded failed failed Broken by an update"; done
+fi
 exit 0
 FAKE
 SETUP
@@ -261,7 +270,84 @@ check "every change is in the audit log with who asked and how it ended" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'user=ada' | grep 'install updates' | grep -q 'result=ok' &&
         docker logs $server 2>&1 | grep audit | grep 'restart service' | grep -q 'cron.service'"
 
-section "6. The server decides, not IBRAMENU"
+section "6. A patch run stops at the first failed health check"
+# The Ubuntu server gets an update of its own. On the Debian server, the
+# update that is left breaks a service when it is installed.
+docker exec -i "$ubuntu" sh <<'SETUP' || exit 1
+set -e
+umask 022
+mkdir -p /opt/repo
+for v in 1.0 2.0; do
+    d=/tmp/pkg-$v
+    mkdir -p "$d/DEBIAN"
+    printf 'Package: ibramenu-demo\nVersion: %s\nArchitecture: all\nMaintainer: Test <test@example.invalid>\nDescription: test package\n' "$v" >"$d/DEBIAN/control"
+    if [ "$v" = 2.0 ]; then
+        printf '#!/bin/sh\nsleep 6\n' >"$d/DEBIAN/postinst"
+        chmod 755 "$d/DEBIAN/postinst"
+    fi
+    dpkg-deb --build "$d" "/tmp/ibramenu-demo_${v}_all.deb" >/dev/null
+done
+dpkg -i /tmp/ibramenu-demo_1.0_all.deb >/dev/null
+cp /tmp/ibramenu-demo_2.0_all.deb /opt/repo/
+{
+    dpkg-deb -f /opt/repo/ibramenu-demo_2.0_all.deb
+    echo "Filename: ./ibramenu-demo_2.0_all.deb"
+    echo "Size: $(stat -c %s /opt/repo/ibramenu-demo_2.0_all.deb)"
+    echo "SHA256: $(sha256sum /opt/repo/ibramenu-demo_2.0_all.deb | cut -d' ' -f1)"
+    echo
+} >/opt/repo/Packages
+rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/*
+echo 'deb [trusted=yes] file:/opt/repo ./' >/etc/apt/sources.list
+apt-get update >/dev/null 2>&1
+printf '#!/bin/sh\n[ "$1" = list-units ] && echo "  cron.service loaded active running Cron"\nexit 0\n' >/usr/bin/systemctl
+chmod 755 /usr/bin/systemctl
+echo '{"system":"manage","services":"read-only","docker":"off"}' >/etc/ibramenu-agent/policy.json
+SETUP
+if wait_for "$ubuntu" '.connected and .limits.system == "manage"' 40; then pass "a second server allows changes to its system"; else fail "the second server's limit shows" "$(host "$ubuntu")"; fi
+other="$(host "$ubuntu" | jq .id)"
+uversion() { docker exec "$ubuntu" dpkg-query -W -f '${Version}' ibramenu-demo; }
+# run_ends: waits until the newest patch run has ended, and prints it.
+run_ends() {
+    for _ in $(seq 480); do
+        patch="$(api GET patch-runs | jq -c '.runs[0]')"
+        case "$(jq -r .state <<<"$patch")" in running | stopping) sleep 0.25 ;; *) break ;; esac
+    done
+    echo "$patch"
+}
+api POST patch-runs "{\"servers\":[
+    {\"hostId\":$id,\"packages\":[{\"name\":\"ibramenu-other\",\"version\":\"2.0\"}]},
+    {\"hostId\":$other,\"packages\":[{\"name\":\"ibramenu-demo\",\"version\":\"2.0\"}]}]}" >/dev/null
+out="$(api POST patch-runs "{\"servers\":[{\"hostId\":$other,\"packages\":[{\"name\":\"ibramenu-demo\",\"version\":\"2.0\"}]}]}")"
+if grep -q "already under way" <<<"$out"; then pass "only one patch run goes at a time"; else fail "a second patch run" "$out"; fi
+out="$(run_ends)"
+if [ "$(jq -c '[.state, (.steps | map(.state))]' <<<"$out")" = '["failed",["failed","skipped"]]' ]; then
+    pass "the run stops at the first server, and the second is marked as not touched"; else fail "the run stops at the first failure" "$out"; fi
+check "the reason is the health check, with the service that failed since the update" \
+    [ "$(jq -r '.steps[0].detail' <<<"$out")" = "Health check after the updates: these services have failed since: broken.service." ]
+check "the first server did get its update" [ "$(version ibramenu-other)" = 2.0 ]
+check "nothing was installed on the server after it" \
+    sh -c "[ '$(uversion)' = 1.0 ] && ! docker exec $ubuntu grep -q 'ibramenu-demo:all 2.0' /var/log/dpkg.log"
+check "the list of servers carries the run, for the page" [ "$(api GET hosts | jq -r .patchRun.state)" = failed ]
+
+# A run that passes, with IBRAMENU restarting while the server installs.
+api POST patch-runs "{\"servers\":[{\"hostId\":$other,\"packages\":[{\"name\":\"ibramenu-demo\",\"version\":\"2.0\"}]}]}" >/dev/null
+for _ in $(seq 80); do [ "$(api GET patch-runs | jq -r '.runs[0].steps[0].state')" = installing ] && break; sleep 0.25; done
+check "the next run starts installing" [ "$(api GET patch-runs | jq -r '.runs[0].steps[0].state')" = installing ]
+docker restart -t 10 "$server" >/dev/null
+web_port="$(docker port "$server" 8090 | head -1 | sed 's/.*://')"
+for _ in $(seq 50); do curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/api/v1/health" >/dev/null && break; sleep 0.2; done
+check "after IBRAMENU restarts in the middle, the run is still under way" [ "$(api GET patch-runs | jq -r '.runs[0].state')" = running ]
+out="$(run_ends)"
+if [ "$(jq -c '[.state, (.steps | map(.state))]' <<<"$out")" = '["ok",["ok"]]' ] && [ "$(uversion)" = 2.0 ]; then
+    pass "the run goes on after the restart and ends with the update installed and the server healthy"; else fail "a run across a restart" "$out"; fi
+check "the update was installed once" [ "$(docker exec "$ubuntu" grep -c 'status installed ibramenu-demo:all 2.0' /var/log/dpkg.log)" = 1 ]
+check "the health check is named in what the run reports" \
+    [ "$(jq -r '.steps[0].detail' <<<"$out")" = "Updates installed. Its agent answers, and no service has failed since." ]
+check "the audit log has the run, where it stopped and why" \
+    sh -c "docker logs $server 2>&1 | grep audit | grep 'start patch run' | grep -q 'user=ada' &&
+        docker logs $server 2>&1 | grep audit | grep 'patch run' | grep -q 'failed: Stopped at $debian'"
+
+section "7. The server decides, not IBRAMENU"
 out="$(op "$debian" '{"op":"shell.run","params":{"cmd":"touch /tmp/owned"}}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "an operation outside the fixed list is refused"; else fail "an unknown operation" "$out"; fi
 out="$(op "$debian" '{"op":"system.info","params":{"path":"/etc/shadow"}}')"
@@ -282,7 +368,7 @@ out="$(op "$ubuntu" '{"op":"agent.info"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "a policy that others than root can change allows nothing"; else fail "an unsafe policy file" "$out"; fi
 docker exec "$ubuntu" sh -c 'chmod 644 /etc/ibramenu-agent/policy.json'
 
-section "7. Strangers on the agent port"
+section "8. Strangers on the agent port"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
 stranger() { curl -sk --noproxy "$ip" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "${2:-{\}}" "https://$ip:8443/agent/v1/$1"; }
 check "a call for work without a key gets nothing" [ "$(stranger poll)" = 401 ]
@@ -296,7 +382,7 @@ check "the agent program that is handed out is the one that was built" \
 check "the web interface's port does not answer for agents" \
     [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/agent/v1/install.sh")$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/agent/v1/install.sh" | grep -c '^#!/bin/sh')" = 2000 ]
 
-section "8. Coming back"
+section "9. Coming back"
 docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
 before="$(host "$debian" | jq .lastSeen)"
 sleep 4
@@ -310,7 +396,7 @@ check "IBRAMENU has the same key after a restart" [ "$(api GET hosts | jq -r .ag
 before="$(date +%s)"
 if wait_for "$debian" ".connected and .lastSeen >= $before" 40; then pass "the agents find IBRAMENU again after it restarts"; else fail "agents reconnect after a restart" "$(host "$debian")"; fi
 
-section "9. Removing a server"
+section "10. Removing a server"
 id="$(host "$debian" | jq .id)"
 api DELETE "hosts/$id" >/dev/null
 check "the server is gone from the list" [ -z "$(host "$debian")" ]

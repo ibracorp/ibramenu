@@ -540,4 +540,16 @@ func TestLinuxServers(t *testing.T) {
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[{"name":"nginx","version":"1"}],"force":true}`, signedIn), 400,
 		`{"error":"The request could not be read."}`)
 	s.expect(s.send("POST", "/api/v1/hosts/7/services/--now/restart", "{}", signedIn), 422, `{"error":"That is not the name of a service."}`)
+
+	// Patch runs.
+	s.expect(s.send("GET", "/api/v1/patch-runs", ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[]}`), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("POST", "/api/v1/patch-runs/1/stop", "{}"), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/patch-runs", "", signedIn), 200, `{"runs":[]}`)
+	servers := `{"error":"Choose at least one server with updates, each server once, with the versions as they are listed."}`
+	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[]}`, signedIn), 422, servers)
+	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[{"hostId":7,"packages":[{"name":"-o","version":"1"}]}]}`, signedIn), 422, servers)
+	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[{"hostId":7,"packages":[{"name":"nginx","version":"1"}]}]}`, signedIn), 404, gone)
+	s.expect(s.send("POST", "/api/v1/patch-runs/1/stop", "{}", signedIn), 404, `{"error":"This patch run does not exist."}`)
+	s.expect(s.send("POST", "/api/v1/patch-runs/x/stop", "{}", signedIn), 404, `{"error":"This patch run does not exist."}`)
 }

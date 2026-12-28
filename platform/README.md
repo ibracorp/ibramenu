@@ -150,6 +150,25 @@ root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
   unknown" after 70 minutes instead of being sent again. Check on the server what happened.
 - IBRAMENU does not restart the server. It says when an installed update needs a restart.
 
+### Patch several servers in a row
+
+Under **Patch several servers**, **Plan a patch run** asks every connected server that allows
+`manage` for its system which updates wait. Untick the servers you want to leave out and start the
+run. It then goes through the servers in the order of the list, one at a time:
+
+1. Before the updates it checks that the agent answers and that at least 500 MB are free on the
+   disk, and notes which services have already failed.
+2. It installs exactly the versions that the server listed when you planned the run.
+3. Fifteen seconds later it checks the server's health: the agent answers, and no service has
+   failed that had not failed before. A server gets two minutes to answer.
+
+At the first server that fails a step, the run stops. The servers after it are not touched, and the
+run says where it stopped and why. Nothing is rolled back on the server that failed: look at it,
+and plan a new run for the rest. **Stop after this server** lets the current server finish and
+leaves the others alone. One patch run goes at a time, and it carries on after a restart of
+IBRAMENU. A server that keeps its services to itself (`"services": "off"`) is patched without the
+check of its services, and the run says so. Put a server that matters less first.
+
 The agent calls IBRAMENU, so the Linux server opens no port. To take the agent off a server again,
 run `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there, and remove the server in the
 list.
@@ -273,8 +292,9 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   later milestones.
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
-- On Linux servers it installs updates and restarts services one server at a time. It cannot yet
-  patch several servers in a row, start or stop a service, or restart a server. The agent
+- On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
+  services. It cannot yet start or stop a service, restart a server, or run a patch run at a set
+  time. A patch run always follows the order of the list. The agent
   cannot update itself yet, so a newer agent means running the command again after `uninstall`.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - The agent has only run in test containers and on a GitHub machine. Try it on a virtual machine or
@@ -348,6 +368,8 @@ instead.
 - Changes are saved in the table `linux_jobs` before the agent is asked, and are handed to the agent
   once. The agent keeps calling IBRAMENU while a change runs, and delivers the outcome when it can.
 - The agent does not restart its own service.
+- A patch run is saved in `linux_patch_runs` and `linux_patch_steps`. Every two seconds IBRAMENU
+  looks at the saved state and takes the next step, so nothing about a run is kept only in memory.
 - A server is added with a single-use code. IBRAMENU keeps only the hash of the code. The agent
   makes its own key on the server, checks the key of IBRAMENU before it sends the code, and from then
   on each side recognises the other by its key alone. There is no certificate authority.

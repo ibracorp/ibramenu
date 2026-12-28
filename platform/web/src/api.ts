@@ -284,10 +284,36 @@ export interface AgentPort {
   architectures: string[];
 }
 
+/** One server's turn in a patch run. */
+export interface PatchStep {
+  hostId: number;
+  hostName: string;
+  /** How many packages were approved for it. */
+  packages: number;
+  state: "waiting" | "installing" | "checking" | "ok" | "failed" | "skipped";
+  detail?: string;
+  rebootRequired?: boolean;
+  finishedAt?: number;
+}
+
+/** Installs approved updates on several servers in a row, and stops at the first that fails a check. */
+export interface PatchRun {
+  id: number;
+  user: string;
+  /** "stopping": a person asked to stop after the server that is being patched. */
+  state: "running" | "stopping" | "ok" | "failed" | "stopped";
+  detail?: string;
+  startedAt: number;
+  finishedAt?: number;
+  steps: PatchStep[];
+}
+
 export interface LinuxServers {
   hosts: Host[];
   /** Missing when the agent port is turned off. */
   agentPort?: AgentPort;
+  /** The newest patch run, if there ever was one. */
+  patchRun?: PatchRun;
 }
 
 export const listHosts = (signal?: AbortSignal) => send<LinuxServers>("GET", "/hosts", undefined, signal);
@@ -373,3 +399,10 @@ export const installUpdates = (id: number, packages: { name: string; version: st
 
 export const restartService = (id: number, unit: string) =>
   send<HostJob>("POST", `/hosts/${id}/services/${encodeURIComponent(unit)}/restart`, {});
+
+/** The servers are patched in the order given. */
+export const startPatchRun = (servers: { hostId: number; packages: { name: string; version: string }[] }[]) =>
+  send<PatchRun>("POST", "/patch-runs", { servers });
+
+/** Lets the server that is being patched finish, and leaves the rest alone. */
+export const stopPatchRun = (id: number) => send<object>("POST", `/patch-runs/${id}/stop`, {});

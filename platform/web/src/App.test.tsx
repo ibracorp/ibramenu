@@ -758,3 +758,116 @@ test("restarts a service after asking", async () => {
   expect(screen.queryByText("Yes, restart")).toBeNull();
   window.history.replaceState(null, "", "/");
 });
+
+test("plans a patch run over several servers and starts it", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const limits = { system: "manage", services: "read-only", docker: "off" };
+  const alpha = { ...linuxHost, id: 1, name: "alpha", limits };
+  const beta = { ...linuxHost, id: 2, name: "beta", limits };
+  const reading = { ...linuxHost, id: 3, name: "gamma" };
+  const delta = { ...linuxHost, id: 5, name: "delta", limits };
+  const run = {
+    id: 1, user: "Ada", state: "running", startedAt: 1_800_000_000,
+    steps: [
+      { hostId: 1, hostName: "alpha", packages: 3, state: "installing" },
+      { hostId: 5, hostName: "delta", packages: 1, state: "waiting" },
+    ],
+  };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [alpha, beta, reading, delta], agentPort }],
+    [200, waiting],
+    [200, { updates: [], listsAt: 1 }],
+    [502, { error: "This server's agent did not answer in time." }],
+    [200, { updates: [{ name: "nginx", current: "1", new: "2" }], listsAt: 1 }],
+    [200, { updates: [], listsAt: 1 }],
+    [200, { updates: [{ name: "curl", current: "8.5", new: "8.6" }], listsAt: 1 }],
+    [202, run],
+    [200, { hosts: [alpha, beta, reading, delta], agentPort, patchRun: run }],
+  );
+  render(<App />);
+  await screen.findAllByText("Connected, agent 3.0.0");
+  press("Plan a patch run");
+  await screen.findByText(/did not answer in time/);
+  // Only servers that allow changes to their system are asked.
+  expect(fetch.mock.calls.slice(2, 5).map((call) => call[0])).toEqual([
+    "/api/v1/hosts/1/updates", "/api/v1/hosts/2/updates", "/api/v1/hosts/5/updates",
+  ]);
+  expect(screen.queryByLabelText("Patch gamma")).toBeNull();
+  // A server without updates, or one that did not answer, cannot be chosen.
+  expect((screen.getByLabelText("Patch beta") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Patch delta") as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Patch 1 server" })).toBeTruthy();
+
+  press("Ask again");
+  await screen.findByRole("button", { name: "Patch 2 servers" });
+  expect(screen.getByLabelText("Patch alpha").closest("label")?.textContent).toContain("alpha: 1 update");
+  press("Patch 2 servers");
+  expect(screen.getByText(/Install the listed updates on alpha, delta, in this order\?/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(8);
+  press("Yes, start the patch run");
+  await screen.findByText("Installing updates");
+  expect(fetch.mock.calls[8]?.[0]).toBe("/api/v1/patch-runs");
+  expect(JSON.parse(String(fetch.mock.calls[8]?.[1]?.body))).toEqual({
+    servers: [
+      { hostId: 1, packages: [{ name: "nginx", version: "2" }] },
+      { hostId: 5, packages: [{ name: "curl", version: "8.6" }] },
+    ],
+  });
+  expect(screen.getByRole("status").textContent).toBe("Under way");
+  expect(screen.getByText("Waiting for its turn")).toBeTruthy();
+  // While a run is under way, no second one is offered.
+  expect(screen.queryByRole("button", { name: "Plan a patch run" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Stop after this server" })).toBeTruthy();
+  window.history.replaceState(null, "", "/");
+});
+
+test("shows where a patch run stopped, and stops one when asked", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const limits = { system: "manage", services: "read-only", docker: "off" };
+  const alpha = { ...linuxHost, id: 1, name: "alpha", limits };
+  const failedRun = {
+    id: 2, user: "Ada", state: "failed", startedAt: 1_800_000_000, finishedAt: 1_800_000_100,
+    detail: "Stopped at beta. Health check after the updates: these services have failed since: nginx.service.",
+    steps: [
+      { hostId: 1, hostName: "alpha", packages: 3, state: "ok", detail: "Updates installed. Its agent answers, and no service has failed since.", rebootRequired: true },
+      { hostId: 2, hostName: "beta", packages: 1, state: "failed", detail: "Health check after the updates: these services have failed since: nginx.service." },
+      { hostId: 5, hostName: "delta", packages: 2, state: "skipped", detail: "Not touched, because the run stopped at beta." },
+    ],
+  };
+  serverAnswers([200, signedIn], [200, { hosts: [alpha], agentPort, patchRun: failedRun }]);
+  render(<App />);
+  expect((await screen.findByText("Stopped at a failed check")).className).toBe("bad");
+  expect(screen.getByText(/^Stopped at beta\. Health check/)).toBeTruthy();
+  expect(screen.getByText("Not touched").className).toBe("");
+  expect(screen.getByText("Not touched, because the run stopped at beta.")).toBeTruthy();
+  expect(screen.getByText("This server needs a restart to finish its updates.")).toBeTruthy();
+  // A new run can be planned once the last one has ended.
+  expect(screen.getByRole("button", { name: "Plan a patch run" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop after this server" })).toBeNull();
+  cleanup();
+
+  const running = { ...failedRun, state: "running", detail: "", steps: [{ hostId: 1, hostName: "alpha", packages: 3, state: "checking" }] };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [alpha], agentPort, patchRun: running }],
+    [200, {}],
+    [200, { hosts: [alpha], agentPort, patchRun: { ...running, state: "stopping", detail: "Stopped by Ada." } }],
+  );
+  render(<App />);
+  await screen.findByText("Checking its health");
+  press("Stop after this server");
+  await screen.findByText("Stopping after the server that is being patched");
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/patch-runs/2/stop");
+  expect(screen.queryByRole("button", { name: "Stop after this server" })).toBeNull();
+  window.history.replaceState(null, "", "/");
+});
+
+test("offers no patch run when no server allows changes", async () => {
+  window.history.replaceState(null, "", "/linux");
+  serverAnswers([200, signedIn], [200, { hosts: [linuxHost], agentPort }]);
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  expect(screen.queryByRole("heading", { name: "Patch several servers" })).toBeNull();
+  window.history.replaceState(null, "", "/");
+});

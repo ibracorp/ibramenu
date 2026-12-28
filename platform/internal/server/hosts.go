@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -16,6 +17,8 @@ type linuxAnswer struct {
 	Hosts []hosts.Host `json:"hosts"`
 	// AgentPort is left out when the agent port is turned off.
 	AgentPort *hosts.AgentPort `json:"agentPort,omitempty"`
+	// PatchRun is the newest patch run, if there ever was one.
+	PatchRun *hosts.PatchRun `json:"patchRun,omitempty"`
 }
 
 func (s *server) listHosts(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +28,15 @@ func (s *server) listHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := linuxAnswer{Hosts: list}
+	// The newest patch run comes along, so the page shows it without asking again.
+	runs, err := s.hosts.PatchRuns(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if len(runs) > 0 {
+		answer.PatchRun = &runs[0]
+	}
 	if s.agentPort != "" {
 		port := s.hosts.Port(s.agentPort)
 		answer.AgentPort = &port
@@ -172,4 +184,51 @@ func (s *server) restartHostService(w http.ResponseWriter, r *http.Request) {
 	s.changeHost(w, r, func(id int64, user string) (any, error) {
 		return s.hosts.RestartService(r.Context(), id, user, r.PathValue("unit"))
 	})
+}
+
+// patchRuns lists the latest patch runs with their servers.
+func (s *server) patchRuns(w http.ResponseWriter, r *http.Request) {
+	runs, err := s.hosts.PatchRuns(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+}
+
+// startPatchRun installs approved updates on several servers, in the order
+// given, and stops at the first one that fails a check.
+func (s *server) startPatchRun(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Servers []hosts.PatchTarget `json:"servers"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, problem{"The request could not be read."})
+		return
+	}
+	run, err := s.hosts.StartPatchRun(r.Context(), signedInUser(r).Name, in.Servers)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+func (s *server) stopPatchRun(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, problem{"This patch run does not exist."})
+		return
+	}
+	if err := s.hosts.StopPatchRun(r.Context(), id, signedInUser(r).Name); err != nil {
+		if errors.Is(err, hosts.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, problem{"This patch run does not exist."})
+			return
+		}
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
 }

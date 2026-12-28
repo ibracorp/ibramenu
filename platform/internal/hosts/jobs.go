@@ -93,6 +93,11 @@ func (s *Service) audit(ctx context.Context, user, action, target, result string
 // start saves a change and offers it to the server's agent. Only one change
 // is under way on a server at a time.
 func (s *Service) start(ctx context.Context, id int64, user, action, subject string, req ops.Request) (Job, error) {
+	return s.startWith(ctx, id, user, action, subject, req, nil)
+}
+
+// startWith is start, and saves what belongs to the new job together with it.
+func (s *Service) startWith(ctx context.Context, id int64, user, action, subject string, req ops.Request, also func(tx *sql.Tx, job int64) error) (Job, error) {
 	spec := ops.Catalogue[req.Op]
 	raw, err := json.Marshal(req)
 	if err != nil {
@@ -124,7 +129,7 @@ func (s *Service) start(ctx context.Context, id int64, user, action, subject str
 		s.audit(ctx, user, actionWords[action], job.target(), "refused: the server does not allow it")
 		return Job{}, NotAllowed{spec.Area}
 	}
-	if now.Sub(time.Unix(lastSeen, 0)) >= 2*s.pollWait+15*time.Second {
+	if now.Sub(time.Unix(lastSeen, 0)) >= s.away() {
 		return Job{}, ErrNotConnected
 	}
 	var busy int
@@ -142,6 +147,11 @@ func (s *Service) start(ctx context.Context, id int64, user, action, subject str
 	}
 	if job.ID, err = result.LastInsertId(); err != nil {
 		return Job{}, err
+	}
+	if also != nil {
+		if err := also(tx, job.ID); err != nil {
+			return Job{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Job{}, err
@@ -282,12 +292,15 @@ func (s *Service) Sweep(ctx context.Context) {
 	}
 }
 
-// Watch runs Sweep now and then, until ctx ends.
+// Watch runs Sweep now and then and moves a patch run along, until ctx ends.
 func (s *Service) Watch(ctx context.Context) {
-	ticker := time.NewTicker(20 * time.Second)
+	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
-	for {
-		s.Sweep(ctx)
+	for tick := 0; ; tick++ {
+		if tick%10 == 0 {
+			s.Sweep(ctx)
+		}
+		s.Advance(ctx)
 		select {
 		case <-ctx.Done():
 			return

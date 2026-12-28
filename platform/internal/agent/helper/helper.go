@@ -92,11 +92,14 @@ func Ask(socket string, req ops.Request) ops.Result {
 		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half is not running"}
 	}
 	defer conn.Close()
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half did not take the request"}
-	}
+	// The root half may refuse and hang up before it has read anything. Its
+	// answer is still there to read, so a failed write is not the last word.
+	sendErr := json.NewEncoder(conn).Encode(req)
 	var res ops.Result
 	if err := json.NewDecoder(io.LimitReader(conn, 8<<20)).Decode(&res); err != nil {
+		if sendErr != nil {
+			return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half did not take the request"}
+		}
 		return ops.Result{Code: ops.CodeFailed, Error: "the agent's root half gave no answer"}
 	}
 	return res

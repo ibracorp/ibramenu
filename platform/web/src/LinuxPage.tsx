@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { listHosts, newHostCode, removeHost, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { Field, Form } from "./Form";
+import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
 import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
@@ -32,6 +33,14 @@ export function LinuxPage() {
     };
   }, [load]);
 
+  // A patch run is followed more closely while it is under way.
+  const patching = patchUnderWay(servers?.patchRun);
+  useEffect(() => {
+    if (!patching) return;
+    const timer = setInterval(() => void load(), 2_000);
+    return () => clearInterval(timer);
+  }, [patching, load]);
+
   return (
     <>
       <h1>Linux servers</h1>
@@ -49,6 +58,7 @@ export function LinuxPage() {
           ))}
         </ul>
       )}
+      {servers && <PatchRunPanel hosts={servers.hosts} run={servers.patchRun} onChanged={load} />}
       {servers && <AddHost port={servers.agentPort} />}
     </>
   );
