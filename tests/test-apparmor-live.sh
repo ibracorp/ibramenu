@@ -16,6 +16,7 @@ fi
 
 # Use the real Docker here. The other system commands stay replaced.
 ln -sf "$real_docker" "$stubs/docker"
+avoid_port_443
 docker network inspect ibranet >/dev/null 2>&1 || docker network create ibranet >/dev/null
 
 # Installer | container name | port
@@ -52,7 +53,7 @@ while IFS='|' read -r script name port; do
     else
         echo "FAIL  $name: web answer $answer, AppArmor $profile"
         tail -5 "$sandbox/install.log"
-        explain_failed_start "$port" 80 443
+        explain_failed_start "$port" 80 8443
         docker logs --tail 15 "$name" 2>&1 || true
         failed=$((failed + 1))
     fi
