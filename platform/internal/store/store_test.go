@@ -1,0 +1,78 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestDataIsKeptAndPrivate(t *testing.T) {
+	// A space and a # in the folder name must not confuse SQLite.
+	dir := filepath.Join(t.TempDir(), "my data #1")
+	db, err := Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO settings (name, value) VALUES ('a', 'b')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ibramenu.db", "ibramenu.db-wal"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s has permissions %o, want 600", name, info.Mode().Perm())
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var value string
+	if err := db.QueryRow("SELECT value FROM settings WHERE name = 'a'").Scan(&value); err != nil || value != "b" {
+		t.Errorf("after reopening: value %q, error %v", value, err)
+	}
+}
+
+func TestFailedMigrationChangesNothing(t *testing.T) {
+	dir := t.TempDir()
+	first := &fstest.MapFile{Data: []byte("CREATE TABLE one (id INTEGER);")}
+	broken := fstest.MapFS{
+		"0001.sql": first,
+		"0002.sql": {Data: []byte("CREATE TABLE two (id INTEGER); this is not SQL;")},
+	}
+	if _, err := open(t.Context(), dir, broken); err == nil || !strings.Contains(err.Error(), "0002.sql") {
+		t.Fatalf("error = %v, want one that names 0002.sql", err)
+	}
+
+	// The corrected version continues where the last good step ended.
+	fixed := fstest.MapFS{"0001.sql": first, "0002.sql": {Data: []byte("CREATE TABLE two (id INTEGER);")}}
+	db, err := open(t.Context(), dir, fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+}
+
+func TestNewerDatabaseIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA user_version = 999"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "newer version") {
+		t.Errorf("error = %v, want one about a newer version", err)
+	}
+}

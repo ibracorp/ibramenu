@@ -2,6 +2,8 @@ name: Tests
 
 on:
   pull_request:
+    # The 3.0 platform has its own tests.
+    paths-ignore: ["platform/**"]
   push:
     branches: [main]
 
