@@ -113,6 +113,12 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"RepoDigests": digests[strings.TrimSuffix(strings.TrimPrefix(path, "/images/"), "/json")]})
 	case strings.HasPrefix(path, "/containers/"):
 		id, what, _ := strings.Cut(strings.TrimPrefix(path, "/containers/"), "/")
+		// Docker also takes the start of an ID.
+		for whole := range f.State {
+			if strings.HasPrefix(whole, id) {
+				id = whole
+			}
+		}
 		state, known := f.State[id]
 		if !known {
 			w.WriteHeader(http.StatusNotFound)
