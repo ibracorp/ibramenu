@@ -1,0 +1,43 @@
+recipe: 1
+id: tautulli
+name: Tautulli
+summary: Shows who watches what on your Plex server, with history and statistics.
+category: media
+website: https://tautulli.com
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8181
+
+storage:
+  CONFIG_DIR:
+    label: Settings and database
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+
+# How IBRAMENU 2 installed Tautulli, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/tautulli
+  storage:
+    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself
+  values:
+    WEB_PORT: { env: PORTE }
+  notes: The theme.park skin of version 2 is not carried over.
