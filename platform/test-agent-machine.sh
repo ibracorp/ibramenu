@@ -224,7 +224,7 @@ COMPOSE
         api POST "hosts/$id/apps/vaultwarden/apply" "{\"mode\":\"install\",\"recipe\":\"$recipe\",\"values\":{}}" >/dev/null
         out="$(app_job)"
         app="$(api GET "hosts/$id/apps" | jq -c '.apps[] | select(.id == "vaultwarden")')"
-        if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(jq -r '.state + "|" + (.running | tostring)' <<<"$app")" = "installed|true" ] &&
+        if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(jq -r '.state + "|" + (.running > 0 | tostring)' <<<"$app")" = "installed|true" ] &&
             curl -s -o /dev/null --fail "http://127.0.0.1:$(jq -r .webPort <<<"$app")/alive"; then
             pass "it installs Vaultwarden, and the app answers"
         else fail "installing an app" "$out $app"; fi
