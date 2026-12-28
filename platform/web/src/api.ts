@@ -746,6 +746,8 @@ export interface GuestSpec {
   /** The name to sign in with on a virtual machine. */
   login?: string;
   sshKey?: string;
+  /** An optional password for the console of a new virtual machine. Sent once, never returned. */
+  password?: string;
   onBoot: boolean;
 }
 
@@ -794,6 +796,8 @@ export interface CreateRun {
   setup?: CreateSetup;
   /** Where the new server was found on the network. */
   hostAddress?: string;
+  /** The new machine was given a console password. The password itself is never returned. */
+  consolePassword?: boolean;
   /** The person may have to say where the new server is, and can correct it. */
   asksAddress?: boolean;
   startedAt: number;

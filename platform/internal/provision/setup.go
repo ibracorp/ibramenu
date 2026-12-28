@@ -71,7 +71,16 @@ var (
 	codePattern   = regexp.MustCompile(`^[A-Z0-9]{20,40}$`)
 )
 
-const keyPurpose = "create run key"
+// loginName is what a sign-in name may be made of before it is part of a path.
+var loginName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+const (
+	keyPurpose      = "create run key"
+	passwordPurpose = "create run console password"
+)
+
+// Protect gives the service the key that it encrypts secrets of runs with.
+func (s *Service) Protect(box *secrets.Box) { s.box = box }
 
 // checkSetup checks what was asked for, and makes the temporary key. It
 // returns the private half, encrypted.
@@ -272,16 +281,17 @@ systemctl enable --now docker
 docker compose version
 `
 
-// keyScript removes the line of the temporary key from every user's file.
+// keyScript removes the line of the temporary key from the one file that
+// the run put it in. It runs as root, so it does not follow a link and does
+// not write beside the file, where the folder's owner could plant one.
 const keyScript = `set -eu
-for file in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
-    [ -f "$file" ] || continue
-    # grep ends with 1 when no line is left, which is fine, and with 2 when
-    # it could not read or write. Then the file stays as it is.
-    grep -v -- " $KEYNAME\$" "$file" >"$file.ibramenu" || [ "$?" -eq 1 ] || { rm -f "$file.ibramenu"; exit 1; }
-    cat "$file.ibramenu" >"$file"
-    rm -f "$file.ibramenu"
-done
+[ -f "$FILE" ] && [ ! -L "$FILE" ] || { echo "There is no plain file $FILE." >&2; exit 1; }
+rest="$(mktemp /run/ibramenu-key.XXXXXX)"
+trap 'rm -f "$rest"' EXIT
+# grep ends with 1 when no line is left, which is fine, and with 2 when it
+# could not read or write. Then the file stays as it is.
+grep -v -- " $KEYNAME\$" "$FILE" >"$rest" || [ "$?" -eq 1 ]
+cat "$rest" >"$FILE"
 `
 
 // onServer signs in to the new server and takes one step there.
@@ -353,7 +363,14 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 		}
 		return lastWords(output), nil
 	case "key":
-		_, err := shell("KEYNAME=" + quote(keyName(run.mark)) + "\n" + keyScript)
+		file := "/root/.ssh/authorized_keys"
+		if run.Kind == "vm" {
+			if !loginName.MatchString(run.spec.Login) {
+				return "", errors.New("the sign-in name has an unexpected form")
+			}
+			file = "/home/" + run.spec.Login + "/.ssh/authorized_keys"
+		}
+		_, err := shell("KEYNAME=" + quote(keyName(run.mark)) + " FILE=" + quote(file) + "\n" + keyScript)
 		// Whatever happened there, the private half is destroyed here.
 		if _, dbErr := s.db.ExecContext(ctx, "UPDATE create_runs SET setup_key = NULL WHERE id = ?", run.ID); dbErr != nil {
 			return "", dbErr
@@ -473,7 +490,7 @@ func (s *Service) Keep(ctx context.Context, id int64, user string) (Run, error) 
 			return Run{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = 'kept', setup_key = NULL, finished_at = ? WHERE id = ?", s.now().Unix(), run.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = 'kept', setup_key = NULL, console_password = NULL, finished_at = ? WHERE id = ?", s.now().Unix(), run.ID); err != nil {
 		return Run{}, err
 	}
 	if err := tx.Commit(); err != nil {

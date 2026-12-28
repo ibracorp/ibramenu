@@ -85,6 +85,9 @@ type Run struct {
 	Setup *Setup `json:"setup,omitempty"`
 	// HostAddress is where the new server was found on the network.
 	HostAddress string `json:"hostAddress,omitempty"`
+	// ConsolePassword says that the new machine was given a password for
+	// its console. The password itself is never shown again.
+	ConsolePassword bool `json:"consolePassword,omitempty"`
 	// AsksAddress says that the person may have to say where the new
 	// server is, and can correct that.
 	AsksAddress bool   `json:"asksAddress,omitempty"`
@@ -180,12 +183,21 @@ func (s *Service) Start(ctx context.Context, connectionID int64, spec proxmox.Sp
 	if err := s.proxmox.CheckSpec(ctx, connectionID, &spec); err != nil {
 		return Run{}, err
 	}
+	// The console password is kept apart from the rest, encrypted.
+	var password []byte
+	if spec.Password != "" {
+		if s.box == nil {
+			return Run{}, errors.New("no key to keep a console password with")
+		}
+		password = s.box.Seal(spec.Password, passwordPurpose)
+		spec.Password = ""
+	}
 	saved, err := json.Marshal(spec)
 	if err != nil {
 		return Run{}, err
 	}
 	run := Run{ConnectionID: connectionID, Address: address, User: user, Kind: spec.Kind, Node: spec.Node, GuestID: spec.ID,
-		Name: spec.Name, State: "running", StartedAt: s.now().Unix(), Steps: []Step{}, mark: rand.Text(), spec: spec}
+		Name: spec.Name, State: "running", StartedAt: s.now().Unix(), Steps: []Step{}, mark: rand.Text(), spec: spec, ConsolePassword: spec.HasPassword}
 	if setup != nil && setup.Level == "" {
 		setup = nil
 	}
@@ -214,9 +226,9 @@ func (s *Service) Start(ctx context.Context, connectionID int64, spec proxmox.Sp
 	if busy > 0 {
 		return Run{}, ErrBusy
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO create_runs (connection_id, address, user, kind, node, guest_id, name, mark, spec, setup, setup_key, state, started_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
-		connectionID, address, user, run.Kind, run.Node, run.GuestID, run.Name, run.mark, string(saved), savedSetup, run.key, run.StartedAt)
+	result, err := tx.ExecContext(ctx, `INSERT INTO create_runs (connection_id, address, user, kind, node, guest_id, name, mark, spec, setup, setup_key, console_password, state, started_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
+		connectionID, address, user, run.Kind, run.Node, run.GuestID, run.Name, run.mark, string(saved), savedSetup, run.key, password, run.StartedAt)
 	if err != nil {
 		return Run{}, err
 	}
@@ -287,6 +299,7 @@ func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 		}
 	}
 	run.AsksAddress = run.asksAddress()
+	run.ConsolePassword = run.spec.HasPassword
 	rows, err := s.db.QueryContext(ctx, `SELECT position, name, CASE state WHEN 'starting' THEN 'running' ELSE state END, upid, detail, started_at, finished_at
 		FROM create_steps WHERE run_id = ? ORDER BY position`, id)
 	if err != nil {
@@ -518,6 +531,18 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		note, err = s.setUp(ctx, run, step)
 		return "", note, false, err
 	case "configure":
+		if spec.HasPassword {
+			var sealed []byte
+			if err := s.db.QueryRowContext(ctx, "SELECT console_password FROM create_runs WHERE id = ?", run.ID).Scan(&sealed); err != nil {
+				return "", "", false, err
+			}
+			if len(sealed) == 0 || s.box == nil {
+				return "", "", false, Problem("The console password of this run is gone, so the machine cannot be given it any more. Keep the machine and set a password in Proxmox, under Cloud-Init, or remove it and start again.")
+			}
+			if spec.Password, err = s.box.Open(sealed, passwordPurpose); err != nil {
+				return "", "", false, err
+			}
+		}
 		upid, err = s.proxmox.ConfigureVM(ctx, id, spec, run.setupKey())
 	case "resize":
 		var done bool
@@ -526,6 +551,10 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 			return "", "The disk is already this size.", true, nil
 		}
 	case "start":
+		// Proxmox has the console password by now, so it is destroyed here.
+		if _, err := s.db.ExecContext(ctx, "UPDATE create_runs SET console_password = NULL WHERE id = ?", run.ID); err != nil {
+			return "", "", false, err
+		}
 		if found.Running {
 			return "", "It was already running.", false, nil
 		}
@@ -600,7 +629,7 @@ func (s *Service) end(ctx context.Context, run Run, state string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	// The temporary key is of no use any more, so its private half goes.
-	result, err := s.db.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = ?, setup_key = NULL WHERE id = ? AND state IN ('running', 'removing')",
+	result, err := s.db.ExecContext(ctx, "UPDATE create_runs SET state = ?, finished_at = ?, setup_key = NULL, console_password = NULL WHERE id = ? AND state IN ('running', 'removing')",
 		state, s.now().Unix(), run.ID)
 	if err != nil {
 		return err

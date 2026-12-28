@@ -49,7 +49,9 @@ func newFixture(t *testing.T) fixture {
 	if _, err := service.SetCreateToken(t.Context(), connection.ID, proxmoxtest.CreateTokenID, proxmoxtest.CreateSecret, false); err != nil {
 		t.Fatal(err)
 	}
-	return fixture{fake, service, provision.NewService(db, service), db, connection.ID}
+	runs := provision.NewService(db, service)
+	runs.Protect(box)
+	return fixture{fake, service, runs, db, connection.ID}
 }
 
 func container() proxmox.Spec {
@@ -157,6 +159,75 @@ func TestCreateContainer(t *testing.T) {
 	want := []string{"Ada | create container | pve container 120 (media) | requested", "Ada | create container | pve container 120 (media) | ok"}
 	if log := f.auditLog(t); !slices.Equal(log, want) {
 		t.Errorf("the audit log is\n%s", strings.Join(log, "\n"))
+	}
+}
+
+func TestAConsolePasswordIsKeptOnlyUntilProxmoxHasIt(t *testing.T) {
+	f := newFixture(t)
+	const password = "correct-horse-battery"
+	saved := func() (sealed []byte, row string) {
+		t.Helper()
+		if err := f.db.QueryRow("SELECT console_password, spec || setup FROM create_runs").Scan(&sealed, &row); err != nil {
+			t.Fatal(err)
+		}
+		return sealed, row
+	}
+	for _, wrong := range []string{"short", strings.Repeat("x", 65), "two\nlines-of-password"} {
+		spec := machine()
+		spec.Password = wrong
+		if _, err := f.service.Start(t.Context(), f.id, spec, nil, "Ada"); !errors.Is(err, proxmox.ErrPassword) {
+			t.Errorf("password %q: got %v", wrong, err)
+		}
+	}
+	box := container()
+	box.Password = password
+	if _, err := f.service.Start(t.Context(), f.id, box, nil, "Ada"); !errors.Is(err, proxmox.ErrPassword) {
+		t.Errorf("a container with a password: got %v", err)
+	}
+
+	spec := machine()
+	spec.Password = password
+	started, err := f.service.Start(t.Context(), f.id, spec, nil, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !started.ConsolePassword {
+		t.Error("the run does not say that a password was set")
+	}
+	sealed, row := saved()
+	if len(sealed) == 0 || strings.Contains(string(sealed), password) || strings.Contains(row, password) {
+		t.Errorf("saved: %q, %s", sealed, row)
+	}
+	// The step fails once: the password is still there for the next try.
+	f.expect(t, "running: clone=running configure=waiting resize=waiting start=waiting backup=waiting")
+	f.fake.Finish("OK")
+	f.expect(t, "running: clone=ok configure=waiting resize=waiting start=waiting backup=waiting")
+	f.expect(t, "running: clone=ok configure=running resize=waiting start=waiting backup=waiting")
+	f.fake.Finish("storage is busy")
+	f.expect(t, "failed: clone=ok configure=failed resize=waiting start=waiting backup=waiting")
+	run, _ := f.run(t)
+	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "running: clone=ok configure=running resize=waiting start=waiting backup=waiting")
+	tasks := f.fake.Tasks()
+	if got := tasks[len(tasks)-1].Parameters["cipassword"]; got != password {
+		t.Errorf("the machine was configured with the password %q", got)
+	}
+	f.fake.Finish("OK")
+	f.expect(t, "running: clone=ok configure=ok resize=waiting start=waiting backup=waiting")
+	f.expect(t, "running: clone=ok configure=ok resize=running start=waiting backup=waiting")
+	f.fake.Finish("OK")
+	f.expect(t, "running: clone=ok configure=ok resize=ok start=waiting backup=waiting")
+	if sealed, _ := saved(); len(sealed) == 0 {
+		t.Error("the password was destroyed before the machine was started")
+	}
+	f.expect(t, "running: clone=ok configure=ok resize=ok start=running backup=waiting")
+	if sealed, _ := saved(); sealed != nil {
+		t.Errorf("the password is still saved: %q", sealed)
+	}
+	if log := strings.Join(f.auditLog(t), "\n"); strings.Contains(log, password) {
+		t.Errorf("the audit log has the password:\n%s", log)
 	}
 }
 
