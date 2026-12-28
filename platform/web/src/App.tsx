@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-=======
-import { useCallback, useEffect, useState } from "react";
 import { AccountPage } from "./AccountPage";
->>>>>>> pr91
 import { ActivityPage } from "./ActivityPage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
@@ -137,7 +133,6 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
         ) : (
           <ProxmoxPage />
         )}
-        <p className="muted">IBRAMENU {version}, an early development version.</p>
       </main>
       <Footer version={version} />
     </>
