@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -459,5 +460,39 @@ func TestWhatTheAgentDoesNotUpdateTo(t *testing.T) {
 	e, _ := executor(t, manage)
 	if res := do(t, e, ops.AgentUpdate, ""); res.OK || res.Code != ops.CodeRefused {
 		t.Errorf("without an updater: %+v", res)
+	}
+}
+
+func TestSystemInfoReportsHardwareAddresses(t *testing.T) {
+	e, _ := executor(t, `{"system":"read-only"}`)
+	for name, address := range map[string]string{
+		"eth0":        "BC:24:11:2E:C5:4A\n",
+		"ens19":       "bc:24:11:2e:c5:4b\n",
+		"eth1":        "bc:24:11:2e:c5:4a\n", // the same address twice
+		"lo":          "00:00:00:00:00:00\n",
+		"docker0":     "02:42:ac:11:00:01\n",
+		"veth1a2b3c":  "9a:11:22:33:44:55\n",
+		"br-0f1e2d3c": "02:42:11:22:33:44\n",
+		"sit0":        "00:00:00:00\n",
+		"dummy0":      "00:00:00:00:00:00\n",
+	} {
+		dir := filepath.Join(e.Root, "sys/class/net", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "address"), []byte(address), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := e.Do(t.Context(), ops.Request{Op: ops.SystemInfo})
+	if !res.OK {
+		t.Fatalf("got %+v", res)
+	}
+	var facts ops.SystemFacts
+	if err := json.Unmarshal(res.Data, &facts); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"bc:24:11:2e:c5:4a", "bc:24:11:2e:c5:4b"}; !slices.Equal(facts.MACs, want) {
+		t.Errorf("got %v, want %v", facts.MACs, want)
 	}
 }

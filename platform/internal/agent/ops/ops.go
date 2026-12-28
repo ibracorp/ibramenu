@@ -159,7 +159,18 @@ type SystemFacts struct {
 	DiskTotal      int64   `json:"diskTotal"` // bytes, of the root file system
 	DiskUsed       int64   `json:"diskUsed"`
 	RebootRequired bool    `json:"rebootRequired"`
+	// MACs are the hardware addresses of the host's network interfaces, in
+	// small letters. IBRAMENU finds the Proxmox guest that the host is by them.
+	MACs []string `json:"macs,omitempty"`
 }
+
+var macRE = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+
+// ValidMAC reports whether text is a hardware address in small letters.
+func ValidMAC(text string) bool { return macRE.MatchString(text) && text != "00:00:00:00:00:00" }
+
+// MaxMACs is the most hardware addresses that a host reports.
+const MaxMACs = 32
 
 // Service is one systemd service, as "systemctl list-units" describes it.
 type Service struct {

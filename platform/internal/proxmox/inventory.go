@@ -61,6 +61,10 @@ type Guest struct {
 	Uptime    int64   `json:"uptime"`
 	// NoBackup is true if no backup job covers the guest.
 	NoBackup bool `json:"noBackup"`
+	// HostID and HostName name the Linux server that runs IBRAMENU's agent
+	// inside this guest, if there is one.
+	HostID   int64  `json:"hostId,omitempty"`
+	HostName string `json:"hostName,omitempty"`
 }
 
 // Storage is a place for disks, backups and images.

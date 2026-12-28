@@ -69,6 +69,8 @@ func (s *server) proxmoxInventory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	// Which guests are Linux servers that IBRAMENU also reaches from inside.
+	s.linkGuests(r.Context(), id, inventory.Guests)
 	writeJSON(w, http.StatusOK, inventory)
 }
 
