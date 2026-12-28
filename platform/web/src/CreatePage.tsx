@@ -270,6 +270,10 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
         can leave it out: everything else in IBRAMENU works without it.
       </p>
       <p>
+        The quick way is on the Proxmox page: press "Change permissions" on this server, and one command sets up the
+        account and the token for you.
+      </p>
+      <p>
         <strong>What this token can do.</strong> Proxmox has one right, VM.Allocate, for both creating and deleting a
         guest. A token that can create can therefore also delete, on the paths you give it. IBRAMENU itself only ever
         deletes a guest that one of its own runs created, when you ask for that and confirm with your password.

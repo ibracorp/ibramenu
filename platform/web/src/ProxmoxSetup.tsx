@@ -1,0 +1,204 @@
+import { useRef, useState } from "react";
+import { proxmoxSetupCommand, type LevelResult, type SetupChoice } from "./api";
+import { copyText, selectText } from "./copyText";
+
+const levelWords: Record<LevelResult["level"], string> = {
+  look: "Seeing the server",
+  control: "Controlling guests",
+  create: "Creating guests",
+};
+
+/** Says which tokens of a setup code could not be saved, and why. */
+export function LevelProblems({ levels }: { levels: LevelResult[] }) {
+  const failed = levels.filter((level) => level.problem);
+  if (failed.length === 0) return null;
+  return (
+    <div role="alert" className="bad">
+      <p>Not everything in the setup code could be used:</p>
+      <ul className="plain">
+        {failed.map((level) => (
+          <li key={level.level}>
+            {levelWords[level.level]}: {level.problem}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+interface SetupCommandProps {
+  /** Tells the fields of one panel from those of another. */
+  id: string;
+  /** A new connection always needs the account for looking. */
+  withLook: boolean;
+  /** What is ticked at first. */
+  control?: boolean;
+  create?: boolean;
+}
+
+/**
+ * Lets the person choose what IBRAMENU may do on a Proxmox server, and shows
+ * the one command that sets up the accounts for it. The command prints a
+ * setup code, which the form below this takes.
+ */
+export function SetupCommand({ id, withLook, control: controlAtFirst = false, create: createAtFirst = false }: SetupCommandProps) {
+  const [control, setControl] = useState(controlAtFirst);
+  const [create, setCreate] = useState(createAtFirst);
+  const [guests, setGuests] = useState("");
+  const [storages, setStorages] = useState("");
+  const [command, setCommand] = useState("");
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const commandText = useRef<HTMLPreElement>(null);
+
+  // A command on the page always matches the choices above it.
+  function change<T>(set: (value: T) => void) {
+    return (value: T) => {
+      set(value);
+      setCommand("");
+      setCopied("");
+      setProblem("");
+    };
+  }
+
+  async function show() {
+    const words = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+    const numbers = words(guests);
+    if (numbers.some((word) => !/^\d{3,9}$/.test(word))) {
+      setProblem("List the guests by their numbers, such as 101, 105.");
+      return;
+    }
+    const choice: SetupChoice = { look: withLook, control, create };
+    if (numbers.length > 0) choice.guests = numbers.map(Number);
+    if (words(storages).length > 0) choice.storages = words(storages);
+    setBusy(true);
+    setProblem("");
+    try {
+      setCommand(await proxmoxSetupCommand(choice));
+      setCopied("");
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    if (await copyText(command)) {
+      setCopied("yes");
+      return;
+    }
+    // The browser did not allow it: mark the command, so one key press copies it.
+    selectText(commandText.current);
+    setCopied("no");
+  }
+
+  const field = (name: string) => `${name}-${id}`;
+
+  return (
+    <div className="setup">
+      <div className="field" role="group" aria-labelledby={field("levels")}>
+        <label id={field("levels")}>What may IBRAMENU do on this server?</label>
+        {withLook && (
+          <label className="choice">
+            <input type="checkbox" checked disabled /> See everything{" "}
+            <span className="muted">(nodes, guests, storage and backups; it cannot change anything)</span>
+          </label>
+        )}
+        <label className="choice">
+          <input type="checkbox" checked={control} onChange={(event) => change(setControl)(event.target.checked)} /> Control
+          guests <span className="muted">(start, stop and restart them, manage snapshots, run backups)</span>
+        </label>
+        <label className="choice">
+          <input type="checkbox" checked={create} onChange={(event) => change(setCreate)(event.target.checked)} /> Create
+          guests{" "}
+          <span className="muted">
+            (make new containers and virtual machines; in Proxmox, the right to create also allows deleting)
+          </span>
+        </label>
+        <p className="muted">
+          Each choice gets its own account in Proxmox, so seeing the server never uses an account that can change it.
+          You can add or remove a choice later.
+        </p>
+      </div>
+
+      {(control || create) && (
+        <details>
+          <summary>Limit this to certain guests or storage</summary>
+          <div className="field">
+            <label htmlFor={field("guests")}>Only these guests</label>
+            <input
+              id={field("guests")}
+              value={guests}
+              onChange={(event) => change(setGuests)(event.target.value)}
+              inputMode="numeric"
+              autoComplete="off"
+              aria-describedby={field("guests-hint")}
+            />
+            <p id={field("guests-hint")} className="muted">
+              Guest numbers such as 101, 105. Leave it empty for every guest. This limits controlling. Creating always
+              covers all guests, because a new guest gets a new number.
+            </p>
+          </div>
+          <div className="field">
+            <label htmlFor={field("storages")}>Only these storages</label>
+            <input
+              id={field("storages")}
+              value={storages}
+              onChange={(event) => change(setStorages)(event.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby={field("storages-hint")}
+            />
+            <p id={field("storages-hint")} className="muted">
+              Storage names as Proxmox shows them, such as local, backups. Leave it empty for every storage. This limits
+              where backups and the disks of new guests can go.
+            </p>
+          </div>
+        </details>
+      )}
+
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+      {!command && (
+        <div className="row">
+          <button type="button" aria-disabled={busy} onClick={() => !busy && void show()}>
+            {busy ? "One moment…" : "Show the command"}
+          </button>
+        </div>
+      )}
+      {command && (
+        <>
+          <p>
+            Paste this into the shell of your Proxmox server and press Enter. In the Proxmox web interface, the shell is
+            under your node, then Shell. It is one command, and you can read every step before you run it.
+          </p>
+          <pre className="script" data-testid={field("setup-command")} ref={commandText} tabIndex={0}>
+            {command}
+          </pre>
+          <div className="row">
+            <button type="button" onClick={() => void copy()}>
+              {copied === "yes" ? "Copied" : "Copy the command"}
+            </button>
+            {/* aria-live, not role="status": that role gets a spinner, and nothing is running here. */}
+            <span aria-live="polite" className={copied === "no" ? "bad" : "muted"}>
+              {copied === "yes" && "The command is on the clipboard."}
+              {copied === "no" &&
+                "This browser did not allow the copy. The command is selected: press Ctrl+C, or Cmd+C on a Mac."}
+            </span>
+          </div>
+          <p className="muted">
+            Accounts that already exist are reused, and tokens that you made by hand stay as they are. When it is done,
+            the command shows a setup code that starts with <code>ibramenu-pve-</code>. Copy that whole line into the
+            field below.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

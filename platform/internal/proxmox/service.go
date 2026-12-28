@@ -31,6 +31,7 @@ func ForPerson(err error) bool {
 	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrFingerprint, ErrRefused, ErrNoRights, ErrForbidden,
 		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed, ErrActionForbidden, ErrNoPower, ErrActionsOff,
 		ErrAction, ErrNoGuest, ErrTemplate, ErrBusy, ErrNotRunning, ErrRunning, ErrNodeOff,
+		ErrSetupLevels, ErrSetupGuests, ErrSetupStorage, ErrSetupCode, ErrCodeNoLook, ErrCodeEmpty,
 		ErrSnapshotName, ErrDescription, ErrNoSnapshot, ErrSnapshotExists, ErrConfirm, ErrNoStorage, ErrBackupMode} {
 		if errors.Is(err, known) {
 			return true
@@ -65,6 +66,8 @@ type Request struct {
 	Fingerprint string
 	// AllowChanges accepts a token that can do more than read.
 	AllowChanges bool
+	// Code is a setup code, in place of TokenID and Secret.
+	Code string
 }
 
 // Service keeps the connections to Proxmox servers.
@@ -91,6 +94,16 @@ func (s *Service) Add(ctx context.Context, in Request) (Connection, error) {
 		return Connection{}, err
 	}
 	tokenID, secret := strings.TrimSpace(in.TokenID), strings.TrimSpace(in.Secret)
+	var code SetupCode
+	if strings.TrimSpace(in.Code) != "" {
+		if code, err = ParseSetupCode(in.Code); err != nil {
+			return Connection{}, err
+		}
+		if code.Look.ID == "" {
+			return Connection{}, ErrCodeNoLook
+		}
+		tokenID, secret = code.Look.ID, code.Look.Secret
+	}
 	if len(tokenID) > 200 || !tokenIDPattern.MatchString(tokenID) {
 		return Connection{}, ErrTokenID
 	}
@@ -109,8 +122,19 @@ func (s *Service) Add(ctx context.Context, in Request) (Connection, error) {
 	}
 
 	client := NewClient(address, tokenID, secret, fingerprint)
-	defer client.Close()
+	defer func() { client.Close() }()
 	version, err := client.Version(ctx)
+	// The setup command read the certificate on the node itself. If the server
+	// shows exactly that one, the person does not have to compare it by eye.
+	// A certificate that the system trusts is not pinned, because such
+	// certificates are renewed every few months.
+	var untrusted Untrusted
+	if fingerprint == "" && code.Fingerprint != "" && errors.As(err, &untrusted) && untrusted.Fingerprint == code.Fingerprint {
+		fingerprint = code.Fingerprint
+		client.Close()
+		client = NewClient(address, tokenID, secret, fingerprint)
+		version, err = client.Version(ctx)
+	}
 	if err != nil {
 		return Connection{}, err
 	}
