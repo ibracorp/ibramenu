@@ -44,7 +44,7 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	service, err := auth.New(t.Context(), db)
+	service, err := auth.New(t.Context(), db, box)
 	if err != nil {
 		t.Fatal(err)
 	}

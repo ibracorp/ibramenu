@@ -32,14 +32,48 @@ export const getSession = (signal?: AbortSignal) => send<Session>("GET", "/sessi
 export const setUp = (code: string, name: string, password: string) =>
   send<Session>("POST", "/setup", { code, name, password });
 
-export const signIn = (name: string, password: string) =>
-  send<Session>("POST", "/session", { name, password });
+/**
+ * Signs in. "code-needed" means that the password was right and the person
+ * uses two-factor codes: ask for the code, and send all three again.
+ */
+export const signIn = (name: string, password: string, code?: string) =>
+  send<Session | { state: "code-needed" }>("POST", "/session", { name, password, code });
 
 export const signOut = () => send<Session>("DELETE", "/session");
 
 /** Sets a new password. Every other session of the person ends. */
 export const changePassword = (current: string, next: string) =>
   send<object>("POST", "/account/password", { current, new: next });
+
+/** What a person can see about their own sign-in. */
+export interface Account {
+  twoFactor: boolean;
+  /** How many recovery codes have not been used. */
+  recoveryCodesLeft: number;
+}
+
+export const getAccount = (signal?: AbortSignal) => send<Account>("GET", "/account", undefined, signal);
+
+/** What the authenticator app needs. uri is what the QR code says. */
+export interface TwoFactorSetup {
+  secret: string;
+  uri: string;
+}
+
+/** Makes a secret for the authenticator app. Nothing is on until a code from the app is entered. */
+export const startTwoFactor = (password: string) =>
+  send<TwoFactorSetup>("POST", "/account/two-factor/setup", { password });
+
+/** Turns two-factor codes on. The recovery codes in the answer are never shown again. */
+export const turnOnTwoFactor = async (code: string) =>
+  (await send<{ recoveryCodes: string[] }>("POST", "/account/two-factor", { code })).recoveryCodes;
+
+export const turnOffTwoFactor = (password: string, code: string) =>
+  send<object>("POST", "/account/two-factor/off", { password, code });
+
+/** Replaces all recovery codes. */
+export const newRecoveryCodes = async (password: string, code: string) =>
+  (await send<{ recoveryCodes: string[] }>("POST", "/account/recovery-codes", { password, code })).recoveryCodes;
 
 /** A Proxmox server that IBRAMENU can read. */
 export interface Connection {

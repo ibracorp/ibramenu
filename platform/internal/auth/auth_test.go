@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
 
@@ -22,7 +24,7 @@ func newService(t *testing.T) (*Service, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s, err := New(t.Context(), db)
+	s, err := New(t.Context(), db, testBox(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestSetUp(t *testing.T) {
 	if _, _, err := s.SetUp(t.Context(), "192.0.2.1:1", code, "Eve", goodPassword); !errors.Is(err, ErrAlreadySetUp) {
 		t.Errorf("a second setup gave %v", err)
 	}
-	if again, err := New(t.Context(), db); err != nil || again.SetupCode() != "" {
+	if again, err := New(t.Context(), db, testBox(t)); err != nil || again.SetupCode() != "" {
 		t.Errorf("after a restart there is a new setup code (error %v)", err)
 	}
 }
@@ -97,11 +99,11 @@ func TestSignInAndOut(t *testing.T) {
 	first := setUp(t, s)
 
 	for _, tt := range [][2]string{{"Ada", "wrong password"}, {"Eve", goodPassword}, {"Ada", ""}, {"Ada", strings.Repeat("a", 5000)}} {
-		if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", tt[0], tt[1]); !errors.Is(err, ErrWrongPassword) {
+		if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", tt[0], tt[1], ""); !errors.Is(err, ErrWrongPassword) {
 			t.Errorf("%s: error = %v", tt[0], err)
 		}
 	}
-	_, second, err := s.SignIn(t.Context(), "192.0.2.1:1", "ADA", goodPassword)
+	_, second, err := s.SignIn(t.Context(), "192.0.2.1:1", "ADA", goodPassword, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +139,7 @@ func TestGuessingIsSlowedDown(t *testing.T) {
 	now := time.Now()
 	s.now = func() time.Time { return now }
 	guess := func(address string) error {
-		_, _, err := s.SignIn(t.Context(), address, "Ada", "wrong password")
+		_, _, err := s.SignIn(t.Context(), address, "Ada", "wrong password", "")
 		return err
 	}
 	for i := range freeAttempts {
@@ -149,10 +151,10 @@ func TestGuessingIsSlowedDown(t *testing.T) {
 	if err := guess("192.0.2.9:2"); !errors.As(err, &wait) || wait.Wait != time.Minute {
 		t.Fatalf("after %d attempts: %v", freeAttempts, err)
 	}
-	if _, _, err := s.SignIn(t.Context(), "192.0.2.9:3", "Ada", goodPassword); !errors.As(err, &wait) {
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.9:3", "Ada", goodPassword, ""); !errors.As(err, &wait) {
 		t.Errorf("the right password is checked during the wait: %v", err)
 	}
-	if _, _, err := s.SignIn(t.Context(), "192.0.2.10:1", "Ada", goodPassword); err != nil {
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.10:1", "Ada", goodPassword, ""); err != nil {
 		t.Errorf("another address has to wait too: %v", err)
 	}
 
@@ -183,21 +185,21 @@ func TestLimiterAddresses(t *testing.T) {
 
 func TestResetPassword(t *testing.T) {
 	s, db := newService(t)
-	if _, _, err := ResetPassword(t.Context(), db); err == nil {
+	if _, _, _, err := ResetPassword(t.Context(), db); err == nil {
 		t.Error("a password was reset before setup")
 	}
 	token := setUp(t, s)
-	name, password, err := ResetPassword(t.Context(), db)
+	name, password, _, err := ResetPassword(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := s.Session(t.Context(), token); ok {
 		t.Error("old sessions still work")
 	}
-	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", name, goodPassword); !errors.Is(err, ErrWrongPassword) {
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", name, goodPassword, ""); !errors.Is(err, ErrWrongPassword) {
 		t.Errorf("the old password gave %v", err)
 	}
-	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", name, password); err != nil {
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", name, password, ""); err != nil {
 		t.Errorf("the new password gave %v", err)
 	}
 }
@@ -208,7 +210,7 @@ func TestConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s, err := New(t.Context(), db)
+	s, err := New(t.Context(), db, testBox(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,4 +232,14 @@ func TestConfirm(t *testing.T) {
 	if !errors.As(last, new(TooManyAttempts)) {
 		t.Errorf("after many wrong passwords: got %v, want a wait", last)
 	}
+}
+
+// testBox encrypts with a new key in a folder of the test.
+func testBox(t *testing.T) *secrets.Box {
+	t.Helper()
+	box, err := secrets.Load(filepath.Join(t.TempDir(), "secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box
 }

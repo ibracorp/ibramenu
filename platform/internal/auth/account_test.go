@@ -8,7 +8,7 @@ import (
 func TestChangePassword(t *testing.T) {
 	s, _ := newService(t)
 	here := setUp(t, s)
-	user, elsewhere, err := s.SignIn(t.Context(), "192.0.2.2:1", "Ada", goodPassword)
+	user, elsewhere, err := s.SignIn(t.Context(), "192.0.2.2:1", "Ada", goodPassword, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +38,10 @@ func TestChangePassword(t *testing.T) {
 	if _, ok, _ := s.Session(t.Context(), elsewhere); ok {
 		t.Error("another session still works after the change")
 	}
-	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", "Ada", goodPassword); !errors.Is(err, ErrWrongPassword) {
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", "Ada", goodPassword, ""); !errors.Is(err, ErrWrongPassword) {
 		t.Errorf("the old password gave %v", err)
 	}
-	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", "Ada", next); err != nil {
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", "Ada", next, ""); err != nil {
 		t.Errorf("the new password gave %v", err)
 	}
 }
