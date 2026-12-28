@@ -21,8 +21,10 @@ beside 3.0.
   of its own. On a network you do not trust, someone could read your password, or change the
   install commands that the page shows, and those run as root. Use it on your own network, over
   a VPN such as Tailscale or WireGuard, or behind a reverse proxy with HTTPS.
-- **Give it only the rights you want it to use.** It starts read-only everywhere. Each Proxmox
-  token and each Linux server gets more rights only when you choose so.
+- **Give it only the rights you want it to use.** It starts read-only everywhere. When you
+  connect a Proxmox server, you tick what IBRAMENU may do there (see everything, control guests,
+  create guests), and you can limit control to certain guests. Each Linux server allows more
+  only when you say so on that server.
 - **Turn on two-factor codes** on the Account page once you are in. A sign-in lasts seven days,
   and only actions that cannot be undone ask for the password again, so sign out on a computer
   that others use.
@@ -44,7 +46,9 @@ docker compose logs ibramenu    # shows the setup code
 ```
 
 Open `http://<address of the machine>:8090`, enter the setup code, and choose a name and a
-password. The [guide](README.md#first-setup) goes on from there.
+password. To connect a Proxmox server, tick what IBRAMENU may do, paste the command that the
+page shows into the shell of your Proxmox node, and paste the code it prints back into the page.
+The [guide](README.md#first-setup) has the details.
 
 The foot of every page shows the version, such as `IBRAMENU 3.0.0-preview.1`.
 
@@ -136,6 +140,8 @@ Tried on a real server with Proxmox VE 9:
   are kept in `/var/lib/ibramenu-apps/<app>/version-2/`.
 - **Traefik, SWAG and Cloudflare Tunnel.** The Apps page marks them "not tested yet", because
   nobody has run them with a real domain.
+- **The one-command Proxmox setup is new.** It was added after the test on a real server and has
+  only run in the tests. If it fails, "Enter a token manually instead" is the way that was tested.
 - **Not tried on real machines yet:** Proxmox VE 8, clusters, a node that is off, and ARM servers.
   They work in the tests. Reports from these are especially welcome.
 - **Things can change between previews.** Read the release notes before you update.
@@ -169,5 +175,6 @@ docker compose down
 docker volume rm ibramenu-data     # deletes your account, connections and history
 ```
 
-Then delete IBRAMENU's API tokens in Proxmox, and run
+Then delete IBRAMENU's accounts in Proxmox (`ibramenu@pve`, `ibramenu-actions@pve` and
+`ibramenu-create@pve`, under Datacenter, Permissions, Users), and run
 `/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` as root on each Linux server.

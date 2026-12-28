@@ -664,7 +664,8 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   in later milestones.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter
-  first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
+  first. Proxmox VE 8, clusters, a node that is off, ARM servers and the setup command for
+  Proxmox accounts have only run in the tests.
 - When it creates a guest, it does not download container templates or make templates for virtual
   machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
   container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
