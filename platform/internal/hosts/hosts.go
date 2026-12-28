@@ -341,7 +341,8 @@ func (e Refused) Error() string { return e.Text }
 
 // ForPerson reports whether the text of an error is meant for the person.
 func ForPerson(err error) bool {
-	return errors.Is(err, ErrNotConnected) || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnit) || errors.As(err, new(Refused))
+	return errors.Is(err, ErrNotConnected) || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnit) || errors.As(err, new(Refused)) ||
+		errors.Is(err, ErrBusy) || errors.Is(err, ErrPackages) || errors.As(err, new(NotAllowed))
 }
 
 // cut shortens text to at most max characters.

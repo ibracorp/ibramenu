@@ -95,6 +95,9 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("prepare the agent port: %w", err)
 	}
 
+	// Gives up the changes that an agent never fetched or never answered.
+	go hostService.Watch(ctx)
+
 	failed := make(chan error, 2)
 	// The port for the agents of Linux servers. It encrypts by itself, and
 	// each side recognises the other by its key.

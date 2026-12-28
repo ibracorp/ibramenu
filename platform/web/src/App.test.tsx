@@ -622,3 +622,139 @@ test("offers no services for a server that keeps them to itself", async () => {
   expect(screen.queryByRole("button", { name: /^Services on/ })).toBeNull();
   window.history.replaceState(null, "", "/");
 });
+
+const waiting = {
+  updates: [
+    { name: "libssl3", current: "3.0.11-1", new: "3.0.15-1", security: true },
+    { name: "linux-image-6.1.0-28-amd64", new: "6.1.119-1" },
+    { name: "nginx", current: "1.22.1-9", new: "1.22.1-10" },
+  ],
+  rebootRequired: false,
+  listsAt: Math.floor(Date.now() / 1000) - 3600,
+};
+const installJob = {
+  id: 7, hostId: 4, hostName: "media", user: "Ada", action: "install-updates", subject: "2 packages",
+  state: "queued", startedAt: 1_800_000_000,
+};
+
+test("approves and installs updates on a Linux server", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const managed = { ...linuxHost, limits: { system: "manage", services: "manage", docker: "off" } };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [managed], agentPort }],
+    [200, waiting],
+    [200, { jobs: [] }],
+    [409, { error: "Another change is under way on this server. Wait until it has finished." }],
+    [202, installJob],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  press("Updates for media");
+  await screen.findByText("3 updates are waiting, 1 of them for security.");
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts/4/updates");
+  expect(cells("libssl3")).toEqual(["", "libssl3", "3.0.11-1", "3.0.15-1", "Security"]);
+  expect(cells("linux-image-6.1.0-28-amd64")[2]).toBe("New, needed by an update");
+  expect(screen.getByText(/last fetched its package lists on/).className).toBe("muted");
+
+  // Everything is ticked at first. One is left out, and nothing is sent before the person says yes.
+  fireEvent.click(screen.getByLabelText("Install nginx"));
+  press("Install 2 updates");
+  expect(screen.getByText(/Install these 2 updates on media\?/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  press("Yes, install");
+  expect((await screen.findByRole("alert")).textContent).toContain("Another change is under way");
+  press("Yes, install");
+  await screen.findByText("Waiting for the server");
+  const sent = fetch.mock.calls[5];
+  expect(sent?.[0]).toBe("/api/v1/hosts/4/updates/install");
+  expect(JSON.parse(String(sent?.[1]?.body))).toEqual({
+    packages: [
+      { name: "libssl3", version: "3.0.15-1" },
+      { name: "linux-image-6.1.0-28-amd64", version: "6.1.119-1" },
+    ],
+  });
+  expect(screen.getByText("Install updates 2 packages")).toBeTruthy();
+  expect(screen.queryByText("Yes, install")).toBeNull();
+  // No second change is offered while one is under way.
+  expect(screen.getByRole("button", { name: "Fetch package lists" }).getAttribute("aria-disabled")).toBe("true");
+  window.history.replaceState(null, "", "/");
+});
+
+test("shows how a change on a Linux server ended", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const managed = { ...linuxHost, limits: { system: "manage", services: "manage", docker: "off" } };
+  serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [managed], agentPort }],
+    [200, { updates: [], listsAt: 0 }],
+    [200, {
+      jobs: [
+        { ...installJob, state: "failed", detail: "The server refused: nginx is no longer offered at the approved version 1.22.1-9, so nothing was installed" },
+        { ...installJob, id: 6, subject: "nginx 1.22.1-10", state: "ok", output: "Setting up nginx (1.22.1-10) ...\n", rebootRequired: true },
+        { ...installJob, id: 5, action: "refresh-lists", subject: "", state: "unknown", detail: "The server's agent never said how this ended." },
+      ],
+    }],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  press("Updates for media");
+  await screen.findByText("No updates are waiting.");
+  expect(screen.getByText(/has not fetched its package lists yet. Newer updates may exist/).className).toBe("bad");
+  expect(await screen.findByText(/nginx is no longer offered at the approved version/)).toBeTruthy();
+  expect(screen.getByText("Failed").className).toBe("bad");
+  expect(screen.getByText("Outcome unknown").className).toBe("bad");
+  expect(screen.getByText("The server needs a restart to finish this.")).toBeTruthy();
+  expect(document.querySelector("details pre")?.textContent).toBe("Setting up nginx (1.22.1-10) ...\n");
+  expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
+  window.history.replaceState(null, "", "/");
+});
+
+test("only lists updates for a server that allows reading", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const reading = { ...linuxHost, limits: { system: "read-only", services: "read-only", docker: "off" } };
+  serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [reading], agentPort }],
+    [200, waiting],
+    [200, { jobs: [] }],
+    [200, { services: [{ unit: "cron.service", description: "Cron", active: "active", sub: "running" }] }],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  press("Updates for media");
+  await screen.findByText("3 updates are waiting, 1 of them for security.");
+  expect(screen.getByText(/To install updates from here, root on that server sets/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Fetch package lists" })).toBeNull();
+  press("Services on media");
+  await screen.findByText("No service has failed. 1 are running.");
+  expect(screen.queryByRole("button", { name: "Restart cron" })).toBeNull();
+  window.history.replaceState(null, "", "/");
+});
+
+test("restarts a service after asking", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const managed = { ...linuxHost, limits: { system: "off", services: "manage", docker: "off" } };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [managed], agentPort }],
+    [200, { services: [{ unit: "cron.service", description: "Cron", active: "active", sub: "running" }] }],
+    [202, { ...installJob, id: 8, action: "restart-service", subject: "cron.service" }],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  expect(screen.queryByRole("button", { name: "Updates for media" })).toBeNull();
+  press("Services on media");
+  await screen.findByText("No service has failed. 1 are running.");
+  press("Restart cron");
+  expect(screen.getByText(/Restart cron on media\?/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  press("Yes, restart");
+  await screen.findByText("Restart cron.service");
+  expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/hosts/4/services/cron.service/restart");
+  expect(fetch.mock.calls[3]?.[1]?.method).toBe("POST");
+  expect(screen.queryByText("Yes, restart")).toBeNull();
+  window.history.replaceState(null, "", "/");
+});

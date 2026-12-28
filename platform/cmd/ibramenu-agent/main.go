@@ -303,7 +303,7 @@ func runOp() {
 	must(err)
 	res := ops.Result{Code: ops.CodeInvalid, Error: "the request is not valid"}
 	if req, err := ops.DecodeRequest(raw); err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 65*time.Minute)
 		defer cancel()
 		res = executor().Do(ctx, req)
 	}

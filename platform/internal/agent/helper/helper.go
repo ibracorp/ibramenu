@@ -75,7 +75,8 @@ func serve(conn *net.UnixConn, ex *hostexec.Executor, allowedUID uint32) {
 		reply(ops.Result{Code: ops.CodeInvalid, Error: err.Error()})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	// Longer than the longest operation allows itself, which is an hour.
+	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Minute)
 	defer cancel()
 	res := ex.Do(ctx, req)
 	if !res.OK {

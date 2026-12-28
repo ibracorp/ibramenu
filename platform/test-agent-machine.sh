@@ -20,6 +20,11 @@ fails=0
 agent=/usr/local/lib/ibramenu-agent/ibramenu-agent
 cleanup() {
     [ -x "$agent" ] && sudo "$agent" uninstall >/dev/null 2>&1
+    if [ -e /etc/systemd/system/ibramenu-test.service ]; then
+        sudo systemctl stop ibramenu-test.service
+        sudo rm -f /etc/systemd/system/ibramenu-test.service
+        sudo systemctl daemon-reload
+    fi
     [ -z "$pid" ] || kill "$pid" 2>/dev/null
     rm -rf "$work"
 }
@@ -80,6 +85,46 @@ check "it reads the real log of a service" \
     sh -c "curl -s -b '$work/cookies' 'http://$web/api/v1/hosts/$id/services/ibramenu-agent.service/log?lines=50' | jq -e '.text | test(\"helper: version\")'"
 out="$(install "$(api POST hosts/codes '{}' | jq -r .code)" 2>&1)"
 if [ $? != 0 ] && grep -q "already has an agent" <<<"$out"; then pass "a second install is refused, with what to do"; else fail "a second install" "$out"; fi
+
+echo "Updates and restarting a service, with the real package manager and systemd"
+job_ends() { # waits until the newest change has ended, and prints it
+    for _ in $(seq 480); do
+        job="$(api GET "hosts/$id/jobs" | jq -c '.jobs[0]')"
+        case "$(jq -r .state <<<"$job")" in queued | running) sleep 0.25 ;; *) break ;; esac
+    done
+    echo "$job"
+}
+out="$(api GET "hosts/$id/updates")"
+if [ "$(jq '(.updates | type) == "array" and .listsAt > 0' <<<"$out")" = true ]; then
+    pass "it reads this machine's waiting updates: $(jq -r '"\(.updates | length) waiting, \([.updates[] | select(.security)] | length) for security"' <<<"$out")"
+else fail "it reads the waiting updates" "$out"; fi
+out="$(api POST "hosts/$id/updates/fetch" '{}')"
+if grep -q "does not allow changes to its system" <<<"$out"; then pass "while the machine only allows reading, no change is sent"; else fail "a change on a read-only machine" "$out"; fi
+sudo tee /etc/systemd/system/ibramenu-test.service >/dev/null <<'UNIT'
+[Unit]
+Description=A throwaway service for the test of the IBRAMENU agent
+[Service]
+ExecStart=/bin/sleep infinity
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl start ibramenu-test.service
+first="$(systemctl show -p MainPID --value ibramenu-test.service)"
+echo '{"system":"manage","services":"manage","docker":"off"}' | sudo tee /etc/ibramenu-agent/policy.json >/dev/null
+if wait_for '.connected and .limits.services == "manage"' 60; then pass "root allows changes in the policy file, and IBRAMENU sees it"; else fail "the new limit shows" "$(host)"; fi
+api POST "hosts/$id/services/ibramenu-test.service/restart" '{}' >/dev/null
+out="$(job_ends)"
+second="$(systemctl show -p MainPID --value ibramenu-test.service)"
+if [ "$(jq -r .state <<<"$out")" = ok ] && [ -n "$second" ] && [ "$second" != 0 ] && [ "$second" != "$first" ]; then
+    pass "systemd restarts a service when IBRAMENU asks"; else fail "restarting a service" "$out first=$first second=$second"; fi
+api POST "hosts/$id/updates/fetch" '{}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = ok ]; then pass "the real package manager fetches its lists when IBRAMENU asks"; else fail "fetching package lists" "$out"; fi
+api POST "hosts/$id/updates/install" '{"packages":[{"name":"bash","version":"0.0.1"}]}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "no longer offered at the approved version" <<<"$out"; then
+    pass "a version that the package manager does not offer is not installed"; else fail "a version that is not offered" "$out"; fi
+check "while this went on, the machine stayed connected" [ "$(host | jq .connected)" = true ]
+
 
 sudo kill -9 "$lp"
 before="$(date +%s)"

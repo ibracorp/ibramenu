@@ -521,4 +521,23 @@ func TestLinuxServers(t *testing.T) {
 	s.expect(s.send("GET", "/api/v1/hosts/7/services", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
 	s.expect(s.send("GET", "/api/v1/hosts/7/services/cron.service/log", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
 	s.expect(s.send("GET", "/api/v1/hosts/7/services/--file=x/log", "", signedIn), 422, `{"error":"That is not the name of a service."}`)
+	// Updates, restarts and the changes that were asked for.
+	gone := `{"error":"This Linux server is not in the list any more."}`
+	for _, call := range [][2]string{
+		{"GET", "/api/v1/hosts/7/updates"}, {"GET", "/api/v1/hosts/7/jobs"}, {"POST", "/api/v1/hosts/7/updates/fetch"},
+		{"POST", "/api/v1/hosts/7/updates/install"}, {"POST", "/api/v1/hosts/7/services/cron.service/restart"},
+	} {
+		s.expect(s.send(call[0], call[1], `{"packages":[{"name":"nginx","version":"1.2"}]}`), 401, `{"error":"Sign in first."}`)
+		if call[1] == "/api/v1/hosts/7/jobs" {
+			s.expect(s.send(call[0], call[1], "", signedIn), 200, `{"jobs":[]}`)
+			continue
+		}
+		s.expect(s.send(call[0], call[1], `{"packages":[{"name":"nginx","version":"1.2"}]}`, signedIn), 404, gone)
+	}
+	choose := `{"error":"Choose at least one update, with the versions as they are listed."}`
+	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[]}`, signedIn), 422, choose)
+	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[{"name":"--reinstall","version":"1"}]}`, signedIn), 422, choose)
+	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[{"name":"nginx","version":"1"}],"force":true}`, signedIn), 400,
+		`{"error":"The request could not be read."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/7/services/--now/restart", "{}", signedIn), 422, `{"error":"That is not the name of a service."}`)
 }

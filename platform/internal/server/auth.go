@@ -168,6 +168,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning),
 		errors.Is(err, proxmox.ErrSnapshotExists):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case errors.Is(err, hosts.ErrBusy):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case errors.As(err, new(hosts.NotAllowed)):
+		writeJSON(w, http.StatusForbidden, problem{err.Error()})
 	case errors.Is(err, hosts.ErrNotConnected), errors.Is(err, hosts.ErrNoAnswer):
 		writeJSON(w, http.StatusBadGateway, problem{err.Error()})
 	case proxmox.ForPerson(err), hosts.ForPerson(err):

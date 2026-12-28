@@ -160,8 +160,108 @@ check "the server ran exactly two commands for all of that, and none through a s
     [ "$(docker exec "$debian" sh -c 'cat /var/log/called.log; ls /tmp/owned 2>/dev/null')" = "systemctl list-units --type=service --all --plain --no-legend --no-pager --full
 journalctl --unit=nginx.service --lines=50 --no-pager --quiet --output=short-iso" ]
 
-section "5. The server decides, not IBRAMENU"
 op() { docker exec -i "$1" $agent op <<<"$2"; }
+section "5. Updates and restarting a service"
+# A package source on the server's own disk: two packages are installed at
+# version 1.0 and offered at 2.0. Setting up the first one takes a while.
+docker exec -i "$debian" sh <<'SETUP' || exit 1
+set -e
+umask 022
+mkdir -p /opt/repo
+for name in ibramenu-demo ibramenu-other; do
+    for v in 1.0 2.0; do
+        d=/tmp/pkg-$name-$v
+        mkdir -p "$d/DEBIAN"
+        printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: Test <test@example.invalid>\nDescription: test package\n' "$name" "$v" >"$d/DEBIAN/control"
+        if [ "$name-$v" = ibramenu-demo-2.0 ]; then
+            printf '#!/bin/sh\nsleep 6\n' >"$d/DEBIAN/postinst"
+            chmod 755 "$d/DEBIAN/postinst"
+        fi
+        dpkg-deb --build "$d" "/tmp/${name}_${v}_all.deb" >/dev/null
+    done
+    dpkg -i "/tmp/${name}_1.0_all.deb" >/dev/null
+    cp "/tmp/${name}_2.0_all.deb" /opt/repo/
+    {
+        dpkg-deb -f "/opt/repo/${name}_2.0_all.deb"
+        echo "Filename: ./${name}_2.0_all.deb"
+        echo "Size: $(stat -c %s "/opt/repo/${name}_2.0_all.deb")"
+        echo "SHA256: $(sha256sum "/opt/repo/${name}_2.0_all.deb" | cut -d' ' -f1)"
+        echo
+    } >>/opt/repo/Packages
+done
+rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/*
+echo 'deb [trusted=yes] file:/opt/repo ./' >/etc/apt/sources.list
+apt-get update >/dev/null 2>&1
+cat >/usr/bin/systemctl <<'FAKE'
+#!/bin/sh
+echo "systemctl $*" >>/var/log/called.log
+[ "$1" = is-active ] && echo active
+exit 0
+FAKE
+SETUP
+version() { docker exec "$debian" dpkg-query -W -f '${Version}' "$1"; }
+install() { api POST "hosts/$id/updates/install" "{\"packages\":$1}"; }
+# job_ends: waits until the newest change on the server has ended, and prints it.
+job_ends() {
+    for _ in $(seq 240); do
+        job="$(api GET "hosts/$id/jobs" | jq -c '.jobs[0]')"
+        case "$(jq -r .state <<<"$job")" in queued | running) sleep 0.25 ;; *) break ;; esac
+    done
+    echo "$job"
+}
+check "IBRAMENU lists the updates that wait on the server, with both versions" \
+    [ "$(api GET "hosts/$id/updates" | jq -c '[.updates[] | .name + " " + .current + " " + .new]')" = '["ibramenu-demo 1.0 2.0","ibramenu-other 1.0 2.0"]' ]
+out="$(install '[{"name":"ibramenu-demo","version":"2.0"}]')"
+if grep -q "does not allow changes to its system" <<<"$out" && [ "$(version ibramenu-demo)" = 1.0 ]; then
+    pass "a server that only allows reading is not asked to install anything"; else fail "installing on a read-only server" "$out"; fi
+out="$(op "$debian" '{"op":"updates.install","params":{"packages":[{"name":"ibramenu-demo","version":"2.0"}]}}')"
+if [ "$(jq -r .code <<<"$out")" = refused ] && [ "$(version ibramenu-demo)" = 1.0 ]; then
+    pass "and its agent refuses it too, whoever asks"; else fail "the agent refuses on a read-only server" "$out"; fi
+
+docker exec "$debian" sh -c 'echo "{\"system\":\"manage\",\"services\":\"manage\",\"docker\":\"off\"}" >/etc/ibramenu-agent/policy.json'
+if wait_for "$debian" '.connected and .limits.system == "manage"' 40; then pass "root on the server allows changes, and IBRAMENU sees it"; else fail "the new limit shows" "$(host "$debian")"; fi
+install '[{"name":"ibramenu-demo","version":"9.9"}]' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "no longer offered at the approved version 9.9" <<<"$out" && [ "$(version ibramenu-demo)" = 1.0 ]; then
+    pass "a version that was not offered is refused, and nothing is installed"; else fail "a version that was not offered" "$out"; fi
+install '[{"name":"ibramenu-other","version":"2.0"},{"name":"adduser","version":"1"}]' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && [ "$(version ibramenu-other)" = 1.0 ]; then
+    pass "a package that has no update cannot ride along, and nothing is installed"; else fail "a package without an update" "$out"; fi
+out="$(install '[{"name":"ibramenu-demo","version":"2.0 -o Dpkg::Pre-Invoke::=id"}]')"
+if grep -q "Choose at least one update" <<<"$out"; then pass "an option hidden in a version never leaves IBRAMENU"; else fail "an option in a version" "$out"; fi
+
+# The real thing, with IBRAMENU restarting while the server installs.
+install '[{"name":"ibramenu-demo","version":"2.0"}]' >/dev/null
+for _ in $(seq 40); do [ "$(api GET "hosts/$id/jobs" | jq -r '.jobs[0].state')" = running ] && break; sleep 0.25; done
+check "the change is saved and marked as running once the agent has it" [ "$(api GET "hosts/$id/jobs" | jq -r '.jobs[0].state')" = running ]
+refuse "a second change on the same server has to wait" sh -c "curl -sf --noproxy 127.0.0.1 -b '$work/cookies' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:$web_port/api/v1/hosts/$id/updates/fetch"
+docker restart -t 10 "$server" >/dev/null
+web_port="$(docker port "$server" 8090 | head -1 | sed 's/.*://')"
+for _ in $(seq 50); do curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/api/v1/health" >/dev/null && break; sleep 0.2; done
+check "after IBRAMENU restarts in the middle, the change still counts as running" [ "$(api GET "hosts/$id/jobs" | jq -r '.jobs[0].state')" = running ]
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = ok ] && [ "$(version ibramenu-demo)" = 2.0 ] && grep -q "Setting up ibramenu-demo (2.0)" <<<"$out"; then
+    pass "the approved update is installed, and IBRAMENU learns how it ended despite its restart"; else fail "installing an approved update" "$out"; fi
+check "what was not approved is left alone" [ "$(version ibramenu-other)" = 1.0 ]
+check "the update was installed once" [ "$(docker exec "$debian" grep -c 'status installed ibramenu-demo:all 2.0' /var/log/dpkg.log)" = 1 ]
+check "the list now offers only the other update" \
+    [ "$(api GET "hosts/$id/updates" | jq -c '[.updates[].name]')" = '["ibramenu-other"]' ]
+
+api POST "hosts/$id/updates/fetch" '{}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r '.state + " " + .action' <<<"$out")" = "ok refresh-lists" ]; then pass "the server fetches its package lists when asked"; else fail "fetching package lists" "$out"; fi
+api POST "hosts/$id/services/cron.service/restart" '{}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = ok ] && docker exec "$debian" grep -qx "systemctl restart -- cron.service" /var/log/called.log; then
+    pass "a service is restarted, by one command with the name as its own argument"; else fail "restarting a service" "$out"; fi
+out="$(api POST "hosts/$id/services/ibramenu-agent.service/restart" '{}' >/dev/null; job_ends)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "does not restart itself" <<<"$out"; then pass "the agent does not restart itself"; else fail "restarting the agent" "$out"; fi
+check "every change is in the audit log with who asked and how it ended" \
+    sh -c "docker logs $server 2>&1 | grep audit | grep 'user=ada' | grep 'install updates' | grep -q 'result=ok' &&
+        docker logs $server 2>&1 | grep audit | grep 'restart service' | grep -q 'cron.service'"
+
+section "6. The server decides, not IBRAMENU"
 out="$(op "$debian" '{"op":"shell.run","params":{"cmd":"touch /tmp/owned"}}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "an operation outside the fixed list is refused"; else fail "an unknown operation" "$out"; fi
 out="$(op "$debian" '{"op":"system.info","params":{"path":"/etc/shadow"}}')"
@@ -182,7 +282,7 @@ out="$(op "$ubuntu" '{"op":"agent.info"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "a policy that others than root can change allows nothing"; else fail "an unsafe policy file" "$out"; fi
 docker exec "$ubuntu" sh -c 'chmod 644 /etc/ibramenu-agent/policy.json'
 
-section "6. Strangers on the agent port"
+section "7. Strangers on the agent port"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
 stranger() { curl -sk --noproxy "$ip" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "${2:-{\}}" "https://$ip:8443/agent/v1/$1"; }
 check "a call for work without a key gets nothing" [ "$(stranger poll)" = 401 ]
@@ -196,7 +296,7 @@ check "the agent program that is handed out is the one that was built" \
 check "the web interface's port does not answer for agents" \
     [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/agent/v1/install.sh")$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$web_port/agent/v1/install.sh" | grep -c '^#!/bin/sh')" = 2000 ]
 
-section "7. Coming back"
+section "8. Coming back"
 docker exec -e agent=$agent "$debian" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
 before="$(host "$debian" | jq .lastSeen)"
 sleep 4
@@ -210,7 +310,7 @@ check "IBRAMENU has the same key after a restart" [ "$(api GET hosts | jq -r .ag
 before="$(date +%s)"
 if wait_for "$debian" ".connected and .lastSeen >= $before" 40; then pass "the agents find IBRAMENU again after it restarts"; else fail "agents reconnect after a restart" "$(host "$debian")"; fi
 
-section "8. Removing a server"
+section "9. Removing a server"
 id="$(host "$debian" | jq .id)"
 api DELETE "hosts/$id" >/dev/null
 check "the server is gone from the list" [ -z "$(host "$debian")" ]

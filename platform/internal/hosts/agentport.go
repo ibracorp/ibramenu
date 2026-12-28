@@ -182,6 +182,17 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 			}
 		}
 		var next *request
+		s.mu.Unlock()
+		// A change that a person asked for comes first, then their questions.
+		job, err := s.nextJob(r.Context(), id)
+		if err != nil {
+			slog.Error("the jobs of a Linux server could not be read", "error", err)
+		}
+		if job != nil {
+			answer(w, http.StatusOK, map[string]any{"id": job.id, "request": job.req})
+			return
+		}
+		s.mu.Lock()
 		if queue := s.queue[id]; len(queue) > 0 {
 			// What a person is waiting for comes first.
 			next, s.queue[id] = &queue[0], queue[1:]
@@ -232,7 +243,15 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	s.mu.Unlock()
 	if !ok {
-		refuse(w, http.StatusNotFound, errRequest)
+		// Changes are saved, so their answers are also taken after a restart.
+		if done, err := s.jobResult(r.Context(), id, in.ID, in.Result); err != nil {
+			slog.Error("the answer of a Linux server could not be saved", "error", err)
+			refuse(w, http.StatusInternalServerError, errors.New("the server could not save the answer"))
+		} else if done {
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			refuse(w, http.StatusNotFound, errRequest)
+		}
 		return
 	}
 	if sent.reply != nil {
