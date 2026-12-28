@@ -1,0 +1,173 @@
+# IBRAMENU 3.0 early preview
+
+> [!NOTE]
+> **The first preview is not published yet.** This page is ready for it. Until it is announced on
+> [Discord](https://discord.gg/VWAG7rZ), the image below does not exist, and the only way to try
+> 3.0 is to [build it from the code](README.md#install).
+
+Thank you for trying IBRAMENU 3.0 early. It is the web platform that will follow the Bash menu:
+one page for your Proxmox VE servers, Linux servers, Docker and apps. A preview is for finding
+problems, so please expect some, and tell us about them.
+
+IBRAMENU 2.x is not affected. It keeps working, gets no update notice from this, and can run
+beside 3.0.
+
+## Before you start
+
+- **Use it on things you can afford to lose.** Start with a test guest, a spare server or a
+  snapshot. IBRAMENU can stop guests, delete snapshots, install updates and remove apps, and it
+  has had one full test on a real server so far.
+- **Keep it on a network you trust, and never on the internet.** The web interface has no HTTPS
+  of its own. On a network you do not trust, someone could read your password, or change the
+  install commands that the page shows, and those run as root. Use it on your own network, over
+  a VPN such as Tailscale or WireGuard, or behind a reverse proxy with HTTPS.
+- **Give it only the rights you want it to use.** It starts read-only everywhere. Each Proxmox
+  token and each Linux server gets more rights only when you choose so.
+- **Turn on two-factor codes** on the Account page once you are in. A sign-in lasts seven days,
+  and only actions that cannot be undone ask for the password again, so sign out on a computer
+  that others use.
+- **Back up its data** before every update: [how](README.md#look-after-it). The data folder
+  holds the database and the key that protects the saved Proxmox tokens, so a copy of it, or a
+  backup, is worth as much as those tokens. Keep it as safe as a password.
+
+## Install
+
+You need a machine with Docker that can reach your Proxmox servers, such as a small VM or
+container. It needs about 35 MB of memory. It runs on Intel/AMD and ARM, without root and with a
+read-only system.
+
+```bash
+mkdir ibramenu && cd ibramenu
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+docker compose up -d
+docker compose logs ibramenu    # shows the setup code
+```
+
+Open `http://<address of the machine>:8090`, enter the setup code, and choose a name and a
+password. The [guide](README.md#first-setup) goes on from there.
+
+The foot of every page shows the version, such as `IBRAMENU 3.0.0-preview.1`.
+
+## Update
+
+```bash
+cd ibramenu
+docker compose pull
+docker compose up -d
+```
+
+Your data stays, and the database is updated at the next start. Back up first: an older version
+refuses to open a database from a newer one, so the backup is your way back.
+
+After an update, the card of a Linux server says when a newer agent is ready for it. **Update the
+agent** works on servers whose system is set to `manage`. The agent only accepts a program that
+the project signed, and undoes the update by itself if the new one cannot reach IBRAMENU.
+
+To stay on one version, put `IBRAMENU_VERSION=3.0.0-preview.1` in a file named `.env` beside
+`compose.yaml`.
+
+## Move from a build of the code to the image
+
+If you ran `docker compose up -d --build` in `ibramenu/platform` before, your account,
+connections and history are in the Docker volume `platform_ibramenu-data`. The image can use that
+volume as it is. Nothing is copied, and the old way keeps working if you want to go back.
+
+```bash
+# 1. In the old folder: back up, then stop the old container. Do NOT add --volumes.
+cd ibramenu/platform
+docker compose stop
+docker run --rm -v platform_ibramenu-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/ibramenu-backup.tar.gz -C /data .
+docker compose down
+
+# 2. In a new folder: get the compose file, and point it at the old volume.
+mkdir ~/ibramenu-preview && cd ~/ibramenu-preview
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+echo 'IBRAMENU_VOLUME=platform_ibramenu-data' > .env
+docker compose up -d
+```
+
+Docker warns that the volume "already exists but was created for project platform". That is
+expected, and it is the point.
+
+Sign in as before. If you see the first-setup page instead, the new container is not using your
+old volume: run `docker compose down`, check the name with `docker volume ls | grep ibramenu`, put
+that name in `.env`, and start again. If you changed the address or the ports in the old `.env`,
+copy those lines into the new one.
+
+Linux servers reconnect by themselves, because IBRAMENU keeps its key and its address. Their
+agents came from your own build, though, and such agents never update themselves. To get an agent
+that does, remove each server once and add it again: run
+`/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` on it as root, then use **Show the
+command** on the Linux servers page. Apps and Docker on that server are not touched by this.
+
+Installed without Docker, with the service file? Keep building from the code for now. The preview
+is published as an image only.
+
+## What works
+
+Tried on a real server with Proxmox VE 9:
+
+- **Proxmox:** overview of nodes, guests, storage and backup jobs, and what needs attention.
+  Start, shut down, restart and stop guests. Take, roll back to and delete snapshots. Back up a
+  guest.
+- **Create:** a container or a virtual machine from a template, and set it up as a server that
+  IBRAMENU manages, with Docker if you want.
+- **Linux servers** (Debian and Ubuntu): system facts, services and logs, package updates that
+  you approve, and patch runs over several servers that stop at the first failed health check.
+- **Docker:** Compose projects, containers and their logs, images, networks and volumes. Start,
+  stop, restart and update containers.
+- **Apps:** install, change and remove the apps in the catalogue (33 so far), and take over apps that
+  IBRAMENU 2 installed.
+- **Maintenance:** scheduled checks with a report, and patch windows.
+- **Sign-in:** one administrator, with optional two-factor codes and recovery codes.
+
+## Be careful with
+
+- **Rolling back or deleting a snapshot, and removing an app with its data.** These cannot be
+  undone. IBRAMENU asks first, and so should you.
+- **Patch runs and patch windows.** Nothing is rolled back on a server whose update fails. Before
+  a patch run, take the snapshot that the page offers. A patch window takes none.
+- **`manage` for Docker on a server.** Whoever controls Docker controls the server, so this is
+  as good as giving IBRAMENU root there. Leave servers on `read-only` where looking is enough.
+- **Setting up a new guest from the Create page.** For its first sign-in, IBRAMENU trusts
+  whichever machine answers at the address you gave the guest. Use it on a network where nobody
+  else can take that address.
+- **Taking over a 2.x app.** Try it on a copy or a snapshot of the server first. The old files
+  are kept in `/var/lib/ibramenu-apps/<app>/version-2/`.
+- **Traefik, SWAG and Cloudflare Tunnel.** The Apps page marks them "not tested yet", because
+  nobody has run them with a real domain.
+- **Not tried on real machines yet:** Proxmox VE 8, clusters, a node that is off, and ARM servers.
+  They work in the tests. Reports from these are especially welcome.
+- **Things can change between previews.** Read the release notes before you update.
+
+Everything that is not built yet is listed under
+[What it does not do yet](README.md#what-it-does-not-do-yet).
+
+## Report a problem
+
+Open an [issue](https://github.com/ibracorp/ibramenu/issues) and say:
+
+- the version at the foot of the page, and your Proxmox VE version if it is about Proxmox,
+- what you did, what you expected and what happened,
+- the lines around the problem from `docker compose logs ibramenu`, and for a Linux server from
+  `sudo journalctl -u ibramenu-agent --since "10 minutes ago"`.
+
+Look through logs before you post them, and take out anything private, such as addresses, names
+and the setup code.
+
+**Found a security problem?** Please do not open an issue. Use
+[private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new), so that it can
+be fixed before others read about it.
+
+Questions and ideas are welcome on [Discord](https://discord.gg/VWAG7rZ).
+
+## Remove it
+
+```bash
+cd ibramenu
+docker compose down
+docker volume rm ibramenu-data     # deletes your account, connections and history
+```
+
+Then delete IBRAMENU's API tokens in Proxmox, and run
+`/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` as root on each Linux server.

@@ -43,8 +43,12 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
+		fmt.Println(version)
+		return nil
+	}
 	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" {
-		return errors.New("usage: ibramenu [reset-password | healthcheck]")
+		return errors.New("usage: ibramenu [reset-password | healthcheck | version]")
 	}
 
 	cfg, err := config.Load(os.Getenv)

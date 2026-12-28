@@ -1,0 +1,56 @@
+#!/bin/bash
+# Goes through a whole release with a key that is made here and thrown away,
+# and publishes nothing:  release/rehearse.sh
+#
+# It signs the agents outside Docker the way release/sign.sh does, builds
+# the image the way the release workflow does, and checks that the image
+# only comes out when the signatures fit. That proves on every change that
+# the agents built in the image are, byte for byte, the ones built on the
+# computer that signs. Needs Docker and Go.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+version="3.0.0-preview.999"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"; docker image rm -f ibramenu:rehearsal >/dev/null 2>&1 || true' EXIT
+fail() { echo "FAIL  $1"; exit 1; }
+
+# A copy, so that the made-up key and signatures never land in the real folder.
+mkdir "$work/platform"
+tar -c --exclude=./bin --exclude=./data --exclude=./web/node_modules --exclude='./web/dist/assets' . | tar -x -C "$work/platform"
+cd "$work/platform"
+rm -rf release/public-key "release/signatures/$version"
+
+if docker build --progress plain --build-arg VERSION="$version" --build-arg RELEASE=yes -t ibramenu:rehearsal . >"$work/log" 2>&1; then
+    fail "a release was built without a release key"
+fi
+grep -q "no release key yet" "$work/log" || { cat "$work/log"; fail "the build without a release key stopped for another reason"; }
+echo "ok    without the release key, no release is built"
+
+go run ./cmd/ibramenu-release keygen "$work/key" >release/public-key
+if docker build --progress plain --build-arg VERSION="$version" --build-arg RELEASE=yes -t ibramenu:rehearsal . >"$work/log" 2>&1; then
+    fail "a release was built without signatures"
+fi
+grep -q "is not signed for" "$work/log" || { cat "$work/log"; fail "the build without signatures stopped for another reason"; }
+echo "ok    without signatures, no release is built"
+
+release/build-agents.sh "$version" "$work/agents"
+mkdir -p "release/signatures/$version"
+for arch in amd64 arm64; do
+    go run ./cmd/ibramenu-release sign "$work/key" "$version" "$arch" "$work/agents/ibramenu-agent-linux-$arch"
+    mv "$work/agents/ibramenu-agent-linux-$arch.sig" "release/signatures/$version/"
+done
+docker build --progress plain --build-arg VERSION="$version" --build-arg RELEASE=yes -t ibramenu:rehearsal . >"$work/log" 2>&1 ||
+    { cat "$work/log"; fail "the image does not build the agents that were signed outside it"; }
+echo "ok    the image builds exactly the agents that were signed outside it"
+release/check-image.sh ibramenu:rehearsal "$version"
+./test-image.sh ibramenu:rehearsal
+
+# A signature for a program that then changed must stop the build.
+sed -i 's/use: ibramenu-agent enrol/use: ibramenu-agent changed enrol/' cmd/ibramenu-agent/main.go
+grep -q "ibramenu-agent changed enrol" cmd/ibramenu-agent/main.go || fail "this rehearsal no longer changes the agent's code"
+if docker build --progress plain --build-arg VERSION="$version" --build-arg RELEASE=yes -t ibramenu:rehearsal . >"$work/log" 2>&1; then
+    fail "a release was built from code that changed after it was signed"
+fi
+grep -q "not the one that was signed" "$work/log" || { cat "$work/log"; fail "the build of changed code stopped for another reason"; }
+echo "ok    code that changed after signing is not released"

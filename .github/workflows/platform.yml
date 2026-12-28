@@ -36,6 +36,16 @@ jobs:
         run: make build
       - name: Test the finished program
         run: ./test-app.sh
+      - name: Check the signatures of a version that waits to be released
+        run: |
+          # A version whose tag exists was checked when it was published, and the code has moved on since.
+          for folder in release/signatures/*/; do
+            [ -d "$folder" ] || continue
+            version="$(basename "$folder")"
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then continue; fi
+            release/build-agents.sh "$version" "/tmp/agents-$version"
+            go run ./cmd/ibramenu-release attach release/public-key release/signatures "$version" "/tmp/agents-$version"
+          done
       - name: Build for ARM servers
         run: CGO_ENABLED=0 GOARCH=arm64 go build -o /dev/null ./cmd/ibramenu
       - name: Test the agent in Debian and Ubuntu containers
@@ -54,8 +64,22 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build and test the container image
         run: platform/test-image.sh
-      - name: Check the compose file
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Rehearse a release with a throwaway key, and publish nothing
+        run: platform/release/rehearse.sh
+      - name: Build the image for both kinds of processor
         run: |
-          cd platform
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --output type=oci,dest=/tmp/ibramenu.tar platform
+      - name: Check the compose files
+        run: |
+          cd platform/release
+          docker compose config | grep 'image: ghcr.io/ibracorp/ibramenu:preview'
+          docker compose config | grep 'name: ibramenu-data'
+          IBRAMENU_VERSION=3.0.0-preview.1 IBRAMENU_VOLUME=platform_ibramenu-data docker compose config | grep -c 'ibramenu:3.0.0-preview.1\|name: platform_ibramenu-data' | grep -x 2
+          cd ..
           docker compose config | grep 'host_ip: 0.0.0.0'
           IBRAMENU_BIND=127.0.0.1 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 127.0.0.1' | grep 'published: "9000"' 

@@ -1,0 +1,133 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
+)
+
+// signed writes a release with one program for each kind of processor, and
+// returns the folders that attach is given.
+func signed(t *testing.T, version string) (publicFile, sigDir, agentDir string, key []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	private, public, err := release.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ = release.PrivateKey(private)
+	publicFile = filepath.Join(dir, "public-key")
+	sigDir, agentDir = filepath.Join(dir, "signatures"), filepath.Join(dir, "agents")
+	write(t, publicFile, "# The release key of the project.\n\n  "+public+"\n")
+	for _, arch := range architectures {
+		program := []byte("the agent for " + arch)
+		signature, err := release.Sign(key, version, arch, program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(agentDir, "ibramenu-agent-linux-"+arch), string(program))
+		write(t, filepath.Join(sigDir, version, "ibramenu-agent-linux-"+arch+".sig"), string(signature))
+	}
+	return publicFile, sigDir, agentDir, key
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAttachPutsCheckedSignaturesBesideTheAgents(t *testing.T) {
+	publicFile, sigDir, agentDir, _ := signed(t, "3.0.0-preview.1")
+	if err := attach(publicFile, sigDir, "3.0.0-preview.1", agentDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range architectures {
+		name := "ibramenu-agent-linux-" + arch
+		got, err := os.ReadFile(filepath.Join(agentDir, name+".sig"))
+		want, _ := os.ReadFile(filepath.Join(sigDir, "3.0.0-preview.1", name+".sig"))
+		if err != nil || string(got) != string(want) {
+			t.Errorf("%s has no signature beside it: %v", name, err)
+		}
+	}
+}
+
+func TestAttachRefusesWhatWasNotSigned(t *testing.T) {
+	const version = "3.0.0-preview.1"
+	for _, test := range []struct {
+		name   string
+		change func(t *testing.T, publicFile, sigDir, agentDir string)
+		want   string
+	}{
+		{"no release key", func(t *testing.T, publicFile, _, _ string) { os.Remove(publicFile) }, "no release key yet"},
+		{"an empty key file", func(t *testing.T, publicFile, _, _ string) { write(t, publicFile, "# nothing yet\n") }, "holds no release key"},
+		{"another key", func(t *testing.T, publicFile, _, _ string) {
+			_, public, _ := release.NewKey()
+			write(t, publicFile, public+"\n")
+		}, "not signed by the project's release key"},
+		{"no signature for one kind of processor", func(t *testing.T, _, sigDir, _ string) {
+			os.Remove(filepath.Join(sigDir, version, "ibramenu-agent-linux-arm64.sig"))
+		}, "is not signed for arm64"},
+		{"a program that changed", func(t *testing.T, _, _, agentDir string) {
+			write(t, filepath.Join(agentDir, "ibramenu-agent-linux-amd64"), "something else")
+		}, "not the one that was signed"},
+		{"the signature of the other kind of processor", func(t *testing.T, _, sigDir, agentDir string) {
+			other, _ := os.ReadFile(filepath.Join(sigDir, version, "ibramenu-agent-linux-arm64.sig"))
+			program, _ := os.ReadFile(filepath.Join(agentDir, "ibramenu-agent-linux-arm64"))
+			write(t, filepath.Join(sigDir, version, "ibramenu-agent-linux-amd64.sig"), string(other))
+			write(t, filepath.Join(agentDir, "ibramenu-agent-linux-amd64"), string(program))
+		}, "is for arm64"},
+	} {
+		publicFile, sigDir, agentDir, _ := signed(t, version)
+		test.change(t, publicFile, sigDir, agentDir)
+		err := attach(publicFile, sigDir, version, agentDir)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got %v, want an error with %q", test.name, err, test.want)
+		}
+		if _, err := os.Stat(filepath.Join(agentDir, "ibramenu-agent-linux-arm64.sig")); err == nil {
+			t.Errorf("%s: a signature was put beside an agent all the same", test.name)
+		}
+	}
+}
+
+// The signatures of one version must not pass for another, or an old
+// release could be published again under a new number.
+func TestAttachRefusesTheSignaturesOfAnotherVersion(t *testing.T) {
+	publicFile, sigDir, agentDir, _ := signed(t, "3.0.0-preview.1")
+	if err := os.Rename(filepath.Join(sigDir, "3.0.0-preview.1"), filepath.Join(sigDir, "3.0.0-preview.2")); err != nil {
+		t.Fatal(err)
+	}
+	err := attach(publicFile, sigDir, "3.0.0-preview.2", agentDir)
+	if err == nil || !strings.Contains(err.Error(), "is for version 3.0.0-preview.1") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// The image must build the agents with the version of Go that go.mod names,
+// which is the one release/build-agents.sh uses on the computer that signs.
+// With another version the programs differ and the signatures do not fit.
+func TestTheImageUsesTheSameGoAsTheSigningComputer(t *testing.T) {
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerfile, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := regexp.MustCompile(`(?m)^go (\d+\.\d+\.\d+)$`).FindSubmatch(mod)
+	if version == nil {
+		t.Fatal("go.mod names no exact version of Go, such as 1.27.5")
+	}
+	if want := "golang:" + string(version[1]) + "-alpine AS build"; !strings.Contains(string(dockerfile), want) {
+		t.Errorf("the Dockerfile does not build with %q", want)
+	}
+}

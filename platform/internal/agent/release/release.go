@@ -167,8 +167,11 @@ func Verify(signature, program []byte, trusted []ed25519.PublicKey, current, arc
 	return manifest, nil
 }
 
-// Newer reports whether version a is newer than version b. A suffix such as
-// "-dev" does not count.
+// Newer reports whether version a is newer than version b.
+//
+// A preview such as "3.0.0-preview.2" comes before the version it is named
+// after, and after the previews with a smaller number. Any other suffix,
+// such as "-dev", does not count.
 func Newer(a, b string) (bool, error) {
 	x, err := parseVersion(a)
 	if err != nil {
@@ -186,17 +189,27 @@ func Newer(a, b string) (bool, error) {
 	return false, nil
 }
 
-func parseVersion(text string) ([3]int, error) {
-	var out [3]int
-	core, _, _ := strings.Cut(text, "-")
+// notPreview is where a version that is not a preview stands among the
+// previews of the same number: after all of them.
+const notPreview = 1 << 30
+
+// parseVersion returns the three numbers of a version, and then the number
+// of the preview.
+func parseVersion(text string) ([4]int, error) {
+	out := [4]int{0, 0, 0, notPreview}
+	bad := fmt.Errorf("%q is not a version such as 3.0.1 or 3.0.1-preview.2", text)
+	core, suffix, _ := strings.Cut(text, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
-		return out, fmt.Errorf("%q is not a version such as 3.0.1", text)
+		return out, bad
+	}
+	if number, preview := strings.CutPrefix(suffix, "preview."); preview {
+		parts = append(parts, number)
 	}
 	for i, part := range parts {
 		n, err := strconv.Atoi(part)
-		if err != nil || n < 0 || len(part) > 6 || strconv.Itoa(n) != part {
-			return out, fmt.Errorf("%q is not a version such as 3.0.1", text)
+		if err != nil || n < 0 || len(part) > 6 || strconv.Itoa(n) != part || i == 3 && n == 0 {
+			return out, bad
 		}
 		out[i] = n
 	}

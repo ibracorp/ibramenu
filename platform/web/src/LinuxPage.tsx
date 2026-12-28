@@ -70,12 +70,20 @@ export function LinuxPage() {
 
 const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only", manage: "manage" };
 
-/** Whether version a is newer than version b. A suffix such as "-dev" does not count. */
+/**
+ * Whether version a is newer than version b. A preview such as "3.0.0-preview.2" comes before the
+ * version it is named after. Any other suffix, such as "-dev", does not count. The agent decides
+ * by the same rule (internal/agent/release).
+ */
 export function newerVersion(a: string, b: string): boolean {
-  const parts = (text: string) => (text.split("-")[0] ?? "").split(".").map(Number);
+  const parts = (text: string) => {
+    const [core = "", ...rest] = text.split("-");
+    const preview = /^preview\.([1-9]\d*)$/.exec(rest.join("-"));
+    return [...core.split(".").map(Number), preview ? Number(preview[1]) : Infinity];
+  };
   const [x, y] = [parts(a), parts(b)];
-  if (x.length !== 3 || y.length !== 3 || [...x, ...y].some((part) => !Number.isInteger(part))) return false;
-  for (let i = 0; i < 3; i++) {
+  if (x.length !== 4 || y.length !== 4 || [...x.slice(0, 3), ...y.slice(0, 3)].some((part) => !Number.isInteger(part))) return false;
+  for (let i = 0; i < 4; i++) {
     if (x[i] !== y[i]) return (x[i] ?? 0) > (y[i] ?? 0);
   }
   return false;

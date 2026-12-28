@@ -1,0 +1,42 @@
+# Runs the IBRAMENU 3.0 early preview from the ready-made image. Nothing is built.
+#
+#   Start, and update later:   docker compose pull && docker compose up -d
+#   Setup code, first time:    docker compose logs ibramenu
+#
+# Settings go in a file named .env beside this one, one NAME=value on a line.
+
+services:
+  ibramenu:
+    # "preview" follows the newest preview. To stay on one version, set for
+    # example IBRAMENU_VERSION=3.0.0-preview.1
+    image: ghcr.io/ibracorp/ibramenu:${IBRAMENU_VERSION:-preview}
+    restart: unless-stopped
+    ports:
+      # Every computer on your network can open it on port 8090. IBRAMENU has
+      # no HTTPS of its own, so add a reverse proxy with HTTPS if passwords
+      # must not cross your network unencrypted. To keep others out, set
+      # IBRAMENU_BIND=127.0.0.1
+      - "${IBRAMENU_BIND:-0.0.0.0}:${IBRAMENU_PORT:-8090}:8090"
+      # Where the agents of Linux servers call. This port encrypts by itself
+      # and must be reached directly, not through a reverse proxy.
+      - "${IBRAMENU_AGENT_BIND:-0.0.0.0}:${IBRAMENU_AGENT_PORT:-8443}:8443"
+    volumes:
+      - ibramenu-data:/data
+    # The program needs no rights, and writes only to its data folder.
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+
+volumes:
+  ibramenu-data:
+    # The name is fixed, so the data is found again from any folder. If you
+    # built IBRAMENU from the code before, your data is in another volume:
+    # set IBRAMENU_VOLUME=platform_ibramenu-data to keep using it.
+    name: ${IBRAMENU_VOLUME:-ibramenu-data}

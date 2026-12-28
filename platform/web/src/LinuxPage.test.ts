@@ -23,4 +23,12 @@ test("compares versions of the agent", () => {
   expect(newerVersion("3.0.0", "3.0.1")).toBe(false);
   expect(newerVersion("latest", "3.0.1")).toBe(false);
   expect(newerVersion("3.0", "2.0.0")).toBe(false);
+  expect(newerVersion("3.0.0-preview.2", "3.0.0-preview.1")).toBe(true);
+  expect(newerVersion("3.0.0-preview.10", "3.0.0-preview.9")).toBe(true);
+  expect(newerVersion("3.0.0", "3.0.0-preview.9")).toBe(true);
+  expect(newerVersion("3.0.1-preview.1", "3.0.0")).toBe(true);
+  expect(newerVersion("3.0.0-preview.1", "3.0.0-preview.1")).toBe(false);
+  expect(newerVersion("3.0.0-preview.1", "3.0.0-preview.2")).toBe(false);
+  expect(newerVersion("3.0.0-preview.9", "3.0.0")).toBe(false);
+  expect(newerVersion("3.0.0-preview.9", "3.0.0-dev")).toBe(false);
 });
