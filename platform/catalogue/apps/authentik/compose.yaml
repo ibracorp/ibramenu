@@ -1,0 +1,77 @@
+name: authentik
+
+# Follows Authentik's own Compose file for this version.
+services:
+  postgresql:
+    image: postgres:16-alpine
+    container_name: authentik-postgresql
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${PG_PASS}
+    volumes:
+      - "${DATABASE_DIR}:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d authentik -U authentik"]
+      start_period: 20s
+      interval: 30s
+      retries: 5
+      timeout: 5s
+    networks:
+      - default
+    restart: unless-stopped
+
+  server:
+    image: ghcr.io/goauthentik/server:2026.11.1
+    container_name: authentik-server
+    command: server
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+    shm_size: 512mb
+    volumes:
+      - "${DATA_DIR}:/data"
+      - "${TEMPLATES_DIR}:/templates"
+    ports:
+      - "${HTTP_PORT}:9000"
+      - "${HTTPS_PORT}:9443"
+    networks:
+      - default
+      - shared
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/goauthentik/server:2026.11.1
+    container_name: authentik-worker
+    command: worker
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+    shm_size: 512mb
+    user: root
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - "${DATA_DIR}:/data"
+      - "${CERTS_DIR}:/certs"
+      - "${TEMPLATES_DIR}:/templates"
+    networks:
+      - default
+    restart: unless-stopped
+
+networks:
+  default:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true
