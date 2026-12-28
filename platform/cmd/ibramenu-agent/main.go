@@ -13,6 +13,7 @@
 // ordinary user, who can only ask the root half for what the policy allows.
 //
 //	ibramenu-agent enrol --server URL --pin PIN --code CODE [--system L] [--services L] [--docker L]
+//	                     [--app-access A,B] [--app-folders /x,/y]
 //	ibramenu-agent run        the service: both halves
 //	ibramenu-agent status     what this host allows, and its server
 //	ibramenu-agent uninstall  removes the agent and everything it made on this host
@@ -36,6 +37,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -138,7 +140,15 @@ func enrol(args []string) {
 	fs.StringVar(&pol.System, "system", pol.System, "what this host allows for its system: off, read-only or manage")
 	fs.StringVar(&pol.Services, "services", pol.Services, "what this host allows for its services: off, read-only or manage")
 	fs.StringVar(&pol.Docker, "docker", pol.Docker, "what this host allows for Docker: off, read-only or manage")
+	access := fs.String("app-access", "", "special access that apps from the catalogue may have here, separated by commas, such as docker-socket,host-network")
+	folders := fs.String("app-folders", "", "folders that apps may be pointed at, separated by commas (default "+strings.Join(policy.DefaultAppFolders, ",")+")")
 	fs.Parse(args)
+	if *access != "" {
+		pol.AppAccess = strings.Split(*access, ",")
+	}
+	if *folders != "" {
+		pol.AppFolders = strings.Split(*folders, ",")
+	}
 	needRoot()
 	if *server == "" || *pin == "" || *code == "" || fs.NArg() > 0 {
 		log.Fatal("--server, --pin and --code are all needed, and nothing else after them")
@@ -191,6 +201,13 @@ func printLimits() {
 	}
 	limits := pol.Limits()
 	fmt.Printf("This host allows IBRAMENU: system %s, services %s, Docker %s.\n", limits.System, limits.Services, limits.Docker)
+	if limits.Docker == "manage" {
+		access := "none"
+		if len(pol.AppAccess) > 0 {
+			access = strings.Join(pol.AppAccess, ", ")
+		}
+		fmt.Printf("Apps from the catalogue may be pointed at folders in %s, and may have this special access: %s.\n", strings.Join(pol.Folders(), ", "), access)
+	}
 	fmt.Printf("Only root on this host can change that, in %s.\n", policy.Path)
 }
 

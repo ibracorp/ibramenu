@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
@@ -22,6 +25,57 @@ type Policy struct {
 	System   string `json:"system"`
 	Services string `json:"services"`
 	Docker   string `json:"docker"`
+
+	// AppAccess lists the special access that apps from the catalogue may
+	// have on this host, by the names a recipe uses: "docker-socket",
+	// "host-network", "privileged", "capability", "device" and "host-path",
+	// or one of the last three with its value, such as "device:/dev/dri".
+	// Left out, apps that need special access cannot be installed.
+	AppAccess []string `json:"app_access,omitempty"`
+	// AppFolders lists the folders that an app may be pointed at, such as a
+	// media library. Left out, DefaultAppFolders applies.
+	AppFolders []string `json:"app_folders,omitempty"`
+}
+
+// AccessTypes are the kinds of special access that a recipe can ask for.
+var AccessTypes = []string{"docker-socket", "host-network", "privileged", "capability", "device", "host-path"}
+
+// DefaultAppFolders are where an app may be pointed when the policy does not
+// say: the usual places for data that is not part of the system.
+var DefaultAppFolders = []string{"/mnt", "/media", "/srv"}
+
+// Folders returns the folders that apps may be pointed at.
+func (p Policy) Folders() []string {
+	if p.AppFolders == nil {
+		return DefaultAppFolders
+	}
+	return p.AppFolders
+}
+
+// AllowsAccess reports whether apps may have one kind of special access.
+func (p Policy) AllowsAccess(kind, value string) bool {
+	for _, allowed := range p.AppAccess {
+		if allowed == kind || value != "" && allowed == kind+":"+value {
+			return true
+		}
+	}
+	return false
+}
+
+// checkApps checks the two lists about apps.
+func (p Policy) checkApps() error {
+	for _, access := range p.AppAccess {
+		kind, _, _ := strings.Cut(access, ":")
+		if !slices.Contains(AccessTypes, kind) {
+			return fmt.Errorf("app_access: %q is not a kind of access. Use %s", access, strings.Join(AccessTypes, ", "))
+		}
+	}
+	for _, folder := range p.AppFolders {
+		if !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || folder == "/" {
+			return fmt.Errorf("app_folders: %q must be a full path without \"..\" or a slash at its end, and not /", folder)
+		}
+	}
+	return nil
 }
 
 // Default applies when there is no policy file: look, never touch.
@@ -34,7 +88,7 @@ func (p Policy) Check() error {
 			return fmt.Errorf("%s: %w", area, err)
 		}
 	}
-	return nil
+	return p.checkApps()
 }
 
 func (p Policy) name(area ops.Area) string {
@@ -111,6 +165,9 @@ func Load(path string, strict bool) (Policy, error) {
 		if _, err := ops.ParseLevel(p.name(area)); err != nil {
 			return Policy{}, fmt.Errorf("%s: %s: %w", path, area, err)
 		}
+	}
+	if err := p.checkApps(); err != nil {
+		return Policy{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return p, nil
 }
