@@ -65,7 +65,7 @@ Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
 | Command | What it does |
 |---|---|
 | `ibramenu` | Opens the menu |
-| `ibraupdate` | Updates IBRAMENU. When it asks for the Docker network, type `ibranet`, or your own network name if you changed it. Do not leave it blank |
+| `ibraupdate` | Updates IBRAMENU. When it asks for the Docker network, type `ibranet`, or your own network name if you changed it. Blank means `ibranet` |
 | `ibrauninstall` | Removes IBRAMENU. Your apps and `/opt/appdata` stay where they are |
 
 > [!CAUTION]

@@ -5,7 +5,7 @@ A security and reliability release for the Bash menu. It adds no new apps.
 ## Update
 
 Run `ibraupdate`. When it asks for the Docker network, type `ibranet`, or your own network name if you
-changed it. **Do not leave it blank.**
+changed it. If you leave it blank, version 2.5 uses `ibranet`.
 
 Updating does not restart or change apps you already installed. Some of them need a step from you.
 
@@ -37,6 +37,7 @@ Only look at the apps you installed with version 2.4 or earlier. Start at the to
 - Traefik starts with its settings and works with the current version.
 - Docker installs correctly on Debian and on systems based on Debian or Ubuntu.
 - Linkwarden reaches its database, and creates its own passwords.
+- A blank network name during an update no longer breaks installing apps.
 - Menus with 10 or more entries accept every choice.
 - Links to pages that no longer exist are replaced.
 - The Supporter Menu no longer sells anything. Existing tokens keep working.
