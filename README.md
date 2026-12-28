@@ -263,6 +263,8 @@ for test in tests/test-*.sh; do "$test" || break; done
 
 - [Cloudflare token shared with other apps](docs/security-traefik-token.md): affects anyone who
   installed Traefik from version 2.4 or earlier. Updating alone does not fix apps already installed.
+- [Docker API open to the network through Dockerproxy](docs/security-dockerproxy-port.md): affects
+  anyone who installed Dockerproxy from version 2.4 or earlier. It also needs a manual step.
 
 ## Help and community
 
