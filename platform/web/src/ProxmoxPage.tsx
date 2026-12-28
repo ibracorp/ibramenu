@@ -4,13 +4,16 @@ import {
   listProxmox,
   removeActionToken,
   removeProxmox,
+  saveSetupCode,
   setActionToken,
   type Connection,
+  type LevelResult,
   type ProxmoxAnswer,
   type ProxmoxRequest,
 } from "./api";
 import { Field, Form } from "./Form";
 import { InventoryView } from "./InventoryView";
+import { LevelProblems, SetupCommand } from "./ProxmoxSetup";
 
 export function ProxmoxPage() {
   const [connections, setConnections] = useState<Connection[]>();
@@ -58,6 +61,7 @@ export function ProxmoxPage() {
 function ConnectionCard({ connection, onRemoved }: { connection: Connection; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const [addingToken, setAddingToken] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
   const [problem, setProblem] = useState("");
   const name = connection.address.replace("https://", "");
 
@@ -125,6 +129,24 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
           }}
         />
       )}
+      {connection.version && (
+        <div className="row">
+          <p className="muted grow">
+            {connection.createTokenId
+              ? `Creating guests is on, with token ${connection.createTokenId}.`
+              : "Creating guests is off."}
+          </p>
+          <button
+            type="button"
+            aria-expanded={settingUp}
+            aria-label={`Change permissions for ${name}`}
+            onClick={() => setSettingUp(!settingUp)}
+          >
+            Change permissions
+          </button>
+        </div>
+      )}
+      {settingUp && <Permissions connection={connection} onClose={() => setSettingUp(false)} onSaved={onRemoved} />}
       {connection.version && <InventoryView id={connection.id} canAct={!!connection.actionTokenId} />}
       {asking && (
         <>
@@ -145,6 +167,61 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         </p>
       )}
     </li>
+  );
+}
+
+interface PermissionsProps {
+  connection: Connection;
+  onSaved: () => Promise<void>;
+  onClose: () => void;
+}
+
+/** Changes what IBRAMENU may do on a connected server, with the setup command and its code. */
+function Permissions({ connection, onSaved, onClose }: PermissionsProps) {
+  const [levels, setLevels] = useState<LevelResult[]>();
+  const field = `setupCode-${connection.id}`;
+
+  async function save(code: string) {
+    const answer = await saveSetupCode(connection.id, code);
+    await onSaved();
+    if (answer.levels.some((level) => level.problem)) {
+      setLevels(answer.levels);
+    } else {
+      onClose();
+    }
+  }
+
+  return (
+    <div className="confirm">
+      <p>
+        Run one command on the Proxmox server to let IBRAMENU do more there, to limit it to certain guests, or to
+        replace its tokens. The accounts it already has stay in place.
+      </p>
+      <SetupCommand
+        id={String(connection.id)}
+        withLook={false}
+        control={!connection.actionTokenId}
+        create={!connection.createTokenId}
+      />
+      <Form
+        button="Save"
+        onSend={(values) => save(String(values.get(field)))}
+        extra={
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        }
+      >
+        {levels && <LevelProblems levels={levels} />}
+        <Field
+          name={field}
+          label="Setup code"
+          hint="The line that the command printed. IBRAMENU saves the tokens in it encrypted and never shows them again."
+          type="password"
+          autoComplete="off"
+        />
+      </Form>
+    </div>
   );
 }
 
@@ -201,6 +278,9 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
         snapshots of them, roll them back, delete snapshots, and back them up. The first token stays read-only and is still used for
         everything else. Every action is logged with your name.
       </p>
+      <p>
+        The quick way is "Change permissions" on this server: one command sets up the account and the token for you.
+      </p>
       <Field
         name={`actionTokenId-${id}`}
         label="Action token ID"
@@ -250,10 +330,14 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
   const [request, setRequest] = useState<ProxmoxRequest>();
   const [confirm, setConfirm] = useState<Confirm>();
   const [formNumber, setFormNumber] = useState(0);
+  // Either the setup code from IBRAMENU's command, or a token made by hand.
+  const [byHand, setByHand] = useState(false);
+  const [levels, setLevels] = useState<LevelResult[]>();
 
   async function send(next: ProxmoxRequest) {
     const answer = await addProxmox(next);
     if (answer.state === "connected") {
+      setLevels(answer.levels);
       setConfirm(undefined);
       setRequest(undefined);
       setFormNumber((n) => n + 1); // empties the form
@@ -298,17 +382,37 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
         </Form>
       )}
 
+      {levels && <LevelProblems levels={levels} />}
+
       {/* Hidden, not removed, so that Cancel brings back what was typed. */}
       <div hidden={!!confirm}>
+        {!byHand && (
+          <>
+            <p>
+              IBRAMENU sets up its own accounts on your Proxmox server. Choose what it may do, run one command on the
+              server, and paste the code it gives you.
+            </p>
+            <SetupCommand id="new" withLook />
+          </>
+        )}
         <Form
           key={formNumber}
           button="Connect"
           onSend={(values) =>
-            send({
-              address: String(values.get("address")),
-              tokenId: String(values.get("tokenId")),
-              secret: String(values.get("secret")),
-            })
+            send(
+              byHand
+                ? {
+                    address: String(values.get("address")),
+                    tokenId: String(values.get("tokenId")),
+                    secret: String(values.get("secret")),
+                  }
+                : { address: String(values.get("address")), code: String(values.get("setupCode")) },
+            )
+          }
+          extra={
+            <button type="button" className="quiet" onClick={() => setByHand(!byHand)}>
+              {byHand ? "Use a setup code instead" : "Enter a token manually instead"}
+            </button>
           }
         >
           <Field
@@ -319,30 +423,43 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
             autoCapitalize="none"
             spellCheck={false}
           />
-          <Field
-            name="tokenId"
-            label="Token ID"
-            hint="For example ibramenu@pve!ibramenu."
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-          <Field
-            name="secret"
-            label="Secret"
-            hint="Proxmox shows it once, when you create the token. IBRAMENU saves it encrypted and never shows it again."
-            type="password"
-            autoComplete="off"
-          />
-          <details>
-            <summary>How do I create a read-only token?</summary>
-            <p>Run these commands on the Proxmox server, as root. The last one prints the secret.</p>
-            <pre>
-              {"pveum user add ibramenu@pve\n" +
-                "pveum acl modify / --users ibramenu@pve --roles PVEAuditor\n" +
-                "pveum user token add ibramenu@pve ibramenu --privsep 0"}
-            </pre>
-          </details>
+          {!byHand && (
+            <Field
+              name="setupCode"
+              label="Setup code"
+              hint="The line that the command printed. IBRAMENU saves the tokens in it encrypted and never shows them again."
+              type="password"
+              autoComplete="off"
+            />
+          )}
+          {byHand && (
+            <>
+              <Field
+                name="tokenId"
+                label="Token ID"
+                hint="For example ibramenu@pve!ibramenu."
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              <Field
+                name="secret"
+                label="Secret"
+                hint="Proxmox shows it once, when you create the token. IBRAMENU saves it encrypted and never shows it again."
+                type="password"
+                autoComplete="off"
+              />
+              <details>
+                <summary>How do I create a read-only token?</summary>
+                <p>Run these commands on the Proxmox server, as root. The last one prints the secret.</p>
+                <pre>
+                  {"pveum user add ibramenu@pve\n" +
+                    "pveum acl modify / --users ibramenu@pve --roles PVEAuditor\n" +
+                    "pveum user token add ibramenu@pve ibramenu --privsep 0"}
+                </pre>
+              </details>
+            </>
+          )}
         </Form>
       </div>
     </section>

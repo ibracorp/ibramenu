@@ -56,16 +56,50 @@ The service runs as its own user without any rights, and keeps its data in `/var
 2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
    nobody else on your network can claim your new installation. A new one is made at every start until there is an
    account.
-3. Under "Connect a Proxmox server", enter the address and an API token. The page shows the
-   commands that create a read-only token.
-4. Compare the certificate fingerprint on the page with the one Proxmox shows for `pve-ssl.pem`
-   under your node, System, Certificates. Then confirm.
+3. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
+   command". Paste the command into the shell of your Proxmox node, as root. It sets up the
+   accounts and prints a setup code.
+4. Enter the address of the server and paste the setup code. IBRAMENU connects, and the code also
+   tells it which certificate the server has, so there is nothing to compare by eye.
+
+### What the setup command does
+
+The command is plain shell that you can read on the page before you run it. It sends nothing over
+the network, and it only uses Proxmox's own `pveum`.
+
+| You tick | Account in Proxmox | What it can do |
+| --- | --- | --- |
+| See everything (always) | `ibramenu@pve` with the role `PVEAuditor` on `/` | Read. It cannot change anything. |
+| Control guests | `ibramenu-actions@pve` with the role `IbramenuPower` on `/vms` and `/storage` | Start and stop guests, snapshots, backups. |
+| Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests. Proxmox's right to create also allows deleting. |
+
+Each account gets its own API token, named `setup`, and IBRAMENU uses each token only for its own
+part. Looking at a server never uses a token that can change it.
+
+- **Only some guests or storages.** Open "Limit this to certain guests or storage" before you show
+  the command. Control is then given on paths such as `/vms/105`, and storage on paths such as
+  `/storage/backups`. Creating always covers `/vms`, because a new guest gets a new number.
+- **Adding or changing something later.** Press "Change permissions" on a connected server, tick
+  what you want, run the new command and paste its code. You can also run it to replace the tokens.
+- **Accounts that you made by hand.** The command reuses users and roles that exist and brings the
+  roles up to date. Tokens that you made yourself are not touched, so a connection that uses them
+  keeps working until you paste the new code. Afterwards you can delete the old tokens in Proxmox.
+- **Running it again** replaces the `setup` tokens, so the code from the earlier run stops working.
+  Paste the new one.
+- The setup code holds the new tokens. Treat it like a password. IBRAMENU saves the tokens
+  encrypted and never shows them again.
+- If the address you enter shows another certificate than the node where you ran the command (in a
+  cluster, or behind a proxy), IBRAMENU asks you to compare the fingerprint with the one Proxmox
+  shows for `pve-ssl.pem` under your node, System, Certificates.
+
+You can still make every token by hand: press "Enter a token manually instead". The sections below
+show the commands for that.
 
 ## Start, stop, snapshot and back up guests
 
 After connecting, IBRAMENU can only read a server. To let it start, shut down, restart and stop
 virtual machines and containers, work with their snapshots and back them up, press "Turn on actions" on the server
-and enter a second API token. The page shows the commands that create one that can do nothing else:
+and enter a second API token. The setup command above does this for you. By hand, these commands create a token that can do nothing else:
 
 ```bash
 pveum role add IbramenuPower --privs "VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Backup Datastore.AllocateSpace"
@@ -112,7 +146,7 @@ The Create page makes a new guest on a connected Proxmox server, one step at a t
 
 Creating needs more rights in Proxmox than starting and stopping, so it has a third token of its
 own. It is optional: leave it out, and everything else works as before. Press "Turn on creating"
-and enter the token. These commands, run on the Proxmox server as root, make one:
+and enter the token. The setup command above does this for you. By hand, these commands, run on the Proxmox server as root, make one:
 
 ```bash
 pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"

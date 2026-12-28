@@ -58,6 +58,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("POST /api/v1/account/recovery-codes", s.newRecoveryCodes)
 	private.HandleFunc("GET /api/v1/proxmox", s.listProxmox)
 	private.HandleFunc("POST /api/v1/proxmox", s.addProxmox)
+	private.HandleFunc("POST /api/v1/proxmox/setup-command", s.setupCommand)
+	private.HandleFunc("PUT /api/v1/proxmox/{id}/setup-code", s.useSetupCode)
 	private.HandleFunc("DELETE /api/v1/proxmox/{id}", s.removeProxmox)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/inventory", s.proxmoxInventory)
 	private.HandleFunc("PUT /api/v1/proxmox/{id}/action-token", s.setActionToken)
