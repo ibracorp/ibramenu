@@ -193,7 +193,9 @@ Debian and Ubuntu, and needs systemd and `curl`.
 
 1. Open **Linux servers**, check the address under "Add a Linux server", and press **Show the
    command**. The address is how the Linux server reaches IBRAMENU, on port 8443.
-2. Run the command on the Linux server, as a user who may use `sudo`. It works once, for 15 minutes.
+2. Run the command on the Linux server, as root or as a user who may use `sudo`. The command uses
+   `sudo` only where it is installed, so it also works in a container where you are root and
+   `sudo` is missing. It works once, for 15 minutes.
 3. The server appears in the list within a minute.
 
 The command ends with what the server allows: `--system read-only --services read-only --docker
@@ -369,7 +371,8 @@ actions turned on for the Proxmox server. The snapshots stay until you delete th
 page, which is also where you roll a guest back.
 
 The agent calls IBRAMENU, so the Linux server opens no port. To take the agent off a server again,
-run `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there, and remove the server in the
+run `/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` there as root (with `sudo` in front
+if you are not root), and remove the server in the
 list.
 
 **Port 8443 must be reached directly**, not through a reverse proxy. It encrypts by itself, and the

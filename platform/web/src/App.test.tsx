@@ -551,7 +551,7 @@ test("shows the command that adds a Linux server", async () => {
   press("Show the command");
   const command = (await screen.findByTestId("install-command")).textContent;
   expect(command).toBe(
-    "curl -fsSk --pinnedpubkey 'sha256//abc=' 'https://192.0.2.20:8443'/agent/v1/install.sh | sudo sh -s -- " +
+    "curl -fsSk --pinnedpubkey 'sha256//abc=' 'https://192.0.2.20:8443'/agent/v1/install.sh | $(command -v sudo) sh -s -- " +
       "--server 'https://192.0.2.20:8443' --pin 'sha256//abc=' --code 'CODE123' " +
       "--system read-only --services read-only --docker read-only",
   );

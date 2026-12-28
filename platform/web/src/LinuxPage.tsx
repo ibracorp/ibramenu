@@ -250,7 +250,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 export function installCommand(address: string, pin: string, code: string): string {
   const server = quote(address);
   return (
-    `curl -fsSk --pinnedpubkey ${quote(pin)} ${server}/agent/v1/install.sh | sudo sh -s -- ` +
+    `curl -fsSk --pinnedpubkey ${quote(pin)} ${server}/agent/v1/install.sh | $(command -v sudo) sh -s -- ` +
     `--server ${server} --pin ${quote(pin)} --code ${quote(code)} ` +
     "--system read-only --services read-only --docker read-only"
   );
@@ -333,7 +333,8 @@ function AddHost({ port }: { port?: AgentPort }) {
       {command && (
         <>
           <p>
-            Run this on the Linux server, as a user who may use <code>sudo</code>. It works once, until{" "}
+            Run this on the Linux server, as root or as a user who may use <code>sudo</code>. It uses{" "}
+            <code>sudo</code> only where that is installed. It works once, until{" "}
             {formatTime(command.expiresAt)}.
           </p>
           <pre className="wrap" data-testid="install-command">
