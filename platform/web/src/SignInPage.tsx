@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { signIn, type Session } from "./api";
+import { Entrance } from "./Brand";
 import { Field, Form } from "./Form";
 
 export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
@@ -15,7 +16,7 @@ export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
 
   if (checked) {
     return (
-      <main>
+      <Entrance>
         <h1>Enter your code</h1>
         <Form
           button="Sign in"
@@ -39,11 +40,11 @@ export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
           No phone at hand? Enter one of your recovery codes instead. If you have neither, run{" "}
           <code>ibramenu reset-password</code> on the server. It also turns two-factor codes off.
         </p>
-      </main>
+      </Entrance>
     );
   }
   return (
-    <main>
+    <Entrance>
       <h1>Sign in to IBRAMENU</h1>
       <Form button="Sign in" onSend={(values) => send(String(values.get("name")), String(values.get("password")))}>
         <Field name="name" label="Name" autoComplete="username" autoCapitalize="none" autoFocus />
@@ -52,6 +53,6 @@ export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
       <p className="muted">
         Forgot your password? Run <code>ibramenu reset-password</code> on the server.
       </p>
-    </main>
+    </Entrance>
   );
 }

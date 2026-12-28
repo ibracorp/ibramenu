@@ -168,7 +168,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
       </Table>
 
       {asking && (
-        <div className="confirm" role="group" aria-label="Confirm the action">
+        <div className="confirm ask" role="group" aria-label="Confirm the action">
           <p>
             <strong>
               {actionWords[asking.action].button} {label(asking.guest)}?
@@ -246,6 +246,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
                         <button
                           key={action}
                           type="button"
+                          className={action === "stop" ? "danger" : undefined}
                           aria-label={`${actionWords[action].button} ${guest.name || guest.id}`}
                           // Starting harms nothing, so it needs no second click.
                           onClick={() => (action === "start" ? void act(guest, action) : setAsking({ guest, action }))}
@@ -261,6 +262,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
                             <button
                               key={kind}
                               type="button"
+                              className="quiet"
                               aria-label={`${capital(kind)} of ${guest.name || guest.id}`}
                               aria-expanded={open}
                               onClick={() => setPanel(open ? undefined : { guest: guest.id, kind })}

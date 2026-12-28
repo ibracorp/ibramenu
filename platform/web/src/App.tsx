@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { getSession, signOut, type Session } from "./api";
+import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { SetupPage } from "./SetupPage";
@@ -28,8 +29,8 @@ export function App() {
 
   if (!session) {
     return (
-      <main>
-        <h1>IBRAMENU</h1>
+      <Entrance>
+        <h1 className="hidden">IBRAMENU</h1>
         {problem ? (
           <>
             <p role="alert" className="bad">
@@ -48,7 +49,7 @@ export function App() {
         ) : (
           <p role="status">Loading…</p>
         )}
-      </main>
+      </Entrance>
     );
   }
   if (session.state === "setup") return <SetupPage onDone={setSession} />;
@@ -74,16 +75,19 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
     return () => window.removeEventListener("popstate", moved);
   }, []);
 
-  const link = (to: string, name: string) => (
+  function go(event: MouseEvent, to: string) {
+    event.preventDefault();
+    window.history.pushState(null, "", to);
+    setPath(to);
+  }
+
+  const link = (to: string, name: string, icon: Parameters<typeof Icon>[0]["name"]) => (
     <a
       href={to}
       aria-current={page === to ? "page" : undefined}
-      onClick={(event) => {
-        event.preventDefault();
-        window.history.pushState(null, "", to);
-        setPath(to);
-      }}
+      onClick={(event) => go(event, to)}
     >
+      <Icon name={icon} />
       {name}
     </a>
   );
@@ -99,12 +103,15 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
   return (
     <>
       <header>
-        <strong>IBRAMENU</strong>
+        <a className="brand" href="/" onClick={(event) => go(event, "/")}>
+          <Mark />
+          IBRAMENU
+        </a>
         <nav aria-label="Pages">
-          {link("/", "Proxmox")}
-          {link("/linux", "Linux servers")}
-          {link("/activity", "Activity")}
-          {link("/account", "Account")}
+          {link("/", "Proxmox", "proxmox")}
+          {link("/linux", "Linux servers", "linux")}
+          {link("/activity", "Activity", "activity")}
+          {link("/account", "Account", "account")}
         </nav>
         <span className="name">{name}</span>
         <button type="button" onClick={() => void leave()}>
@@ -126,8 +133,8 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
         ) : (
           <ProxmoxPage />
         )}
-        <p className="muted">IBRAMENU {version}, an early development version.</p>
       </main>
+      <Footer version={version} />
     </>
   );
 }

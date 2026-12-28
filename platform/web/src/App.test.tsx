@@ -58,6 +58,9 @@ test("signs in after a wrong password, and out again", async () => {
   );
   render(<App />);
   await screen.findByRole("heading", { name: "Sign in to IBRAMENU" });
+  const maker = screen.getByRole("link", { name: "IBRACORP™" });
+  expect(maker.getAttribute("href")).toBe("https://ibracorp.io");
+  expect(maker.parentElement?.textContent).toBe("Another fine product brought to you by IBRACORP™");
   type("Name", "Ada");
   type("Password", "wrong");
   press("Sign in");
@@ -65,6 +68,7 @@ test("signs in after a wrong password, and out again", async () => {
 
   press("Sign in");
   expect(await screen.findByText(/IBRAMENU 1\.2\.3/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "IBRACORP™" })).toBeTruthy();
   press("Sign out");
   expect(await screen.findByRole("heading", { name: "Sign in to IBRAMENU" })).toBeTruthy();
 });

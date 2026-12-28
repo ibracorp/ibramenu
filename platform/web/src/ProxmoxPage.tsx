@@ -42,7 +42,7 @@ export function ProxmoxPage() {
         </p>
       )}
       {!connections && !problem && <p role="status">Loading…</p>}
-      {connections?.length === 0 && <p>No Proxmox server is connected yet.</p>}
+      {connections?.length === 0 && <p className="empty">No Proxmox server is connected yet.</p>}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (

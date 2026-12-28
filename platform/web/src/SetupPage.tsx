@@ -1,4 +1,5 @@
 import { Problem, setUp, type Session } from "./api";
+import { Entrance } from "./Brand";
 import { Field, Form } from "./Form";
 
 export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
@@ -11,7 +12,7 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
   }
 
   return (
-    <main>
+    <Entrance>
       <h1>Set up IBRAMENU</h1>
       <p>Create the administrator account. You only do this once.</p>
       <Form button="Create account" onSend={send}>
@@ -36,6 +37,6 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
         />
         <Field name="repeat" label="Password again" type="password" autoComplete="new-password" />
       </Form>
-    </main>
+    </Entrance>
   );
 }
