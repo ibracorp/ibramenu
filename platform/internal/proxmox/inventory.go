@@ -156,7 +156,7 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 	})
 	if err := c.backups(ctx, &inventory); err != nil {
 		// The rest of the inventory is still worth showing.
-		inventory.BackupProblem = "The backup jobs could not be read. " + err.Error()
+		inventory.BackupProblem = "Couldn't read the backup jobs. " + err.Error()
 	}
 	return inventory, nil
 }

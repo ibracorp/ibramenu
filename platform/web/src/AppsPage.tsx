@@ -35,19 +35,19 @@ const categoryWords: Record<string, string> = {
 export function appState(app: HostApp): { words: string; tone?: "good" | "bad" } {
   switch (app.state) {
     case "installed":
-      if (app.containers === 0) return { words: "Installed, and it has no containers", tone: "bad" };
+      if (app.containers === 0) return { words: "Installed, but it has no containers", tone: "bad" };
       if (app.running < app.containers) return { words: `Installed, ${app.running} of ${app.containers} containers running`, tone: "bad" };
       return { words: "Installed and running", tone: "good" };
     case "failed":
-      return { words: "The last install did not finish", tone: "bad" };
+      return { words: "The last install didn't finish", tone: "bad" };
     case "removed":
-      return { words: "Removed, its data is kept" };
+      return { words: "Removed, data kept" };
     default:
       return { words: app.running > 0 ? "Installed by IBRAMENU 2, running" : "Installed by IBRAMENU 2, stopped" };
   }
 }
 
-const stepWords = { waiting: "Waiting", running: "Under way", ok: "Done", failed: "Failed", skipped: "Not done" };
+const stepWords = { waiting: "Waiting", running: "In progress", ok: "Done", failed: "Failed", skipped: "Skipped" };
 
 /** The change that was chosen for an app. */
 type Chosen = { app: CatalogueApp; mode: AppMode } | { app: CatalogueApp; mode: "remove"; deleteData: boolean };
@@ -90,7 +90,7 @@ export function AppsPage() {
       {!catalogue && !problem && <p role="status">Loading…</p>}
       {catalogue && usable.length === 0 && (
         <p className="empty">
-          Apps are installed on a Linux server with Docker. No connected server lets IBRAMENU see its Docker yet: add one under{" "}
+          Apps are installed on a Linux server with Docker. No connected server gives IBRAMENU access to Docker yet: add one under{" "}
           <a href="/linux">Linux servers</a>. You can still browse the catalogue below.
         </p>
       )}
@@ -116,11 +116,11 @@ export function AppsPage() {
           filter={
             <div className="row">
               <div className="field grow">
-                <label htmlFor="apps-search">Find an app</label>
+                <label htmlFor="apps-search">Search apps</label>
                 <input id="apps-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
               </div>
               <div className="field">
-                <label htmlFor="apps-category">Kind</label>
+                <label htmlFor="apps-category">Category</label>
                 <select id="apps-category" value={category} onChange={(event) => setCategory(event.target.value)}>
                   <option value="">All</option>
                   {[...new Set(catalogue.map((app) => app.category))].sort().map((one) => (
@@ -217,11 +217,11 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           {problem}
         </p>
       )}
-      {host && !view && !problem && <p role="status">Asking {host.name} for its apps…</p>}
+      {host && !view && !problem && <p role="status">Loading apps from {host.name}…</p>}
       {host && view && (
         <>
           <h2>On {host.name}</h2>
-          {view.apps.length === 0 && <p className="empty">No app from the catalogue is on this server yet.</p>}
+          {view.apps.length === 0 && <p className="empty">No catalogue apps are installed on this server yet.</p>}
           {view.apps.length > 0 && (
             <ul className="cards">
               {view.apps.map((app) => {
@@ -261,7 +261,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                     <p className="muted">
                       <code className="wrap">{app.folder}</code>
                       {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
-                      {app.updateReady ? " · a newer recipe is ready" : ""}
+                      {app.updateReady ? " · update available" : ""}
                     </p>
                   </li>
                 );
@@ -270,13 +270,12 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           )}
           {!canManage && (
             <p className="muted">
-              This server only lets IBRAMENU look at Docker. To install apps from here, root on that server sets <code>"docker"</code> to{" "}
-              <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code>.
+              Docker is read-only on this server. To install apps from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
             </p>
           )}
           {view.outdated.length > 0 && (
             <p className="muted">
-              The agent on {host.name} has another version of {view.outdated.length === catalogue.length ? "the catalogue" : `${view.outdated.length} recipes`}{" "}
+              The agent on {host.name} has a different version of {view.outdated.length === catalogue.length ? "the catalogue" : `${view.outdated.length} recipes`}{" "}
               than this IBRAMENU. Those apps can be installed once the agent is updated.
             </p>
           )}
@@ -316,7 +315,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
 
       <h2>Catalogue</h2>
       {filter}
-      {shown.length === 0 && <p className="empty">No app matches.</p>}
+      {shown.length === 0 && <p className="empty">No apps match.</p>}
       <ul className="cards apps">
         {shown.map((app) => {
           const here = onServer.get(app.id);
@@ -334,7 +333,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
               <p className="muted">
                 {categoryWords[app.category] ?? app.category}
                 {here ? " · on this server" : ""}
-                {app.access.length > 0 ? " · needs special access" : ""}
+                {app.access.length > 0 ? " · needs extra access" : ""}
                 {app.untested ? " · not tested yet" : ""}
               </p>
             </li>
@@ -349,7 +348,7 @@ function Progress({ progress, name }: { progress: AppProgress; name?: string }) 
   return (
     <div className="confirm" role="group" aria-label="Progress">
       <h4>
-        {progress.running ? "Under way" : "Last change"}: {name ?? progress.app}
+        {progress.running ? "In progress" : "Last change"}: {name ?? progress.app}
       </h4>
       <ol>
         {progress.steps.map((step) => (
@@ -406,8 +405,7 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
         Remove {app.name} from {hostName}?
       </h3>
       <p>
-        Its containers are stopped and removed. Its data and passwords stay in <code className="wrap">{folder}</code>, so installing it again
-        brings it back as it was.
+        Its containers are stopped and removed. Its data and passwords stay in <code className="wrap">{folder}</code>, so installing it again brings it back just as it was.
       </p>
       <p>
         <label>
@@ -417,11 +415,10 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
       {deleteData && (
         <>
           <p className="bad">
-            This deletes <code className="wrap">{folder}</code> and the app's Docker volumes for good. Folders that you pointed the app at, such
-            as a media library, are not touched.
+            This deletes <code className="wrap">{folder}</code> and the app's Docker volumes permanently. Folders you pointed the app at, such as a media library, aren't touched.
           </p>
           <div className="field">
-            <label htmlFor="remove-password">Your password, to confirm</label>
+            <label htmlFor="remove-password">Confirm with your password</label>
             <input id="remove-password" type="password" className="short" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
           </div>
         </>
@@ -436,7 +433,7 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
           {deleteData ? `Remove ${app.name} and delete its data` : `Remove ${app.name}, keep its data`}
         </button>
         <button type="button" onClick={onClose}>
-          Not now
+          Cancel
         </button>
       </div>
     </form>

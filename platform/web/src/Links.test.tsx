@@ -55,7 +55,7 @@ test("a guest names its Linux server, and the server names its guest", async () 
   // On the Linux page, the same two say which guest they are.
   expect(await screen.findByText(/This is VM 100 on Proxmox node pve1\./)).toBeTruthy();
   expect(screen.getByText(/This is container 101 \(files\) on Proxmox node pve1\./)).toBeTruthy();
-  const back = screen.getAllByRole("link", { name: "Show it in Proxmox" });
+  const back = screen.getAllByRole("link", { name: "View in Proxmox" });
   expect(back).toHaveLength(2);
   fireEvent.click(back[0]!);
   expect(window.location.pathname).toBe("/");
@@ -114,7 +114,7 @@ test("a patch run shows each guest's last backup and can take snapshots first", 
   fireEvent.click(screen.getByRole("button", { name: "Yes, start the patch run" }));
   expect(await screen.findByText("Taking a snapshot of docker…")).toBeTruthy();
   expect((await screen.findByRole("alert", undefined, { timeout: 3000 })).textContent).toBe(
-    "The snapshot of nas did not succeed: snapshot feature is not available. The patch run was not started.",
+    "The snapshot of nas failed: snapshot feature is not available. The patch run wasn't started.",
   );
   expect(asked).not.toContain("POST /patch-runs");
 
@@ -156,13 +156,13 @@ test("the Activity page lists the changes on Linux servers and their containers"
   }));
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Linux servers and Docker" })).toBeTruthy();
-  expect(screen.getByText("Update images of demo")).toBeTruthy();
+  expect(screen.getByText("Update images in demo")).toBeTruthy();
   expect(screen.getByText("Failed: The image was not found.").className).toContain("bad");
-  expect(screen.getByText("Done. The server needs a restart.")).toBeTruthy();
+  expect(screen.getByText("Done. The server needs a reboot.")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Show older changes" }));
   expect(await screen.findByText("Restart container web")).toBeTruthy();
-  expect(screen.getByText("Under way")).toBeTruthy();
+  expect(screen.getByText("In progress")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show older changes" })).toBeNull();
   expect(asked).toContain("/activity/host-jobs?before=8");
 });

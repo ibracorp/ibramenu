@@ -105,7 +105,7 @@ func (s *Service) check(ctx context.Context, sch Schedule) Report {
 		list, err := s.hosts.List(ctx)
 		if err != nil {
 			sys := System{Kind: "linux", Name: "Linux servers"}
-			sys.add(Attention, Health, "The list of Linux servers could not be read. %s", problemText(err))
+			sys.add(Attention, Health, "Couldn't read the list of Linux servers. %s", problemText(err))
 			report.Systems = append(report.Systems, sys)
 		}
 		for _, host := range list {
@@ -131,11 +131,11 @@ func level(text string) ops.Level {
 func (s *Service) checkHost(ctx context.Context, sch Schedule, host hosts.Host) System {
 	sys := System{Kind: "linux", Name: host.Name, Findings: []Finding{}}
 	if !host.Connected {
-		since := "It has never called."
+		since := "It has never connected."
 		if host.LastSeen > 0 {
-			since = "It last called on " + time.Unix(host.LastSeen, 0).In(location(sch.Zone)).Format("2 January at 15:04") + "."
+			since = "It last connected on " + time.Unix(host.LastSeen, 0).In(location(sch.Zone)).Format("2 January at 15:04") + "."
 		}
-		sys.add(Attention, Health, "Its agent is not connected, so nothing could be checked. %s", since)
+		sys.add(Attention, Health, "Its agent is offline, so nothing could be checked. %s", since)
 		return sys
 	}
 	limits := ops.Limits{}
@@ -161,13 +161,13 @@ func (s *Service) checkHost(ctx context.Context, sch Schedule, host hosts.Host) 
 func (s *Service) checkHealth(ctx context.Context, sys *System, host hosts.Host, limits ops.Limits) {
 	switch {
 	case level(limits.System) < ops.ReadOnly:
-		sys.add(Info, Health, "Its disk was not checked, because the server does not let IBRAMENU see its system.")
+		sys.add(Info, Health, "Its disk wasn't checked, because system access is off on this server.")
 	case host.Facts == nil:
 		why := host.Problem
 		if why == "" {
-			why = "The server has not sent them yet."
+			why = "The server hasn't sent them yet."
 		}
-		sys.add(Attention, Health, "Its disk could not be checked. %s", why)
+		sys.add(Attention, Health, "Couldn't check its disk. %s", why)
 	default:
 		facts := host.Facts
 		if facts.DiskTotal > 0 {
@@ -179,16 +179,16 @@ func (s *Service) checkHealth(ctx context.Context, sys *System, host hosts.Host,
 			}
 		}
 		if facts.RebootRequired {
-			sys.add(Attention, Health, "It needs a restart to finish earlier updates.")
+			sys.add(Attention, Health, "It needs a reboot to finish earlier updates.")
 		}
 	}
 	if level(limits.Services) < ops.ReadOnly {
-		sys.add(Info, Health, "Its services were not checked, because the server does not let IBRAMENU see them.")
+		sys.add(Info, Health, "Its services weren't checked, because services access is off on this server.")
 		return
 	}
 	services, err := s.hosts.Services(ctx, host.ID)
 	if err != nil {
-		sys.add(Attention, Health, "Its services could not be checked. %s", problemText(err))
+		sys.add(Attention, Health, "Couldn't check its services. %s", problemText(err))
 		return
 	}
 	var failed []string
@@ -198,7 +198,7 @@ func (s *Service) checkHealth(ctx context.Context, sys *System, host hosts.Host,
 		}
 	}
 	if len(failed) == 0 {
-		sys.add(Fine, Health, "No service has failed.")
+		sys.add(Fine, Health, "No failed services.")
 		return
 	}
 	sys.add(Attention, Health, "%s failed: %s.", count(len(failed), "service has", "services have"), named(failed))
@@ -206,12 +206,12 @@ func (s *Service) checkHealth(ctx context.Context, sys *System, host hosts.Host,
 
 func (s *Service) checkUpdates(ctx context.Context, sys *System, host hosts.Host, limits ops.Limits) {
 	if level(limits.System) < ops.ReadOnly {
-		sys.add(Info, Updates, "Its updates were not checked, because the server does not let IBRAMENU see its system.")
+		sys.add(Info, Updates, "Its updates weren't checked, because system access is off on this server.")
 		return
 	}
 	list, err := s.hosts.Updates(ctx, host.ID)
 	if err != nil {
-		sys.add(Attention, Updates, "Its updates could not be checked. %s", problemText(err))
+		sys.add(Attention, Updates, "Couldn't check its updates. %s", problemText(err))
 		return
 	}
 	security := 0
@@ -220,23 +220,24 @@ func (s *Service) checkUpdates(ctx context.Context, sys *System, host hosts.Host
 			security++
 		}
 	}
-	waiting := count(len(list.Updates), "update is", "updates are") + " waiting"
+	waiting := count(len(list.Updates), "update is", "updates are") + " pending"
+
 	switch {
 	case security > 0:
 		sys.add(Attention, Updates, "%s, %s.", waiting, count(security, "of them a security update", "of them security updates"))
 	case len(list.Updates) > 0:
-		sys.add(Info, Updates, "%s. None is a security update.", waiting)
+		sys.add(Info, Updates, "%s. None are security updates.", waiting)
 	default:
-		sys.add(Fine, Updates, "No update is waiting.")
+		sys.add(Fine, Updates, "No pending updates.")
 	}
 	// A server only knows of updates that were on its lists when it last fetched them.
 	if list.ListsAt > 0 && s.now().Sub(time.Unix(list.ListsAt, 0)) > staleLists {
 		days := int(s.now().Sub(time.Unix(list.ListsAt, 0)).Hours() / 24)
-		sys.add(Info, Updates, "It last fetched its package lists %d days ago, so there may be newer updates that it does not know of.", days)
+		sys.add(Info, Updates, "It last refreshed its package lists %d days ago, so there may be newer updates it doesn't know about.", days)
 	}
 	// The health check says so too, from the same fact.
 	if list.RebootRequired && !slices.Contains(sys.checks(), Health) {
-		sys.add(Attention, Updates, "It needs a restart to finish earlier updates.")
+		sys.add(Attention, Updates, "It needs a reboot to finish earlier updates.")
 	}
 }
 
@@ -256,14 +257,14 @@ func (s *Service) checkDocker(ctx context.Context, sys *System, host hosts.Host,
 	}
 	view, err := s.hosts.Docker(ctx, host.ID)
 	if err != nil {
-		sys.add(Attention, Docker, "Docker could not be checked. %s", problemText(err))
+		sys.add(Attention, Docker, "Couldn't check Docker. %s", problemText(err))
 		return
 	}
 	if !view.Facts.Installed {
 		return
 	}
 	if !view.Facts.Running {
-		sys.add(Attention, Docker, "Docker is installed and does not answer.")
+		sys.add(Attention, Docker, "Docker is installed but isn't responding.")
 		return
 	}
 	var troubled []string
@@ -276,9 +277,9 @@ func (s *Service) checkDocker(ctx context.Context, sys *System, host hosts.Host,
 		}
 	}
 	if len(troubled) > 0 {
-		sys.add(Attention, Docker, "%s in trouble: %s.", count(len(troubled), "container is", "containers are"), named(troubled))
+		sys.add(Attention, Docker, "%s unhealthy or restarting: %s.", count(len(troubled), "container is", "containers are"), named(troubled))
 	} else {
-		sys.add(Fine, Docker, "No container is unhealthy or keeps restarting, of %d.", len(view.Containers))
+		sys.add(Fine, Docker, "None of the %d containers are unhealthy or restarting.", len(view.Containers))
 	}
 	if len(view.Containers) == 0 {
 		return
@@ -286,7 +287,7 @@ func (s *Service) checkDocker(ctx context.Context, sys *System, host hosts.Host,
 	// Asks the registries, and downloads nothing.
 	images, err := s.hosts.DockerImageCheck(ctx, host.ID)
 	if err != nil {
-		sys.add(Attention, Docker, "Its images could not be checked for newer ones. %s", problemText(err))
+		sys.add(Attention, Docker, "Couldn't check its images for updates. %s", problemText(err))
 		return
 	}
 	var newer []string
@@ -300,12 +301,12 @@ func (s *Service) checkDocker(ctx context.Context, sys *System, host hosts.Host,
 		}
 	}
 	if len(newer) > 0 {
-		sys.add(Info, Docker, "%s a newer version: %s.", count(len(newer), "image has", "images have"), named(newer))
+		sys.add(Info, Docker, "%s an update available: %s.", count(len(newer), "image has", "images have"), named(newer))
 	} else if unknown < len(images.Images) {
-		sys.add(Fine, Docker, "No image has a newer version.")
+		sys.add(Fine, Docker, "All images are up to date.")
 	}
 	if unknown > 0 {
-		sys.add(Info, Docker, "%s could not be compared with the registry.", count(unknown, "image", "images"))
+		sys.add(Info, Docker, "%s couldn't be checked against the registry.", count(unknown, "image", "images"))
 	}
 }
 
@@ -313,7 +314,7 @@ func (s *Service) checkProxmox(ctx context.Context, sch Schedule) []System {
 	connections, err := s.proxmox.List(ctx)
 	if err != nil {
 		sys := System{Kind: "proxmox", Name: "Proxmox"}
-		sys.add(Attention, Proxmox, "The Proxmox connections could not be read. %s", problemText(err))
+		sys.add(Attention, Proxmox, "Couldn't read the Proxmox connections. %s", problemText(err))
 		return []System{sys}
 	}
 	systems := []System{}
@@ -324,7 +325,7 @@ func (s *Service) checkProxmox(ctx context.Context, sch Schedule) []System {
 		sys := System{Kind: "proxmox", Name: connection.Address, Findings: []Finding{}}
 		inventory, err := s.proxmox.Inventory(ctx, connection.ID)
 		if err != nil {
-			sys.add(Attention, Proxmox, "It could not be reached, so nothing could be checked. %s", problemText(err))
+			sys.add(Attention, Proxmox, "Couldn't reach it, so nothing could be checked. %s", problemText(err))
 			systems = append(systems, sys)
 			continue
 		}
@@ -355,7 +356,7 @@ func checkInventory(sys *System, inventory proxmox.Inventory) {
 		}
 		if !place.Active {
 			full++
-			sys.add(Attention, Proxmox, "Storage %s%s is not available.", place.Name, where)
+			sys.add(Attention, Proxmox, "Storage %s%s is unavailable.", place.Name, where)
 		} else if place.Total > 0 && float64(place.Used)/float64(place.Total) >= fullFrom {
 			full++
 			sys.add(Attention, Proxmox, "Storage %s%s is %d%% full.", place.Name, where, percent(place.Used, place.Total))
@@ -388,6 +389,6 @@ func checkInventory(sys *System, inventory proxmox.Inventory) {
 	case len(bare) > 0:
 		sys.add(Attention, Proxmox, "No backup job covers %s: %s.", count(len(bare), "guest", "guests"), named(bare))
 	case guests > 0:
-		sys.add(Fine, Proxmox, "A backup job covers every guest.")
+		sys.add(Fine, Proxmox, "Every guest is covered by a backup job.")
 	}
 }

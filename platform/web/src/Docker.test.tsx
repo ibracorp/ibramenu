@@ -57,7 +57,7 @@ async function openDocker() {
   render(<App />);
   await screen.findByText("Connected, agent 3.0.0");
   press("Docker on media");
-  await screen.findByText(/Docker 27.3.1, Compose 2.29.7, images kept with overlay2. 2 of 3 containers are running./);
+  await screen.findByText(/Docker 27.3.1, Compose 2.29.7, storage driver overlay2. 2 of 3 containers are running./);
 }
 
 test("says what state a container is in", () => {
@@ -85,13 +85,13 @@ test("shows the Compose projects and containers of a Linux server", async () => 
     [`GET /hosts/4/docker/containers/${idAlone}/log?lines=200`]: [200, { id: idAlone, text: "2026-01-02T03:04:05Z boom\n", cut: false }],
   });
   await openDocker();
-  expect(screen.getByText("2 containers need a look: demo-web-1, alone.").className).toBe("bad");
+  expect(screen.getByText("2 containers need attention: demo-web-1, alone.").className).toBe("bad");
 
   const project = within(screen.getByRole("group", { name: "Compose project demo" }));
   const rows = project.getAllByRole("row").slice(1).map((row) => Array.from(row.children).slice(0, 4).map((cell) => cell.textContent));
   expect(rows).toEqual([
     ["demo-db-1", "Running, healthy", "postgres:17", ""],
-    ["demo-web-1", "Running, but its health check fails", "nginx:1.27", "0.0.0.0:8080 to 80/tcp"],
+    ["demo-web-1", "Running, but failing its health check", "nginx:1.27", "0.0.0.0:8080 to 80/tcp"],
   ]);
   expect(project.getByText("/opt/demo/compose.yaml")).toBeTruthy();
   const alone = within(screen.getByRole("group", { name: "Containers without a Compose project" }));
@@ -99,14 +99,14 @@ test("shows the Compose projects and containers of a Linux server", async () => 
 
   // A server that only lets IBRAMENU look offers no changes.
   expect(screen.queryByRole("button", { name: /^(Start|Stop|Restart) / })).toBeNull();
-  expect(screen.getByText(/only lets IBRAMENU look at Docker/)).toBeTruthy();
+  expect(screen.getByText(/Docker is read-only on this server/)).toBeTruthy();
 
   press("Details of demo-web-1");
   await screen.findByRole("heading", { name: "Details of demo-web-1" });
-  expect(screen.getByText(/has failed 4 times in a row. The last one printed: connection refused/)).toBeTruthy();
+  expect(screen.getByText(/has failed 4 times in a row. Last output: connection refused/)).toBeTruthy();
   expect(screen.getByText(/can reach the server's Docker socket/).className).toBe("bad");
   expect(screen.getByText("demo_default (172.20.0.2)")).toBeTruthy();
-  expect(screen.getByText(/environment and command are not shown/)).toBeTruthy();
+  expect(screen.getByText(/environment and command aren't shown/)).toBeTruthy();
 
   press("Log of alone");
   expect((await screen.findByLabelText("Log of alone", { selector: "pre" })).textContent).toBe("2026-01-02T03:04:05Z boom\n");
@@ -120,7 +120,7 @@ test("says when a server has no Docker", async () => {
   render(<App />);
   await screen.findByText("Connected, agent 3.0.0");
   press("Docker on media");
-  expect(await screen.findByText(/Docker is not installed on this server/)).toBeTruthy();
+  expect(await screen.findByText(/Docker isn't installed on this server/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Images" })).toBeNull();
 });
 
@@ -153,7 +153,7 @@ test("stops a container and restarts a project after asking", async () => {
   expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ action: "stop" });
 
   press("Restart project demo");
-  expect(screen.getByText(/Restart every container of the Compose project demo on media\?/)).toBeTruthy();
+  expect(screen.getByText(/Restart every container in the Compose project demo on media\?/)).toBeTruthy();
   press("Yes, restart");
   await screen.findByText("Restart project demo");
 });
@@ -175,13 +175,13 @@ test("checks for image updates and updates a project's approved images", async (
   press("Check for image updates");
   expect((await screen.findByText(/One image has an update\./)).textContent).toContain("Nothing was downloaded or changed.");
   const rows = within(screen.getByRole("table", { name: "Image updates" })).getAllByRole("row").slice(1).map((row) => row.children[1]?.textContent);
-  expect(rows).toEqual(["The registry has a newer image", "Not known. It was built on this server.", "Up to date"]);
+  expect(rows).toEqual(["Update available", "Unknown. It was built on this server.", "Up to date"]);
 
   press("Update the images of demo");
   expect(screen.getByText(/Update nginx:1.27 in the Compose project demo on media\?/)).toBeTruthy();
   expect(fetch.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
   press("Yes, update");
-  await screen.findByText("Update images of demo: nginx:1.27");
+  await screen.findByText("Update images in demo: nginx:1.27");
   const sent = fetch.mock.calls.find(([path]) => path.endsWith("/projects/demo/update"));
   // Exactly what the check found, by its content.
   expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ images: [{ image: "nginx:1.27", digest }] });
@@ -202,8 +202,8 @@ test("updates no images on a server without the Compose plugin", async () => {
   render(<App />);
   await screen.findByText("Connected, agent 3.0.0");
   press("Docker on media");
-  await screen.findByText(/without the Compose plugin/);
+  await screen.findByText(/no Compose plugin/);
   press("Check for image updates");
-  expect(await screen.findByText(/has no Compose plugin, so images are not updated from here/)).toBeTruthy();
+  expect(await screen.findByText(/has no Compose plugin, so images can't be updated from here/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Update the images of demo" })).toBeNull();
 });

@@ -6,7 +6,7 @@ type System = Report["systems"][number];
 type View = "attention" | "servers" | "checks";
 
 const kindWords: Record<System["kind"], string> = { linux: "Linux server", proxmox: "Proxmox" };
-const levelWords: Record<Finding["level"], string> = { attention: "Needs attention", info: "To note", ok: "Fine" };
+const levelWords: Record<Finding["level"], string> = { attention: "Needs attention", info: "Info", ok: "OK" };
 const levelClass: Record<Finding["level"], string> = { attention: "bad", info: "muted", ok: "good" };
 const checkWords: Record<Finding["check"], string> = {
   health: "Health",
@@ -128,9 +128,9 @@ function Marks({ system }: { system: System }) {
   const notes = count(system, "info");
   return (
     <span className="notes">
-      {attention > 0 && <span className="note bad">{attention} to look at</span>}
+      {attention > 0 && <span className="note bad">{plural(attention, "issue", "issues")}</span>}
       {notes > 0 && <span className="note muted">{plural(notes, "note", "notes")}</span>}
-      {attention === 0 && notes === 0 && <span className="note good">Fine</span>}
+      {attention === 0 && notes === 0 && <span className="note good">OK</span>}
     </span>
   );
 }
@@ -226,11 +226,11 @@ export function ReportPanel({ run, result, resultClass, onClose }: Props) {
                   <dd className={troubled.length > 0 ? "bad" : undefined}>{troubled.length}</dd>
                 </div>
                 <div>
-                  <dt>With something to note</dt>
+                  <dt>With notes</dt>
                   <dd>{noted.length}</dd>
                 </div>
                 <div>
-                  <dt>Fine</dt>
+                  <dt>OK</dt>
                   <dd className={fine > 0 && fine === all.length ? "good" : undefined}>{fine}</dd>
                 </div>
               </dl>
@@ -245,35 +245,35 @@ export function ReportPanel({ run, result, resultClass, onClose }: Props) {
                 </div>
                 <div className="grow">
                   <label className="hidden" htmlFor={id}>
-                    Find in this report
+                    Search this report
                   </label>
                   <input
                     id={id}
                     type="search"
-                    placeholder="Find a server or a word"
+                    placeholder="Server or keyword"
                     value={words}
                     onChange={(event) => setWords(event.target.value)}
                   />
                 </div>
-                <div className="views" role="group" aria-label="Save this report">
+                <div className="views" role="group" aria-label="Export this report">
                   <button
                     type="button"
                     className="quiet"
                     onClick={() => download(`${fileName(full)}.csv`, "text/csv;charset=utf-8", "\uFEFF" + reportCsv(full))}
                   >
-                    Save as spreadsheet
+                    Export as spreadsheet
                   </button>
                   <button
                     type="button"
                     className="quiet"
                     onClick={() => download(`${fileName(full)}.md`, "text/markdown;charset=utf-8", reportText(full, result(full)))}
                   >
-                    Save as text
+                    Export as text
                   </button>
                 </div>
               </div>
 
-              {words.trim() && shown.length === 0 && <p className="empty">Nothing in this report holds “{words.trim()}”.</p>}
+              {words.trim() && shown.length === 0 && <p className="empty">Nothing in this report matches “{words.trim()}”.</p>}
 
               {view === "attention" &&
                 (troubled.length === 0 ? (
@@ -301,7 +301,7 @@ export function ReportPanel({ run, result, resultClass, onClose }: Props) {
                       className="quiet"
                       onClick={() => setOpen(allOpen ? new Set() : new Set(shown.map(key)))}
                     >
-                      {allOpen ? "Close all" : "Open all"}
+                      {allOpen ? "Collapse all" : "Expand all"}
                     </button>
                   </p>
                   <ul className="servers">
@@ -341,7 +341,7 @@ export function ReportPanel({ run, result, resultClass, onClose }: Props) {
                       {rest.length > 0 && <Findings findings={rest.map((line) => line.finding)} server={(finding) => names.get(finding) ?? ""} />}
                       {good.length > 0 && (
                         <p className="good">
-                          Fine on {plural(good.length, "server", "servers")}: {good.join(", ")}.
+                          OK on {plural(good.length, "server", "servers")}: {good.join(", ")}.
                         </p>
                       )}
                     </div>

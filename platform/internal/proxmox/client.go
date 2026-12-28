@@ -23,13 +23,13 @@ import (
 var (
 	ErrAddress         = errors.New("Enter the address of the Proxmox server, such as pve.example.net or https://192.0.2.10:8006.")
 	ErrTokenID         = errors.New("The token ID must look like user@realm!name, for example ibramenu@pve!ibramenu.")
-	ErrSecret          = errors.New("Enter the secret of the token. Proxmox showed it once, when the token was created.")
-	ErrRefused         = errors.New("Proxmox refused the token. Check the token ID and the secret.")
-	ErrNoRights        = errors.New("The token works, but it has no rights, so it cannot see anything. Give it the PVEAuditor role on the path /.")
-	ErrForbidden       = errors.New("Proxmox does not let the token read this. Give it the PVEAuditor role on the path /.")
-	ErrNotProxmox      = errors.New("The server at this address does not answer like Proxmox VE.")
-	ErrActionForbidden = errors.New("Proxmox does not let the action token do this.")
-	ErrCertChanged     = errors.New("The certificate of this server is not the one you confirmed. If you replaced it, remove the connection and add it again.")
+	ErrSecret          = errors.New("Enter the token's secret. Proxmox showed it once, when the token was created.")
+	ErrRefused         = errors.New("Proxmox rejected the token. Check the token ID and secret.")
+	ErrNoRights        = errors.New("The token works, but it has no privileges, so it can't see anything. Give it the PVEAuditor role on the path /.")
+	ErrForbidden       = errors.New("Proxmox won't let the token read this. Give it the PVEAuditor role on the path /.")
+	ErrNotProxmox      = errors.New("The server at this address doesn't look like Proxmox VE.")
+	ErrActionForbidden = errors.New("Proxmox won't let the action token do this.")
+	ErrCertChanged     = errors.New("This server's certificate isn't the one you confirmed. If you replaced it, remove the connection and add it again.")
 )
 
 // Unreachable says that no connection could be made.
@@ -39,7 +39,7 @@ type Unreachable struct {
 }
 
 func (e Unreachable) Error() string {
-	return fmt.Sprintf("Could not reach %s. Check the address, and that this server can connect to it.", e.Address)
+	return fmt.Sprintf("Couldn't reach %s. Check the address, and that this server can connect to it.", e.Address)
 }
 func (e Unreachable) Unwrap() error { return e.Err }
 
@@ -47,7 +47,7 @@ func (e Unreachable) Unwrap() error { return e.Err }
 // trusts, which is normal for Proxmox. The person can confirm its fingerprint.
 type Untrusted struct{ Fingerprint string }
 
-func (e Untrusted) Error() string { return "The certificate of this server has to be confirmed first." }
+func (e Untrusted) Error() string { return "This server's certificate needs to be confirmed first." }
 
 var tokenIDPattern = regexp.MustCompile(`^[^\s!@/]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+$`)
 
@@ -199,9 +199,9 @@ type Declined struct{ Reason string }
 
 func (e Declined) Error() string {
 	if e.Reason == "" {
-		return "Proxmox did not accept the action."
+		return "Proxmox rejected the action."
 	}
-	return "Proxmox did not accept the action: " + e.Reason
+	return "Proxmox rejected the action: " + e.Reason
 }
 
 // clean makes text from a Proxmox server safe to keep and show: one line of

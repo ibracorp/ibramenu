@@ -36,17 +36,17 @@ test("changes the password", async () => {
   await screen.findByRole("heading", { name: "Account" });
   type("Current password", "correct horse battery");
   type("New password", "a much better password");
-  type("New password again", "a much better pasword");
+  type("Confirm new password", "a much better pasword");
   press("Change password");
-  expect((await screen.findByRole("alert")).textContent).toBe("The two new passwords are not the same.");
+  expect((await screen.findByRole("alert")).textContent).toBe("The two new passwords don't match.");
   expect(fetch).toHaveBeenCalledTimes(2);
 
-  type("New password again", "a much better password");
+  type("Confirm new password", "a much better password");
   press("Change password");
   expect((await screen.findByRole("alert")).textContent).toBe("The password is not right.");
 
   press("Change password");
-  expect(await screen.findByText(/You are signed out everywhere else\./)).toBeTruthy();
+  expect(await screen.findByText(/You've been signed out everywhere else\./)).toBeTruthy();
   const [path, options] = fetch.mock.calls[3] ?? [];
   expect(path).toBe("/api/v1/account/password");
   expect(JSON.parse(String(options?.body))).toEqual({
@@ -132,7 +132,7 @@ test("turns two-factor codes on and shows the recovery codes once", async () => 
 
   press("I have saved them");
   expect(screen.queryByText("AAAA-BBBB-CCCC", { exact: false })).toBeNull();
-  expect(screen.getByText(/Two-factor codes are on\. You have 2 recovery codes left\. Make new ones/)).toBeTruthy();
+  expect(screen.getByText(/Two-factor codes are on\. You have 2 recovery codes left\. Generate new ones/)).toBeTruthy();
 });
 
 test("makes new recovery codes and turns two-factor codes off", async () => {
@@ -150,7 +150,7 @@ test("makes new recovery codes and turns two-factor codes off", async () => {
     fireEvent.change(screen.getAllByLabelText(label)[form]!, { target: { value } });
   typeIn("Your password", 0, "correct horse battery");
   typeIn("Code from the app", 0, "123456");
-  press("Make new recovery codes");
+  press("Generate new recovery codes");
   expect((await screen.findByLabelText("Recovery codes")).textContent).toBe("GGGG-HHHH-JJJJ");
   expect(sent(fetch, 2)).toEqual([
     "POST",

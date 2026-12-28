@@ -18,7 +18,7 @@ import (
 )
 
 // ErrBusy says that a change to an app is already under way on this host.
-var ErrBusy = errors.New("another change to an app is under way on this host")
+var ErrBusy = errors.New("another app change is in progress on this host")
 
 const maxStepOutput = 48 << 10 // bytes of output that are kept for one step
 
@@ -124,11 +124,11 @@ func (m *Manager) Apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 	var steps []string
 	switch req.Mode {
 	case ops.AppInstall:
-		steps = []string{"Check", "Write the app's files", "Download the images", "Start the app", "Wait until it works"}
+		steps = []string{"Check", "Write the app's files", "Pull the images", "Start the app", "Wait for it to come up"}
 	case ops.AppUpdate:
-		steps = []string{"Check", "Keep a copy of the files as they are", "Write the app's files", "Download the images", "Make the containers again", "Wait until it works"}
+		steps = []string{"Check", "Back up the current files", "Write the app's files", "Pull the images", "Recreate the containers", "Wait for it to come up"}
 	case ops.AppAdopt:
-		steps = []string{"Check", "Keep a copy of the files of IBRAMENU 2", "Write the app's files", "Download the images", "Remove the containers of IBRAMENU 2", "Start the app", "Wait until it works"}
+		steps = []string{"Check", "Back up the IBRAMENU 2 files", "Write the app's files", "Pull the images", "Remove the IBRAMENU 2 containers", "Start the app", "Wait for it to come up"}
 	default:
 		return ops.AppProgress{}, fmt.Errorf("%q is not install, update or adopt", req.Mode)
 	}
@@ -154,7 +154,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 			}
 		}
 		if stops > 0 {
-			return fmt.Errorf("%d of these stand in the way, so nothing was changed", stops)
+			return fmt.Errorf("blocked by %d of these checks, so nothing was changed", stops)
 		}
 		return nil
 	}); err != nil {
@@ -165,7 +165,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 
 	switch req.Mode {
 	case ops.AppInstall:
-		rec := &record{ID: id, Recipe: w.print, State: ops.AppFailed, Folder: w.folder, Detail: "The install did not finish."}
+		rec := &record{ID: id, Recipe: w.print, State: ops.AppFailed, Folder: w.folder, Detail: "The install didn't finish."}
 		if w.rec != nil {
 			rec.CreatedFolder, rec.OldProject = w.rec.CreatedFolder, w.rec.OldProject
 		}
@@ -175,16 +175,16 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 			return fmt.Errorf("%s: %w", rec.Detail, err)
 		}
 		if err := m.step(1, func(out io.Writer) error { return m.writeFiles(ctx, out, w, rec) }); err != nil {
-			return fmt.Errorf("the files of %s could not be written: %w", name, err)
+			return fmt.Errorf("couldn't write the files for %s: %w", name, err)
 		}
 		if err := m.step(2, func(out io.Writer) error { return m.compose(ctx, out, id, w.folder, "pull") }); err != nil {
-			return fail(err, "The images of %s could not be downloaded, so it was not started. Its files are written and nothing else was changed.", name)
+			return fail(err, "Couldn't pull the images for %s, so it wasn't started. Its files were written and nothing else was changed.", name)
 		}
 		if err := m.step(3, func(out io.Writer) error { return m.compose(ctx, out, id, w.folder, "up", "--detach") }); err != nil {
-			return fail(err, "%s could not be started. What exists of it was left as it is, for you to look at.", name)
+			return fail(err, "Couldn't start %s. Whatever was created has been left in place for you to inspect.", name)
 		}
 		if err := m.step(4, func(out io.Writer) error { return m.healthy(ctx, out, w) }); err != nil {
-			return fail(err, "%s was started and does not work yet. Its containers were left running, for you to look at their logs.", name)
+			return fail(err, "%s started but isn't working yet. Its containers were left running so you can check their logs.", name)
 		}
 		rec.State, rec.Detail = ops.AppInstalled, ""
 		return m.save(rec)
@@ -195,14 +195,14 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 		if err := m.step(1, func(out io.Writer) error {
 			return copyFiles(state, previous, "compose.yaml", ".env")
 		}); err != nil {
-			return fmt.Errorf("a copy of the files of %s could not be kept, so nothing was changed: %w", name, err)
+			return fmt.Errorf("couldn't back up the files of %s, so nothing was changed: %w", name, err)
 		}
 		rec := *w.rec
 		rec.Recipe = w.print
 		// back puts the files back and, if containers were made again,
 		// starts the app from them.
 		back := func(cause error, restart bool) error {
-			index := m.addStep("Put the previous files back")
+			index := m.addStep("Restore the previous files")
 			err := m.step(index, func(out io.Writer) error {
 				if err := copyFiles(previous, state, "compose.yaml", ".env"); err != nil {
 					return err
@@ -218,12 +218,12 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 			if err != nil {
 				broken := *w.rec
 				broken.State = ops.AppFailed
-				broken.Detail = fmt.Sprintf("An update of %s failed, and the previous version could not be put back either. The files as they were are in %s.", name, filepath.Join(StateDir, id, "previous"))
+				broken.Detail = fmt.Sprintf("Updating %s failed, and the previous version couldn't be restored either. The original files are in %s.", name, filepath.Join(StateDir, id, "previous"))
 				m.save(&broken)
 				return fmt.Errorf("%s: %w", broken.Detail, cause)
 			}
 			m.save(w.rec)
-			return fmt.Errorf("the update of %s failed, and it runs again as it was before: %w", name, cause)
+			return fmt.Errorf("updating %s failed, and it's running again as it was before: %w", name, cause)
 		}
 		if err := m.step(2, func(out io.Writer) error { return m.writeFiles(ctx, out, w, &rec) }); err != nil {
 			return back(err, false)
@@ -272,14 +272,14 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 		fmt.Fprintf(out, "Kept in %s\n", filepath.Join(StateDir, id, "version-2"))
 		return nil
 	}); err != nil {
-		return fmt.Errorf("a copy of the files of IBRAMENU 2 could not be kept, so nothing was changed: %w", err)
+		return fmt.Errorf("couldn't back up the IBRAMENU 2 files, so nothing was changed: %w", err)
 	}
 	rec := &record{ID: id, Recipe: w.print, State: ops.AppFailed, Folder: w.folder, OldProject: w.oldProject,
-		Detail: "Taking the app over did not finish."}
+		Detail: "The take-over didn't finish."}
 	removed := false
 	// back puts the install of IBRAMENU 2 back as it was.
 	back := func(cause error) error {
-		index := m.addStep("Put IBRAMENU 2's files back")
+		index := m.addStep("Restore the IBRAMENU 2 files")
 		err := m.step(index, func(out io.Writer) error {
 			if removed {
 				// The new containers go, so that the old ones can have their names.
@@ -297,7 +297,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 			return m.Run(ctx, out, append(args, "up", "--detach")...)
 		})
 		if err != nil {
-			rec.Detail = fmt.Sprintf("Taking over %s failed, and the install of IBRAMENU 2 could not be put back either. Its files are in %s, and its data was not touched.", name, filepath.Join(StateDir, id, "version-2"))
+			rec.Detail = fmt.Sprintf("Taking over %s failed, and the IBRAMENU 2 install couldn't be restored either. Its files are in %s, and its data wasn't touched.", name, filepath.Join(StateDir, id, "version-2"))
 			m.save(rec)
 			return fmt.Errorf("%s: %w", rec.Detail, cause)
 		}
@@ -305,7 +305,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 		for _, file := range []string{"app.json", "compose.yaml", ".env"} {
 			os.Remove(filepath.Join(state, file))
 		}
-		return fmt.Errorf("taking over %s failed, and it runs again as IBRAMENU 2 installed it: %w", name, cause)
+		return fmt.Errorf("taking over %s failed, and it's running again as IBRAMENU 2 installed it: %w", name, cause)
 	}
 	if err := m.step(2, func(out io.Writer) error { return m.writeFiles(ctx, out, w, rec) }); err != nil {
 		return back(err)
@@ -350,9 +350,9 @@ func (m *Manager) healthy(ctx context.Context, out io.Writer, w *work) error {
 			}
 		}
 		if all == 0 || running < all {
-			return fmt.Errorf("%d of its %d containers run after 20 seconds", running, all)
+			return fmt.Errorf("only %d of its %d containers are running after 20 seconds", running, all)
 		}
-		fmt.Fprintf(out, "Its %d container(s) still run after 20 seconds.\n", all)
+		fmt.Fprintf(out, "Its %d container(s) are still running after 20 seconds.\n", all)
 		return nil
 	}
 	values := map[string]string{}
@@ -364,15 +364,15 @@ func (m *Manager) healthy(ctx context.Context, out io.Writer, w *work) error {
 	code := 0
 	for waited := 0; waited < seconds && ctx.Err() == nil; waited += 2 {
 		if code = m.Answers(ctx, address); code >= 200 && code < 400 {
-			fmt.Fprintf(out, "%s answers %d after about %d seconds.\n", address, code, waited)
+			fmt.Fprintf(out, "%s responded with %d after about %d seconds.\n", address, code, waited)
 			return nil
 		}
 		m.pause(ctx, 2*time.Second)
 	}
 	if code == 0 {
-		return fmt.Errorf("%s did not answer within %d seconds", address, seconds)
+		return fmt.Errorf("%s didn't respond within %d seconds", address, seconds)
 	}
-	return fmt.Errorf("%s answers %d, which is not a working page, after %d seconds", address, code, seconds)
+	return fmt.Errorf("%s is returning %d, which isn't a working page, after %d seconds", address, code, seconds)
 }
 
 // Remove removes an app's containers. Its data goes only if asked.
@@ -388,9 +388,9 @@ func (m *Manager) Remove(ctx context.Context, req ops.AppRemoveRequest) (ops.App
 	}
 	if rec == nil {
 		if recipe != nil && m.isLegacy(recipe) {
-			return ops.AppProgress{}, fmt.Errorf("IBRAMENU 2 installed %s, and IBRAMENU 3 has not taken it over, so it does not remove it", name)
+			return ops.AppProgress{}, fmt.Errorf("IBRAMENU 2 installed %s and IBRAMENU 3 hasn't taken it over, so it won't remove it", name)
 		}
-		return ops.AppProgress{}, fmt.Errorf("%s is not installed on this host", name)
+		return ops.AppProgress{}, fmt.Errorf("%s isn't installed on this host", name)
 	}
 	steps := []string{"Stop and remove the containers"}
 	if req.DeleteData {
@@ -418,11 +418,11 @@ func (m *Manager) remove(ctx context.Context, req ops.AppRemoveRequest, rec *rec
 			return err
 		}
 		if !req.DeleteData {
-			fmt.Fprintf(out, "Kept: %s, with the app's data and passwords. Installing %s again uses them.\n", rec.Folder, name)
+			fmt.Fprintf(out, "Kept: %s, with the app's data and passwords. Installing %s again will reuse them.\n", rec.Folder, name)
 		}
 		return nil
 	}); err != nil {
-		return fmt.Errorf("the containers of %s could not be removed, and nothing was deleted: %w", name, err)
+		return fmt.Errorf("couldn't remove the containers of %s, and nothing was deleted: %w", name, err)
 	}
 	if !req.DeleteData {
 		rec.State, rec.Detail = ops.AppRemoved, ""
@@ -433,7 +433,7 @@ func (m *Manager) remove(ctx context.Context, req ops.AppRemoveRequest, rec *rec
 		// deleted, and through a handle that cannot leave the apps folder.
 		base := filepath.Base(rec.Folder)
 		if filepath.Dir(rec.Folder) != AppsDir || base == "." || base == ".." || base == "/" {
-			return fmt.Errorf("%s is not a folder of its own in %s, so it was not deleted", rec.Folder, AppsDir)
+			return fmt.Errorf("%s isn't its own folder inside %s, so it wasn't deleted", rec.Folder, AppsDir)
 		}
 		root, err := os.OpenRoot(m.path(AppsDir))
 		if err == nil {
@@ -441,9 +441,9 @@ func (m *Manager) remove(ctx context.Context, req ops.AppRemoveRequest, rec *rec
 			err = root.RemoveAll(base)
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%s could not be deleted completely: %w", rec.Folder, err)
+			return fmt.Errorf("couldn't fully delete %s: %w", rec.Folder, err)
 		}
-		fmt.Fprintf(out, "Deleted %s. Folders that you pointed the app at, such as a media library, were not touched.\n", rec.Folder)
+		fmt.Fprintf(out, "Deleted %s. Folders you pointed the app at, such as a media library, weren't touched.\n", rec.Folder)
 		return os.RemoveAll(state)
 	})
 }
@@ -511,7 +511,7 @@ func makeDirs(root *os.Root, rel string, uid, gid int) error {
 		info, err := root.Lstat(at)
 		if err == nil {
 			if !info.IsDir() {
-				return fmt.Errorf("%s is in the way: it is not a folder", at)
+				return fmt.Errorf("%s already exists and isn't a folder", at)
 			}
 			continue
 		}
@@ -678,9 +678,9 @@ func (m *Manager) writeFiles(ctx context.Context, out io.Writer, w *work, rec *r
 	if network := w.value("SHARED_NETWORK"); strings.Contains(string(w.compose), "${SHARED_NETWORK}") {
 		if m.Run(ctx, io.Discard, "network", "inspect", "--format", "{{.Name}}", network) != nil {
 			if err := m.Run(ctx, io.Discard, "network", "create", network); err != nil {
-				return fmt.Errorf("the Docker network %s could not be created: %w", network, err)
+				return fmt.Errorf("couldn't create the Docker network %s: %w", network, err)
 			}
-			fmt.Fprintf(out, "Created the Docker network %s, which apps share with a reverse proxy.\n", network)
+			fmt.Fprintf(out, "Created the Docker network %s, which apps share with your reverse proxy.\n", network)
 		}
 	}
 	return nil

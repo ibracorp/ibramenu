@@ -72,7 +72,7 @@ func callerPin(r *http.Request) string {
 func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	arch := r.PathValue("arch")
 	if !slices.Contains(Architectures, arch) {
-		http.Error(w, "IBRAMENU has no agent for this kind of processor.", http.StatusNotFound)
+		http.Error(w, "IBRAMENU has no agent for this CPU architecture.", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -290,7 +290,7 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 		// Only the facts that IBRAMENU knows are kept, in its own form.
 		var parsed ops.SystemFacts
 		if err := json.Unmarshal(in.Result.Data, &parsed); err != nil {
-			problem = "The agent's answer could not be read."
+			problem = "Couldn't read the agent's response."
 			break
 		}
 		parsed.Hostname, parsed.OS = cleanName(parsed.Hostname), cleanName(parsed.OS)

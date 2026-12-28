@@ -27,12 +27,12 @@ const (
 
 // These errors are written for the person who is signing in.
 var (
-	ErrWrongCode     = errors.New("That setup code is not right. Use the newest one in the server's log.")
-	ErrWrongPassword = errors.New("The name or password is not right.")
-	ErrNotConfirmed  = errors.New("The password is not right.")
+	ErrWrongCode     = errors.New("That setup code is incorrect. Use the latest one in the server's log.")
+	ErrWrongPassword = errors.New("Incorrect name or password.")
+	ErrNotConfirmed  = errors.New("Incorrect password.")
 	ErrAlreadySetUp  = errors.New("IBRAMENU is already set up. Sign in instead.")
-	ErrName          = fmt.Errorf("Choose a name of 1 to %d characters.", maxName)
-	ErrPassword      = fmt.Errorf("Choose a password of %d to %d characters.", minPassword, maxPassword)
+	ErrName          = fmt.Errorf("The name must be 1 to %d characters.", maxName)
+	ErrPassword      = fmt.Errorf("The password must be %d to %d characters.", minPassword, maxPassword)
 	ErrSamePassword  = errors.New("The new password is the same as the old one.")
 )
 

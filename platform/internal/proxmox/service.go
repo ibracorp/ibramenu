@@ -15,8 +15,8 @@ import (
 
 var (
 	ErrExists   = errors.New("This Proxmox server is already connected.")
-	ErrNotFound = errors.New("This connection does not exist any more.")
-	ErrUnsealed = errors.New("The saved token cannot be read. Remove this connection and add it again.")
+	ErrNotFound = errors.New("This connection no longer exists.")
+	ErrUnsealed = errors.New("Couldn't read the saved token. Remove this connection and add it again.")
 )
 
 // CanChange says that a token has rights beyond reading, which IBRAMENU does
@@ -79,7 +79,7 @@ type Service struct {
 func NewService(db *sql.DB, box *secrets.Box) *Service { return &Service{db: db, box: box} }
 
 var (
-	ErrFingerprint     = errors.New("The fingerprint of the certificate is not complete.")
+	ErrFingerprint     = errors.New("The certificate fingerprint is incomplete.")
 	fingerprintPattern = regexp.MustCompile(`^([0-9A-F]{2}:){31}[0-9A-F]{2}$`)
 )
 

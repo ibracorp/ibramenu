@@ -500,10 +500,10 @@ func TestUpdateAndGoingBack(t *testing.T) {
 	// It does not come up: the previous files are put back and started.
 	h.answer, h.calls = 0, nil
 	progress, err := h.m.Apply(ctx, h.request("demo", ops.AppUpdate, nil), manage)
-	if err == nil || !strings.Contains(err.Error(), "runs again as it was before") {
+	if err == nil || !strings.Contains(err.Error(), "running again as it was before") {
 		t.Fatalf("%v", err)
 	}
-	if last := progress.Steps[len(progress.Steps)-1]; last.Name != "Put the previous files back" || last.State != ops.StepOK {
+	if last := progress.Steps[len(progress.Steps)-1]; last.Name != "Restore the previous files" || last.State != ops.StepOK {
 		t.Errorf("steps: %+v", progress.Steps)
 	}
 	if h.read("/opt/appdata/demo/compose.yaml") != demoCompose || h.read(StateDir+"/demo/compose.yaml") != demoCompose {
@@ -721,7 +721,7 @@ func TestTakeOverGoesBack(t *testing.T) {
 	ctx := context.Background()
 	h.answer = 0 // the new version never answers
 	progress, err := h.m.Apply(ctx, h.request("demo", ops.AppAdopt, map[string]string{"MEDIA_PATH": "/mnt/films"}), manage)
-	if err == nil || !strings.Contains(err.Error(), "runs again as IBRAMENU 2 installed it") {
+	if err == nil || !strings.Contains(err.Error(), "running again as IBRAMENU 2 installed it") {
 		t.Fatalf("%v %+v", err, progress.Steps)
 	}
 	if h.read("/opt/appdata/Demo/compose.yaml") != oldCompose || !strings.Contains(h.read("/opt/appdata/Demo/.env"), "PORTE=7070") {
@@ -797,7 +797,7 @@ func TestConflictsAndFilledFiles(t *testing.T) {
 
 	// Each of the two stops the other, whichever one names the conflict.
 	plan, err := h.m.Plan(ctx, h.request("demo", ops.AppInstall, nil), manage)
-	if err != nil || plan.OK || !strings.Contains(fmt.Sprint(plan.Checks), "cannot be on a host together with Rival") {
+	if err != nil || plan.OK || !strings.Contains(fmt.Sprint(plan.Checks), "can't run on the same host as Rival") {
 		t.Errorf("demo beside rival: %v %+v", err, plan.Checks)
 	}
 	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppInstall, nil), manage); err == nil || h.called("demo up") > 0 {
