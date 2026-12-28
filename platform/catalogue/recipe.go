@@ -31,6 +31,7 @@ type Recipe struct {
 	Inputs        Inputs   `yaml:"inputs"`
 	Secrets       Secrets  `yaml:"secrets"`
 	Storage       Storages `yaml:"storage"`
+	Files         []File   `yaml:"files"`
 	Web           *Web     `yaml:"web"`
 	Health        *Health  `yaml:"health"`
 	Access        []Access `yaml:"access"`
@@ -70,6 +71,15 @@ type Storage struct {
 	Folder string `yaml:"folder"`
 	Volume string `yaml:"volume"`
 	Backup *bool  `yaml:"backup"`
+}
+
+// File is a settings file that IBRAMENU writes into a storage folder when the
+// app is installed. The content is written as it stands. A file that already
+// exists is left alone, so that nobody's changes are lost.
+type File struct {
+	Storage string `yaml:"storage"`
+	Path    string `yaml:"path"`
+	Content string `yaml:"content"`
 }
 
 // Web is the address to open once the app runs.

@@ -9,7 +9,7 @@ Each app is a **recipe**: a folder in [`apps/`](apps) with two files.
 | `compose.yaml` | A standard Docker Compose file. It works without IBRAMENU. |
 | `app.yaml` | Describes the app: what it is, what the person can choose, where it keeps data, what special access it needs, and how to tell that it works. |
 
-A recipe holds no scripts, and IBRAMENU never runs the installers of version 2. You do not need to know Go to add an app.
+A recipe holds no scripts and no other files, and IBRAMENU never runs the installers of version 2. You do not need to know Go to add an app.
 
 > **Status:** format version 1. The apps of IBRAMENU 2 are being converted in batches. Installing from the web interface is a later milestone; today this folder contains the format, its checks and the recipes.
 
@@ -26,10 +26,9 @@ cd platform/catalogue
 go run ./cmd/catalogue check apps          # check every recipe
 ./test-live.sh my-app                      # start the app for real and wait for it
 
-# Or try it by hand in an empty folder:
-mkdir /tmp/my-app && go run ./cmd/catalogue env -test apps/my-app > /tmp/my-app/.env
-cp apps/my-app/compose.yaml /tmp/my-app/ && cd /tmp/my-app
-docker network create ibranet; docker compose up -d
+# Or try it by hand:
+go run ./cmd/catalogue setup -test apps/my-app /tmp/my-app
+cd /tmp/my-app && docker network create ibranet; docker compose up -d
 ```
 
 ## app.yaml
@@ -53,6 +52,7 @@ requires:
 inputs: ...                     # what the person can choose
 secrets: ...                    # passwords and keys IBRAMENU creates
 storage: ...                    # where the app keeps data
+files: ...                      # settings files the app needs to start; optional
 web: { port: WEB_PORT, path: / }             # the link shown after installing; optional
 health: { port: WEB_PORT, path: /ping, start_seconds: 90 }
 access: ...                     # special access, shown before installing
@@ -122,6 +122,22 @@ storage:
 ```
 
 Prefer folders. They are easy to find, back up and move. IBRAMENU creates each folder before the app starts, owned by the user and group in `PUID` and `PGID`, so an app that does not run as root can write to it.
+
+### files
+
+Some apps do not start without a settings file. A recipe can carry one:
+
+```yaml
+files:
+  - storage: CONFIG_DIR         # a folder listed under storage
+    path: application.yml       # the file's place inside that folder
+    content: |
+      komga:
+        eventListener:
+          enabled: true
+```
+
+IBRAMENU writes the content as it stands when the app is installed, and never replaces a file that is already there, so nobody's changes are lost. `${NAME}` is not filled in: pass settings and passwords to the app through `compose.yaml` instead. A file cannot be a script.
 
 ### access
 
@@ -216,7 +232,7 @@ The format and its checks are tested. The four steps above are a design: they ar
 
 These are left out until an app needs them, so that the format stays small. `recipe: 1` lets a later version add them.
 
-- Config files that IBRAMENU writes for the app, for example for Traefik.
+- Settings files that are filled in with the person's choices, for example Traefik's.
 - Questions that depend on other apps, such as "which reverse proxy do you use?".
 - Health checks beyond "an address answers" and "the containers keep running".
 - Changes to the server itself, such as turning off a service that uses the same port.

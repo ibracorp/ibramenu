@@ -2,6 +2,8 @@ package catalogue
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -88,6 +90,10 @@ func TestMistakesAreFound(t *testing.T) {
 		{"takes one of IBRAMENU's names", "sonarr", "app.yaml", "inputs:", "inputs:\n  TZ:\n    type: text\n    label: Zone\n    default: x", "filled in by IBRAMENU"},
 		{"storage outside the app folder", "sonarr", "app.yaml", "folder: ./config", "folder: /etc", "inside the app's own folder"},
 		{"no backup decision", "sonarr", "app.yaml", "    backup: true\n", "", "belongs in a backup"},
+		{"file outside storage", "komf", "app.yaml", "  - storage: CONFIG_DIR", "  - storage: ELSEWHERE", "must name a folder listed under storage"},
+		{"file path climbs out", "komf", "app.yaml", "    path: application.yml", "    path: ../../etc/cron.d/job", "inside that folder"},
+		{"file is a start-up script", "komf", "app.yaml", "    path: application.yml", "    path: custom-cont-init.d/run", "would be run as a script"},
+		{"file content is a script", "komf", "app.yaml", "      komga:\n", "      #!/bin/sh\n", "content is a script"},
 		{"no health check", "dozzle", "app.yaml", "health:\n  port: WEB_PORT\n  path: /healthcheck\n", "", "health: is missing"},
 		{"health on unknown port", "sonarr", "app.yaml", "health:\n  port: WEB_PORT", "health:\n  port: OTHER", "input of type port"},
 		{"fixed port on an app with its own network", "sonarr", "app.yaml", "health:\n  port: WEB_PORT", "health:\n  port: 8989", "only for an app with host-network access"},
@@ -125,6 +131,40 @@ func TestScriptsAreRefused(t *testing.T) {
 	_, problems := LoadAll(apps)
 	if len(problems) != 1 || !strings.Contains(problems[0].String(), "Scripts and other files are not allowed") {
 		t.Errorf("got %v", problems)
+	}
+}
+
+func TestPrepare(t *testing.T) {
+	recipe, problems := Load(Apps(), "komf")
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	settings, err := recipe.Settings(recipe.TestValues())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := recipe.Prepare(dir, []byte("name: komf\n"), settings); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, ".env"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf(".env: %v, %v. Only its owner may read it", info, err)
+	}
+	file := filepath.Join(dir, "config", "application.yml")
+	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), "eventListener") {
+		t.Errorf("settings file: %q, %v", data, err)
+	}
+
+	// Setting the app up again keeps a file that someone changed.
+	if err := os.WriteFile(file, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := recipe.Prepare(dir, []byte("name: komf\n"), settings); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(file); string(data) != "mine" {
+		t.Errorf("a changed settings file was replaced: %q", data)
 	}
 }
 

@@ -1,11 +1,14 @@
-// Command catalogue checks app recipes and writes the settings to try one out.
+// Command catalogue checks app recipes and sets one up to try it out.
 //
-//	catalogue check [folder]       check every recipe in the folder (default: apps)
-//	catalogue env <recipe folder> [NAME=value ...]
-//	                               print a .env file for the recipe's compose.yaml
-//	catalogue env -test <recipe folder>
-//	                               the same, with made-up values for settings that
-//	                               have no default, such as passwords
+//	catalogue check [folder]
+//	    check every recipe in the folder (default: apps)
+//	catalogue env [-test] <recipe folder> [NAME=value ...]
+//	    print the .env file for the recipe's compose.yaml
+//	catalogue setup [-test] <recipe folder> <target folder> [NAME=value ...]
+//	    write compose.yaml, .env, the storage folders and the settings files
+//	    into the target folder, ready for "docker compose up -d"
+//
+// -test makes up values for settings that have no default, such as passwords.
 //
 // The .env file also gets lines for test-live.sh: where the app answers when
 // it works and how long it may take to start, or that it only has to run.
@@ -24,11 +27,12 @@ func main() {
 	if len(os.Args) < 2 {
 		usage()
 	}
+	args := os.Args[2:]
 	switch os.Args[1] {
 	case "check":
 		folder := "apps"
-		if len(os.Args) > 2 {
-			folder = os.Args[2]
+		if len(args) > 0 {
+			folder = args[0]
 		}
 		recipes, problems := catalogue.LoadAll(os.DirFS(folder))
 		for _, p := range problems {
@@ -39,11 +43,16 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Printf("%d recipe(s) checked, no problems.\n", len(recipes))
-	case "env":
-		args := os.Args[2:]
+	case "env", "setup":
 		test := len(args) > 0 && args[0] == "-test"
 		if test {
 			args = args[1:]
+		}
+		target := ""
+		if os.Args[1] == "setup" && len(args) >= 2 {
+			target, args = args[1], append(args[:1:1], args[2:]...)
+		} else if os.Args[1] == "setup" {
+			usage()
 		}
 		if len(args) < 1 {
 			usage()
@@ -68,28 +77,45 @@ func main() {
 			given[name] = value
 		}
 		settings, err := recipe.Settings(given)
-		if err == nil {
-			var text string
-			if text, err = catalogue.EnvFile(settings); err == nil {
-				fmt.Print(text)
-				// For test-live.sh: how to tell that the app works.
-				if h := recipe.Health; h != nil && h.Running {
-					fmt.Println("IBRAMENU_HEALTH_RUNNING=1")
-				} else if h != nil {
-					fmt.Printf("IBRAMENU_HEALTH_URL=http://127.0.0.1:%s%s\n", recipe.PortValue(h.Port, settings), h.Path)
-					fmt.Printf("IBRAMENU_START_SECONDS=%d\n", max(h.StartSeconds, 30))
-				}
-				return
-			}
+		if err != nil {
+			fail(err)
 		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		// For test-live.sh: how to tell that the app works.
+		if h := recipe.Health; h != nil && h.Running {
+			settings = append(settings, catalogue.Setting{Name: "IBRAMENU_HEALTH_RUNNING", Value: "1"})
+		} else if h != nil {
+			settings = append(settings,
+				catalogue.Setting{Name: "IBRAMENU_HEALTH_URL", Value: "http://127.0.0.1:" + recipe.PortValue(h.Port, settings) + h.Path},
+				catalogue.Setting{Name: "IBRAMENU_START_SECONDS", Value: fmt.Sprint(max(h.StartSeconds, 30))})
+		}
+		if target == "" {
+			text, err := catalogue.EnvFile(settings)
+			if err != nil {
+				fail(err)
+			}
+			fmt.Print(text)
+			return
+		}
+		compose, err := os.ReadFile(filepath.Join(folder, "compose.yaml"))
+		if err != nil {
+			fail(err)
+		}
+		if err := recipe.Prepare(target, compose, settings); err != nil {
+			fail(err)
+		}
 	default:
 		usage()
 	}
 }
 
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: catalogue check [folder]\n       catalogue env [-test] <recipe folder> [NAME=value ...]")
+	fmt.Fprintln(os.Stderr, `usage: catalogue check [folder]
+       catalogue env [-test] <recipe folder> [NAME=value ...]
+       catalogue setup [-test] <recipe folder> <target folder> [NAME=value ...]`)
 	os.Exit(2)
 }

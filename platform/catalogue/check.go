@@ -166,6 +166,35 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 		}
 	}
 
+	seenFiles := map[string]bool{}
+	for i, f := range r.Files {
+		field := fmt.Sprintf("files[%d]", i)
+		folder := false
+		for _, s := range r.Storage {
+			folder = folder || (s.Name == f.Storage && s.Folder != "")
+		}
+		if !folder {
+			c.add(field, "storage must name a folder listed under storage, for example CONFIG_DIR")
+		}
+		switch {
+		case f.Path == "" || strings.HasPrefix(f.Path, "/") || strings.HasSuffix(f.Path, "/") || strings.Contains(f.Path, ".."):
+			c.add(field, "path is the file's place inside that folder, for example settings.yml")
+		case strings.Contains(f.Path, "custom-cont-init.d") || strings.Contains(f.Path, "custom-services.d") || strings.HasSuffix(f.Path, ".sh"):
+			c.add(field, "this path would be run as a script. Recipes hold no scripts")
+		case seenFiles[f.Storage+"/"+f.Path]:
+			c.add(field, "is listed twice")
+		}
+		seenFiles[f.Storage+"/"+f.Path] = true
+		switch {
+		case strings.TrimSpace(f.Content) == "":
+			c.add(field, "content is missing")
+		case len(f.Content) > 16*1024:
+			c.add(field, "content is larger than 16 KB. A recipe carries a starting point, not data")
+		case strings.HasPrefix(f.Content, "#!"):
+			c.add(field, "content is a script. Recipes hold no scripts")
+		}
+	}
+
 	if r.Web != nil {
 		c.checkPortAndPath("web", r, r.Web.Port, r.Web.Path)
 	}
