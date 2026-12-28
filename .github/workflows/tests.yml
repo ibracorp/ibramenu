@@ -17,3 +17,5 @@ jobs:
         run: ./tests/test-traefik-env-isolation.sh
       - name: Docker API stays off the network
         run: ./tests/test-docker-api-exposure.sh
+      - name: Code Server needs a password
+        run: ./tests/test-code-server-password.sh
