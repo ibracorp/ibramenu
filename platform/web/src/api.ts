@@ -82,6 +82,8 @@ export interface Connection {
   tokenId: string;
   /** The second token, which may start and stop guests. Without it, IBRAMENU only reads. */
   actionTokenId?: string;
+  /** The third token, which may create guests. */
+  createTokenId?: string;
   /** The certificate that was confirmed by hand, if any. */
   fingerprint?: string;
   /** Filled in when the server answers. Otherwise, problem says why not. */
@@ -623,3 +625,105 @@ export const actOnProject = (id: number, project: string, action: ContainerActio
  */
 export const updateProject = (id: number, project: string, images: { image: string; digest: string }[]) =>
   send<HostJob>("POST", `/hosts/${id}/docker/projects/${encodeURIComponent(project)}/update`, { images });
+
+export const setCreateToken = (id: number, tokenId: string, secret: string, allowMore?: boolean) =>
+  send<ActionTokenAnswer>("PUT", `/proxmox/${id}/create-token`, { tokenId, secret, allowMore });
+
+export const removeCreateToken = (id: number) => send<object>("DELETE", `/proxmox/${id}/create-token`);
+
+/** A storage with its free space in bytes. */
+export interface StorageChoice {
+  name: string;
+  free: number;
+}
+
+/** A template for virtual machines. Without a Cloud-Init drive it cannot be used. */
+export interface VMTemplate {
+  id: number;
+  name: string;
+  cloudInit: boolean;
+  diskGb: number;
+  cores: number;
+  memoryMb: number;
+}
+
+/** A node that is online, and what a new guest on it can be made from. */
+export interface CreateNode {
+  name: string;
+  cpus: number;
+  maxMemoryMb: number;
+  bridges: string[];
+  containerStorage: StorageChoice[];
+  vmStorage: StorageChoice[];
+  containerTemplates: { volume: string; name: string }[];
+  vmTemplates: VMTemplate[];
+  /** What could not be read about this node. */
+  problem?: string;
+}
+
+export interface CreateOptions {
+  /** A free ID that Proxmox suggests. */
+  nextId: number;
+  nodes: CreateNode[];
+}
+
+export const getCreateOptions = (id: number, signal?: AbortSignal) =>
+  send<CreateOptions>("GET", `/proxmox/${id}/create-options`, undefined, signal);
+
+/** The guest that a person asks for. */
+export interface GuestSpec {
+  kind: "container" | "vm";
+  node: string;
+  id: number;
+  name: string;
+  /** A container template's volume, or the ID of a VM template. */
+  template: string;
+  storage: string;
+  diskGb: number;
+  cores: number;
+  memoryMb: number;
+  bridge: string;
+  /** "dhcp", or an address with its network size such as 192.0.2.50/24. */
+  address: string;
+  gateway?: string;
+  dns?: string;
+  /** The name to sign in with on a virtual machine. */
+  login?: string;
+  sshKey?: string;
+  onBoot: boolean;
+}
+
+export interface CreateStep {
+  name: "create" | "clone" | "configure" | "resize" | "start" | "stop" | "delete";
+  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown";
+  detail?: string;
+}
+
+/** One request to create a guest, and how far it got. */
+export interface CreateRun {
+  id: number;
+  connectionId: number;
+  address: string;
+  user: string;
+  kind: "container" | "vm";
+  node: string;
+  guestId: number;
+  name: string;
+  /** A failed run waits for the person: try again, keep what there is, or remove it. */
+  state: "running" | "failed" | "ok" | "removing" | "removed";
+  startedAt: number;
+  finishedAt?: number;
+  steps: CreateStep[];
+}
+
+export const getCreateRuns = async (signal?: AbortSignal) =>
+  (await send<{ runs: CreateRun[] }>("GET", "/create-runs", undefined, signal)).runs;
+
+export const startCreateRun = (connectionId: number, spec: GuestSpec) =>
+  send<CreateRun>("POST", "/create-runs", { connectionId, ...spec });
+
+export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/retry`);
+
+/** Deletes the guest that a failed run created. Needs its name and the password. */
+export const removeCreateRun = (id: number, confirm: string, password: string) =>
+  send<CreateRun>("POST", `/create-runs/${id}/remove`, { confirm, password });

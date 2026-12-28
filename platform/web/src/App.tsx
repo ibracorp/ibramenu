@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
+import { CreatePage } from "./CreatePage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
@@ -67,7 +68,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
-  const page = path === "/activity" || path === "/linux" || path === "/account" ? path : "/";
+  const page = path === "/activity" || path === "/linux" || path === "/account" || path === "/create" ? path : "/";
 
   useEffect(() => {
     const moved = () => setPath(window.location.pathname);
@@ -109,6 +110,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
         </a>
         <nav aria-label="Pages">
           {link("/", "Proxmox", "proxmox")}
+          {link("/create", "Create", "add")}
           {link("/linux", "Linux servers", "linux")}
           {link("/activity", "Activity", "activity")}
           {link("/account", "Account", "account")}
@@ -128,6 +130,8 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           <ActivityPage />
         ) : page === "/linux" ? (
           <LinuxPage />
+        ) : page === "/create" ? (
+          <CreatePage />
         ) : page === "/account" ? (
           <AccountPage />
         ) : (

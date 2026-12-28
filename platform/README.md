@@ -105,6 +105,59 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
 - Do not shut down the guest that IBRAMENU itself runs in, unless you can start it again from Proxmox.
 
+## Create a container or a virtual machine
+
+The Create page makes a new guest on a connected Proxmox server, one step at a time.
+
+Creating needs more rights in Proxmox than starting and stopping, so it has a third token of its
+own. It is optional: leave it out, and everything else works as before. Press "Turn on creating"
+and enter the token. These commands, run on the Proxmox server as root, make one:
+
+```bash
+pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"
+pveum user add ibramenu-create@pve
+pveum acl modify /vms --users ibramenu-create@pve --roles IbramenuCreate
+pveum acl modify /storage --users ibramenu-create@pve --roles IbramenuCreate
+pveum acl modify /sdn/zones --users ibramenu-create@pve --roles IbramenuCreate
+pveum user token add ibramenu-create@pve create --privsep 0
+```
+
+Know what you hand over: Proxmox has one right, `VM.Allocate`, for both creating and deleting a
+guest, so a token that can create can also delete on the paths you give it. IBRAMENU itself only
+deletes a guest that one of its own runs created, and only when you ask and confirm with your
+password. To limit the token, give the role on narrower paths, such as `/storage/local-lvm` for
+one storage and `/sdn/zones/localnetwork/vmbr0` for one network. If a right is missing, the step
+that needs it fails and names the right and the path.
+
+- A **container** is made from a container template that you downloaded in Proxmox (a storage, CT
+  Templates, Templates). It is never a privileged container. Give it your public SSH key to sign in
+  as root, or leave the key out and use its console in Proxmox.
+- A **virtual machine** is a full copy of a template that has a Cloud-Init drive, which is how
+  Proxmox gives the copy its name, address, sign-in name and SSH key. IBRAMENU does not make the
+  template. One way to make one from a Debian cloud image, on the Proxmox node:
+
+  ```bash
+  wget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+  qm create 9000 --name debian-13-template --memory 2048 --cores 2 --net0 virtio,bridge=vmbr0 --scsihw virtio-scsi-single
+  qm set 9000 --scsi0 local-lvm:0,import-from=$PWD/debian-13-genericcloud-amd64.qcow2
+  qm set 9000 --ide2 local-lvm:cloudinit --boot order=scsi0 --serial0 socket --vga serial0
+  qm template 9000
+  ```
+
+- You review everything before anything is sent. Then each step is shown as it happens: create or
+  copy, set size and network, grow the disk, start.
+- **If a step fails, the run stops there.** The steps before it stay done, and nothing is removed.
+  You can try the failed step again (it first looks at what is there, so nothing is made twice),
+  keep the guest and finish it in Proxmox, or have IBRAMENU remove it. Removing asks for the name
+  of the guest and your password, and only ever deletes the guest that this run created: the run
+  writes a mark into the notes of its guest and checks for it first. A guest that someone else
+  made with the same ID is left alone.
+- A restart of IBRAMENU in the middle loses nothing: a step that Proxmox had accepted is followed
+  again.
+
+Use a virtual machine for Docker. Docker inside a container is possible, but an update of
+Proxmox or of Docker can break it.
+
 ## Add a Linux server
 
 IBRAMENU reaches a Linux server through a small agent that you install on it. The server appears
@@ -370,8 +423,13 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 
 ## What it does not do yet
 
-- It cannot restore or delete backups, change backup jobs, or create or change guests. That comes in
-  later milestones.
+- It cannot restore or delete backups, change backup jobs, or change guests that exist. That comes
+  in later milestones.
+- Creating a container or a virtual machine has only been tested against a fake Proxmox server. A
+  new guest is not yet set up further: the agent, Docker and apps are added by hand, on the Linux
+  servers and Apps pages. It does not download container templates or make templates for virtual
+  machines, sets no password (SSH key or console only), one network card, IPv4 only, and no pools.
+  Create runs are not on the Activity page yet, but they are in the audit log.
 - Starting, stopping, snapshots and backups have only been tested against a fake Proxmox server. Try
   them on a guest that does not matter first.
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
