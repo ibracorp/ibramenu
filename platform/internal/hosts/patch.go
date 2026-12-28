@@ -73,6 +73,12 @@ type PatchRun struct {
 
 // StartPatchRun saves a patch run. The servers are patched in the order given.
 func (s *Service) StartPatchRun(ctx context.Context, user string, targets []PatchTarget) (PatchRun, error) {
+	return s.StartPatchRunWith(ctx, user, targets, nil)
+}
+
+// StartPatchRunWith is StartPatchRun, and saves what belongs to the new run
+// together with it: either both are saved or neither.
+func (s *Service) StartPatchRunWith(ctx context.Context, user string, targets []PatchTarget, also func(tx *sql.Tx, run int64) error) (PatchRun, error) {
 	if len(targets) == 0 || len(targets) > MaxPatchServers {
 		return PatchRun{}, ErrPatchServers
 	}
@@ -124,10 +130,20 @@ func (s *Service) StartPatchRun(ctx context.Context, user string, targets []Patc
 		}
 		names = append(names, name)
 	}
+	if also != nil {
+		if err := also(tx, id); err != nil {
+			return PatchRun{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return PatchRun{}, err
 	}
 	s.audit(ctx, user, "start patch run", strings.Join(names, ", "), "asked")
+	return s.patchRun(ctx, id)
+}
+
+// PatchRunByID returns one patch run with its servers.
+func (s *Service) PatchRunByID(ctx context.Context, id int64) (PatchRun, error) {
 	return s.patchRun(ctx, id)
 }
 

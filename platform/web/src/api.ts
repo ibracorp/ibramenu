@@ -756,7 +756,9 @@ export type CheckName = "health" | "updates" | "docker" | "proxmox";
 /** What a person enters for a schedule. */
 export interface ScheduleRequest {
   name: string;
-  kind: "check";
+  /** A check only looks. A patch installs waiting updates inside its window. */
+  kind: "check" | "patch";
+  /** A patch is always saved turned off, whatever is sent here. */
   enabled: boolean;
   /** Days of the week: 0 is Sunday, 6 Saturday. */
   days: number[];
@@ -764,9 +766,13 @@ export interface ScheduleRequest {
   time: string;
   zone: string;
   checks: CheckName[];
-  /** Every Linux server, also the ones added later. Otherwise `servers` lists the chosen ones. */
+  /** Every Linux server, also the ones added later. Otherwise `servers` lists the chosen ones, a patch in this order. */
   allServers: boolean;
   servers: number[];
+  /** For a patch: how long after its start a further server may still be begun. */
+  windowMinutes?: number;
+  /** For a patch: install only security updates. */
+  securityOnly?: boolean;
 }
 
 export interface Schedule extends ScheduleRequest {
@@ -778,7 +784,7 @@ export interface Schedule extends ScheduleRequest {
 
 export interface Finding {
   level: "attention" | "info" | "ok";
-  check: CheckName;
+  check: CheckName | "patch";
   text: string;
 }
 
@@ -792,7 +798,7 @@ export interface ScheduleRun {
   id: number;
   scheduleId: number;
   scheduleName: string;
-  kind: "check";
+  kind: "check" | "patch";
   /** "schedule", or the name of the person who asked for it now. */
   startedBy: string;
   /** Unix times. */
@@ -811,7 +817,7 @@ export interface Maintenance {
   schedules: Schedule[];
   runs: ScheduleRun[];
   /** The Linux servers that a schedule can name. */
-  servers: { id: number; name: string }[];
+  servers: { id: number; name: string; /** It allows changes to its system. */ canPatch: boolean }[];
 }
 
 export const listSchedules = (signal?: AbortSignal) => send<Maintenance>("GET", "/schedules", undefined, signal);
@@ -819,7 +825,9 @@ export const listSchedules = (signal?: AbortSignal) => send<Maintenance>("GET", 
 export const saveSchedule = (request: ScheduleRequest, id?: number) =>
   id ? send<Schedule>("PUT", `/schedules/${id}`, request) : send<Schedule>("POST", "/schedules", request);
 
-export const switchSchedule = (id: number, enabled: boolean) => send<Schedule>("POST", `/schedules/${id}/enabled`, { enabled });
+/** Turning on a patch needs the person's password again. */
+export const switchSchedule = (id: number, enabled: boolean, password?: string) =>
+  send<Schedule>("POST", `/schedules/${id}/enabled`, { enabled, password });
 
 export const removeSchedule = (id: number) => send<object>("DELETE", `/schedules/${id}`);
 

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 )
 
@@ -15,6 +16,9 @@ const latestRuns = 30
 type serverChoice struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// CanPatch says whether the server allows changes to its system, so
+	// that a patch window can install updates on it.
+	CanPatch bool `json:"canPatch"`
 }
 
 // listSchedules answers with everything the Maintenance page shows: the
@@ -37,7 +41,7 @@ func (s *server) listSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 	servers := []serverChoice{}
 	for _, host := range linux {
-		servers = append(servers, serverChoice{host.ID, host.Name})
+		servers = append(servers, serverChoice{host.ID, host.Name, host.Limits != nil && host.Limits.System == "manage"})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "runs": runs, "servers": servers})
 }
@@ -71,12 +75,17 @@ func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		Checks     []string `json:"checks"`
 		AllServers bool     `json:"allServers"`
 		Servers    []int64  `json:"servers"`
+		// Only for a patch.
+		WindowMinutes int  `json:"windowMinutes"`
+		SecurityOnly  bool `json:"securityOnly"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
+	// A patch is saved turned off, whatever was sent: see switchSchedule.
 	saved, err := s.schedules.Save(r.Context(), signedInUser(r).Name, schedule.Schedule{ID: id, Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
-		Days: in.Days, Time: in.Time, Zone: in.Zone, Checks: in.Checks, AllServers: in.AllServers, Servers: in.Servers})
+		Days: in.Days, Time: in.Time, Zone: in.Zone, Checks: in.Checks, AllServers: in.AllServers, Servers: in.Servers,
+		WindowMinutes: in.WindowMinutes, SecurityOnly: in.SecurityOnly})
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -85,6 +94,9 @@ func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 // switchSchedule turns a schedule on or off.
+//
+// Turning on a patch lets IBRAMENU change servers with nobody watching, so
+// it needs the password again: an open browser is not enough.
 func (s *server) switchSchedule(w http.ResponseWriter, r *http.Request) {
 	id, err := scheduleID(r)
 	if err != nil {
@@ -92,12 +104,31 @@ func (s *server) switchSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled  bool   `json:"enabled"`
+		Password string `json:"password"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	saved, err := s.schedules.SetEnabled(r.Context(), id, signedInUser(r).Name, in.Enabled)
+	user := signedInUser(r)
+	if in.Enabled {
+		current, err := s.schedules.Get(r.Context(), id)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+		if current.Kind == schedule.Patch {
+			if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
+				// Someone at an open browser who guesses the password leaves a trace.
+				if errors.Is(err, auth.ErrNotConfirmed) {
+					s.record(r, user.Name, "confirm with password", "schedule "+current.Name, "refused: "+err.Error())
+				}
+				writeError(w, r, err)
+				return
+			}
+		}
+	}
+	saved, err := s.schedules.SetEnabled(r.Context(), id, user.Name, in.Enabled)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -154,7 +185,7 @@ func scheduleProblem(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, schedule.ErrNotFound), errors.Is(err, schedule.ErrNoRun):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
-	case errors.Is(err, schedule.ErrRunning), errors.Is(err, schedule.ErrTooMany):
+	case errors.Is(err, schedule.ErrRunning), errors.Is(err, schedule.ErrTooMany), errors.Is(err, schedule.ErrWindow):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	case schedule.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})

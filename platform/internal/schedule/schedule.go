@@ -1,5 +1,6 @@
 // Package schedule runs maintenance at planned times: checks that only look
-// and write a report of what needs attention.
+// and write a report of what needs attention, and patch windows that install
+// waiting updates once a person has turned them on.
 package schedule
 
 import (
@@ -25,6 +26,9 @@ import (
 const (
 	// Check only looks, and writes a report.
 	Check = "check"
+	// Patch installs waiting updates on Linux servers, one after the other,
+	// inside a maintenance window. It is off until a person turns it on.
+	Patch = "patch"
 )
 
 // What a check can look at.
@@ -51,6 +55,9 @@ const (
 	checkTime = 15 * time.Minute
 	// tickEvery is how often the schedules are looked at.
 	tickEvery = 15 * time.Second
+	// The shortest and longest maintenance window, in minutes.
+	MinWindow = 15
+	MaxWindow = 12 * 60
 )
 
 // These errors are written for the person.
@@ -59,6 +66,7 @@ var (
 	ErrNoRun    = errors.New("This result does not exist any more.")
 	ErrRunning  = errors.New("This schedule is running right now. Wait until it has finished.")
 	ErrTooMany  = fmt.Errorf("There can be at most %d schedules. Remove one first.", MaxSchedules)
+	ErrWindow   = errors.New("Updates are only installed inside the schedule's window, so this cannot be run now. To patch now, use the patch run on the Linux servers page.")
 )
 
 // Invalid says what is wrong with a schedule that a person entered.
@@ -69,14 +77,14 @@ func (e Invalid) Error() string { return e.Text }
 // ForPerson reports whether the text of an error is meant for the person.
 func ForPerson(err error) bool {
 	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrNoRun) || errors.Is(err, ErrRunning) || errors.Is(err, ErrTooMany) ||
-		errors.As(err, new(Invalid))
+		errors.Is(err, ErrWindow) || errors.As(err, new(Invalid))
 }
 
 // Schedule is maintenance that runs on chosen days of the week at one time.
 type Schedule struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
-	// Kind is "check".
+	// Kind is "check" or "patch".
 	Kind    string `json:"kind"`
 	Enabled bool   `json:"enabled"`
 	// Days are the days of the week it runs on: 0 is Sunday, 6 Saturday.
@@ -89,8 +97,14 @@ type Schedule struct {
 	Checks []string `json:"checks"`
 	// AllServers means every Linux server, also the ones added later.
 	// Otherwise Servers lists the numbers of the chosen ones.
+	// A patch takes the chosen servers in this order, and all servers by name.
 	AllServers bool    `json:"allServers"`
 	Servers    []int64 `json:"servers"`
+	// WindowMinutes is, for a patch, how long after its start a further
+	// server may still be begun. A server that is being patched then finishes.
+	WindowMinutes int `json:"windowMinutes,omitempty"`
+	// SecurityOnly means that a patch installs only security updates.
+	SecurityOnly bool `json:"securityOnly,omitempty"`
 	// NextDue is the Unix time of the next run. 0 while it is off.
 	NextDue int64 `json:"nextDue,omitempty"`
 	// LastRun is how it went the last time.
@@ -128,6 +142,22 @@ type Hosts interface {
 	DockerImageCheck(ctx context.Context, id int64) (ops.ImageCheck, error)
 }
 
+// Patcher is what a patch window needs from the Linux servers on top of
+// that. Checks never use it.
+type Patcher interface {
+	FetchLists(ctx context.Context, id int64, user string) (hosts.Job, error)
+	Job(ctx context.Context, id int64) (hosts.Job, error)
+	StartPatchRunWith(ctx context.Context, user string, targets []hosts.PatchTarget, also func(tx *sql.Tx, run int64) error) (hosts.PatchRun, error)
+	PatchRunByID(ctx context.Context, id int64) (hosts.PatchRun, error)
+	StopPatchRun(ctx context.Context, id int64, user string) error
+}
+
+// Linux is everything the schedules need from the Linux servers.
+type Linux interface {
+	Hosts
+	Patcher
+}
+
 // Servers is what a schedule needs from the Proxmox connections.
 type Servers interface {
 	List(ctx context.Context) ([]proxmox.Connection, error)
@@ -138,8 +168,11 @@ type Servers interface {
 type Service struct {
 	db      *sql.DB
 	hosts   Hosts
+	patcher Patcher
 	proxmox Servers
 	now     func() time.Time
+	// poll is how often a patch window looks at what it waits for.
+	poll time.Duration
 
 	mu sync.Mutex
 	// active holds the runs that are being worked on.
@@ -151,8 +184,8 @@ type Service struct {
 }
 
 // New returns a Service.
-func New(db *sql.DB, linux Hosts, servers Servers) *Service {
-	return &Service{db: db, hosts: linux, proxmox: servers, now: time.Now, active: map[int64]bool{}}
+func New(db *sql.DB, linux Linux, servers Servers) *Service {
+	return &Service{db: db, hosts: linux, patcher: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
@@ -236,7 +269,7 @@ func (s *Schedule) check() error {
 	if s.Name == "" || len([]rune(s.Name)) > maxName {
 		return Invalid{fmt.Sprintf("Give the schedule a name of at most %d characters.", maxName)}
 	}
-	if s.Kind != Check {
+	if s.Kind != Check && s.Kind != Patch {
 		return Invalid{"That is not a kind of schedule."}
 	}
 	slices.Sort(s.Days)
@@ -251,16 +284,24 @@ func (s *Schedule) check() error {
 	if _, err := time.LoadLocation(s.Zone); err != nil || s.Zone == "" || s.Zone == "Local" || len(s.Zone) > 64 {
 		return Invalid{"That is not the name of a time zone. An example is Australia/Sydney."}
 	}
-	chosen := []string{}
-	for _, name := range AllChecks {
-		if slices.Contains(s.Checks, name) {
-			chosen = append(chosen, name)
+	if s.Kind == Check {
+		chosen := []string{}
+		for _, name := range AllChecks {
+			if slices.Contains(s.Checks, name) {
+				chosen = append(chosen, name)
+			}
+		}
+		if len(chosen) == 0 || len(chosen) != len(slices.Compact(slices.Sorted(slices.Values(s.Checks)))) {
+			return Invalid{"Choose at least one thing to check."}
+		}
+		s.Checks = chosen
+		s.WindowMinutes, s.SecurityOnly = 0, false
+	} else {
+		s.Checks = []string{}
+		if s.WindowMinutes < MinWindow || s.WindowMinutes > MaxWindow {
+			return Invalid{fmt.Sprintf("The window can be %d minutes to %d hours long.", MinWindow, MaxWindow/60)}
 		}
 	}
-	if len(chosen) == 0 || len(chosen) != len(slices.Compact(slices.Sorted(slices.Values(s.Checks)))) {
-		return Invalid{"Choose at least one thing to check."}
-	}
-	s.Checks = chosen
 	if s.Servers == nil || s.AllServers {
 		s.Servers = []int64{}
 	}
@@ -281,13 +322,14 @@ func (s *Schedule) check() error {
 	return nil
 }
 
-const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due"
+const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due, window_minutes, security_only"
 
 func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
 	var sch Schedule
 	var days, minute int
 	var checks, servers string
-	if err := row.Scan(&sch.ID, &sch.Name, &sch.Kind, &sch.Enabled, &days, &minute, &sch.Zone, &checks, &sch.AllServers, &servers, &sch.NextDue); err != nil {
+	if err := row.Scan(&sch.ID, &sch.Name, &sch.Kind, &sch.Enabled, &days, &minute, &sch.Zone, &checks, &sch.AllServers, &servers, &sch.NextDue,
+		&sch.WindowMinutes, &sch.SecurityOnly); err != nil {
 		return Schedule{}, err
 	}
 	sch.Days, sch.Time = daysOf(days), timeOf(minute)
@@ -349,10 +391,20 @@ func (s *Service) due(sch Schedule) int64 {
 	return nextAfter(sch.Days, minute, location(sch.Zone), s.now()).Unix()
 }
 
+// Get returns one schedule.
+func (s *Service) Get(ctx context.Context, id int64) (Schedule, error) { return s.schedule(ctx, id) }
+
 // Save adds a schedule, or changes the one with the same number.
+//
+// A patch is always saved turned off: a new one, and one that was changed,
+// because then it is no longer what the person turned on. Only SetEnabled
+// turns it on.
 func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule, error) {
 	if err := in.check(); err != nil {
 		return Schedule{}, err
+	}
+	if in.Kind == Patch {
+		in.Enabled = false
 	}
 	minute, _ := minuteOf(in.Time)
 	servers, err := json.Marshal(in.Servers)
@@ -360,7 +412,8 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 		return Schedule{}, err
 	}
 	in.NextDue = s.due(in)
-	values := []any{in.Name, in.Kind, in.Enabled, bitsOf(in.Days), minute, in.Zone, strings.Join(in.Checks, ","), in.AllServers, string(servers), in.NextDue}
+	values := []any{in.Name, in.Kind, in.Enabled, bitsOf(in.Days), minute, in.Zone, strings.Join(in.Checks, ","), in.AllServers, string(servers), in.NextDue,
+		in.WindowMinutes, in.SecurityOnly}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -378,7 +431,7 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 			return Schedule{}, ErrTooMany
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO schedules (name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due,
-			created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(values, user, s.now().Unix())...)
+			window_minutes, security_only, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(values, user, s.now().Unix())...)
 		if err != nil {
 			return Schedule{}, err
 		}
@@ -388,7 +441,7 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 	} else {
 		// The kind stays: what a schedule may do never changes under its name.
 		result, err := tx.ExecContext(ctx, `UPDATE schedules SET name = ?, enabled = ?, days = ?, minute = ?, zone = ?, checks = ?, all_servers = ?,
-			servers = ?, next_due = ? WHERE id = ? AND kind = ?`, append(append(values[:1:1], values[2:]...), in.ID, in.Kind)...)
+			servers = ?, next_due = ?, window_minutes = ?, security_only = ? WHERE id = ? AND kind = ?`, append(append(values[:1:1], values[2:]...), in.ID, in.Kind)...)
 		if err != nil {
 			return Schedule{}, err
 		}
@@ -419,7 +472,14 @@ func describe(sch Schedule) string {
 	if !sch.Enabled {
 		state = "off"
 	}
-	return fmt.Sprintf("%s, %s at %s %s, %s", sch.Kind, days, sch.Time, sch.Zone, state)
+	kind := sch.Kind
+	if sch.Kind == Patch {
+		kind = fmt.Sprintf("patch (all updates, window of %d minutes)", sch.WindowMinutes)
+		if sch.SecurityOnly {
+			kind = fmt.Sprintf("patch (security updates, window of %d minutes)", sch.WindowMinutes)
+		}
+	}
+	return fmt.Sprintf("%s, %s at %s %s, %s", kind, days, sch.Time, sch.Zone, state)
 }
 
 // SetEnabled turns a schedule on or off. Off, it never runs by itself.

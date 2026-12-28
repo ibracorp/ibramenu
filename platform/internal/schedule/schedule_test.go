@@ -100,12 +100,19 @@ func (c *clock) set(t time.Time) {
 }
 
 type site struct {
-	t     *testing.T
-	s     *Service
-	db    *sql.DB
-	hosts *fakeHosts
-	pve   *fakeProxmox
-	clock *clock
+	t       *testing.T
+	s       *Service
+	db      *sql.DB
+	hosts   *fakeHosts
+	patcher *fakePatcher
+	pve     *fakeProxmox
+	clock   *clock
+}
+
+// fakeLinux is both halves of the Linux servers.
+type fakeLinux struct {
+	*fakeHosts
+	*fakePatcher
 }
 
 var sydney = location("Australia/Sydney")
@@ -152,9 +159,10 @@ func newSite(t *testing.T) *site {
 		Guests:  []proxmox.Guest{{ID: 100, Name: "web", NoBackup: true}, {ID: 101, Name: "db"}, {ID: 900, Template: true, NoBackup: true}},
 	}}
 	c := &clock{t: monday}
-	s := New(db, linux, pve)
-	s.now = c.now
-	return &site{t, s, db, linux, pve, c}
+	patcher := &fakePatcher{db: db, now: c.now, runs: map[int64]*hosts.PatchRun{}, jobs: map[int64]hosts.Job{}}
+	s := New(db, fakeLinux{linux, patcher}, pve)
+	s.now, s.poll = c.now, 5*time.Millisecond
+	return &site{t, s, db, linux, patcher, pve, c}
 }
 
 // daily is a check of everything, every day at 10:00 in Sydney.
@@ -248,21 +256,23 @@ func TestNextTime(t *testing.T) {
 func TestWhatASchedulesNeeds(t *testing.T) {
 	st := newSite(t)
 	for name, change := range map[string]func(*Schedule){
-		"no name":          func(s *Schedule) { s.Name = "  " },
-		"a long name":      func(s *Schedule) { s.Name = strings.Repeat("x", 61) },
-		"an unknown kind":  func(s *Schedule) { s.Kind = "reboot" },
-		"no day":           func(s *Schedule) { s.Days = nil },
-		"an eighth day":    func(s *Schedule) { s.Days = []int{7} },
-		"a wrong time":     func(s *Schedule) { s.Time = "25:00" },
-		"a short time":     func(s *Schedule) { s.Time = "3:00" },
-		"no zone":          func(s *Schedule) { s.Zone = "" },
-		"this computer":    func(s *Schedule) { s.Zone = "Local" },
-		"an unknown zone":  func(s *Schedule) { s.Zone = "Mars/Olympus" },
-		"a path as zone":   func(s *Schedule) { s.Zone = "../../etc/passwd" },
-		"nothing to check": func(s *Schedule) { s.Checks = nil },
-		"an unknown check": func(s *Schedule) { s.Checks = []string{Health, "reboot"} },
-		"no server":        func(s *Schedule) { s.AllServers = false },
-		"a server twice":   func(s *Schedule) { s.AllServers, s.Servers = false, []int64{1, 1} },
+		"no name":                    func(s *Schedule) { s.Name = "  " },
+		"a long name":                func(s *Schedule) { s.Name = strings.Repeat("x", 61) },
+		"an unknown kind":            func(s *Schedule) { s.Kind = "reboot" },
+		"a patch without a window":   func(s *Schedule) { s.Kind = Patch },
+		"a patch with a long window": func(s *Schedule) { s.Kind, s.WindowMinutes = Patch, 13*60 },
+		"no day":                     func(s *Schedule) { s.Days = nil },
+		"an eighth day":              func(s *Schedule) { s.Days = []int{7} },
+		"a wrong time":               func(s *Schedule) { s.Time = "25:00" },
+		"a short time":               func(s *Schedule) { s.Time = "3:00" },
+		"no zone":                    func(s *Schedule) { s.Zone = "" },
+		"this computer":              func(s *Schedule) { s.Zone = "Local" },
+		"an unknown zone":            func(s *Schedule) { s.Zone = "Mars/Olympus" },
+		"a path as zone":             func(s *Schedule) { s.Zone = "../../etc/passwd" },
+		"nothing to check":           func(s *Schedule) { s.Checks = nil },
+		"an unknown check":           func(s *Schedule) { s.Checks = []string{Health, "reboot"} },
+		"no server":                  func(s *Schedule) { s.AllServers = false },
+		"a server twice":             func(s *Schedule) { s.AllServers, s.Servers = false, []int64{1, 1} },
 	} {
 		sch := daily()
 		change(&sch)
@@ -508,7 +518,7 @@ func TestARestartInTheMiddleStartsTheCheckAgain(t *testing.T) {
 	}
 
 	// It starts again, with the same database.
-	again := New(st.db, st.hosts, st.pve)
+	again := New(st.db, fakeLinux{st.hosts, st.patcher}, st.pve)
 	again.now = st.clock.now
 	close(st.hosts.hold)
 	again.Tick(t.Context())

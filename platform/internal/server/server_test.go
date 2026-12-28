@@ -573,8 +573,7 @@ func TestSchedules(t *testing.T) {
 	check := `{"name":"Nightly","kind":"check","enabled":false,"days":[1,3],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}`
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, "03:30", "3.30", 1), signedIn), 422,
 		`{"error":"Give the time of day as hours and minutes, such as 03:30."}`)
-	// Nothing but what a check has can be sent, and nothing that changes a server.
-	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `"kind":"check"`, `"kind":"patch"`, 1), signedIn), 422,
+	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `"kind":"check"`, `"kind":"reboot"`, 1), signedIn), 422,
 		`{"error":"That is not a kind of schedule."}`)
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `{"name"`, `{"reboot":true,"name"`, 1), signedIn), 400,
 		`{"error":"The request could not be read."}`)
@@ -625,4 +624,33 @@ func TestSchedules(t *testing.T) {
 		actions != "add schedule, change schedule, turn on schedule, run schedule now, scheduled check, remove schedule" {
 		t.Errorf("audit log: %q %v", actions, err)
 	}
+}
+
+func TestAPatchWindowNeedsThePasswordToBeTurnedOn(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	patch := `{"name":"Sunday patch","kind":"patch","enabled":true,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":[],"allServers":true,"servers":[],"windowMinutes":120,"securityOnly":true}`
+	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(patch, "120", "5", 1), signedIn), 422,
+		`{"error":"The window can be 15 minutes to 12 hours long."}`)
+	// Asking for "on" while saving does not turn it on.
+	saved := `{"id":1,"name":"Sunday patch","kind":"patch","enabled":false,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":[],"allServers":true,"servers":[],"windowMinutes":120,"securityOnly":true}`
+	s.expect(s.send("POST", "/api/v1/schedules", patch, signedIn), 200, saved)
+	s.expect(s.send("POST", "/api/v1/schedules/1/run", "{}", signedIn), 409,
+		`{"error":"Updates are only installed inside the schedule's window, so this cannot be run now. To patch now, use the patch run on the Linux servers page."}`)
+
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true}`, signedIn), 403, `{"error":"The password is not right."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true,"password":"wrong"}`, signedIn), 403, `{"error":"The password is not right."}`)
+	var action, result string
+	if err := s.db.QueryRow("SELECT action, result FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&action, &result); err != nil ||
+		action != "confirm with password" || !strings.HasPrefix(result, "refused") {
+		t.Errorf("audit log: %q %q %v", action, result, err)
+	}
+	w := s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true,"password":"correct horse battery"}`, signedIn)
+	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"enabled":true`) || !strings.Contains(got, `"nextDue":`) {
+		t.Fatalf("got %d %s", w.Code, got)
+	}
+	// Changing it turns it off again, and turning it off needs no password.
+	s.expect(s.send("PUT", "/api/v1/schedules/1", strings.Replace(patch, "120", "180", 1), signedIn), 200, strings.Replace(saved, "120", "180", 1))
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":false}`, signedIn), 200, strings.Replace(saved, "120", "180", 1))
 }
