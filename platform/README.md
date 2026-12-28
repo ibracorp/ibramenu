@@ -418,9 +418,20 @@ To add one, give it a name and choose:
 **Run now** runs a check at once, whether it is on or off. **Turn off** keeps the schedule and
 stops it from running by itself.
 
-Each run is listed under **Latest results** with its report: first what needs attention, then
-everything that was checked, server by server. A server that keeps an area to itself in its policy
-file is not asked about that area, and the report says so. The latest 500 results are kept.
+Each run is listed under **Latest results** with its report. A report starts with four numbers:
+how many servers were checked, how many need attention, how many have something to note and how
+many are fine. Below them you choose a view:
+
+- **Needs attention** lists only the servers with a problem, and only their problems.
+- **By server** lists every server on one line, the ones with the most to look at first. Press a
+  server to see everything that was found on it.
+- **By check** groups the findings by health, updates, Docker and Proxmox.
+
+The box beside the views finds a server or a word in the report. **Save as spreadsheet** and
+**Save as text** save the report as a file on your own computer (CSV and Markdown).
+
+A server that keeps an area to itself in its policy file is not asked about that area, and the
+report says so. The latest 500 results are kept.
 
 What happens in the awkward cases:
 
@@ -432,7 +443,7 @@ What happens in the awkward cases:
   clocks go back and it comes twice: it runs once.
 - A check that is not done after 15 minutes is given up, with what it had found.
 
-IBRAMENU does not send the report anywhere yet: you read it on the page.
+IBRAMENU does not send the report anywhere yet: you read it on the page, or save it as a file.
 
 ### Patch windows
 
