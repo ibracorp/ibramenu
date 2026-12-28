@@ -112,6 +112,12 @@ test("creates a virtual machine after a review", async () => {
   type("Name", "docker-2");
   type("Disk in GB", "40");
   type("Name to sign in with", "ada");
+  // How to make a template is at hand, with this node's storage and network.
+  expect(screen.queryByText(/qm template 9000/)).toBeNull();
+  press("How do I make a template?");
+  expect(screen.getByText(/qm template 9000/).textContent).toContain("qm set 9000 --scsi0 local-lvm:0,import-from=");
+  expect(screen.getByText(/qm template 9000/).textContent).toContain("--net0 virtio,bridge=vmbr0 ");
+  press("How do I make a template?");
   // The form says where the key comes from, for the name that was typed.
   press("Where do I get this key?");
   expect(screen.getByText("cat ~/.ssh/id_ed25519.pub")).toBeTruthy();
@@ -270,4 +276,13 @@ test("keeps a guest as it is after a failed step", async () => {
   expect(await screen.findByText("Kept as it is")).toBeTruthy();
   expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/keep");
   expect(screen.queryByRole("button", { name: "Remove docker-2" })).toBeNull();
+});
+
+test("a node without a template shows how to make one", async () => {
+  const bare = { ...options, nodes: [{ ...options.nodes[0], vmTemplates: [options.nodes[0]!.vmTemplates[1]] }] };
+  open([200, { connections: [withToken] }], [200, { runs: [] }], [200, bare]);
+  press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
+  fireEvent.change(await screen.findByLabelText("Kind"), { target: { value: "vm" } });
+  expect(screen.getByText(/This node has no template that IBRAMENU can copy yet/)).toBeTruthy();
+  expect(screen.getByText(/qm template 9000/)).toBeTruthy();
 });

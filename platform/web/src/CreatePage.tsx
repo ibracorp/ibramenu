@@ -364,6 +364,16 @@ function choices(node: CreateNode | undefined, kind: GuestSpec["kind"]) {
   return { templates, storage: (kind === "vm" ? node?.vmStorage : node?.containerStorage) ?? [] };
 }
 
+/** The commands that make a template for virtual machines from Debian's cloud image. */
+const templateCommands = (storage: string, bridge: string) =>
+  [
+    "wget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
+    `qm create 9000 --name debian-13-template --memory 2048 --cores 2 --net0 virtio,bridge=${bridge} --scsihw virtio-scsi-single`,
+    `qm set 9000 --scsi0 ${storage}:0,import-from=$PWD/debian-13-genericcloud-amd64.qcow2`,
+    `qm set 9000 --ide2 ${storage}:cloudinit --boot order=scsi0 --serial0 socket --vga serial0`,
+    "qm template 9000",
+  ].join("\n");
+
 /** The guided form for one new guest. */
 function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [options, setOptions] = useState<CreateOptions>();
@@ -372,6 +382,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [review, setReview] = useState<Review>();
   const [sending, setSending] = useState(false);
   const [keyHelp, setKeyHelp] = useState(false);
+  const [templateHelp, setTemplateHelp] = useState(false);
   const field = (name: string) => `create-${name}-${connection.id}`;
 
   useEffect(() => {
@@ -428,6 +439,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const { templates, storage } = choices(node, typed.kind);
   const vmTemplate = typed.kind === "vm" ? node?.vmTemplates.find((t) => String(t.id) === typed.template) : undefined;
 
+  const usable = templates.some((t) => t.usable);
   const set = (change: Partial<Typed>) => setTyped({ ...typed, ...change });
   /** Another kind or node has other templates and storage. */
   function move(kind: GuestSpec["kind"], nodeName: string) {
@@ -504,7 +516,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
     if (!spec.template) {
       throw new Error(
         spec.kind === "vm"
-          ? "This node has no template for virtual machines. Make one in Proxmox first: the guide says how."
+          ? "This node has no template for virtual machines. Make one first: the steps are under \"How do I make a template?\"."
           : "This node has no container template. Download one in Proxmox first: open a storage, CT Templates, Templates.",
       );
     }
@@ -640,6 +652,44 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         typed.kind === "vm"
           ? "A template is a virtual machine that was prepared once and is copied from then on. It needs a Cloud-Init drive, which is how Proxmox gives the copy its name, address and key."
           : "Templates are downloaded in Proxmox: open a storage, CT Templates, Templates.",
+      )}
+      {typed.kind === "vm" && (
+        <>
+          <button type="button" className="quiet" aria-expanded={templateHelp || !usable} onClick={() => setTemplateHelp(!templateHelp)}>
+            How do I make a template?
+          </button>
+          {(templateHelp || !usable) && (
+            <div className="confirm">
+              <p>
+                {usable
+                  ? "You make a template once, in Proxmox, and IBRAMENU copies it for every new virtual machine."
+                  : "This node has no template that IBRAMENU can copy yet. You make one once, in Proxmox, and IBRAMENU copies it for every new virtual machine."}{" "}
+                Open the shell of node {typed.node} in Proxmox and run these five commands. They download Debian 13 as
+                its makers publish it for this purpose, and turn it into a template with a Cloud-Init drive.
+              </p>
+              <pre className="wrap">{templateCommands(typed.storage || "local-lvm", typed.bridge || "vmbr0")}</pre>
+              <p>Three things may differ on your server:</p>
+              <ul>
+                <li>
+                  <strong>9000</strong> is the template's ID, five times. Use any ID that is free. A high number keeps
+                  templates apart from your servers.
+                </li>
+                <li>
+                  <strong>{typed.storage || "local-lvm"}</strong> is the storage for its disk, twice. It is the one
+                  chosen under "Storage for the disk" below, so choose another there to change it here.
+                </li>
+                <li>
+                  <strong>{typed.bridge || "vmbr0"}</strong> is the network of the node, as chosen under Network below.
+                </li>
+              </ul>
+              <p>
+                For Ubuntu, download a file that ends in -cloudimg-amd64.img from cloud-images.ubuntu.com instead, and
+                use its name in the third command. Then close this form and open it again: the template is in the
+                list.
+              </p>
+            </div>
+          )}
+        </>
       )}
       {input("name", "Name", "Also its name on the network. Small letters, digits and dashes, such as media-1.", {
         maxLength: 63,

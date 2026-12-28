@@ -135,7 +135,8 @@ that needs it fails and names the right and the path.
   as root. No password is set, so without a key the only way in is `pct enter ID` in the node's shell.
 - A **virtual machine** is a full copy of a template that has a Cloud-Init drive, which is how
   Proxmox gives the copy its name, address, sign-in name and SSH key. IBRAMENU does not make the
-  template. One way to make one from a Debian cloud image, on the Proxmox node:
+  template. The form shows these commands with your storage and network filled in, under "How do
+  I make a template?". One way to make one from a Debian cloud image, on the Proxmox node:
 
   ```bash
   wget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
