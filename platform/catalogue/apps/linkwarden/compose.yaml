@@ -1,0 +1,44 @@
+name: linkwarden
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION}
+    container_name: linkwarden-postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - "${DATABASE_DIR}:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+    restart: unless-stopped
+
+  linkwarden:
+    image: ghcr.io/linkwarden/linkwarden:v2.18.0
+    container_name: linkwarden
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@linkwarden-postgres:5432/postgres
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      NEXTAUTH_URL: ${AUTH_URL}
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/data/data"
+    ports:
+      - "${WEB_PORT}:3000"
+    networks:
+      - default
+      - shared
+    restart: unless-stopped
+
+networks:
+  default:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

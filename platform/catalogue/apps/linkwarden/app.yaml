@@ -1,0 +1,74 @@
+recipe: 1
+id: linkwarden
+name: Linkwarden
+summary: Saves, organises and archives your bookmarks, alone or as a team.
+category: productivity
+website: https://linkwarden.app
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8099
+  AUTH_URL:
+    type: url
+    label: Sign-in address
+    help: >-
+      The address people open Linkwarden at, followed by /api/v1/auth. Change
+      it if you put Linkwarden behind a reverse proxy.
+    default: http://${HOST_ADDRESS}:${WEB_PORT}/api/v1/auth
+  POSTGRES_VERSION:
+    type: number
+    label: PostgreSQL version
+    help: A database only starts with the version that created it.
+    default: 16
+    advanced: true
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  POSTGRES_PASSWORD:
+    label: Database password
+    length: 48
+    characters: hex
+  NEXTAUTH_SECRET:
+    label: Key that protects sign-in sessions
+    length: 64
+    characters: hex
+
+storage:
+  DATA_DIR:
+    label: Archived pages and screenshots
+    folder: ./data
+    backup: true
+  DATABASE_DIR:
+    label: Database
+    folder: ./pgdata
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /login
+  start_seconds: 180
+
+upgrade:
+  backup_first: true
+
+legacy:
+  folder: /opt/appdata/Linkwarden
+  storage:
+    DATA_DIR: ./data
+    DATABASE_DIR: ./pgdata
+  values:
+    WEB_PORT: { env: PORTE }
+    AUTH_URL: { env: NEXTAUTH_URL }
+    POSTGRES_PASSWORD: { env: POSTGRES_PASSWORD }
+    NEXTAUTH_SECRET: { env: NEXTAUTH_SECRET }
+    POSTGRES_VERSION: { image_tag: postgres }

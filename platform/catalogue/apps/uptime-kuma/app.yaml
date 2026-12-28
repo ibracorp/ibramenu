@@ -1,0 +1,45 @@
+recipe: 1
+id: uptime-kuma
+name: Uptime Kuma
+summary: Watches your websites and services and warns you when one is down.
+category: monitoring
+website: https://uptime.kuma.pet
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 3001
+
+storage:
+  DATA_DIR:
+    label: Monitors, history and settings
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 60
+
+upgrade:
+  backup_first: true
+  notes: >-
+    IBRAMENU 2 installed Uptime Kuma 1. Version 2 converts the database the
+    first time it starts. That can take several minutes and cannot be undone
+    without the backup.
+
+legacy:
+  folder: /opt/appdata/uptime-kuma
+  storage:
+    DATA_DIR: ./uptime-kuma-data
+  values:
+    WEB_PORT: { env: PORTE }

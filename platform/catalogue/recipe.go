@@ -1,0 +1,203 @@
+// Package catalogue reads and checks app recipes.
+//
+// A recipe is a folder with two files: app.yaml describes the app, and
+// compose.yaml is a standard Docker Compose file. Recipes hold no scripts.
+// The format is explained in README.md, next to this file.
+package catalogue
+
+import (
+	"fmt"
+	"regexp"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// FormatVersion is the value of "recipe:" that this code understands.
+const FormatVersion = 1
+
+// Recipe is the content of one app.yaml.
+type Recipe struct {
+	Format        int      `yaml:"recipe"`
+	ID            string   `yaml:"id"`
+	Name          string   `yaml:"name"`
+	Summary       string   `yaml:"summary"`
+	Description   string   `yaml:"description"`
+	Category      string   `yaml:"category"`
+	Website       string   `yaml:"website"`
+	Maintainers   []string `yaml:"maintainers"`
+	Credits       []string `yaml:"credits"`
+	Architectures []string `yaml:"architectures"`
+	Requires      Requires `yaml:"requires"`
+	Inputs        Inputs   `yaml:"inputs"`
+	Secrets       Secrets  `yaml:"secrets"`
+	Storage       Storages `yaml:"storage"`
+	Web           *Web     `yaml:"web"`
+	Health        *Health  `yaml:"health"`
+	Access        []Access `yaml:"access"`
+	Upgrade       Upgrade  `yaml:"upgrade"`
+	Legacy        *Legacy  `yaml:"legacy"`
+}
+
+// Requires says what the app needs before it can be installed.
+type Requires struct {
+	MemoryMB int      `yaml:"memory_mb"`
+	Apps     []string `yaml:"apps"`
+}
+
+// Input is a setting the person installing the app can change.
+type Input struct {
+	Name     string   `yaml:"-"`
+	Type     string   `yaml:"type"`
+	Label    string   `yaml:"label"`
+	Help     string   `yaml:"help"`
+	Default  *string  `yaml:"default"`
+	Choices  []string `yaml:"choices"`
+	Advanced bool     `yaml:"advanced"`
+}
+
+// Secret is a password or key that IBRAMENU creates once and then keeps.
+type Secret struct {
+	Name       string `yaml:"-"`
+	Label      string `yaml:"label"`
+	Length     int    `yaml:"length"`
+	Characters string `yaml:"characters"`
+}
+
+// Storage is a place where the app keeps data: a folder or a Docker volume.
+type Storage struct {
+	Name   string `yaml:"-"`
+	Label  string `yaml:"label"`
+	Folder string `yaml:"folder"`
+	Volume string `yaml:"volume"`
+	Backup *bool  `yaml:"backup"`
+}
+
+// Web is the address to open once the app runs.
+type Web struct {
+	Port string `yaml:"port"`
+	Path string `yaml:"path"`
+}
+
+// Health is how IBRAMENU finds out that the app works.
+type Health struct {
+	Port         string `yaml:"port"`
+	Path         string `yaml:"path"`
+	StartSeconds int    `yaml:"start_seconds"`
+}
+
+// Access is something the app may do beyond a normal container.
+type Access struct {
+	Type   string `yaml:"type"`
+	Value  string `yaml:"value"`
+	Reason string `yaml:"reason"`
+}
+
+// Upgrade says how to move the app to a newer recipe.
+type Upgrade struct {
+	BackupFirst *bool  `yaml:"backup_first"`
+	Notes       string `yaml:"notes"`
+}
+
+// Legacy says how IBRAMENU 2.x installed the app, so that an existing install
+// can be taken over with its data left where it is.
+type Legacy struct {
+	Folder  string                 `yaml:"folder"`
+	Storage map[string]string      `yaml:"storage"`
+	Values  map[string]LegacyValue `yaml:"values"`
+	Notes   string                 `yaml:"notes"`
+}
+
+// LegacyValue says where a value of an existing 2.x install is found.
+type LegacyValue struct {
+	Env      string `yaml:"env"`
+	ImageTag string `yaml:"image_tag"`
+}
+
+// Inputs, Secrets and Storages keep the order in which app.yaml lists them.
+type (
+	Inputs   []Input
+	Secrets  []Secret
+	Storages []Storage
+)
+
+var variableName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+// entries walks a YAML mapping of name to settings, in the order written, and
+// refuses settings that are not in allowed.
+func entries(node *yaml.Node, allowed []string, each func(name string, value *yaml.Node) error) error {
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: expected a list of names, each with its settings", node.Line)
+	}
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if seen[key.Value] {
+			return fmt.Errorf("line %d: %s is listed twice", key.Line, key.Value)
+		}
+		seen[key.Value] = true
+		if value.Kind != yaml.MappingNode {
+			return fmt.Errorf("line %d: %s needs settings below it", key.Line, key.Value)
+		}
+		for j := 0; j+1 < len(value.Content); j += 2 {
+			setting := value.Content[j]
+			if !contains(allowed, setting.Value) {
+				return fmt.Errorf("line %d: unknown setting %q for %s", setting.Line, setting.Value, key.Value)
+			}
+		}
+		if err := each(key.Value, value); err != nil {
+			return fmt.Errorf("line %d: %s: %w", key.Line, key.Value, err)
+		}
+	}
+	return nil
+}
+
+func (list *Inputs) UnmarshalYAML(node *yaml.Node) error {
+	return entries(node, []string{"type", "label", "help", "default", "choices", "advanced"}, func(name string, value *yaml.Node) error {
+		item := Input{Name: name}
+		if err := value.Decode(&item); err != nil {
+			return err
+		}
+		*list = append(*list, item)
+		return nil
+	})
+}
+
+func (list *Secrets) UnmarshalYAML(node *yaml.Node) error {
+	return entries(node, []string{"label", "length", "characters"}, func(name string, value *yaml.Node) error {
+		item := Secret{Name: name}
+		if err := value.Decode(&item); err != nil {
+			return err
+		}
+		*list = append(*list, item)
+		return nil
+	})
+}
+
+func (list *Storages) UnmarshalYAML(node *yaml.Node) error {
+	return entries(node, []string{"label", "folder", "volume", "backup"}, func(name string, value *yaml.Node) error {
+		item := Storage{Name: name}
+		if err := value.Decode(&item); err != nil {
+			return err
+		}
+		*list = append(*list, item)
+		return nil
+	})
+}
+
+func (r *Recipe) input(name string) *Input {
+	for i := range r.Inputs {
+		if r.Inputs[i].Name == name {
+			return &r.Inputs[i]
+		}
+	}
+	return nil
+}
+
+func contains(list []string, value string) bool {
+	for _, item := range list {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}

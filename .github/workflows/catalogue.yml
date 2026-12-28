@@ -1,0 +1,44 @@
+name: Catalogue
+
+on:
+  pull_request:
+    paths: ["platform/catalogue/**", ".github/workflows/catalogue.yml"]
+  push:
+    branches: [v3]
+    paths: ["platform/catalogue/**", ".github/workflows/catalogue.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform/catalogue
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Recipes follow the format
+        run: go run ./cmd/catalogue check apps
+      - name: The checks themselves work
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Every app starts and answers
+        run: platform/catalogue/test-live.sh

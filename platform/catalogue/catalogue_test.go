@@ -1,0 +1,183 @@
+package catalogue
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// The recipes that ship with the program must pass their own checks.
+func TestBuiltInRecipesPass(t *testing.T) {
+	recipes, problems := LoadAll(Apps())
+	for _, p := range problems {
+		t.Error(p)
+	}
+	if len(recipes) == 0 {
+		t.Fatal("no recipes found")
+	}
+}
+
+// changed returns a catalogue with one built-in recipe, after replacing text
+// in one of its files.
+func changed(t *testing.T, id, file, old, new string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	for _, name := range []string{"app.yaml", "compose.yaml"} {
+		data, err := fs.ReadFile(Apps(), id+"/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if name == file {
+			if !strings.Contains(text, old) {
+				t.Fatalf("%s/%s does not contain %q", id, file, old)
+			}
+			text = strings.Replace(text, old, new, 1)
+		}
+		out[id+"/"+name] = &fstest.MapFile{Data: []byte(text)}
+	}
+	return out
+}
+
+func TestMistakesAreFound(t *testing.T) {
+	tests := []struct {
+		name, id, file, old, new string
+		want                     string // part of the problem that must be reported
+	}{
+		// What a recipe may never do without saying so.
+		{"docker socket not declared", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/var/run/docker.sock:/var/run/docker.sock\"", "type: docker-socket"},
+		{"docker socket by its other name", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/run/docker.sock:/var/run/docker.sock\"", "type: docker-socket"},
+		{"whole server mounted", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"${MEDIA_PATH}:/media"` + "\n      - \"/:/host\"", "far more of the server"},
+		{"fixed server path", "sonarr", "compose.yaml", `"${MEDIA_PATH}:/media"`, `"/etc:/media"`, "type: host-path, value: /etc"},
+		{"folder outside storage", "sonarr", "compose.yaml", `"${CONFIG_DIR}:/config"`, `"./config:/config"`, "the source must be ${NAME}"},
+		{"privileged", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    privileged: true", "type: privileged"},
+		{"host network", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    network_mode: host", "type: host-network"},
+		{"extra permission", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    cap_add: [NET_ADMIN]", "type: capability, value: NET_ADMIN"},
+		{"device", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    devices: [\"/dev/dri:/dev/dri\"]", "type: device, value: /dev/dri"},
+		{"AppArmor switched off", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    security_opt: [\"apparmor:unconfined\"]", "security_opt: is not allowed"},
+		{"shares the server's processes", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    pid: host", "pid: is not allowed"},
+		{"builds its own image", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    build: .", "build: is not allowed"},
+		{"reads another file", "sonarr", "compose.yaml", "restart: unless-stopped", "restart: unless-stopped\n    env_file: /opt/appdata/.id.env", "env_file: is not allowed"},
+		{"includes another file", "sonarr", "compose.yaml", "name: sonarr", "name: sonarr\ninclude: [other.yaml]", "include: is not allowed"},
+		{"access asked for but not used", "dozzle", "compose.yaml", "\n    volumes:\n      - \"/var/run/docker.sock:/var/run/docker.sock:ro\"", "", "does not use this access"},
+		{"access without a reason", "dozzle", "app.yaml", "    reason: Dozzle reads the logs of the other containers through Docker.", "    reason: ''", "give a reason"},
+
+		// What keeps installs repeatable.
+		{"latest image", "sonarr", "compose.yaml", "sonarr:4.0.20", "sonarr:latest", "instead of latest"},
+		{"image without version", "sonarr", "compose.yaml", "sonarr:4.0.20", "sonarr", "needs a version"},
+		{"fixed port", "sonarr", "compose.yaml", `"${WEB_PORT}:8989"`, `"8989:8989"`, "input of type port"},
+		{"unknown value", "sonarr", "compose.yaml", "TZ: ${TZ}", "TZ: ${TIMEZONE}", "${TIMEZONE} is not declared"},
+		{"default inside compose", "sonarr", "compose.yaml", "TZ: ${TZ}", "TZ: ${TZ:-UTC}", "Defaults belong in app.yaml"},
+		{"other project name", "sonarr", "compose.yaml", "name: sonarr", "name: tv", `must be "sonarr"`},
+		{"container name of another app", "sonarr", "compose.yaml", "container_name: sonarr", "container_name: radarr", "so that apps cannot clash"},
+		{"no restart", "sonarr", "compose.yaml", "    restart: unless-stopped\n", "", "returns after a reboot"},
+		{"private network settings", "sonarr", "compose.yaml", `name: "${SHARED_NETWORK}"`, "name: other", "must be empty"},
+		{"volume not listed", "sonarr", "compose.yaml", `"${CONFIG_DIR}:/config"`, `"${CONFIG_DIR}:/config"` + "\n      - \"cache:/cache\"", `volume "cache" must be listed`},
+
+		// What app.yaml must say.
+		{"unknown setting", "sonarr", "app.yaml", "category: media", "category: media\nscript: install.sh", `"script" is not a known setting`},
+		{"unknown input setting", "sonarr", "app.yaml", "    label: Media folder", "    label: Media folder\n    run: rm -rf /", `unknown setting "run"`},
+		{"wrong format version", "sonarr", "app.yaml", "recipe: 1", "recipe: 2", "must be 1"},
+		{"id differs from folder", "sonarr", "app.yaml", "id: sonarr", "id: sonar", "same as the folder name"},
+		{"unknown category", "sonarr", "app.yaml", "category: media", "category: tv", "must be one of"},
+		{"no maintainer", "sonarr", "app.yaml", "maintainers: [Sycotix]", "maintainers: []", "at least one person"},
+		{"bad port", "sonarr", "app.yaml", "default: 8989", "default: 99999", "port number"},
+		{"relative path", "sonarr", "app.yaml", "default: /mnt/media", "default: media", "full path"},
+		{"input not used", "sonarr", "app.yaml", "inputs:", "inputs:\n  EXTRA:\n    type: text\n    label: Extra\n    default: x", "is not used in compose.yaml"},
+		{"takes one of IBRAMENU's names", "sonarr", "app.yaml", "inputs:", "inputs:\n  TZ:\n    type: text\n    label: Zone\n    default: x", "filled in by IBRAMENU"},
+		{"storage outside the app folder", "sonarr", "app.yaml", "folder: ./config", "folder: /etc", "inside the app's own folder"},
+		{"no backup decision", "sonarr", "app.yaml", "    backup: true\n", "", "belongs in a backup"},
+		{"no health check", "dozzle", "app.yaml", "health:\n  port: WEB_PORT\n  path: /healthcheck\n", "", "health: is missing"},
+		{"health on unknown port", "sonarr", "app.yaml", "health:\n  port: WEB_PORT", "health:\n  port: OTHER", "input of type port"},
+		{"short secret", "linkwarden", "app.yaml", "length: 48", "length: 8", "between 16 and 128"},
+		{"default from a later input", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${POSTGRES_VERSION}", "listed earlier"},
+		{"default from a secret", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${WEB_PORT}/${NEXTAUTH_SECRET}", "listed earlier"},
+
+		// What makes taking over a 2.x install safe.
+		{"old data not located", "sonarr", "app.yaml", "    CONFIG_DIR: . # version 2 kept the settings in the app's folder itself\n", "    {}\n", "where IBRAMENU 2 kept CONFIG_DIR"},
+		{"old secret not located", "linkwarden", "app.yaml", "    POSTGRES_PASSWORD: { env: POSTGRES_PASSWORD }\n", "", "where IBRAMENU 2 saved POSTGRES_PASSWORD"},
+		{"old folder elsewhere", "sonarr", "app.yaml", "folder: /opt/appdata/sonarr", "folder: /etc", "legacy.folder"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, problems := LoadAll(changed(t, test.id, test.file, test.old, test.new))
+			var all []string
+			for _, p := range problems {
+				all = append(all, p.String())
+				if strings.Contains(p.String(), test.want) {
+					return
+				}
+			}
+			t.Errorf("want a problem with %q, got:\n%s", test.want, strings.Join(all, "\n"))
+		})
+	}
+}
+
+func TestScriptsAreRefused(t *testing.T) {
+	apps := changed(t, "sonarr", "app.yaml", "id: sonarr", "id: sonarr")
+	apps["sonarr/install.sh"] = &fstest.MapFile{Data: []byte("#!/bin/bash\n")}
+	_, problems := LoadAll(apps)
+	if len(problems) != 1 || !strings.Contains(problems[0].String(), "Scripts and other files are not allowed") {
+		t.Errorf("got %v", problems)
+	}
+}
+
+func TestTwoAppsCannotShareADefaultPort(t *testing.T) {
+	apps := changed(t, "sonarr", "app.yaml", "default: 8989", "default: 9999")
+	for name, file := range changed(t, "dozzle", "app.yaml", "id: dozzle", "id: dozzle") {
+		apps[name] = file
+	}
+	_, problems := LoadAll(apps)
+	if len(problems) != 1 || !strings.Contains(problems[0].String(), "port 9999 is already the default of dozzle") {
+		t.Errorf("got %v", problems)
+	}
+}
+
+func TestSettings(t *testing.T) {
+	recipe, problems := Load(Apps(), "linkwarden")
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	settings, err := recipe.Settings(map[string]string{"HOST_ADDRESS": "192.0.2.10", "WEB_PORT": "8100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range settings {
+		got[s.Name] = s.Value
+		if s.Secret != (s.Name == "POSTGRES_PASSWORD" || s.Name == "NEXTAUTH_SECRET") {
+			t.Errorf("%s: secret is %v", s.Name, s.Secret)
+		}
+	}
+	if got["AUTH_URL"] != "http://192.0.2.10:8100/api/v1/auth" {
+		t.Errorf("AUTH_URL = %q", got["AUTH_URL"])
+	}
+	if got["DATABASE_DIR"] != "./pgdata" || got["POSTGRES_VERSION"] != "16" {
+		t.Errorf("defaults not used: %v", got)
+	}
+	if len(got["POSTGRES_PASSWORD"]) != 48 || strings.Trim(got["POSTGRES_PASSWORD"], "0123456789abcdef") != "" {
+		t.Errorf("POSTGRES_PASSWORD = %q", got["POSTGRES_PASSWORD"])
+	}
+
+	// A second run makes new secrets, unless the old ones are passed in.
+	again, _ := recipe.Settings(map[string]string{"POSTGRES_PASSWORD": got["POSTGRES_PASSWORD"]})
+	for _, s := range again {
+		if s.Name == "POSTGRES_PASSWORD" && s.Value != got["POSTGRES_PASSWORD"] {
+			t.Error("a given secret was replaced")
+		}
+		if s.Name == "NEXTAUTH_SECRET" && s.Value == got["NEXTAUTH_SECRET"] {
+			t.Error("two runs made the same secret")
+		}
+	}
+
+	if _, err := recipe.Settings(map[string]string{"WEB_PORT": "0"}); err == nil {
+		t.Error("port 0 was accepted")
+	}
+	if _, err := EnvFile([]Setting{{Name: "A", Value: "it's"}}); err == nil {
+		t.Error("a quote was accepted")
+	}
+	if text, _ := EnvFile([]Setting{{Name: "A", Value: "two words"}, {Name: "B", Value: "/mnt/media"}}); text != "A='two words'\nB=/mnt/media\n" {
+		t.Errorf("EnvFile = %q", text)
+	}
+}
