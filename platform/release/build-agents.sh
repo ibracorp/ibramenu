@@ -25,6 +25,11 @@ else
     public=""
 fi
 
+case "$public" in *PRIVATE*)
+    echo "release/public-key holds a PRIVATE key. Take it out at once, and if it was ever pushed or sent anywhere, make a new key." >&2
+    exit 1 ;;
+esac
+
 # The version of Go that go.mod names, and nothing that this computer sets.
 GOTOOLCHAIN="go$(awk '$1 == "go" { print $2; exit }' go.mod)"
 export GOTOOLCHAIN CGO_ENABLED=0 GOOS=linux GOFLAGS= GOEXPERIMENT= GOAMD64=v1 GOARM64=v8.0

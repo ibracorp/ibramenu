@@ -47,19 +47,26 @@ type signed struct {
 // prefix keeps a signature from being taken for one over anything else.
 const prefix = "ibramenu-agent release v1\n"
 
-// NewKey makes a signing key. It returns the private key and the public
-// key, both as base64.
+// PrivatePrefix starts a private key in its written form. The two halves of
+// a key are both 32 bytes, so without it nothing tells them apart, and the
+// private half could be put where the public half belongs without anyone
+// noticing.
+const PrivatePrefix = "PRIVATE-ibramenu-release-key:"
+
+// NewKey makes a signing key. It returns the private key, which starts with
+// PrivatePrefix, and the public key as base64.
 func NewKey() (private, public string, err error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return "", "", err
 	}
-	return base64.StdEncoding.EncodeToString(priv.Seed()), base64.StdEncoding.EncodeToString(pub), nil
+	return PrivatePrefix + base64.StdEncoding.EncodeToString(priv.Seed()), base64.StdEncoding.EncodeToString(pub), nil
 }
 
-// PrivateKey reads a private key as NewKey returns it.
+// PrivateKey reads a private key as NewKey returns it. A key from before
+// the prefix existed is read too.
 func PrivateKey(text string) (ed25519.PrivateKey, error) {
-	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
+	seed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(text), PrivatePrefix))
 	if err != nil || len(seed) != ed25519.SeedSize {
 		return nil, errors.New("this is not a release key")
 	}
@@ -77,6 +84,9 @@ func Trusted(list string) ([]ed25519.PublicKey, error) {
 	for _, text := range strings.Split(list, ",") {
 		if text = strings.TrimSpace(text); text == "" {
 			continue
+		}
+		if strings.HasPrefix(text, PrivatePrefix) {
+			return nil, errors.New("this is a PRIVATE release key where a public one belongs. Take it out at once, and if it was ever pushed or sent anywhere, make a new key")
 		}
 		raw, err := base64.StdEncoding.DecodeString(text)
 		if err != nil || len(raw) != ed25519.PublicKeySize {

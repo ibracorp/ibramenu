@@ -44,25 +44,57 @@ export PATH="$PATH:/usr/local/go/bin"      # add this line to ~/.profile too
 
 git clone --branch v3 https://github.com/ibracorp/ibramenu.git
 cd ibramenu/platform
-go run ./cmd/ibramenu-release keygen -
 ```
 
-It shows two lines and saves nothing.
-
-1. **Private key:** copy the line into your password manager, as a secure note named for example
-   "IBRAMENU release key". Dashlane: **Secure Notes**, **Add new**. Check that the note holds the
-   whole line, 44 characters ending in `=`.
-2. **Public key:** put the line in a new file, `release/public-key`. It is not a secret.
-3. Clear what the terminal and the clipboard still remember: run `clear`, close the terminal
-   window, and copy any other word. On Windows, also clear the clipboard history under
-   Settings, System, Clipboard, if it is on.
+Tell git who you are, once on this machine. Without it git cannot save anything. Replace
+`YOUR-GITHUB-NAME` in both lines with your GitHub user name. The address is one that GitHub gives
+every account, so your real one stays private:
 
 ```bash
-echo 'THE PUBLIC KEY' > release/public-key
-git checkout -b release-key
-git add release/public-key && git commit -m "Add the public half of the release key"
-git push -u origin release-key        # then open a pull request into v3
+git config --global user.name "YOUR-GITHUB-NAME"
+git config --global user.email "YOUR-GITHUB-NAME@users.noreply.github.com"
 ```
+
+Now make the key:
+
+```bash
+go run ./cmd/ibramenu-release keygen - release/public-key
+```
+
+It shows one line, the **private key**, and saves the public half in `release/public-key` by
+itself. There is nothing to type or copy into that file.
+
+1. Copy the private line into your password manager, as a secure note named for example
+   "IBRAMENU release key". Dashlane: **Secure Notes**, **Add new**. Check that the note holds the
+   whole line: it starts with `PRIVATE-ibramenu-release-key:` and ends in `=`.
+2. Clear what the terminal and the clipboard still remember: run `clear`, close the terminal
+   window, and copy any other word. On Windows, also clear the clipboard history under
+   Settings, System, Clipboard, if it is on.
+3. Check what will go to GitHub. This must show one short line that does **not** contain the
+   word `PRIVATE`:
+
+   ```bash
+   cat release/public-key
+   ```
+
+Then send the public half to GitHub. Run this as one block: each line only runs when the one
+before it worked, so nothing is pushed if a step fails.
+
+```bash
+git switch -c release-key 2>/dev/null || git switch release-key
+git add release/public-key &&
+  git commit -m "Add the public half of the release key" &&
+  git push -u origin release-key
+```
+
+Then open a pull request from `release-key` into `v3`.
+
+- **"Please tell me who you are":** the two `git config` lines above were skipped. Run them, then
+  the block again.
+- **"release/public-key exists already":** a key was made before. If its private line is in your
+  password manager, carry on with step 3. If it is not, that key is lost: delete the file with
+  `rm release/public-key` and make the key again.
+- The halves cannot be mixed up by accident: the build refuses a file that holds a private key.
 
 The key cannot be recovered. If the note is lost, agents that are installed never update
 themselves again, and each has to be removed and added once with a new key. Keep the note in a
@@ -82,10 +114,14 @@ with a higher number, and later `3.0.0` itself, and never goes back.
    release/sign.sh 3.0.0-preview.1
    ```
 
-   It builds the agents and asks for the private key. Paste it from the password manager and
-   press Enter. Nothing is shown and the key is not saved. Then follow the three `git` lines it
-   prints, open the pull request into `v3`, and merge it when its checks pass. The checks build
-   the agents again and compare them with your signatures.
+   It builds the agents and asks for the private key. Paste the whole line from the password
+   manager and press Enter. Nothing is shown and the key is not saved. The script saves the
+   signatures on a new branch, `sign-3.0.0-preview.1`, and prints the one command that sends it
+   to GitHub. Run that, open the pull request into `v3`, and merge it when its checks pass. The
+   checks build the agents again and compare them with your signatures.
+
+   If the script stops, it says why and nothing is signed or pushed. Fix what it names and run
+   it again.
 3. **Publish** on GitHub: **Releases**, **Draft a new release**.
    - Tag: type `v3.0.0-preview.1` and choose **Create new tag**. Target: **`v3`**, not `main`.
    - Tick **Set as a pre-release**, and leave **Set as the latest release** off, so that 2.5

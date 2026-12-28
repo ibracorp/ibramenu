@@ -7,7 +7,7 @@
 # will be released. It builds the agents, asks for the private key without
 # showing it, and writes two small signature files to
 # release/signatures/VERSION/. Those are not secret, and go into the
-# repository. The private key is not saved anywhere, and is never needed on
+# repository: the script commits them on a new branch, and you push it. The private key is not saved anywhere, and is never needed on
 # GitHub: the release build makes the same agents again and only accepts
 # them when they match these signatures.
 set -euo pipefail
@@ -20,6 +20,15 @@ version="${1:-}"
     { echo "release/public-key is missing. Make the key first: see release/README.md"; exit 1; }
 [ ! -e "release/signatures/$version" ] ||
     { echo "Version $version is signed already. A released version is never signed twice: choose the next number."; exit 1; }
+[ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ] || {
+    echo "git does not know who you are yet, so it could not save the signatures. Tell it once, then run this again:"
+    echo "  git config --global user.name \"YOUR-GITHUB-NAME\""
+    echo "  git config --global user.email \"YOUR-GITHUB-NAME@users.noreply.github.com\""
+    exit 1
+}
+branch="sign-$version"
+! git show-ref --quiet "refs/heads/$branch" ||
+    { echo "A branch named $branch exists already, from an earlier try. Remove it with: git branch -D $branch"; exit 1; }
 if [ -n "$(git status --porcelain -- . 2>/dev/null)" ]; then
     echo "This folder has changes that are not in git, so the release build would not make the same agents."
     echo "Commit or undo them first:"; git status --short -- .; exit 1
@@ -50,8 +59,12 @@ go run ./cmd/ibramenu-release attach release/public-key "$work/signatures" "$ver
 mkdir -p release/signatures
 mv "$work/signatures/$version" "release/signatures/$version"
 
+
+git switch -q -c "$branch"
+git add "release/signatures/$version"
+git commit -q -m "Sign the agents of $version"
+
 echo
-echo "Signed. The signatures are in release/signatures/$version/ and belong in the repository:"
-echo "  git checkout -b sign-$version"
-echo "  git add release/signatures/$version && git commit -m \"Sign the agents of $version\""
-echo "  git push -u origin sign-$version     # then open a pull request into v3"
+echo "Signed, and saved on the new branch $branch. The signatures are not secret. Send them to GitHub with:"
+echo "  git push -u origin $branch"
+echo "Then open a pull request from $branch into v3."
