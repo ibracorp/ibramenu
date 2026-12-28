@@ -137,7 +137,7 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 	want := []string{
 		"ada@192.0.2.50: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage'",
 		"ada@192.0.2.50: set -eu",
-		"ada@192.0.2.50: KEYNAME='" + name + "'",
+		"ada@192.0.2.50: KEYNAME='" + name + "' FILE='/home/ada/.ssh/authorized_keys'",
 	}
 	if strings.Join(shell.calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the server was asked:\n%s", strings.Join(shell.calls, "\n"))
