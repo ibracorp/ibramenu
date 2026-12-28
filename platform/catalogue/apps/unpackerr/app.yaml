@@ -1,0 +1,46 @@
+recipe: 1
+id: unpackerr
+name: Unpackerr
+summary: Unpacks finished downloads so that Sonarr and Radarr can import them.
+category: downloads
+website: https://unpackerr.zip
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your downloads. Use the same one as Sonarr and Radarr.
+    default: /mnt/media
+  SONARR_URL:
+    type: url
+    label: Address of Sonarr
+    default: http://sonarr:8989
+  SONARR_API_KEY:
+    type: password
+    label: Sonarr API key
+    help: Find it in Sonarr under Settings, General.
+  RADARR_URL:
+    type: url
+    label: Address of Radarr
+    default: http://radarr:7878
+  RADARR_API_KEY:
+    type: password
+    label: Radarr API key
+    help: Find it in Radarr under Settings, General.
+
+# Unpackerr has no page to open: it works when its container keeps running.
+health:
+  running: true
+
+upgrade:
+  backup_first: false
+
+# How IBRAMENU 2 installed Unpackerr, so that an existing install can be taken over.
+legacy:
+  folder: /opt/appdata/unpackerr
+  notes: Version 2 left the API keys empty, to be typed into compose.yaml by hand. Have them ready.

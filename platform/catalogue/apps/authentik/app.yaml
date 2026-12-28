@@ -1,0 +1,68 @@
+recipe: 1
+id: authentik
+name: Authentik
+summary: One sign-in for all your apps, with users, groups and two-factor codes.
+category: security
+website: https://goauthentik.io
+maintainers: [Sycotix]
+credits: [Sycotix, DiscDuck, Taos15]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  HTTP_PORT:
+    type: port
+    label: Web interface port
+    default: 9000
+  HTTPS_PORT:
+    type: port
+    label: Web interface port for HTTPS
+    default: 9443
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  PG_PASS:
+    label: Database password
+    length: 48
+  AUTHENTIK_SECRET_KEY:
+    label: Key that protects sign-in sessions
+    length: 64
+
+storage:
+  DATABASE_DIR:
+    label: Database with users, groups and settings
+    folder: ./database
+    backup: true
+  DATA_DIR:
+    label: Uploaded icons and files
+    folder: ./data
+    backup: true
+  CERTS_DIR:
+    label: Certificates
+    folder: ./certs
+    backup: true
+  TEMPLATES_DIR:
+    label: Your own page templates
+    folder: ./custom-templates
+    backup: true
+
+web:
+  port: HTTP_PORT
+  path: /if/flow/initial-setup/
+health:
+  port: HTTP_PORT
+  path: /-/health/live/
+  start_seconds: 300
+
+# Shown to the person before they install the app.
+access:
+  - type: docker-socket
+    reason: Authentik starts and updates its own helper containers, called outposts, through Docker.
+
+upgrade:
+  backup_first: true
+  notes: >-
+    Authentik must be upgraded one release at a time. IBRAMENU 2 installed
+    version 2022.7, which is too old to be taken over by this recipe. Upgrade
+    such an install step by step first, following Authentik's release notes.

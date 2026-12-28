@@ -1,0 +1,25 @@
+name: unpackerr
+
+services:
+  unpackerr:
+    image: golift/unpackerr:1.1.1
+    container_name: unpackerr
+    user: "${PUID}:${PGID}"
+    environment:
+      TZ: ${TZ}
+      UN_SONARR_0_URL: ${SONARR_URL}
+      UN_SONARR_0_API_KEY: ${SONARR_API_KEY}
+      UN_SONARR_0_PATHS_0: /media
+      UN_RADARR_0_URL: ${RADARR_URL}
+      UN_RADARR_0_API_KEY: ${RADARR_API_KEY}
+      UN_RADARR_0_PATHS_0: /media
+    volumes:
+      - "${MEDIA_PATH}:/media"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true
