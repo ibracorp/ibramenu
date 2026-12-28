@@ -55,7 +55,7 @@ test("connects a Proxmox server with one command and its setup code", async () =
   vi.stubGlobal("isSecureContext", false);
 
   render(<App />);
-  await screen.findByText("No Proxmox server is connected yet.");
+  await screen.findByText("No Proxmox servers connected yet.");
   // Seeing the server is always part of a new connection.
   expect((screen.getByLabelText(/See everything/) as HTMLInputElement).disabled).toBe(true);
   fireEvent.click(screen.getByLabelText(/Control guests/));
@@ -91,7 +91,7 @@ test("refuses guests that are not numbers before asking for a command", async ()
     "GET /proxmox": () => [200, { connections: [] }],
   });
   render(<App />);
-  await screen.findByText("No Proxmox server is connected yet.");
+  await screen.findByText("No Proxmox servers connected yet.");
   fireEvent.click(screen.getByLabelText(/Control guests/));
   type("Only these guests", "media, 105");
   press("Show the command");

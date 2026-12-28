@@ -18,10 +18,10 @@ import { ReportPanel } from "./ReportPanel";
 const refreshEvery = 10_000; // milliseconds
 
 const checkWords: Record<CheckName, [name: string, hint: string]> = {
-  health: ["Health", "agent connected, disk space, failed services, a restart that is needed"],
-  updates: ["Updates", "package updates that are waiting, and how many are security updates"],
+  health: ["Health", "agent connected, disk space, failed services, pending reboot"],
+  updates: ["Updates", "pending package updates, and how many are security updates"],
   docker: ["Docker", "containers that are unhealthy or keep restarting, and newer images"],
-  proxmox: ["Proxmox", "offline nodes, storage that is nearly full, guests that no backup job covers"],
+  proxmox: ["Proxmox", "offline nodes, storage that is nearly full, guests not covered by a backup job"],
 };
 const checkNames = Object.keys(checkWords) as CheckName[];
 
@@ -75,8 +75,8 @@ export function daysText(days: number[]): string {
 /** Says what a schedule looks at or installs, and where, in one line. */
 export function scopeText(schedule: ScheduleRequest, servers: Maintenance["servers"]): string {
   if (schedule.kind === "patch") {
-    const what = schedule.securityOnly ? "security updates" : "all waiting updates";
-    if (schedule.allServers) return `Installs ${what} on every Linux server that allows changes, in the order of their names`;
+    const what = schedule.securityOnly ? "security updates" : "all pending updates";
+    if (schedule.allServers) return `Installs ${what} on every Linux server that allows changes, in alphabetical order`;
     const names = schedule.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "a server that was removed");
     return `Installs ${what} on ${names.join(", then ")}`;
   }
@@ -133,9 +133,7 @@ export function MaintenancePage() {
     <>
       <h1>Maintenance</h1>
       <p className="muted">
-        A scheduled check looks at your servers at the times you choose and lists what needs attention. A check only
-        looks: it never changes a server. A patch window installs waiting updates, and stays off until you turn it on
-        with your password.
+        A scheduled check looks over your servers at the times you choose and lists anything that needs attention. Checks are read-only: they never change a server. A patch window installs pending updates, and stays off until you turn it on with your password.
       </p>
       {problem && (
         <p role="alert" className="bad">
@@ -201,7 +199,7 @@ export function MaintenancePage() {
                     <tr key={run.id}>
                       <td>{formatTime(run.startedAt)}</td>
                       <th scope="row">{run.scheduleName}</th>
-                      <td>{run.startedBy === "schedule" ? "Its schedule" : run.startedBy}</td>
+                      <td>{run.startedBy === "schedule" ? "Automatic" : run.startedBy}</td>
                       <td className={stateClass(run)}>{resultText(run)}</td>
                       <td>
                         {hasReport(run) && (
@@ -312,18 +310,16 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
         {patch && `, for up to ${windowText(schedule.windowMinutes ?? 0)}`}.
       </p>
       {schedule.enabled && schedule.nextDue ? (
-        <p className="good">On. Next run: {formatTime(schedule.nextDue)}, in your own time.</p>
+        <p className="good">On. Next run: {formatTime(schedule.nextDue)}, your local time.</p>
       ) : patch ? (
         <p className="muted">Off. Nothing is installed until you turn it on.</p>
       ) : (
-        <p className="muted">Off. It runs only when you press Run now.</p>
+        <p className="muted">Off. It only runs when you press Run now.</p>
       )}
       {confirming && !schedule.enabled && (
         <div className="confirm ask">
           <p>
-            Turned on, {schedule.name} installs updates by itself, with nobody watching. It patches one server after the
-            other, checks each one afterwards, and stops at the first that fails its check. It begins no further server
-            once its window has ended, and it never restarts a server. Each server&apos;s own limit still applies.
+            Once it's on, {schedule.name} installs updates automatically, with nobody watching. It patches one server at a time, checks each one afterwards, and stops at the first one that fails its check. It won't start another server once its window has ended, and it never reboots a server. Each server&apos;s own limit still applies.
           </p>
           <Form
             button="Yes, turn it on"
@@ -338,7 +334,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
               </button>
             }
           >
-            <Field name={`turn-on-${schedule.id}`} label="Your password, to confirm" type="password" autoComplete="current-password" />
+            <Field name={`turn-on-${schedule.id}`} label="Confirm with your password" type="password" autoComplete="current-password" />
           </Form>
         </div>
       )}
@@ -347,7 +343,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
           Last run, {formatTime(last.startedAt)}: {resultText(last)}{" "}
           {hasReport(last) && (
             <button type="button" className="quiet" aria-label={`Last report of ${schedule.name}`} onClick={() => onReport(last.id)}>
-              See the report
+              View report
             </button>
           )}
         </p>
@@ -430,12 +426,10 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
     <Form button={schedule ? "Save changes" : patch ? "Add patch window" : "Add schedule"} onSend={send}>
       {patch && (
         <p>
-          A patch window installs the updates that are waiting when it starts, on one server after the other. Each
-          server is checked after its updates, and the window stops at the first one that fails. It never restarts a
-          server: the result says which ones need a restart.{" "}
+          A patch window installs the updates that are pending when it starts, one server at a time. Each server is checked after its updates, and the window stops at the first one that fails. It never reboots a server: the result tells you which ones need a reboot.{" "}
           {schedule?.enabled
-            ? "Saving a change turns this window off, so that you can look at it again before you turn it on."
-            : "It is saved turned off."}
+            ? "Saving a change turns this window off, so you can review it before turning it back on."
+            : "It's saved turned off."}
         </p>
       )}
       <Field
@@ -449,7 +443,7 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
       />
       {!patch && (
         <div className="field" role="group" aria-labelledby={field("checks")}>
-          <label id={field("checks")}>What it looks at</label>
+          <label id={field("checks")}>What to check</label>
           {checkNames.map((name) => (
             <label key={name}>
               <input
@@ -469,12 +463,12 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
           <label id={field("servers")}>Linux servers</label>
           <label>
             <input type="checkbox" checked={values.allServers} onChange={(event) => set({ allServers: event.target.checked })} /> Every
-            Linux server{patch && " that allows changes to its system"}, also the ones you add later
-            {patch && ", in the order of their names"}
+            Linux server{patch && " that allows changes to its system"}, including any you add later
+            {patch && ", in alphabetical order"}
           </label>
           {!values.allServers &&
             (servers.length === 0 ? (
-              <p className="muted">No Linux server is added yet.</p>
+              <p className="muted">No Linux servers added yet.</p>
             ) : (
               servers.map((server) => (
                 <label key={server.id}>
@@ -484,12 +478,12 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
                     onChange={(event) => set({ servers: toggled(values.servers, server.id, event.target.checked) })}
                   />{" "}
                   {server.name}
-                  {patch && !server.canPatch && <span className="muted"> (does not allow changes to its system now)</span>}
+                  {patch && !server.canPatch && <span className="muted"> (system access is read-only right now)</span>}
                 </label>
               ))
             ))}
           {patch && !values.allServers && values.servers.length > 1 && (
-            <p className="muted">They are patched in the order you ticked them: {order}. Put the one that matters least first.</p>
+            <p className="muted">They're patched in the order you ticked them: {order}. Put the least important one first.</p>
           )}
         </div>
       )}
@@ -531,7 +525,7 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
         autoCapitalize="none"
         spellCheck={false}
         onChange={(event) => set({ zone: event.target.value.trim() })}
-        hint="The time above is meant in this zone, whatever the clock of the computer that runs IBRAMENU shows."
+        hint="The time above is in this time zone, whatever the clock on the IBRAMENU server says."
       />
       {patch ? (
         <div className="field">
@@ -549,14 +543,12 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
             ))}
           </select>
           <p id={field("window-hint")} className="muted">
-            No further server is begun once this long has passed since the start. A server that is being patched then
-            finishes. If IBRAMENU is not running during the whole window, nothing is installed until the next one.
+            No new server is started once the window has passed. A server that's already being patched is allowed to finish. If IBRAMENU isn't running for the whole window, nothing is installed until the next one.
           </p>
         </div>
       ) : (
         <label>
-          <input type="checkbox" checked={values.enabled} onChange={(event) => set({ enabled: event.target.checked })} /> On: run it
-          by itself at these times
+          <input type="checkbox" checked={values.enabled} onChange={(event) => set({ enabled: event.target.checked })} /> On: run automatically at these times
         </label>
       )}
     </Form>

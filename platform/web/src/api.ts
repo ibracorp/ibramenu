@@ -18,11 +18,11 @@ async function send<T>(method: string, path: string, body?: object, signal?: Abo
     });
     answer = await response.json();
   } catch {
-    throw new Problem("The server does not answer. Check that it is running, then try again.");
+    throw new Problem("Can't reach the IBRAMENU server. Check that it's running, then try again.");
   }
   if (!response.ok) {
     const { error } = answer as { error?: string };
-    throw new Problem(error ?? `The server answered with code ${response.status}.`);
+    throw new Problem(error ?? `The server returned an error (HTTP ${response.status}).`);
   }
   return answer as T;
 }

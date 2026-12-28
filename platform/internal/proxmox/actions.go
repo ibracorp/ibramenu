@@ -20,22 +20,22 @@ import (
 )
 
 var (
-	ErrNoPower        = errors.New("The token works, but it has none of the rights IBRAMENU uses for actions. Give it the right VM.PowerMgmt.")
+	ErrNoPower        = errors.New("The token works, but it has none of the privileges IBRAMENU uses for actions. Give it the VM.PowerMgmt privilege.")
 	ErrActionsOff     = errors.New("Actions are turned off for this server. Add an action token first.")
-	ErrAction         = errors.New("IBRAMENU does not know this action.")
-	ErrNoGuest        = errors.New("Proxmox has no virtual machine or container with this ID any more.")
-	ErrTemplate       = errors.New("This is a template, so it cannot be started or stopped.")
-	ErrBusy           = errors.New("Another action for this guest is still running. Wait until it has finished.")
-	ErrNotRunning     = errors.New("This guest is not running.")
+	ErrAction         = errors.New("Unknown action.")
+	ErrNoGuest        = errors.New("Proxmox no longer has a virtual machine or container with this ID.")
+	ErrTemplate       = errors.New("This is a template, so it can't be started or stopped.")
+	ErrBusy           = errors.New("Another action for this guest is still running. Wait for it to finish.")
+	ErrNotRunning     = errors.New("This guest isn't running.")
 	ErrRunning        = errors.New("This guest is already running.")
-	ErrSnapshotName   = errors.New("The name of a snapshot starts with a letter, and has 2 to 40 letters, digits, dashes and underscores.")
-	ErrDescription    = errors.New("The description can have up to 200 characters, on one line.")
-	ErrNoSnapshot     = errors.New("This guest has no snapshot with this name any more.")
+	ErrSnapshotName   = errors.New("A snapshot name must start with a letter and be 2 to 40 letters, digits, dashes and underscores.")
+	ErrDescription    = errors.New("The description can be up to 200 characters, on a single line.")
+	ErrNoSnapshot     = errors.New("This guest no longer has a snapshot with this name.")
 	ErrSnapshotExists = errors.New("This guest already has a snapshot with this name.")
-	ErrConfirm        = errors.New("To confirm, type the name of the guest exactly as it is shown.")
-	ErrNoStorage      = errors.New("This storage cannot take a backup of this guest. Choose one that allows backups and is available on the guest's node.")
-	ErrBackupMode     = errors.New("Choose how the backup is made: while the guest runs, or with the guest stopped.")
-	ErrNodeOff        = errors.New("The node of this guest does not answer, so nothing can be done with it now.")
+	ErrConfirm        = errors.New("To confirm, type the guest's name exactly as shown.")
+	ErrNoStorage      = errors.New("This storage can't hold a backup of this guest. Choose one that allows backups and is available on the guest's node.")
+	ErrBackupMode     = errors.New("Choose a backup mode: snapshot (the guest keeps running) or stop.")
+	ErrNodeOff        = errors.New("This guest's node isn't responding, so nothing can be done with it right now.")
 )
 
 // MissingRight says that Proxmox refused an action, and which right the
@@ -44,10 +44,10 @@ type MissingRight struct{ Right string }
 
 func (e MissingRight) Error() string {
 	if e.Right == "VM.Backup" {
-		return "Proxmox does not let the action token do this. Give it the right VM.Backup on this guest, or on the path /vms, " +
-			"and the right Datastore.AllocateSpace on the storage, or on the path /storage."
+		return "Proxmox won't let the action token do this. Give it the VM.Backup privilege on this guest, or on the path /vms, " +
+			"and the Datastore.AllocateSpace privilege on the storage, or on the path /storage."
 	}
-	return "Proxmox does not let the action token do this. Give it the right " + e.Right + " on this guest, or on the path /vms."
+	return "Proxmox won't let the action token do this. Give it the privilege " + e.Right + " on this guest, or on the path /vms."
 }
 
 // MoreThanNeeded says that an action token has rights IBRAMENU does not use.
@@ -627,7 +627,7 @@ func (s *Service) Resume(ctx context.Context) error {
 	}
 	for _, id := range cut {
 		s.finish(ctx, id, "starting", "unknown",
-			"IBRAMENU stopped before Proxmox answered. Check in Proxmox whether the action happened.")
+			"IBRAMENU stopped before Proxmox responded. Check in Proxmox whether the action went through.")
 	}
 	return nil
 }
@@ -710,7 +710,7 @@ func (s *Service) CheckJobs(ctx context.Context) {
 		cancel()
 		switch {
 		case err != nil && time.Since(time.Unix(j.started, 0)) > giveUpAfter:
-			s.finish(ctx, j.id, "running", "unknown", "Proxmox did not say how this ended. Check the task history in Proxmox.")
+			s.finish(ctx, j.id, "running", "unknown", "Proxmox didn't report how this ended. Check the task history in Proxmox.")
 		case err != nil:
 			slog.Warn("a job could not be checked", "job", j.id, "error", err)
 		case task.Status != "stopped":
@@ -718,7 +718,7 @@ func (s *Service) CheckJobs(ctx context.Context) {
 		case task.ExitStatus == "OK":
 			s.finish(ctx, j.id, "running", "ok", "")
 		case strings.HasPrefix(task.ExitStatus, "WARNINGS"):
-			s.finish(ctx, j.id, "running", "ok", "Proxmox finished it with warnings. Its task history has the details.")
+			s.finish(ctx, j.id, "running", "ok", "Proxmox finished with warnings. See its task history for details.")
 		default:
 			s.finish(ctx, j.id, "running", "failed", clean(task.ExitStatus))
 		}

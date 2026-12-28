@@ -168,7 +168,7 @@ func TestAPIIsClosedByDefault(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "made-up"})
 	}), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("GET", "/api/v1/anything", "", func(r *http.Request) { r.AddCookie(cookie) }),
-		404, `{"error":"This address does not exist."}`)
+		404, `{"error":"Not found."}`)
 }
 
 func TestRefusedRequests(t *testing.T) {
@@ -522,14 +522,14 @@ func TestLinuxServers(t *testing.T) {
 		t.Errorf("the code is saved as it is: %d %v", saved, err)
 	}
 
-	s.expect(s.send("DELETE", "/api/v1/hosts/7", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
-	s.expect(s.send("DELETE", "/api/v1/hosts/x", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
+	s.expect(s.send("DELETE", "/api/v1/hosts/7", "", signedIn), 404, `{"error":"That Linux server has been removed."}`)
+	s.expect(s.send("DELETE", "/api/v1/hosts/x", "", signedIn), 404, `{"error":"That Linux server has been removed."}`)
 	s.expect(s.send("GET", "/api/v1/hosts/7/services", ""), 401, `{"error":"Sign in first."}`)
-	s.expect(s.send("GET", "/api/v1/hosts/7/services", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
-	s.expect(s.send("GET", "/api/v1/hosts/7/services/cron.service/log", "", signedIn), 404, `{"error":"This Linux server is not in the list any more."}`)
-	s.expect(s.send("GET", "/api/v1/hosts/7/services/--file=x/log", "", signedIn), 422, `{"error":"That is not the name of a service."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services", "", signedIn), 404, `{"error":"That Linux server has been removed."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services/cron.service/log", "", signedIn), 404, `{"error":"That Linux server has been removed."}`)
+	s.expect(s.send("GET", "/api/v1/hosts/7/services/--file=x/log", "", signedIn), 422, `{"error":"That isn't a valid service name."}`)
 	// Updates, restarts and the changes that were asked for.
-	gone := `{"error":"This Linux server is not in the list any more."}`
+	gone := `{"error":"That Linux server has been removed."}`
 	for _, call := range [][2]string{
 		{"GET", "/api/v1/hosts/7/updates"}, {"GET", "/api/v1/hosts/7/jobs"}, {"POST", "/api/v1/hosts/7/updates/fetch"},
 		{"POST", "/api/v1/hosts/7/updates/install"}, {"POST", "/api/v1/hosts/7/services/cron.service/restart"},
@@ -542,24 +542,24 @@ func TestLinuxServers(t *testing.T) {
 		}
 		s.expect(s.send(call[0], call[1], `{"packages":[{"name":"nginx","version":"1.2"}]}`, signedIn), 404, gone)
 	}
-	choose := `{"error":"Choose at least one update, with the versions as they are listed."}`
+	choose := `{"error":"Choose at least one update, with the versions exactly as listed."}`
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[]}`, signedIn), 422, choose)
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[{"name":"--reinstall","version":"1"}]}`, signedIn), 422, choose)
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[{"name":"nginx","version":"1"}],"force":true}`, signedIn), 400,
-		`{"error":"The request could not be read."}`)
-	s.expect(s.send("POST", "/api/v1/hosts/7/services/--now/restart", "{}", signedIn), 422, `{"error":"That is not the name of a service."}`)
+		`{"error":"Couldn't read the request."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/7/services/--now/restart", "{}", signedIn), 422, `{"error":"That isn't a valid service name."}`)
 
 	// Patch runs.
 	s.expect(s.send("GET", "/api/v1/patch-runs", ""), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[]}`), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("POST", "/api/v1/patch-runs/1/stop", "{}"), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("GET", "/api/v1/patch-runs", "", signedIn), 200, `{"runs":[]}`)
-	servers := `{"error":"Choose at least one server with updates, each server once, with the versions as they are listed."}`
+	servers := `{"error":"Choose at least one server with updates, each server only once, with the versions exactly as listed."}`
 	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[]}`, signedIn), 422, servers)
 	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[{"hostId":7,"packages":[{"name":"-o","version":"1"}]}]}`, signedIn), 422, servers)
 	s.expect(s.send("POST", "/api/v1/patch-runs", `{"servers":[{"hostId":7,"packages":[{"name":"nginx","version":"1"}]}]}`, signedIn), 404, gone)
-	s.expect(s.send("POST", "/api/v1/patch-runs/1/stop", "{}", signedIn), 404, `{"error":"This patch run does not exist."}`)
-	s.expect(s.send("POST", "/api/v1/patch-runs/x/stop", "{}", signedIn), 404, `{"error":"This patch run does not exist."}`)
+	s.expect(s.send("POST", "/api/v1/patch-runs/1/stop", "{}", signedIn), 404, `{"error":"That patch run doesn't exist."}`)
+	s.expect(s.send("POST", "/api/v1/patch-runs/x/stop", "{}", signedIn), 404, `{"error":"That patch run doesn't exist."}`)
 }
 
 func TestSchedules(t *testing.T) {
@@ -572,24 +572,24 @@ func TestSchedules(t *testing.T) {
 
 	check := `{"name":"Nightly","kind":"check","enabled":false,"days":[1,3],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}`
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, "03:30", "3.30", 1), signedIn), 422,
-		`{"error":"Give the time of day as hours and minutes, such as 03:30."}`)
+		`{"error":"Enter the time as hours and minutes, such as 03:30."}`)
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `"kind":"check"`, `"kind":"reboot"`, 1), signedIn), 422,
-		`{"error":"That is not a kind of schedule."}`)
+		`{"error":"Unknown schedule type."}`)
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, `{"name"`, `{"reboot":true,"name"`, 1), signedIn), 400,
-		`{"error":"The request could not be read."}`)
+		`{"error":"Couldn't read the request."}`)
 	saved := `{"id":1,"name":"Nightly","kind":"check","enabled":false,"days":[1,3],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}`
 	s.expect(s.send("POST", "/api/v1/schedules", check, signedIn), 200, saved)
 	s.expect(s.send("PUT", "/api/v1/schedules/1", strings.Replace(check, "Nightly", "Every night", 1), signedIn), 200,
 		strings.Replace(saved, "Nightly", "Every night", 1))
-	s.expect(s.send("PUT", "/api/v1/schedules/9", check, signedIn), 404, `{"error":"This schedule does not exist any more."}`)
-	s.expect(s.send("PUT", "/api/v1/schedules/x", check, signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	s.expect(s.send("PUT", "/api/v1/schedules/9", check, signedIn), 404, `{"error":"That schedule no longer exists."}`)
+	s.expect(s.send("PUT", "/api/v1/schedules/x", check, signedIn), 404, `{"error":"That schedule no longer exists."}`)
 
 	// Turned on, it has a next time.
 	w := s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true}`, signedIn)
 	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"enabled":true`) || !strings.Contains(got, `"nextDue":`) {
 		t.Errorf("got %d %s", w.Code, got)
 	}
-	s.expect(s.send("POST", "/api/v1/schedules/9/enabled", `{"enabled":true}`, signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/9/enabled", `{"enabled":true}`, signedIn), 404, `{"error":"That schedule no longer exists."}`)
 
 	// Run now: nothing is connected, so there is nothing to look at.
 	w = s.send("POST", "/api/v1/schedules/1/run", "{}", signedIn)
@@ -603,18 +603,18 @@ func TestSchedules(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(got, `"state":"ok","detail":"There was nothing to check: none of the servers it names is connected to IBRAMENU.","attention":0,"report":{"systems":[]}`) {
+	if !strings.Contains(got, `"state":"ok","detail":"There was nothing to check: none of its servers are connected to IBRAMENU.","attention":0,"report":{"systems":[]}`) {
 		t.Errorf("the result: %s", got)
 	}
-	s.expect(s.send("GET", "/api/v1/schedule-runs/9", "", signedIn), 404, `{"error":"This result does not exist any more."}`)
-	s.expect(s.send("POST", "/api/v1/schedules/9/run", "{}", signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	s.expect(s.send("GET", "/api/v1/schedule-runs/9", "", signedIn), 404, `{"error":"That result no longer exists."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/9/run", "{}", signedIn), 404, `{"error":"That schedule no longer exists."}`)
 	if got := s.send("GET", "/api/v1/schedules", "", signedIn).Body.String(); !strings.Contains(got, `"lastRun":{"id":1,`) ||
 		!strings.Contains(got, `"runs":[{"id":1,`) || strings.Contains(got, `"report"`) {
 		t.Errorf("the list: %s", got)
 	}
 
 	s.expect(s.send("DELETE", "/api/v1/schedules/1", "", signedIn), 200, `{}`)
-	s.expect(s.send("DELETE", "/api/v1/schedules/1", "", signedIn), 404, `{"error":"This schedule does not exist any more."}`)
+	s.expect(s.send("DELETE", "/api/v1/schedules/1", "", signedIn), 404, `{"error":"That schedule no longer exists."}`)
 	// The result stays, and who did what is recorded.
 	if got := s.send("GET", "/api/v1/schedules", "", signedIn).Body.String(); !strings.Contains(got, `"schedules":[]`) || !strings.Contains(got, `"runs":[{"id":1,`) {
 		t.Errorf("the list after the removal: %s", got)
@@ -632,15 +632,15 @@ func TestAPatchWindowNeedsThePasswordToBeTurnedOn(t *testing.T) {
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
 	patch := `{"name":"Sunday patch","kind":"patch","enabled":true,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":[],"allServers":true,"servers":[],"windowMinutes":120,"securityOnly":true}`
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(patch, "120", "5", 1), signedIn), 422,
-		`{"error":"The window can be 15 minutes to 12 hours long."}`)
+		`{"error":"The window must be between 15 minutes and 12 hours."}`)
 	// Asking for "on" while saving does not turn it on.
 	saved := `{"id":1,"name":"Sunday patch","kind":"patch","enabled":false,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":[],"allServers":true,"servers":[],"windowMinutes":120,"securityOnly":true}`
 	s.expect(s.send("POST", "/api/v1/schedules", patch, signedIn), 200, saved)
 	s.expect(s.send("POST", "/api/v1/schedules/1/run", "{}", signedIn), 409,
-		`{"error":"Updates are only installed inside the schedule's window, so this cannot be run now. To patch now, use the patch run on the Linux servers page."}`)
+		`{"error":"Updates are only installed inside the schedule's window, so this can't be run now. To patch now, use a patch run on the Linux servers page."}`)
 
-	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true}`, signedIn), 403, `{"error":"The password is not right."}`)
-	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true,"password":"wrong"}`, signedIn), 403, `{"error":"The password is not right."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true}`, signedIn), 403, `{"error":"Incorrect password."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true,"password":"wrong"}`, signedIn), 403, `{"error":"Incorrect password."}`)
 	var action, result string
 	if err := s.db.QueryRow("SELECT action, result FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&action, &result); err != nil ||
 		action != "confirm with password" || !strings.HasPrefix(result, "refused") {

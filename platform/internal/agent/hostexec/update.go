@@ -68,7 +68,7 @@ func readIncoming(path string, max int64) ([]byte, error) {
 func (e *Executor) agentUpdate() ops.Result {
 	u := e.Update
 	if u == nil {
-		return refused("this agent cannot update itself as it runs now")
+		return refused("this agent can't update itself the way it's currently running")
 	}
 	program, err := readIncoming(filepath.Join(u.Incoming, IncomingProgram), release.MaxProgram)
 	if err != nil {
@@ -102,6 +102,6 @@ func (e *Executor) agentUpdate() ops.Result {
 		time.AfterFunc(u.Delay, func() { u.Try(manifest) })
 	}
 	return done(ops.Outcome{Output: fmt.Sprintf(
-		"Version %s is signed by the project's release key and is newer than %s.\nThe agent tries it now, and goes back to %s if the new version cannot reach IBRAMENU.\n",
+		"Version %s is signed by the project's release key and is newer than %s.\nThe agent is trying it now, and will roll back to %s if the new version can't reach IBRAMENU.\n",
 		manifest.Version, e.Version, e.Version)})
 }

@@ -140,8 +140,8 @@ func enrol(args []string) {
 	fs.StringVar(&pol.System, "system", pol.System, "what this host allows for its system: off, read-only or manage")
 	fs.StringVar(&pol.Services, "services", pol.Services, "what this host allows for its services: off, read-only or manage")
 	fs.StringVar(&pol.Docker, "docker", pol.Docker, "what this host allows for Docker: off, read-only or manage")
-	access := fs.String("app-access", "", "special access that apps from the catalogue may have here, separated by commas, such as docker-socket,host-network")
-	folders := fs.String("app-folders", "", "folders that apps may be pointed at, separated by commas (default "+strings.Join(policy.DefaultAppFolders, ",")+")")
+	access := fs.String("app-access", "", "extra access that catalogue apps may have on this host, comma-separated, such as docker-socket,host-network")
+	folders := fs.String("app-folders", "", "folders that apps may use, comma-separated (default "+strings.Join(policy.DefaultAppFolders, ",")+")")
 	fs.Parse(args)
 	if *access != "" {
 		pol.AppAccess = strings.Split(*access, ",")
@@ -196,7 +196,7 @@ func enrol(args []string) {
 func printLimits() {
 	pol, err := policy.Load(policy.Path, true)
 	if err != nil {
-		fmt.Printf("The policy cannot be used, so this host allows nothing: %v\n", err)
+		fmt.Printf("The policy is invalid, so this host allows nothing: %v\n", err)
 		return
 	}
 	limits := pol.Limits()
@@ -206,7 +206,7 @@ func printLimits() {
 		if len(pol.AppAccess) > 0 {
 			access = strings.Join(pol.AppAccess, ", ")
 		}
-		fmt.Printf("Apps from the catalogue may be pointed at folders in %s, and may have this special access: %s.\n", strings.Join(pol.Folders(), ", "), access)
+		fmt.Printf("Catalogue apps may use folders in %s, and may have this extra access: %s.\n", strings.Join(pol.Folders(), ", "), access)
 	}
 	fmt.Printf("Only root on this host can change that, in %s.\n", policy.Path)
 }
@@ -221,7 +221,7 @@ func status() {
 			fmt.Printf("Server: %s (key %s)\n", info.URL, info.Pin)
 		}
 	} else if errors.Is(err, os.ErrNotExist) {
-		fmt.Println("This host is not enrolled with a server.")
+		fmt.Println("This host isn't enrolled with a server.")
 	}
 }
 
@@ -347,7 +347,7 @@ func runLink() {
 				return nil
 			}
 			if err := fetchRelease(ctx, info, key); err != nil {
-				return &ops.Result{Code: ops.CodeFailed, Error: "the new agent could not be fetched from IBRAMENU: " + err.Error()}
+				return &ops.Result{Code: ops.CodeFailed, Error: "couldn't download the new agent from IBRAMENU: " + err.Error()}
 			}
 			return nil
 		},
@@ -371,7 +371,7 @@ func runOp() {
 	needRoot()
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, helper.MaxRequest))
 	must(err)
-	res := ops.Result{Code: ops.CodeInvalid, Error: "the request is not valid"}
+	res := ops.Result{Code: ops.CodeInvalid, Error: "the request isn't valid"}
 	if req, err := ops.DecodeRequest(raw); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 65*time.Minute)
 		defer cancel()
@@ -407,5 +407,5 @@ func uninstall() {
 	if _, err := user.Lookup(agentUser); err == nil {
 		run("userdel", agentUser)
 	}
-	fmt.Println("The agent is removed from this host. Remove the host in IBRAMENU too, so that it leaves the list.")
+	fmt.Println("The agent has been removed from this host. Remove the host in IBRAMENU too, so it disappears from the list.")
 }

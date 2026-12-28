@@ -77,8 +77,8 @@ test("sums up a report and starts with what needs attention", async () => {
   expect(Array.from(document.querySelectorAll(".tiles div")).map((tile) => tile.textContent)).toEqual([
     "Servers checked4",
     "Need attention2",
-    "With something to note1",
-    "Fine1",
+    "With notes1",
+    "OK1",
   ]);
   expect(screen.getByRole("button", { name: "Needs attention (2)" }).getAttribute("aria-pressed")).toBe("true");
   // Only the servers with a problem, the one with the most first, and only their problems.
@@ -92,15 +92,15 @@ test("lists every server closed, and opens one or all", async () => {
   await screen.findByText("Servers checked");
   press("By server (4)");
   const rows = Array.from(document.querySelectorAll("ul.servers > li > button")).map((row) => row.textContent);
-  expect(rows).toEqual(["vault Linux server2 to look at", '=pve, "home" Proxmox1 to look at', "media Linux server1 note", "alpha Linux serverFine"]);
+  expect(rows).toEqual(["vault Linux server2 issues", '=pve, "home" Proxmox1 issue', "media Linux server1 note", "alpha Linux serverOK"]);
   expect(screen.queryByText("No update is waiting.")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /^alpha/ }));
   expect(screen.getByText("No update is waiting.").closest("li")?.className).toBe("good");
   expect(screen.queryByText("A newer image is offered for nginx:1.27.")).toBeNull();
-  press("Open all");
+  press("Expand all");
   expect(screen.getByText("A newer image is offered for nginx:1.27.")).toBeTruthy();
-  press("Close all");
+  press("Collapse all");
   expect(screen.queryByText("No update is waiting.")).toBeNull();
 });
 
@@ -111,17 +111,17 @@ test("groups the findings by check", async () => {
   expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Health", "Updates", "Docker", "Proxmox"]);
   const health = screen.getByRole("heading", { name: "Health" }).parentElement!;
   expect(items(health)).toEqual(["Needs attention: vault: Its disk is 95% full, with 5.0 GB free."]);
-  expect(within(health).getByText("Fine on 2 servers: media, alpha.")).toBeTruthy();
+  expect(within(health).getByText("OK on 2 servers: media, alpha.")).toBeTruthy();
 });
 
 test("finds a server or a word", async () => {
   show();
   await screen.findByText("Servers checked");
   press("By server (4)");
-  fireEvent.change(screen.getByLabelText("Find in this report"), { target: { value: "IMAGE" } });
+  fireEvent.change(screen.getByLabelText("Search this report"), { target: { value: "IMAGE" } });
   expect(Array.from(document.querySelectorAll("ul.servers > li strong")).map((name) => name.textContent)).toEqual(["media"]);
-  fireEvent.change(screen.getByLabelText("Find in this report"), { target: { value: "nothing like it" } });
-  expect(screen.getByText("Nothing in this report holds “nothing like it”.")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Search this report"), { target: { value: "nothing like it" } });
+  expect(screen.getByText("Nothing in this report matches “nothing like it”.")).toBeTruthy();
 });
 
 test("saves the report as a file without asking the server", async () => {
@@ -133,8 +133,8 @@ test("saves the report as a file without asking the server", async () => {
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     names.push(this.download);
   });
-  press("Save as spreadsheet");
-  press("Save as text");
+  press("Export as spreadsheet");
+  press("Export as text");
   click.mockRestore();
   expect(names.map((name) => name.replace(/\d{4}-\d{2}-\d{2}/, "DAY"))).toEqual(["nightly-check-DAY.csv", "nightly-check-DAY.md"]);
   expect(made.map((blob) => blob.type)).toEqual(["text/csv;charset=utf-8", "text/markdown;charset=utf-8"]);
@@ -153,5 +153,5 @@ test("writes a spreadsheet that cannot be read as formulas", () => {
 test("writes the report as text, problems first", () => {
   const text = reportText(run, "3 things need attention.");
   expect(text).toContain("3 things need attention.\n\n## Needs attention\n\n- vault: Its disk is 95% full, with 5.0 GB free.\n");
-  expect(text).toContain("### alpha (Linux server)\n\n- Fine: No service has failed.\n- Fine: No update is waiting.\n");
+  expect(text).toContain("### alpha (Linux server)\n\n- OK: No service has failed.\n- OK: No update is waiting.\n");
 });

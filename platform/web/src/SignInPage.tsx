@@ -37,8 +37,8 @@ export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
           />
         </Form>
         <p className="muted">
-          No phone at hand? Enter one of your recovery codes instead. If you have neither, run{" "}
-          <code>ibramenu reset-password</code> on the server. It also turns two-factor codes off.
+          Don't have your phone? Enter one of your recovery codes instead. If you have neither, run{" "}
+          <code>ibramenu reset-password</code> on the server. That also turns two-factor codes off.
         </p>
       </Entrance>
     );

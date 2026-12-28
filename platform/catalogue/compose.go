@@ -119,7 +119,7 @@ func checkCompose(r *Recipe, data []byte, file string) []Problem {
 			}
 		}
 		for _, capability := range stringList(c, field+".cap_add", service["cap_add"]) {
-			need(field+".cap_add", "capability", capability, "The app gets the extra permission "+capability)
+			need(field+".cap_add", "capability", capability, "The app gets the extra capability "+capability)
 		}
 		for _, device := range stringList(c, field+".devices", service["devices"]) {
 			source := strings.SplitN(device, ":", 2)[0]

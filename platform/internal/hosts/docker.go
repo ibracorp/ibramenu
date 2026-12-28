@@ -33,10 +33,10 @@ func init() {
 
 // These errors are written for the person.
 var (
-	errContainer = Refused{"That is not the ID of a container."}
+	errContainer = Refused{"That isn't a valid container ID."}
 	errAction    = Refused{"Choose start, stop or restart."}
-	errProject   = Refused{"That is not the name of a Compose project."}
-	errImages    = Refused{"Choose at least one image, as the check for updates listed it."}
+	errProject   = Refused{"That isn't a valid Compose project name."}
+	errImages    = Refused{"Choose at least one image from the update check."}
 )
 
 // DockerView is what a Linux server's Docker service runs.
@@ -150,7 +150,7 @@ func (s *Service) DockerContainer(ctx context.Context, id int64, container strin
 	}
 	summary, ok := cleanContainer(d.Container)
 	if !ok {
-		return ops.ContainerDetail{}, Refused{"The agent's answer could not be read."}
+		return ops.ContainerDetail{}, Refused{"Couldn't read the agent's response."}
 	}
 	out := ops.ContainerDetail{
 		Container: summary, ExitCode: d.ExitCode, Error: clean(d.Error, 600), OOMKilled: d.OOMKilled,
@@ -277,7 +277,7 @@ func (s *Service) DockerImageCheck(ctx context.Context, id int64) (ops.ImageChec
 		default:
 			out.State = "unknown"
 			if out.Detail == "" {
-				out.Detail = "The agent's answer could not be read."
+				out.Detail = "Couldn't read the agent's response."
 			}
 		}
 		check.Images = append(check.Images, out)

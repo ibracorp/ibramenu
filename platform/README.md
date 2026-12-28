@@ -202,19 +202,19 @@ Proxmox or of Docker can break it.
 
 ### Set up the new server
 
-Under "After it is created" the form offers to go on once the guest runs, so that you end with a
-server you can manage here. It is a choice: "Only create it" leaves the guest untouched.
+Under "After it's created" the form offers to go on once the guest runs, so that you end with a
+server you can manage here. It is a choice: "Just create it" leaves the guest untouched.
 
 - IBRAMENU makes a key pair for this run alone and gives the public half to the new guest together
   with your own key. It signs in once over SSH (port 22) from the machine IBRAMENU runs on, as root
   in a container and as your sign-in name with `sudo` in a virtual machine. It runs three fixed
   scripts and nothing else: install the agent, install Docker if you asked for it, remove the key.
   There is no way to type a command of your own.
-- The agent is installed with the limit you chose, "look only" or "manage", exactly as the command
+- The agent is installed with the limit you chose, "read-only" or "manage", exactly as the command
   on the Linux servers page would. The address you enter is how the new server reaches IBRAMENU.
 - Docker with Compose comes from Docker's own package source, on Debian and Ubuntu.
 - At the end the key's line is removed from the server and the private half is destroyed, also
-  when a step failed and you choose "Keep it as it is". The run shows the fingerprint of the key
+  when a step failed and you choose "Keep it as is". The run shows the fingerprint of the key
   that the new server presented, and stops if another machine answers at that address later.
 - A container may get its address from your network (DHCP): Proxmox tells IBRAMENU which one. For
   a virtual machine with DHCP, Proxmox only knows the address when the template has the QEMU guest
@@ -271,7 +271,7 @@ root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
   exactly the versions you saw. If one of them is no longer on offer by then, it installs nothing,
   and you look at the list again. It never removes a package, never installs one that has no
   update waiting, and keeps the settings files that are on the server.
-- **Fetch package lists** makes the server look for newer updates (`apt-get update`). IBRAMENU says
+- **Refresh package lists** makes the server look for newer updates (`apt-get update`). IBRAMENU says
   when that last happened.
 - **Restart** beside a service stops and starts it, after you confirm.
 - One change runs on a server at a time. Each one is listed under "Latest changes" with who asked,
@@ -306,7 +306,7 @@ How IBRAMENU reaches Docker:
 the name of an image that a container uses, such as `nginx:1.27`. Nothing is downloaded or
 changed. It runs only when you press it, and the questions count towards a registry's limit for
 anonymous use. An image from a private registry, one that was built on the server, and one that is
-pinned to exact content show as "Not known".
+pinned to exact content show as "Unknown".
 
 With `"docker": "manage"` in the server's policy file you can also:
 
@@ -432,7 +432,7 @@ and it cannot change one.
 
 To add one, give it a name and choose:
 
-- **What it looks at**
+- **What to check**
   - Health: the agent is connected, the disk is under 90% full, no service has failed, no restart
     is waiting.
   - Updates: how many package updates are waiting, and how many of them are security updates. It
@@ -534,6 +534,15 @@ requests on to port 8090, and then keep everyone else away from that port:
   Environment=IBRAMENU_LISTEN=127.0.0.1:8090
   ```
 
+Then tell IBRAMENU which address the proxy calls from, with the setting `IBRAMENU_TRUSTED_PROXIES`:
+`127.0.0.1` for a proxy on the same machine, or the network that the proxy's container is on, such
+as `172.18.0.0/16`. With Docker it goes in the same `.env` file, and without Docker in another
+`Environment=` line. IBRAMENU then counts each person's wrong sign-in attempts for their own
+address, as the proxy reports it in the `X-Forwarded-For` header, and its log names that address.
+Without the setting, everyone behind the proxy counts as the proxy, so anyone who can reach it
+can make you wait to sign in by guessing wrong. Name only your own proxy: whoever can call
+IBRAMENU from a named address can claim to be any address.
+
 With the port closed like this, you can still reach it without a proxy through a tunnel from your
 own computer: `ssh -L 8090:127.0.0.1:8090 <user>@<address of the machine>`, then open
 <http://127.0.0.1:8090>.
@@ -549,6 +558,7 @@ Do not open it to the internet. It is made for your own network or a VPN.
 | `IBRAMENU_AGENT_LISTEN` | `0.0.0.0:8443` | Address and port that the agents of Linux servers call. `off` turns it off |
 | `IBRAMENU_AGENT_DIR` | `agents` beside the program | Folder with the agent programs that Linux servers download |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
+| `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 
 The container image and the service file set the first two for you. Started by hand, as with
 `make run`, only the machine itself can open it.
@@ -668,7 +678,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
-  others wait too.
+  others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
 - It has been tried on one real server with Proxmox VE 9. Proxmox VE 8, clusters and a node that is
   off have only been tested against a fake Proxmox server.
 
@@ -712,7 +722,7 @@ instead.
   storage is checked first: it must allow backups and be available on the node of the guest.
 - Every action is saved in the `jobs` table before Proxmox is asked, together with the name Proxmox
   gives its task. After a restart, IBRAMENU asks Proxmox about every job that was still running. A job
-  that was cut off before Proxmox answered is shown as "Not known", with a hint to check in Proxmox.
+  that was cut off before Proxmox answered is shown as "Unknown", with a hint to check in Proxmox.
 - A token that can do more than read is only accepted after a warning that lists what it can do.
 - Proxmox makes its own certificate. You confirm its fingerprint once, and from then on IBRAMENU only
   talks to a server with exactly that certificate. The token is never sent before that check.

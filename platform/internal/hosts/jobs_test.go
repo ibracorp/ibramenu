@@ -189,7 +189,7 @@ func TestApproveAndInstallUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	failed := st.finished(host.ID)
-	if failed.State != "failed" || !strings.Contains(failed.Detail, "could not be fetched") || !strings.Contains(failed.Output, "Err:1") {
+	if failed.State != "failed" || !strings.Contains(failed.Detail, "couldn't refresh the package lists") || !strings.Contains(failed.Output, "Err:1") {
 		t.Errorf("failed: %+v", failed)
 	}
 
@@ -220,7 +220,7 @@ func TestApproveAndInstallUpdates(t *testing.T) {
 		"ada | install updates | media: nginx 1.22.1-10 | asked",
 		"ada | install updates | media: nginx 1.22.1-10 | ok",
 		"ada | install updates | media: 2 packages | failed: The server refused: nginx is no longer offered",
-		"ada | fetch package lists | media | failed: the package lists could not be fetched",
+		"ada | fetch package lists | media | failed: couldn't refresh the package lists",
 		"ada | restart service | media: nginx.service | ok",
 	} {
 		if !strings.Contains(got, want) {
@@ -435,7 +435,7 @@ func TestChangesThatAreNeverFetchedOrAnswered(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.s.Sweep(ctx)
-	if job := st.finished(host.ID); job.State != "unknown" || !strings.Contains(job.Detail, "never said how this ended") {
+	if job := st.finished(host.ID); job.State != "unknown" || !strings.Contains(job.Detail, "never reported how this went") {
 		t.Errorf("unanswered: %+v", job)
 	}
 
@@ -448,7 +448,7 @@ func TestChangesThatAreNeverFetchedOrAnswered(t *testing.T) {
 	st.s.wakeAgent(host.ID)
 	time.Sleep(100 * time.Millisecond)
 	st.s.Sweep(ctx)
-	if job := st.finished(host.ID); job.State != "failed" || !strings.Contains(job.Detail, "did not fetch this in time") {
+	if job := st.finished(host.ID); job.State != "failed" || !strings.Contains(job.Detail, "didn't pick this up in time") {
 		t.Errorf("unfetched: %+v", job)
 	}
 	if len(ran.changes()) != 1 {

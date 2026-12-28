@@ -6,26 +6,26 @@ const checkEvery = 2_000; // milliseconds, while a change is under way
 
 export const hostActionWords: Record<HostJob["action"], string> = {
   "install-updates": "Install updates",
-  "refresh-lists": "Fetch package lists",
+  "refresh-lists": "Refresh package lists",
   "restart-service": "Restart",
-  "update-agent": "Update the agent",
+  "update-agent": "Update agent",
   "docker-start": "Start container",
   "docker-stop": "Stop container",
   "docker-restart": "Restart container",
   "docker-project-start": "Start project",
   "docker-project-stop": "Stop project",
   "docker-project-restart": "Restart project",
-  "docker-project-update": "Update images of",
+  "docker-project-update": "Update images in",
   "app-install": "Install",
   "app-update": "Update",
   "app-adopt": "Take over",
   "app-remove": "Remove",
-  "app-remove-data": "Remove, with its data,",
+  "app-remove-data": "Remove and delete data of",
 };
 
 export const hostStateWords: Record<HostJob["state"], string> = {
   queued: "Waiting for the server",
-  running: "Under way",
+  running: "In progress",
   ok: "Done",
   failed: "Failed",
   unknown: "Outcome unknown",
@@ -102,10 +102,10 @@ export function HostJobList({ jobs, problem }: { jobs?: HostJob[]; problem: stri
               </span>
             </p>
             {job.detail && <p className="wrap">{job.detail}</p>}
-            {job.rebootRequired && job.state === "ok" && <p className="bad">The server needs a restart to finish this.</p>}
+            {job.rebootRequired && job.state === "ok" && <p className="bad">The server needs a reboot to finish this.</p>}
             {job.output && (
               <details>
-                <summary>What the server printed</summary>
+                <summary>Output</summary>
                 <pre className="log" tabIndex={0}>
                   {job.output}
                 </pre>

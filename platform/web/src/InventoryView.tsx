@@ -23,14 +23,14 @@ export const actionWords: Record<Action, { button: string; done: string; warning
   shutdown: {
     button: "Shut down",
     done: "Shut down",
-    warning: "Everything that runs in it stops until you start it again.",
+    warning: "Everything running in it stops until you start it again.",
   },
-  reboot: { button: "Restart", done: "Restart", warning: "Everything that runs in it is interrupted while it restarts." },
+  reboot: { button: "Restart", done: "Restart", warning: "Everything running in it is interrupted while it restarts." },
   stop: {
     button: "Stop",
     done: "Stop",
     warning:
-      "This is like pulling the power cord: work that it has not saved can be lost. Try Shut down first, and use Stop when that does not work.",
+      "This is like pulling the power cord: unsaved work can be lost. Try Shut down first, and only use Stop if that doesn't work.",
   },
   snapshot: { button: "Take snapshot", done: "Take snapshot" },
   rollback: { button: "Roll back", done: "Roll back to" },
@@ -122,7 +122,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
   }, [id, round]);
 
   if (!inventory) {
-    return problem ? <p className="bad">{problem}</p> : <p role="status">Reading the inventory…</p>;
+    return problem ? <p className="bad">{problem}</p> : <p role="status">Loading inventory…</p>;
   }
 
   const { nodes, guests, storage, backupJobs, backupProblem } = inventory;
@@ -156,7 +156,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
         </ul>
       )}
 
-      <Table title="Nodes" columns={["Node", "Status", "Processor", "Memory", "Running for"]} empty="Proxmox reports no nodes.">
+      <Table title="Nodes" columns={["Node", "Status", "CPU", "Memory", "Uptime"]} empty="Proxmox reports no nodes.">
         {nodes.map((node) => (
           <tr key={node.name}>
             <th scope="row">{node.name}</th>
@@ -312,7 +312,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
             <th scope="row">{place.name}</th>
             <td>{place.node || "All nodes"}</td>
             <td>{place.kind}</td>
-            <td className={place.active ? "good" : "bad"}>{place.active ? "Available" : "Not available"}</td>
+            <td className={place.active ? "good" : "bad"}>{place.active ? "Available" : "Unavailable"}</td>
             <td>{place.active && formatUse(place.used, place.total)}</td>
           </tr>
         ))}
@@ -329,7 +329,7 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
               <th scope="row">{job.covers}</th>
               <td>{job.schedule}</td>
               <td>{job.storage}</td>
-              <td className={job.enabled ? "" : "muted"}>{job.enabled ? "On" : "Turned off"}</td>
+              <td className={job.enabled ? "" : "muted"}>{job.enabled ? "On" : "Off"}</td>
               <td>{job.enabled && job.nextRun > 0 && formatTime(job.nextRun)}</td>
             </tr>
           ))}
@@ -350,7 +350,7 @@ function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): s
   for (const place of storage) {
     const where = place.node ? ` on ${place.node}` : "";
     if (!place.active) {
-      lines.push(`Storage ${place.name}${where} is not available.`);
+      lines.push(`Storage ${place.name}${where} is unavailable.`);
     } else if (place.total > 0 && place.used / place.total >= fullFrom) {
       lines.push(`Storage ${place.name}${where} is ${formatPart(Math.min(place.used / place.total, 1))} full.`);
     }
@@ -386,7 +386,7 @@ export function result(job: Job): string {
     case "failed":
       return `Failed: ${job.detail}`;
     default:
-      return `Not known. ${job.detail}`;
+      return `Unknown. ${job.detail}`;
   }
 }
 
