@@ -69,6 +69,9 @@ type action struct {
 	snapshot, exists bool
 	// backup says that the action makes a backup on a storage.
 	backup bool
+	// restore says that the action restores a backup as a new guest. It has
+	// its own way in, Restore, and uses the create token.
+	restore bool
 	// risky actions cannot be undone. The person types the name of the guest,
 	// and the server asks for their password again.
 	risky bool
@@ -83,6 +86,7 @@ var actions = map[string]action{
 	"rollback":        {audit: "roll back to snapshot", right: "VM.Snapshot.Rollback", snapshot: true, exists: true, risky: true},
 	"delete-snapshot": {audit: "delete snapshot", right: "VM.Snapshot", snapshot: true, exists: true, risky: true},
 	"backup":          {audit: "back up guest", right: "VM.Backup", backup: true},
+	"restore":         {audit: "restore backup", right: "VM.Allocate", restore: true},
 }
 
 // Risky reports whether an action cannot be undone.
@@ -113,7 +117,8 @@ type Job struct {
 	// Address is the server, which stays known when the connection is removed.
 	Address string `json:"address,omitempty"`
 	User    string `json:"user"`
-	// Action is one of the actions of Order. Subject is the snapshot, if any.
+	// Action is one of the actions of Order, or "restore". Subject is the
+	// snapshot, the storage of a backup, or the ID of a restored guest.
 	Action    string `json:"action"`
 	Subject   string `json:"subject,omitempty"`
 	GuestID   int    `json:"guestId"`
@@ -229,7 +234,7 @@ func (s *Service) actionClient(ctx context.Context, id int64) (*Client, error) {
 // Watch, also after a restart of IBRAMENU.
 func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, user string) (Job, error) {
 	kind, known := actions[order.Action]
-	if !known {
+	if !known || kind.restore {
 		return Job{}, ErrAction
 	}
 	snapshot := ""
@@ -320,22 +325,11 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 	// From here on the job is finished even if the person's browser goes away.
 	ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	job := Job{ConnectionID: id, User: user, Action: order.Action, Subject: subject, GuestID: guest.ID, GuestName: guest.Name,
-		GuestKind: guest.Kind, State: "running", StartedAt: time.Now().Unix()}
-	// Saved before Proxmox is asked, and only if the guest has no other job.
-	result, err := s.db.ExecContext(ctx, `INSERT INTO jobs (connection_id, address, user, action, subject, guest_id, guest_name, guest_kind, node, state, started_at)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?
-		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE connection_id = ? AND guest_id = ? AND state IN ('starting', 'running'))`,
-		id, c.Address, user, order.Action, subject, guest.ID, guest.Name, guest.Kind, guest.Node, job.StartedAt, id, guest.ID)
-	if err != nil {
-		return Job{}, err
-	}
-	if added, err := result.RowsAffected(); err != nil {
-		return Job{}, err
-	} else if added == 0 {
-		return refuse(ErrBusy)
-	}
-	if job.ID, err = result.LastInsertId(); err != nil {
+	job, err := s.begin(ctx, Job{ConnectionID: id, Address: c.Address, User: user, Action: order.Action, Subject: subject,
+		GuestID: guest.ID, GuestName: guest.Name, GuestKind: guest.Kind}, guest.Node)
+	if errors.Is(err, ErrBusy) {
+		return refuse(err)
+	} else if err != nil {
 		return Job{}, err
 	}
 
@@ -367,19 +361,52 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 		err = MissingRight{kind.right}
 	}
 	if err != nil {
-		err = saved(err)
-		job.State, job.Detail, job.FinishedAt = "failed", forLog(err), time.Now().Unix()
-		if _, dbErr := s.db.ExecContext(ctx, "UPDATE jobs SET state = 'failed', detail = ?, finished_at = ? WHERE id = ?",
-			job.Detail, job.FinishedAt, job.ID); dbErr != nil {
-			return Job{}, dbErr
-		}
-		s.audit(ctx, user, kind.audit, target, "failed: "+job.Detail)
+		return Job{}, s.notAccepted(ctx, job, target, saved(err))
+	}
+	return s.accepted(ctx, job, upid, target, "requested")
+}
+
+// begin saves a job before Proxmox is asked, and only if its guest has no
+// other job. Otherwise it returns ErrBusy.
+func (s *Service) begin(ctx context.Context, job Job, node string) (Job, error) {
+	job.State, job.StartedAt = "running", time.Now().Unix()
+	result, err := s.db.ExecContext(ctx, `INSERT INTO jobs (connection_id, address, user, action, subject, guest_id, guest_name, guest_kind, node, state, started_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE connection_id = ? AND guest_id = ? AND state IN ('starting', 'running'))`,
+		job.ConnectionID, job.Address, job.User, job.Action, job.Subject, job.GuestID, job.GuestName, job.GuestKind, node, job.StartedAt,
+		job.ConnectionID, job.GuestID)
+	if err != nil {
 		return Job{}, err
 	}
+	if added, err := result.RowsAffected(); err != nil {
+		return Job{}, err
+	} else if added == 0 {
+		return Job{}, ErrBusy
+	}
+	job.ID, err = result.LastInsertId()
+	// The address is only for the history of all servers.
+	job.Address = ""
+	return job, err
+}
+
+// notAccepted ends a job that Proxmox would not start, and returns why.
+func (s *Service) notAccepted(ctx context.Context, job Job, target string, err error) error {
+	detail := forLog(err)
+	if _, dbErr := s.db.ExecContext(ctx, "UPDATE jobs SET state = 'failed', detail = ?, finished_at = ? WHERE id = ?",
+		detail, time.Now().Unix(), job.ID); dbErr != nil {
+		return dbErr
+	}
+	s.audit(ctx, job.User, actions[job.Action].audit, target, "failed: "+detail)
+	return err
+}
+
+// accepted notes the task that Proxmox started for a job, so that Watch can
+// follow it.
+func (s *Service) accepted(ctx context.Context, job Job, upid, target, result string) (Job, error) {
 	if _, err := s.db.ExecContext(ctx, "UPDATE jobs SET state = 'running', upid = ? WHERE id = ?", upid, job.ID); err != nil {
 		return Job{}, err
 	}
-	s.audit(ctx, user, kind.audit, target, "requested")
+	s.audit(ctx, job.User, actions[job.Action].audit, target, result)
 	return job, nil
 }
 
@@ -424,6 +451,8 @@ func targetText(address, kind string, id int, name, action, subject string) stri
 	case subject == "":
 	case actions[action].backup:
 		text += " to storage " + subject
+	case actions[action].restore:
+		text += " as new guest " + subject
 	default:
 		text += " snapshot " + subject
 	}
@@ -433,6 +462,9 @@ func targetText(address, kind string, id int, name, action, subject string) stri
 // Backup is a backup of a guest on a storage.
 type Backup struct {
 	Storage string `json:"storage"`
+	// Volume is how Proxmox names the backup, such as
+	// backups:backup/vzdump-qemu-100-2026_12_28-02_30_00.vma.zst.
+	Volume string `json:"volume"`
 	// Time is the Unix time at which it was made.
 	Time  int64  `json:"time"`
 	Size  int64  `json:"size"` // bytes
@@ -458,9 +490,19 @@ func (s *Service) Backups(ctx context.Context, id int64, guestID int) ([]Backup,
 	if guest.Node == "" || guest.Status == "unknown" {
 		return nil, ErrNodeOff
 	}
+	backups, err := client.guestBackups(ctx, guest)
+	return backups, saved(err)
+}
+
+// backupVolume is the form of the name of a backup: storage:backup/file.
+var backupVolume = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,98}[A-Za-z0-9]:backup/[A-Za-z0-9][A-Za-z0-9._:/+-]{0,250}$`)
+
+// guestBackups lists the backups of a guest on the storage its node can reach,
+// newest first.
+func (c *Client) guestBackups(ctx context.Context, guest Guest) ([]Backup, error) {
 	var resources []resource
-	if err := client.get(ctx, "/cluster/resources?type=storage", &resources); err != nil {
-		return nil, saved(err)
+	if err := c.get(ctx, "/cluster/resources?type=storage", &resources); err != nil {
+		return nil, err
 	}
 	backups := []Backup{}
 	for _, r := range resources {
@@ -468,15 +510,19 @@ func (s *Service) Backups(ctx context.Context, id int64, guestID int) ([]Backup,
 			continue
 		}
 		var list []struct {
-			Notes                  string
+			VolID, Notes           string
 			CTime, Size, Protected number
 		}
 		path := fmt.Sprintf("/nodes/%s/storage/%s/content?content=backup&vmid=%d", url.PathEscape(guest.Node), r.Storage, guest.ID)
-		if err := client.get(ctx, path, &list); err != nil {
-			return nil, saved(err)
+		if err := c.get(ctx, path, &list); err != nil {
+			return nil, err
 		}
 		for _, entry := range list {
-			backups = append(backups, Backup{r.Storage, int64(entry.CTime), int64(entry.Size), clean(entry.Notes), entry.Protected != 0})
+			// A name of another form is listed, but can't be restored from here.
+			if !backupVolume.MatchString(entry.VolID) || !strings.HasPrefix(entry.VolID, r.Storage+":") || strings.Contains(entry.VolID, "..") {
+				entry.VolID = ""
+			}
+			backups = append(backups, Backup{r.Storage, entry.VolID, int64(entry.CTime), int64(entry.Size), clean(entry.Notes), entry.Protected != 0})
 		}
 	}
 	slices.SortStableFunc(backups, func(a, b Backup) int { return cmp.Compare(b.Time, a.Time) })
@@ -653,9 +699,9 @@ const giveUpAfter = 24 * time.Hour
 func (s *Service) CheckJobs(ctx context.Context) {
 	type running struct {
 		id, connection, started int64
-		node, upid              string
+		node, upid, action      string
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id, connection_id, node, upid, started_at FROM jobs WHERE state = 'running' ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, connection_id, node, upid, started_at, action FROM jobs WHERE state = 'running' ORDER BY id")
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("the running jobs could not be read", "error", err)
@@ -665,7 +711,7 @@ func (s *Service) CheckJobs(ctx context.Context) {
 	var jobs []running
 	for rows.Next() {
 		var j running
-		if err := rows.Scan(&j.id, &j.connection, &j.node, &j.upid, &j.started); err != nil {
+		if err := rows.Scan(&j.id, &j.connection, &j.node, &j.upid, &j.started, &j.action); err != nil {
 			slog.Error("a running job could not be read", "error", err)
 			continue
 		}
@@ -673,7 +719,12 @@ func (s *Service) CheckJobs(ctx context.Context) {
 	}
 	rows.Close()
 
-	clients := map[int64]*Client{}
+	// One client for each connection and token.
+	type by struct {
+		connection int64
+		create     bool
+	}
+	clients := map[by]*Client{}
 	defer func() {
 		for _, client := range clients {
 			if client != nil {
@@ -685,11 +736,17 @@ func (s *Service) CheckJobs(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		client, tried := clients[j.connection]
+		key := by{j.connection, actions[j.action].restore}
+		client, tried := clients[key]
 		if !tried {
-			// The action token made the task, so Proxmox lets it read the task.
-			client, err = s.actionClient(ctx, j.connection)
-			if errors.Is(err, ErrActionsOff) {
+			// The token that made the task may read it: the create token for a
+			// restore, the action token for everything else.
+			if key.create {
+				client, err = s.createClient(ctx, j.connection)
+			} else {
+				client, err = s.actionClient(ctx, j.connection)
+			}
+			if errors.Is(err, ErrActionsOff) || errors.Is(err, ErrCreateOff) {
 				client, err = s.client(ctx, j.connection)
 			}
 			if errors.Is(err, ErrNotFound) {
@@ -698,7 +755,7 @@ func (s *Service) CheckJobs(ctx context.Context) {
 				slog.Warn("a job could not be checked", "job", j.id, "error", err)
 				continue
 			}
-			clients[j.connection] = client
+			clients[key] = client
 		}
 		if client == nil {
 			s.finish(ctx, j.id, "running", "unknown", "The connection was removed before the action finished.")

@@ -21,7 +21,7 @@ const (
 func Creator() map[string]map[string]int {
 	return map[string]map[string]int{
 		"/vms": {"VM.Allocate": 1, "VM.Clone": 1, "VM.Config.CPU": 1, "VM.Config.Memory": 1, "VM.Config.Disk": 1, "VM.Config.Network": 1,
-			"VM.Config.Options": 1, "VM.Config.Cloudinit": 1, "VM.PowerMgmt": 1, "VM.Audit": 1},
+			"VM.Config.Options": 1, "VM.Config.Cloudinit": 1, "VM.PowerMgmt": 1, "VM.Backup": 1, "VM.Audit": 1},
 		"/storage":   {"Datastore.AllocateSpace": 1, "Datastore.Audit": 1},
 		"/sdn/zones": {"SDN.Use": 1},
 	}
@@ -44,6 +44,28 @@ func templateConfig() map[string]any {
 	return map[string]any{"name": "debian-13-template", "template": 1, "cores": 2, "sockets": 1, "memory": "2048",
 		"net0": "virtio,bridge=vmbr0", "scsi0": "local:9000/base-9000-disk-0.qcow2,size=8G",
 		"ide2": "local:cloudinit,media=cdrom", "boot": "order=scsi0;ide2", "scsihw": "virtio-scsi-single"}
+}
+
+// backupOf finds a backup by the name Proxmox gives it, and the guest that
+// it is a backup of. Callers hold s.mu.
+func (s *Server) backupOf(volume string) (*Backup, map[string]any) {
+	for _, backup := range s.Backups {
+		if s.volume(backup) == volume {
+			_, guest := s.guestOf(backup.GuestID)
+			return &backup, guest
+		}
+	}
+	return nil, nil
+}
+
+// volume is the name Proxmox gives a backup. Callers hold s.mu.
+func (s *Server) volume(backup Backup) string {
+	kind, format := "qemu", "vma.zst"
+	if _, guest := s.guestOf(backup.GuestID); guest != nil && guest["type"] == "lxc" {
+		kind, format = "lxc", "tar.zst"
+	}
+	return fmt.Sprintf("%s:backup/vzdump-%s-%d-%s.%s", backup.Storage, kind, backup.GuestID,
+		time.Unix(backup.Time, 0).UTC().Format("2006_01_02-15_04_05"), format)
 }
 
 // guestOf finds a guest in Resources. Callers hold s.mu.
@@ -168,7 +190,56 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 		}
 		send(w, list)
 	})
+	// restore starts the task that makes a new guest from a backup.
+	restore := func(w http.ResponseWriter, r *http.Request, kind, volume string) {
+		id, err := strconv.Atoi(r.PostFormValue("vmid"))
+		s.mu.Lock()
+		backup, from := s.backupOf(volume)
+		s.mu.Unlock()
+		switch {
+		case err != nil || backup == nil:
+			decline(w, "volume '"+volume+"' does not exist")
+			return
+		case from == nil || from["type"] != kind:
+			decline(w, "unable to restore: the archive is not a backup of this kind of guest")
+			return
+		}
+		// A backup of another guest can only be read with VM.Backup on that guest.
+		if !begin(w, r, "/vms/"+strconv.Itoa(backup.GuestID), "VM.Backup") || !begin(w, r, "/vms/"+r.PostFormValue("vmid"), "VM.Allocate") ||
+			!begin(w, r, "/storage/"+r.PostFormValue("storage"), "Datastore.AllocateSpace") {
+			return
+		}
+		if s.Privileged[backup.GuestID] && !begin(w, r, "/", "Sys.Modify") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if at, _ := s.guestOf(id); at >= 0 {
+			decline(w, fmt.Sprintf("unable to restore %s %d - already existing on node '%s'", map[string]string{"qemu": "VM", "lxc": "CT"}[kind], id, r.PathValue("node")))
+			return
+		}
+		task := start(w, r, kind, "restore", id)
+		// The new guest is there, locked, while Proxmox copies its disks.
+		copy := maps.Clone(from)
+		copy["id"], copy["vmid"], copy["node"] = kind+"/"+strconv.Itoa(id), id, task.Node
+		copy["status"], copy["cpu"], copy["mem"], copy["uptime"] = "stopped", 0, 0, 0
+		resources, _ := s.Resources.([]map[string]any)
+		s.Resources = append(resources, copy)
+		config := maps.Clone(s.Configs[backup.GuestID])
+		if config == nil {
+			config = map[string]any{}
+		}
+		config["lock"] = "create"
+		s.Configs[id] = config
+	}
+	mux.HandleFunc("POST /api2/json/nodes/{node}/qemu", func(w http.ResponseWriter, r *http.Request) {
+		restore(w, r, "qemu", r.PostFormValue("archive"))
+	})
 	mux.HandleFunc("POST /api2/json/nodes/{node}/lxc", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("restore") == "1" {
+			restore(w, r, "lxc", r.PostFormValue("ostemplate"))
+			return
+		}
 		id, err := strconv.Atoi(r.PostFormValue("vmid"))
 		storage, _, _ := strings.Cut(r.PostFormValue("rootfs"), ":")
 		bridge := regexp.MustCompile(`bridge=([^,]+)`).FindStringSubmatch(r.PostFormValue("net0"))
@@ -296,7 +367,7 @@ func (s *Server) finishCreate(task *Task, exit string) bool {
 		}
 	}
 	switch task.Action {
-	case "create", "clone":
+	case "create", "clone", "restore":
 		if exit != "OK" {
 			remove() // Proxmox clears away what it had begun
 		} else {

@@ -421,7 +421,7 @@ func TestGuestBackups(t *testing.T) {
 
 	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/201/backups", ""), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/201/backups", "", signedIn), 200,
-		`{"backups":[{"storage":"backups","time":1798425000,"size":734003200,"notes":"pihole","protected":false}]}`)
+		`{"backups":[{"storage":"backups","volume":"backups:backup/vzdump-lxc-201-2026_12_28-02_30_00.tar.zst","time":1798425000,"size":734003200,"notes":"pihole","protected":false}]}`)
 	s.expect(s.send("GET", "/api/v1/proxmox/1/guests/999/backups", "", signedIn), 404, `{"error":"`+proxmox.ErrNoGuest.Error()+`"}`)
 
 	actions := "/api/v1/proxmox/1/guests/201/actions"
@@ -431,6 +431,38 @@ func TestGuestBackups(t *testing.T) {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 	if tasks := fake.Tasks(); len(tasks) != 1 || tasks[0].Parameters["remove"] != "0" || tasks[0].Parameters["vmid"] != "201" {
+		t.Errorf("Proxmox got %+v", tasks)
+	}
+}
+
+func TestRestoreBackup(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn)
+	restore := "/api/v1/proxmox/1/guests/201/restore"
+	order := `{"volume":"backups:backup/vzdump-lxc-201-2026_12_28-02_30_00.tar.zst","newId":300,"storage":"local"}`
+
+	s.expect(s.send("POST", restore, order), 401, `{"error":"Sign in first."}`)
+	if w := s.send("POST", restore, order, signedIn, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }); w.Code != 403 {
+		t.Errorf("from another website: got %d, want 403", w.Code)
+	}
+	// Restoring creates a guest, so it is off until there is a create token.
+	s.expect(s.send("POST", restore, order, signedIn), 422, `{"error":"`+string(proxmox.ErrCreateOff)+`"}`)
+	s.send("PUT", "/api/v1/proxmox/1/create-token", `{"tokenId":"`+proxmoxtest.CreateTokenID+`","secret":"`+proxmoxtest.CreateSecret+`"}`, signedIn)
+	s.expect(s.send("POST", restore, strings.Replace(order, "300", "100", 1), signedIn), 409, `{"error":"`+string(proxmox.ErrIDTaken)+`"}`)
+	s.expect(s.send("POST", "/api/v1/proxmox/1/guests/999/restore", order, signedIn), 404, `{"error":"`+proxmox.ErrNoGuest.Error()+`"}`)
+	if len(fake.Tasks()) != 0 {
+		t.Fatal("Proxmox was asked to do something that should have been refused")
+	}
+
+	if w := s.send("POST", restore, order, signedIn); w.Code != 202 || !strings.Contains(w.Body.String(), `"action":"restore","subject":"300","guestId":201`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if tasks := fake.Tasks(); len(tasks) != 1 || tasks[0].Action != "restore" || tasks[0].GuestID != 300 || tasks[0].Parameters["restore"] != "1" {
 		t.Errorf("Proxmox got %+v", tasks)
 	}
 }

@@ -475,3 +475,141 @@ func TestBackups(t *testing.T) {
 		}
 	}
 }
+
+func TestRestore(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, false)
+	const vmBackup, containerBackup = "backups:backup/vzdump-qemu-100-2026_12_28-02_30_00.vma.zst", "backups:backup/vzdump-lxc-201-2026_12_28-02_30_00.tar.zst"
+	restore := func(guest int, order proxmox.RestoreOrder) error {
+		_, err := f.service.Restore(t.Context(), id, guest, order, "Ada")
+		return err
+	}
+	good := proxmox.RestoreOrder{Volume: vmBackup, NewID: 300, Storage: "local"}
+
+	// The list names each backup the way Proxmox does.
+	if backups, err := f.service.Backups(t.Context(), id, 100); err != nil || len(backups) != 2 || backups[0].Volume != vmBackup {
+		t.Fatalf("backups of 100: %+v, %v", backups, err)
+	}
+	if err := restore(100, good); !errors.Is(err, proxmox.ErrCreateOff) {
+		t.Errorf("without a create token: got %v, want ErrCreateOff", err)
+	}
+	if _, err := f.service.SetCreateToken(t.Context(), id, proxmoxtest.CreateTokenID, proxmoxtest.CreateSecret, false); err != nil {
+		t.Fatal(err)
+	}
+	// "restore" is not something Act does, with either token.
+	if _, err := f.service.Act(t.Context(), id, 100, proxmox.Order{Action: "restore"}, "Ada"); !errors.Is(err, proxmox.ErrAction) {
+		t.Errorf("restore through Act: got %v, want ErrAction", err)
+	}
+
+	with := func(change func(*proxmox.RestoreOrder)) proxmox.RestoreOrder {
+		order := good
+		change(&order)
+		return order
+	}
+	for _, tt := range []struct {
+		name  string
+		guest int
+		order proxmox.RestoreOrder
+		want  error
+	}{
+		{"an ID that is taken", 100, with(func(o *proxmox.RestoreOrder) { o.NewID = 101 }), proxmox.ErrIDTaken},
+		{"the ID of the guest itself", 100, with(func(o *proxmox.RestoreOrder) { o.NewID = 100 }), proxmox.ErrIDTaken},
+		{"the ID of a guest on a node that is off", 100, with(func(o *proxmox.RestoreOrder) { o.NewID = 202 }), proxmox.ErrIDTaken},
+		{"an ID that Proxmox does not allow", 100, with(func(o *proxmox.RestoreOrder) { o.NewID = 99 }), proxmox.ErrGuestID},
+		{"a backup of another guest", 100, with(func(o *proxmox.RestoreOrder) { o.Volume = containerBackup }), proxmox.ErrNoBackup},
+		{"a backup that is gone", 100, with(func(o *proxmox.RestoreOrder) { o.Volume = "backups:backup/vzdump-qemu-100-2020_01_01-00_00_00.vma.zst" }), proxmox.ErrNoBackup},
+		{"a file that is no backup", 100, with(func(o *proxmox.RestoreOrder) { o.Volume = "local:iso/debian.iso" }), proxmox.ErrNoBackup},
+		{"a path in the name of the backup", 100, with(func(o *proxmox.RestoreOrder) { o.Volume = "backups:backup/../../etc/passwd" }), proxmox.ErrNoBackup},
+		{"storage that holds no disks", 100, with(func(o *proxmox.RestoreOrder) { o.Storage = "backups" }), proxmox.ErrDiskStorage},
+		{"storage that does not exist", 100, with(func(o *proxmox.RestoreOrder) { o.Storage = "nowhere" }), proxmox.ErrDiskStorage},
+		{"guest on a node that is off", 202, good, proxmox.ErrNodeOff},
+		{"guest that does not exist", 999, good, proxmox.ErrNoGuest},
+	} {
+		if err := restore(tt.guest, tt.order); !errors.Is(err, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	if len(f.fake.Tasks()) != 0 {
+		t.Fatal("Proxmox was asked to do something that should have been refused")
+	}
+
+	// A token from before restoring was added has no VM.Backup.
+	old := proxmoxtest.Creator()
+	delete(old["/vms"], "VM.Backup")
+	f.fake.CreateRights = old
+	if err := restore(100, good); !errors.Is(err, proxmox.ErrRestoreRights) {
+		t.Errorf("without VM.Backup: got %v, want ErrRestoreRights", err)
+	}
+	f.fake.CreateRights = proxmoxtest.Creator()
+	// Only root may restore a privileged container.
+	f.fake.Privileged = map[int]bool{201: true}
+	if err := restore(201, proxmox.RestoreOrder{Volume: containerBackup, NewID: 301, Storage: "local"}); !errors.Is(err, proxmox.ErrPrivileged) {
+		t.Errorf("privileged container: got %v, want ErrPrivileged", err)
+	}
+	f.fake.Privileged = nil
+	if len(f.fake.Tasks()) != 0 {
+		t.Fatal("Proxmox started a restore that it should have refused")
+	}
+
+	// A virtual machine comes back under a new ID, with network cards of its own.
+	if err := restore(100, good); err != nil {
+		t.Fatal(err)
+	}
+	task := f.fake.Tasks()[0]
+	want := map[string]string{"vmid": "300", "archive": vmBackup, "storage": "local", "unique": "1"}
+	if task.Node != "pve1" || task.Kind != "qemu" || task.Action != "restore" || task.GuestID != 300 || !reflect.DeepEqual(task.Parameters, want) {
+		t.Errorf("Proxmox got %+v, want the parameters %v", task, want)
+	}
+	if err := restore(100, with(func(o *proxmox.RestoreOrder) { o.NewID = 302 })); !errors.Is(err, proxmox.ErrBusy) {
+		t.Errorf("a second restore of the same guest: got %v, want ErrBusy", err)
+	}
+	// The create token started the task, so it is the one that follows it,
+	// also when the server has no action token.
+	f.fake.Finish("OK")
+	f.service.CheckJobs(t.Context())
+	jobs, _ := f.service.Jobs(t.Context(), id)
+	if jobs[0].State != "ok" || jobs[0].Action != "restore" || jobs[0].Subject != "300" || jobs[0].GuestID != 100 {
+		t.Errorf("the job: %+v", jobs[0])
+	}
+	inventory, err := f.service.Inventory(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original, copied proxmox.Guest
+	for _, guest := range inventory.Guests {
+		switch guest.ID {
+		case 100:
+			original = guest
+		case 300:
+			copied = guest
+		}
+	}
+	if original.Status != "running" || copied.Name != "docker" || copied.Kind != "vm" || copied.Status != "stopped" {
+		t.Errorf("after the restore: the original is %+v and the new guest %+v", original, copied)
+	}
+
+	// A container, and a restore that Proxmox could not finish.
+	if err := restore(201, proxmox.RestoreOrder{Volume: containerBackup, NewID: 301, Storage: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	task = f.fake.Tasks()[1]
+	want = map[string]string{"vmid": "301", "ostemplate": containerBackup, "restore": "1", "storage": "local", "unique": "1"}
+	if task.Kind != "lxc" || task.Action != "restore" || !reflect.DeepEqual(task.Parameters, want) {
+		t.Errorf("Proxmox got %+v, want the parameters %v", task, want)
+	}
+	f.fake.Finish("no space left on device")
+	f.service.CheckJobs(t.Context())
+
+	log := "\n" + strings.Join(f.auditLog(t), "\n") + "\n"
+	for _, line := range []string{
+		"Ada | restore backup | pve vm 100 (docker) as new guest 101 | refused: " + string(proxmox.ErrIDTaken),
+		"Ada | restore backup | pve vm 100 (docker) as new guest 300 | failed: " + string(proxmox.ErrRestoreRights),
+		"Ada | restore backup | pve vm 100 (docker) as new guest 300 | requested, from " + vmBackup,
+		"Ada | restore backup | pve vm 100 (docker) as new guest 300 | ok",
+		"Ada | restore backup | pve container 201 (pihole) as new guest 301 | failed: no space left on device",
+	} {
+		if n := strings.Count(log, "\n"+line+"\n"); n != 1 {
+			t.Errorf("the audit log has this line %d times, want once: %s", n, line)
+		}
+	}
+}

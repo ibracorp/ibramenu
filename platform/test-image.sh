@@ -28,7 +28,10 @@ for _ in $(seq 60); do
 done
 [ "$state" = healthy ] || fail "the container does not become healthy"
 
-grep -q '/assets/' <<<"$(curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$port/")" || fail "the web interface is not in the image"
+# The certificate is one that IBRAMENU made on its first start, so curl cannot know it.
+grep -q '/assets/' <<<"$(curl -sfk --noproxy 127.0.0.1 "https://127.0.0.1:$port/")" || fail "the web interface is not in the image, or not served with HTTPS"
+grep -q 'Continue with HTTPS' <<<"$(curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$port/")" || fail "plain HTTP does not lead to HTTPS"
+grep -q 'made by IBRAMENU' <<<"$(docker exec "$name" /ibramenu certificate 2>&1)" || fail "the certificate command does not run in the container"
 grep -q '"setup code"=' <<<"$(docker logs "$name" 2>&1)" || fail "the log has no setup code"
 [ "$(docker inspect -f '{{.Config.User}}' "$image")" = "65532:65532" ] || fail "the image runs as root"
 grep -q "no administrator yet" <<<"$(docker exec "$name" /ibramenu reset-password 2>&1 || true)" || fail "reset-password does not run in the container"

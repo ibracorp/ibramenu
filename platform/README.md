@@ -74,7 +74,9 @@ The service runs as its own user without any rights, and keeps its data in `/var
 
 ## First setup
 
-1. Open `http://<address of the machine>:8090` in your browser.
+1. Open `https://<address of the machine>:8090` in your browser. The first time, the browser warns
+   about the certificate that IBRAMENU made for itself: choose **Advanced** and continue. [HTTPS](#https)
+   has the details.
 2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
    nobody else on your network can claim your new installation. A new one is made at every start until there is an
    account.
@@ -93,7 +95,7 @@ the network, and it only uses Proxmox's own `pveum`.
 | --- | --- | --- |
 | See everything (always) | `ibramenu@pve` with the role `PVEAuditor` on `/` | Read. It cannot change anything. |
 | Control guests | `ibramenu-actions@pve` with the role `IbramenuPower` on `/vms` and `/storage` | Start and stop guests, snapshots, backups. |
-| Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests. Proxmox's right to create also allows deleting. |
+| Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests, and restore a backup as a new guest. Proxmox's right to create also allows deleting. |
 
 Each account gets its own API token, named `setup`, and IBRAMENU uses each token only for its own
 part. Looking at a server never uses a token that can change it.
@@ -154,6 +156,13 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - **Backups** on a guest lists its backups, newest first, and makes one now on a storage that allows
   backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
   older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
+- **Restore** on a backup brings it back as a new guest with an ID of its own, on the same node.
+  The guest that was backed up is not changed and nothing is overwritten, so you can look inside
+  the copy, or take over from a broken guest once you are sure. You choose the ID and the storage
+  for its disks. The new guest stays off until you start it. It has the name and settings from the
+  backup, with new MAC addresses: if it uses a static IP address, change it on one of the two
+  before you run both. Restoring creates a guest, so it needs "Create guests" to be turned on for
+  the server. IBRAMENU does not restore over a guest that exists; do that in Proxmox itself.
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
   which system, and the result, including what was refused. Under "Linux servers and Docker" it
   lists every change on a Linux server: updates, services, the agent, and Docker containers.
@@ -171,7 +180,7 @@ own. It is optional: leave it out, and everything else works as before. Press "T
 and enter the token. The setup command above does this for you. By hand, these commands, run on the Proxmox server as root, make one:
 
 ```bash
-pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"
+pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Backup VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"
 pveum user add ibramenu-create@pve
 pveum acl modify /vms --users ibramenu-create@pve --roles IbramenuCreate
 pveum acl modify /storage --users ibramenu-create@pve --roles IbramenuCreate
@@ -185,6 +194,18 @@ deletes a guest that one of its own runs created, and only when you ask and conf
 password. To limit the token, give the role on narrower paths, such as `/storage/local-lvm` for
 one storage and `/sdn/zones/localnetwork/vmbr0` for one network. If a right is missing, the step
 that needs it fails and names the right and the path.
+
+`VM.Backup` is there for restoring: Proxmox only lets a token read a guest's backup with that
+right on the guest and `Datastore.AllocateSpace` on the storage that holds the backup. In Proxmox
+the same two rights also allow making and deleting backups of that guest. IBRAMENU never deletes a
+backup. If you made the role for an earlier version, restoring is refused until you add the right.
+Either run the setup command again from "Change permissions", or add it by hand:
+
+```bash
+pveum role modify IbramenuCreate --append 1 --privs VM.Backup
+```
+
+If you limited the token to certain storage, it also needs the storage that holds your backups.
 
 - A **container** is made from a container template that you downloaded in Proxmox (a storage, CT
   Templates, Templates). It is never a privileged container. Give it your public SSH key to sign in
@@ -593,12 +614,13 @@ you that the computer it runs on is off.
 ## Who can open it
 
 After installing, every computer on your network can open IBRAMENU on port 8090, like most apps of
-this kind. **IBRAMENU has no HTTPS of its own**, so your password crosses your network unencrypted
-when you sign in. On a home network that you trust, that is a common choice. To avoid it, put a
-reverse proxy with HTTPS in front, such as Caddy, Traefik or Nginx Proxy Manager, let it pass
-requests on to port 8090, and then keep everyone else away from that port:
+this kind. The connection is encrypted with HTTPS, which IBRAMENU sets up by itself (see
+[HTTPS](#https) below). Still, keep it on a network you trust or behind a VPN, and never open the
+port to the internet.
 
-- With Docker, add `IBRAMENU_BIND=127.0.0.1` to a file named `.env` in the `platform` folder if the
+To let only this machine connect, for example because a reverse proxy on it is the way in:
+
+- With Docker, add `IBRAMENU_BIND=127.0.0.1` to a file named `.env` beside `compose.yaml` if the
   proxy runs on the same machine, or remove the `ports` lines if it shares a Docker network with
   IBRAMENU. Then run `docker compose up -d`. `IBRAMENU_PORT` changes the port.
 - Without Docker, run `sudo systemctl edit ibramenu`, add the two lines below, and restart the
@@ -609,20 +631,112 @@ requests on to port 8090, and then keep everyone else away from that port:
   Environment=IBRAMENU_LISTEN=127.0.0.1:8090
   ```
 
-Then tell IBRAMENU which address the proxy calls from, with the setting `IBRAMENU_TRUSTED_PROXIES`:
-`127.0.0.1` for a proxy on the same machine, or the network that the proxy's container is on, such
-as `172.18.0.0/16`. With Docker it goes in the same `.env` file, and without Docker in another
-`Environment=` line. IBRAMENU then counts each person's wrong sign-in attempts for their own
-address, as the proxy reports it in the `X-Forwarded-For` header, and its log names that address.
-Without the setting, everyone behind the proxy counts as the proxy, so anyone who can reach it
-can make you wait to sign in by guessing wrong. Name only your own proxy: whoever can call
-IBRAMENU from a named address can claim to be any address.
-
 With the port closed like this, you can still reach it without a proxy through a tunnel from your
 own computer: `ssh -L 8090:127.0.0.1:8090 <user>@<address of the machine>`, then open
-<http://127.0.0.1:8090>.
+<http://127.0.0.1:8090>. A connection from the machine itself needs no HTTPS, so there is no
+warning.
 
-Do not open it to the internet. It is made for your own network or a VPN.
+## HTTPS
+
+IBRAMENU encrypts the web interface by itself. Nothing needs to be set up, and the address and
+port stay the same: port 8090 answers both `https://` and `http://`, and a browser that comes
+over `http://` is sent on to `https://`.
+
+**The first time, your browser shows a warning** such as "Your connection is not private". That
+is expected. On its first start IBRAMENU makes its own certificate, and no browser knows it yet.
+Choose **Advanced**, then **Proceed** (Chrome, Edge), **Accept the Risk and Continue** (Firefox)
+or **visit this website** (Safari). The browser remembers your choice. IBRAMENU shows a page that
+explains this before the warning comes.
+
+To be sure that the warning is about your IBRAMENU and nobody in between, compare fingerprints.
+Click the warning's certificate details in the browser, and look for the SHA-256 fingerprint. On
+the machine that runs IBRAMENU, show the real one:
+
+```bash
+docker compose exec ibramenu /ibramenu certificate      # with Docker
+sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu certificate   # without Docker
+```
+
+The same fingerprint is in the log at every start. If both match, the connection is yours. If the
+browser ever warns again without a reason, compare again before you continue. One reason is
+normal: the certificate is valid for a little over two years, and IBRAMENU replaces it a month
+before it ends.
+
+The certificate and its key are in the folder `https` of the data folder. Delete the folder and
+restart to get a new one.
+
+### Use your own certificate
+
+With a certificate that your devices already trust, there is no warning at all. Any certificate
+in PEM form works: from Let's Encrypt, from your VPN's certificate command, from your own
+certificate authority or from `mkcert`. Point IBRAMENU at the certificate (with its chain) and
+its key, and open IBRAMENU by a name that the certificate is for:
+
+- With Docker, put this in a file named `compose.override.yaml` beside `compose.yaml`, then run
+  `docker compose up -d`. User `65532` must be able to read both files.
+
+  ```yaml
+  services:
+    ibramenu:
+      volumes:
+        - /folder/with/your/certificate:/certificates:ro
+      environment:
+        IBRAMENU_HTTPS_CERT: /certificates/fullchain.pem
+        IBRAMENU_HTTPS_KEY: /certificates/privkey.pem
+  ```
+
+- Without Docker, run `sudo systemctl edit ibramenu`, add the lines below, and restart the
+  service. The user `ibramenu` must be able to read both files.
+
+  ```
+  [Service]
+  Environment=IBRAMENU_HTTPS_CERT=/etc/ibramenu/fullchain.pem
+  Environment=IBRAMENU_HTTPS_KEY=/etc/ibramenu/privkey.pem
+  ```
+
+When the files change, for example after a renewal, IBRAMENU uses the new ones within a minute,
+without a restart. If the new files can't be read, it keeps the previous certificate and says so
+in its log.
+
+If you'd rather tell your devices to trust the certificate that IBRAMENU made, add the names and
+addresses that you open IBRAMENU by to the setting `IBRAMENU_HTTPS_NAMES`, such as
+`ibramenu.lan,192.168.1.20`, restart, and import `https/certificate.pem` from the data folder
+into the device. It is a certificate for this one server and can't vouch for any other site.
+Not every phone accepts a certificate like that; your own certificate is the surer way.
+
+### Behind a reverse proxy
+
+A reverse proxy such as Caddy, Traefik, Nginx Proxy Manager or SWAG that passes requests on to
+`http://…:8090` **keeps working as it is**. IBRAMENU recognises a proxy by the headers that
+proxies add (`X-Forwarded-For`, `X-Forwarded-Proto` and the like), or by its address when
+`IBRAMENU_TRUSTED_PROXIES` names it, and answers it over plain HTTP as before. Your proxy's own
+HTTPS protects the way to the browser. You can also point the proxy at `https://…:8090`; it then
+has to accept IBRAMENU's own certificate.
+
+If the proxy adds no such header (a bare `proxy_pass` in Nginx, for example), browsers get sent
+to an address that does not exist. Then name the proxy in `IBRAMENU_TRUSTED_PROXIES`, or add
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` to it.
+
+Tell IBRAMENU which address the proxy calls from in any case, with the setting
+`IBRAMENU_TRUSTED_PROXIES`: `127.0.0.1` for a proxy on the same machine, or the network that the
+proxy's container is on, such as `172.18.0.0/16`. With Docker it goes in the `.env` file, and
+without Docker in another `Environment=` line. IBRAMENU then counts each person's wrong sign-in
+attempts for their own address, as the proxy reports it in the `X-Forwarded-For` header, and its
+log names that address. Without the setting, everyone behind the proxy counts as the proxy, so
+anyone who can reach it can make you wait to sign in by guessing wrong. Name only your own proxy:
+whoever can call IBRAMENU from a named address can claim to be any address.
+
+When a page reaches the browser without encryption anyway, a bar at the top says so.
+
+### Turn it off
+
+Set `IBRAMENU_HTTPS=off` (with Docker in the `.env` file, and you need the current
+`compose.yaml`; without Docker in an `Environment=` line) and restart. Port 8090 then answers
+plain HTTP only, as it did before 3.0.0-preview.2, and your password crosses the network
+unencrypted unless something else protects it.
+
+The port for agents, 8443, is separate. It has always encrypted by itself, and nothing here
+changes it or the servers that are connected.
 
 ## Settings
 
@@ -633,6 +747,9 @@ Do not open it to the internet. It is made for your own network or a VPN.
 | `IBRAMENU_AGENT_LISTEN` | `0.0.0.0:8443` | Address and port that the agents of Linux servers call. `off` turns it off |
 | `IBRAMENU_AGENT_DIR` | `agents` beside the program | Folder with the agent programs that Linux servers download |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
+| `IBRAMENU_HTTPS` | `on` | `off` turns IBRAMENU's own HTTPS off. See [HTTPS](#https) |
+| `IBRAMENU_HTTPS_CERT`, `IBRAMENU_HTTPS_KEY` | none | Your own certificate (with its chain) and its key, as PEM files. Without them IBRAMENU makes a certificate for itself |
+| `IBRAMENU_HTTPS_NAMES` | none | More names and addresses for the certificate that IBRAMENU makes, separated by commas, such as `ibramenu.lan,192.168.1.20` |
 | `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 
 The container image and the service file set the first two for you. Started by hand, as with
@@ -736,8 +853,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 
 ## What it does not do yet
 
-- It cannot restore or delete backups, change backup jobs, or change guests that exist. That comes
-  in later milestones.
+- It cannot restore a backup over a guest that exists, restore a backup of a guest that is no
+  longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
+  backups, change backup jobs, or change guests that exist. That comes in later milestones.
+- Restoring a backup as a new guest has only run in the tests so far, not on a real server.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter
   first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
@@ -761,6 +880,8 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   yet for a guest that stops or for a certificate that runs out.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
+- IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
+  browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
 
@@ -802,6 +923,10 @@ instead.
   Neither the password nor what you typed is saved.
 - A backup is asked for with `remove=0`, so Proxmox deletes nothing, and with zstd compression. The
   storage is checked first: it must allow backups and be available on the node of the guest.
+- A restore is asked for with a new ID that IBRAMENU has checked is free, and never with `force`,
+  so Proxmox itself refuses to replace a guest. `unique=1` gives the copy new MAC addresses. The
+  backup must be one that Proxmox lists for that guest, the storage must hold disks on its node,
+  and the create token is the only one used. The new guest is not started.
 - Every action is saved in the `jobs` table before Proxmox is asked, together with the name Proxmox
   gives its task. After a restart, IBRAMENU asks Proxmox about every job that was still running. A job
   that was cut off before Proxmox answered is shown as "Unknown", with a hint to check in Proxmox.
@@ -894,7 +1019,7 @@ two releases.
 
 ## Work on it
 
-You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <http://127.0.0.1:8090>.
+You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <https://127.0.0.1:8090> (plain `http://` also works from the machine itself).
 
 | Command | What it does |
 |---|---|
