@@ -18,6 +18,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
+	"github.com/ibracorp/ibramenu/platform/internal/usage"
 )
 
 type server struct {
@@ -31,6 +32,8 @@ type server struct {
 	schedules *schedule.Service
 	// alerts tells people when something needs attention.
 	alerts *alerts.Service
+	// usage reads the week of usage that the graphs show.
+	usage *usage.Service
 	// overview gathers what the home page shows.
 	overview *overview.Service
 	// agentPort is the port number that agents call. Empty: turned off.
@@ -58,6 +61,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, alertService *alerts.Service, agentPort string, files fs.FS, options ...Option) (*server, http.Handler) {
 	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, create: createService,
 		schedules: schedules, alerts: alertService, agentPort: agentPort}
+	// Reading the history only needs the database. What writes it runs beside the server.
+	s.usage = usage.New(db)
 	s.overview = overview.New(hostService, proxmoxService, schedules)
 	for _, option := range options {
 		option(s)
@@ -88,6 +93,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("GET /api/v1/proxmox/{id}/guests/{guest}/backups", s.guestBackups)
 	private.HandleFunc("POST /api/v1/proxmox/{id}/guests/{guest}/restore", s.restoreBackup)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/jobs", s.proxmoxJobs)
+	private.HandleFunc("GET /api/v1/proxmox/{id}/usage", s.proxmoxUsage)
 	private.HandleFunc("PUT /api/v1/proxmox/{id}/create-token", s.setCreateToken)
 	private.HandleFunc("DELETE /api/v1/proxmox/{id}/create-token", s.removeCreateToken)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/create-options", s.createOptions)
@@ -110,6 +116,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("POST /api/v1/hosts/{id}/updates/fetch", s.fetchHostLists)
 	private.HandleFunc("POST /api/v1/hosts/{id}/updates/install", s.installHostUpdates)
 	private.HandleFunc("GET /api/v1/hosts/{id}/jobs", s.hostJobs)
+	private.HandleFunc("GET /api/v1/hosts/{id}/usage", s.hostUsage)
 	private.HandleFunc("POST /api/v1/hosts/{id}/agent/update", s.updateHostAgent)
 	private.HandleFunc("GET /api/v1/hosts/{id}/docker", s.hostDocker)
 	private.HandleFunc("GET /api/v1/hosts/{id}/docker/images", s.hostDockerImages)

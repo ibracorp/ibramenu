@@ -1252,6 +1252,43 @@ export const removeAlertChannel = (id: number) => send<object>("DELETE", `/alert
 /** Sends a test message now. A failure says why, in words for the person. */
 export const testAlertChannel = (id: number) => send<object>("POST", `/alerts/channels/${id}/test`, {});
 
+/** One moment of a usage graph: the time, then each value as a part (1 is all of it), or null if unknown. */
+export type UsagePoint = [at: number, cpu: number | null, memory: number | null, disk: number | null];
+
+/** The history of one node, guest, storage or Linux server. */
+export interface UsageSeries {
+  kind: "node" | "guest" | "storage" | "linux";
+  ref: string;
+  name: string;
+  points: UsagePoint[];
+}
+
+export interface UsageHistory {
+  /** Unix times: the graphs cover this time. */
+  from: number;
+  to: number;
+  /** Seconds between two points. Where points are further apart, nothing was recorded in between. */
+  step: number;
+  series: UsageSeries[];
+}
+
+/** How far back the graphs go, in hours: a day or a week. */
+export type UsageHours = 24 | 168;
+
+/** What of a Proxmox server the graphs show: its nodes, its storage, or one guest. */
+export type UsageSubject = "nodes" | "storage" | { guest: number };
+
+export const getProxmoxUsage = (id: number, subject: UsageSubject, hours: UsageHours, signal?: AbortSignal) =>
+  send<UsageHistory>(
+    "GET",
+    `/proxmox/${id}/usage?hours=${hours}&` + (typeof subject === "string" ? `show=${subject}` : `show=guest&guest=${subject.guest}`),
+    undefined,
+    signal,
+  );
+
+export const getHostUsage = (id: number, hours: UsageHours, signal?: AbortSignal) =>
+  send<UsageHistory>("GET", `/hosts/${id}/usage?hours=${hours}`, undefined, signal);
+
 /** One thing about a server that is worth a line on the home page. */
 export interface OverviewIssue {
   level: "attention" | "info";

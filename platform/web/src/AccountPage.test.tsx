@@ -63,6 +63,8 @@ const sent = (fetch: ReturnType<typeof serverAnswers>, call: number) => {
 };
 
 test("signs in with a two-factor code", async () => {
+  // Home is at "/" and asks for its own answers; the last answer here is for the Proxmox page.
+  window.history.pushState(null, "", "/proxmox");
   const fetch = serverAnswers(
     [200, { state: "signed-out" }],
     [200, { state: "code-needed" }],

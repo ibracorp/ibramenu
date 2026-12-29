@@ -696,3 +696,32 @@ func TestAPatchWindowNeedsThePasswordToBeTurnedOn(t *testing.T) {
 	s.expect(s.send("PUT", "/api/v1/schedules/1", strings.Replace(patch, "120", "180", 1), signedIn), 200, strings.Replace(saved, "120", "180", 1))
 	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":false}`, signedIn), 200, strings.Replace(saved, "120", "180", 1))
 }
+
+func TestUsageNeedsSignInAndAnswersWithHistory(t *testing.T) {
+	s := newSite(t, site)
+	if w := s.send("GET", "/api/v1/hosts/1/usage", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("without signing in: got %d, want 401", w.Code)
+	}
+	cookie := with(s.setUp())
+	if _, err := s.db.Exec(`INSERT INTO usage_series (id, kind, owner, ref, name) VALUES (1, 'linux', 1, '', 'media'), (2, 'guest', 4, '101', 'web');
+		INSERT INTO usage_samples (series, at, cpu, memory, disk) VALUES (1, ?1, 1500, 250, 400), (2, ?1, 500, NULL, NULL)`,
+		time.Now().Add(-time.Hour).Truncate(5*time.Minute).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"/api/v1/hosts/1/usage":                            `"name":"media","points":[[`,
+		"/api/v1/hosts/1/usage?hours=168":                  `,1.5,0.25,0.4]]`,
+		"/api/v1/proxmox/4/usage?show=guest&guest=101":     `,0.5,null,null]]`,
+		"/api/v1/proxmox/4/usage?show=guest&guest=102":     `"series":[]`,
+		"/api/v1/proxmox/4/usage":                          `"series":[]`,
+		"/api/v1/proxmox/4/usage?show=storage&hours=168":   `"step":1800`,
+		"/api/v1/proxmox/4/usage?hours=48":                 `Choose 24 hours or 7 days.`,
+		"/api/v1/proxmox/4/usage?show=guest":               `Choose a guest.`,
+		"/api/v1/proxmox/4/usage?show=everything&hours=24": `Choose nodes, storage or a guest.`,
+	} {
+		w := s.send("GET", path, "", cookie)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: got %d %s, want %s in it", path, w.Code, w.Body, want)
+		}
+	}
+}
