@@ -35,7 +35,7 @@ const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]
     "scheduled checks that find a problem",
     "low disk space, failed services, security updates and more, from the checks you set up on the Maintenance page",
   ],
-  patch: ["A patch window has a problem", "patch windows with a problem", "it failed, was missed, or left a server that needs a reboot"],
+  patch: ["A patch window or workflow has a problem", "patch windows and workflows with a problem", "it failed, was missed, or left a server that needs a reboot"],
 };
 const eventNames = Object.keys(eventWords) as AlertEvent[];
 

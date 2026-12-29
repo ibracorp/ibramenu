@@ -697,6 +697,55 @@ func TestAPatchWindowNeedsThePasswordToBeTurnedOn(t *testing.T) {
 	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":false}`, signedIn), 200, strings.Replace(saved, "120", "180", 1))
 }
 
+func TestAWorkflowNeedsThePasswordToRunAndToBeTurnedOn(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	flow := `{"name":"Safe updates","kind":"workflow","enabled":true,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2}`
+	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(flow, `["snapshot","patch","check"]`, `["patch"]`, 1), signedIn), 422,
+		`{"error":"Choose at least two steps. For a single step, add a scheduled check or a patch window."}`)
+	// Asking for "on" while saving does not turn it on.
+	saved := `{"id":1,"name":"Safe updates","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2}`
+	s.expect(s.send("POST", "/api/v1/schedules", flow, signedIn), 200, saved)
+
+	// Neither an open browser nor a guess is enough to change servers.
+	s.expect(s.send("POST", "/api/v1/schedules/1/run", "{}", signedIn), 403, `{"error":"Incorrect password."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true}`, signedIn), 403, `{"error":"Incorrect password."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/1/run", `{"password":"wrong"}`, signedIn), 403, `{"error":"Incorrect password."}`)
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true,"password":"wrong"}`, signedIn), 403, `{"error":"Incorrect password."}`)
+	var action, target string
+	if err := s.db.QueryRow("SELECT action, target FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&action, &target); err != nil ||
+		action != "confirm with password" || target != "schedule Safe updates" {
+		t.Errorf("audit log: %q %q %v", action, target, err)
+	}
+	if got := s.send("GET", "/api/v1/schedules", "", signedIn).Body.String(); !strings.Contains(got, `"runs":[]`) {
+		t.Errorf("something ran: %s", got)
+	}
+
+	// With the password it runs, also while it is off. No server is connected.
+	w := s.send("POST", "/api/v1/schedules/1/run", `{"password":"correct horse battery"}`, signedIn)
+	if got := w.Body.String(); w.Code != 202 || !strings.Contains(got, `"kind":"workflow"`) || !strings.Contains(got, `"state":"running"`) {
+		t.Fatalf("got %d %s", w.Code, got)
+	}
+	var got string
+	for range 200 {
+		if got = s.send("GET", "/api/v1/schedule-runs/1", "", signedIn).Body.String(); !strings.Contains(got, `"state":"running"`) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(got, `"state":"ok","detail":"There was nothing to do: none of its servers are connected to IBRAMENU."`) {
+		t.Errorf("the result: %s", got)
+	}
+	w = s.send("POST", "/api/v1/schedules/1/enabled", `{"enabled":true,"password":"correct horse battery"}`, signedIn)
+	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"enabled":true`) || !strings.Contains(got, `"nextDue":`) {
+		t.Fatalf("got %d %s", w.Code, got)
+	}
+	// Changing it turns it off again.
+	s.expect(s.send("PUT", "/api/v1/schedules/1", strings.Replace(flow, `"keepSnapshots":2`, `"keepSnapshots":3`, 1), signedIn), 200,
+		strings.Replace(saved, `"keepSnapshots":2`, `"keepSnapshots":3`, 1))
+}
+
 func TestUsageNeedsSignInAndAnswersWithHistory(t *testing.T) {
 	s := newSite(t, site)
 	if w := s.send("GET", "/api/v1/hosts/1/usage", ""); w.Code != http.StatusUnauthorized {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -19,6 +20,9 @@ type serverChoice struct {
 	// CanPatch says whether the server allows changes to its system, so
 	// that a patch window can install updates on it.
 	CanPatch bool `json:"canPatch"`
+	// Guest names the guest in Proxmox that this server is, so that a
+	// workflow can take a snapshot of it. Empty: it matches none.
+	Guest string `json:"guest,omitempty"`
 }
 
 // listSchedules answers with everything the Maintenance page shows: the
@@ -39,9 +43,14 @@ func (s *server) listSchedules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	s.linkHosts(r.Context(), linux)
 	servers := []serverChoice{}
 	for _, host := range linux {
-		servers = append(servers, serverChoice{host.ID, host.Name, host.Limits != nil && host.Limits.System == "manage"})
+		choice := serverChoice{ID: host.ID, Name: host.Name, CanPatch: host.Limits != nil && host.Limits.System == "manage"}
+		if host.Guest != nil {
+			choice.Guest = fmt.Sprintf("%s (%d)", host.Guest.Name, host.Guest.ID)
+		}
+		servers = append(servers, choice)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "runs": runs, "servers": servers})
 }
@@ -78,14 +87,17 @@ func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		// Only for a patch.
 		WindowMinutes int  `json:"windowMinutes"`
 		SecurityOnly  bool `json:"securityOnly"`
+		// Only for a workflow.
+		Steps         []string `json:"steps"`
+		KeepSnapshots int      `json:"keepSnapshots"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	// A patch is saved turned off, whatever was sent: see switchSchedule.
+	// A patch and a workflow are saved turned off, whatever was sent: see switchSchedule.
 	saved, err := s.schedules.Save(r.Context(), signedInUser(r).Name, schedule.Schedule{ID: id, Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
 		Days: in.Days, Time: in.Time, Zone: in.Zone, Checks: in.Checks, AllServers: in.AllServers, Servers: in.Servers,
-		WindowMinutes: in.WindowMinutes, SecurityOnly: in.SecurityOnly})
+		WindowMinutes: in.WindowMinutes, SecurityOnly: in.SecurityOnly, Steps: in.Steps, KeepSnapshots: in.KeepSnapshots})
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -95,8 +107,8 @@ func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 
 // switchSchedule turns a schedule on or off.
 //
-// Turning on a patch lets IBRAMENU change servers with nobody watching, so
-// it needs the password again: an open browser is not enough.
+// Turning on a patch or a workflow lets IBRAMENU change servers with nobody
+// watching, so it needs the password again: an open browser is not enough.
 func (s *server) switchSchedule(w http.ResponseWriter, r *http.Request) {
 	id, err := scheduleID(r)
 	if err != nil {
@@ -117,15 +129,8 @@ func (s *server) switchSchedule(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, err)
 			return
 		}
-		if current.Kind == schedule.Patch {
-			if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
-				// Someone at an open browser who guesses the password leaves a trace.
-				if errors.Is(err, auth.ErrNotConfirmed) {
-					s.record(r, user.Name, "confirm with password", "schedule "+current.Name, "refused: "+err.Error())
-				}
-				writeError(w, r, err)
-				return
-			}
+		if current.Kind != schedule.Check && !s.confirmSchedule(w, r, current, in.Password) {
+			return
 		}
 	}
 	saved, err := s.schedules.SetEnabled(r.Context(), id, user.Name, in.Enabled)
@@ -148,11 +153,44 @@ func (s *server) removeSchedule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// runSchedule runs a check now, without waiting for its time.
+// confirmSchedule checks the person's password before a schedule may change
+// servers. It reports false after it has answered that the password is wrong.
+func (s *server) confirmSchedule(w http.ResponseWriter, r *http.Request, sch schedule.Schedule, password string) bool {
+	user := signedInUser(r)
+	err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, password)
+	if err == nil {
+		return true
+	}
+	// Someone at an open browser who guesses the password leaves a trace.
+	if errors.Is(err, auth.ErrNotConfirmed) {
+		s.record(r, user.Name, "confirm with password", "schedule "+sch.Name, "refused: "+err.Error())
+	}
+	writeError(w, r, err)
+	return false
+}
+
+// runSchedule runs a check or a workflow now, without waiting for its time.
+//
+// A workflow changes servers, so running it needs the password again, like
+// turning it on.
 func (s *server) runSchedule(w http.ResponseWriter, r *http.Request) {
 	id, err := scheduleID(r)
 	if err != nil {
 		writeError(w, r, err)
+		return
+	}
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	current, err := s.schedules.Get(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if current.Kind == schedule.Workflow && !s.confirmSchedule(w, r, current, in.Password) {
 		return
 	}
 	run, err := s.schedules.RunNow(r.Context(), id, signedInUser(r).Name)

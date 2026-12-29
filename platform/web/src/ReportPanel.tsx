@@ -10,11 +10,13 @@ const kindWords: Record<System["kind"], string> = { linux: "Linux server", proxm
 const levelWords: Record<Finding["level"], string> = { attention: "Needs attention", info: "Info", ok: "OK" };
 const levelClass: Record<Finding["level"], string> = { attention: "bad", info: "muted", ok: "good" };
 const checkWords: Record<Finding["check"], string> = {
+  // In the order a workflow goes through them.
+  snapshot: "Snapshots",
+  patch: "Updates installed",
   health: "Health",
   updates: "Updates",
   docker: "Docker",
   proxmox: "Proxmox",
-  patch: "Updates installed",
 };
 const checkOrder = Object.keys(checkWords) as Finding["check"][];
 const levelOrder: Finding["level"][] = ["attention", "info", "ok"];

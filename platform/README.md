@@ -541,7 +541,7 @@ agent has to be installed again, so back up both.
 ## Scheduled checks
 
 The **Maintenance** page runs checks at the times you choose, and lists what needs attention. It
-also runs [patch windows](#patch-windows), which install updates. A check only looks. It asks your servers nothing that they would not answer at their read-only level,
+also runs [patch windows](#patch-windows), which install updates, and [workflows](#workflows), which chain a snapshot, updates and a check. A check only looks. It asks your servers nothing that they would not answer at their read-only level,
 and it cannot change one.
 
 To add one, give it a name and choose:
@@ -626,9 +626,57 @@ fails, with the servers after it not touched.
 - A server that is not connected, is busy with another change, or whose package manager is in use
   is left out, and the result names it under "Needs attention".
 
-A patch window **never restarts a server**, and takes no snapshot in Proxmox first. Its result
-lists the servers that need a restart to finish their updates. A window cannot be run by hand: to
-patch now, use the patch run on the Linux servers page.
+A patch window **never restarts a server**, and takes no snapshot in Proxmox first: for that, use
+a [workflow](#workflows). Its result lists the servers that need a restart to finish their updates.
+A window cannot be run by hand: to patch now, use the patch run on the Linux servers page.
+
+### Workflows
+
+A workflow chains steps on each of its Linux servers and ends with one report. Add one on the
+**Maintenance** page with **Add a workflow**, and choose at least two of these steps. They always
+run in this order:
+
+1. **Snapshot**: a snapshot in Proxmox of each server that is a guest there, taken before anything
+   is changed. It is a snapshot like the ones on the Proxmox page: without the memory of a running
+   virtual machine. Its name starts with `ibramenu-wf`.
+2. **Install updates**: the pending updates of the servers, security updates only or all of them,
+   as one [patch run](#patch-several-servers-in-a-row): one server at a time, each checked
+   afterwards, and a stop at the first server that fails.
+3. **Check**: health, updates and Docker, as a [scheduled check](#scheduled-checks) does, for every
+   server of the workflow.
+
+The chain holds for each server by itself:
+
+- A server whose **snapshot could not be taken gets no updates**. The other servers carry on, and
+  the report says why: the server is not a guest of a connected Proxmox server, the action token
+  lacks `VM.Snapshot`, the storage cannot take snapshots, or the task failed in Proxmox.
+- A workflow **never rolls a server back** and never restarts one. The report names each snapshot.
+  If the updates broke something, roll back on the Proxmox page, where it asks for your password.
+- **Snapshots to keep**: snapshots take up space as a server changes, so a workflow deletes its own
+  older ones on each guest and keeps the latest ones, two unless you choose otherwise. It never
+  deletes a snapshot that it did not take. You can also have it keep them all.
+
+Like a patch window, a workflow changes servers, so:
+
+- It is saved **turned off**, and so is one that you change. **Turn on** asks for your password.
+- **Run now** works whether it is on or off, and asks for your password too.
+- It only installs updates on servers whose own policy file says `"system": "manage"`.
+- **IBRAMENU was not running** at the planned time: the workflow still starts up to an hour late.
+  Later than that, the result is "Missed" and it waits for the next day you chose.
+- **IBRAMENU restarts** during a run: it goes on where it was. It takes no snapshot twice and
+  starts no second patch run.
+- **You remove it, or turn it off** while a run that started by itself is under way: it stops
+  after the server that is being patched, and skips the check.
+- **Another patch run is under way**: it waits up to two hours, then reports that its updates were
+  not installed.
+
+While it runs, the page says which step it is at. The report lists each server with its snapshot,
+its updates and what the check found. Alerts for "a patch window or workflow has a problem" tell
+you when one failed, was missed or left something to look at.
+
+Which guest a Linux server is, IBRAMENU works out from the hardware address of its network card,
+which the server's agent reports. So a managed server that lies about its address can have the
+snapshot taken of another guest instead of itself. It cannot make a workflow do anything else.
 
 ## Proxmox Backup Server
 
@@ -710,8 +758,8 @@ is sent until you add a place there. For each place you choose what it is told a
 - **A scheduled check finds a problem**: the alert lists what needs attention. This is how you
   hear of a full disk, a failed service or security updates, so add a
   [scheduled check](#scheduled-checks) for them. A check that you start with Run now is reported too.
-- **A patch window has a problem**: it failed, was missed, or left a server that needs a reboot.
-  A window that installed everything without trouble sends nothing.
+- **A patch window or workflow has a problem**: it failed, was missed, or left a server that needs
+  a reboot or other attention. One that went through without trouble sends nothing.
 
 Each problem is sent once, not once a minute. When a server or node is back, you are told that as
 well, with how long it was away. IBRAMENU looks once a minute. After a restart of IBRAMENU it
@@ -1043,7 +1091,9 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   page. Create runs are not on the Activity page yet, but they are in the audit log.
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service or restart a server, also not on a schedule.
-  A patch window takes no snapshot in Proxmox before it starts. A patch run always follows the order of the list.
+  A patch window takes no snapshot in Proxmox before it starts, but a [workflow](#workflows) does.
+  A workflow's steps are fixed (snapshot, updates, check): it cannot yet back up a guest, update
+  apps or restart a server, and it never rolls back by itself. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - Going back after a failed update of an app has only run against a stand-in for Docker.
