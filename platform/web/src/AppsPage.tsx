@@ -5,7 +5,10 @@ import {
   getHostApps,
   listHosts,
   removeApp,
+  removeAppPoint,
+  undoApp,
   type AppMode,
+  type AppPoint,
   type AppProgress,
   type CatalogueApp,
   type Host,
@@ -14,7 +17,7 @@ import {
 } from "./api";
 import { AppChange } from "./AppChange";
 import { HostJobList, useHostJobs } from "./HostJobs";
-import { formatTime } from "./format";
+import { formatBytes, formatTime } from "./format";
 
 const categoryWords: Record<string, string> = {
   media: "Media",
@@ -50,7 +53,14 @@ export function appState(app: HostApp): { words: string; tone?: "good" | "bad" }
 const stepWords = { waiting: "Waiting", running: "In progress", ok: "Done", failed: "Failed", skipped: "Skipped" };
 
 /** The change that was chosen for an app. */
-type Chosen = { app: CatalogueApp; mode: AppMode } | { app: CatalogueApp; mode: "remove"; deleteData: boolean };
+type Chosen = { app: CatalogueApp; mode: AppMode } | { app: CatalogueApp; mode: "remove"; deleteData: boolean } | { app: CatalogueApp; mode: "undo" };
+
+/** Says what a restore point holds, such as "linuxserver/sonarr:4.0.19, saved 28 Dec 2026, 18:01, with a copy of the data (1.2 GB)". */
+export function pointWords(point: AppPoint): string {
+  const version = (point.images ?? []).join(", ") || "The earlier version";
+  const why = point.reason === "undo" ? "saved before an undo on" : "saved before the update on";
+  return `${version}, ${why} ${formatTime(point.createdAt)}, ${point.data ? "with a copy of the data" : "without the data"} (${point.bytes < 2 ** 20 ? "less than 1 MiB" : formatBytes(point.bytes)})`;
+}
 
 /** The catalogue, and the apps of one Linux server. */
 export function AppsPage() {
@@ -205,7 +215,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
     (app) => (!category || app.category === category) && (!words || `${app.name} ${app.summary} ${app.category}`.toLowerCase().includes(words)),
   );
   const byId = new Map(catalogue.map((app) => [app.id, app]));
-  const choose = (app: CatalogueApp | undefined, mode: AppMode | "remove", deleteData = false) => {
+  const choose = (app: CatalogueApp | undefined, mode: AppMode | "remove" | "undo", deleteData = false) => {
     if (!app) return;
     setChosen(mode === "remove" ? { app, mode, deleteData } : { app, mode });
   };
@@ -240,6 +250,11 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                           {app.updateReady ? "Update" : "Change"}
                         </button>
                       )}
+                      {canManage && (app.state === "installed" || app.state === "failed") && (app.points ?? []).length > 0 && (
+                        <button type="button" aria-label={`Undo update of ${app.name}`} onClick={() => choose(byId.get(app.id), "undo")}>
+                          Undo update
+                        </button>
+                      )}
                       {canManage && (app.state === "failed" || app.state === "removed") && (
                         <button type="button" aria-label={`Install ${app.name} again`} onClick={() => choose(byId.get(app.id), "install")}>
                           Install again
@@ -262,6 +277,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                       <code className="wrap">{app.folder}</code>
                       {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
                       {app.updateReady ? " · update available" : ""}
+                      {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
                     </p>
                   </li>
                 );
@@ -296,7 +312,21 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           }}
         />
       )}
-      {host && chosen && chosen.mode !== "remove" && (
+      {host && chosen && chosen.mode === "undo" && (
+        <UndoApp
+          hostId={host.id}
+          hostName={host.name}
+          app={chosen.app}
+          points={onServer.get(chosen.app.id)?.points ?? []}
+          onClose={() => setChosen(undefined)}
+          onStarted={(job) => {
+            started(job);
+            setProgress(undefined);
+            setChosen(undefined);
+          }}
+        />
+      )}
+      {host && chosen && chosen.mode !== "remove" && chosen.mode !== "undo" && (
         <AppChange
           hostId={host.id}
           hostName={host.name}
@@ -415,7 +445,7 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
       {deleteData && (
         <>
           <p className="bad">
-            This deletes <code className="wrap">{folder}</code> and the app's Docker volumes permanently. Folders you pointed the app at, such as a media library, aren't touched.
+            This deletes <code className="wrap">{folder}</code>, the app's Docker volumes and its restore points permanently. Folders you pointed the app at, such as a media library, aren't touched.
           </p>
           <div className="field">
             <label htmlFor="remove-password">Confirm with your password</label>
@@ -436,6 +466,99 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
           Cancel
         </button>
       </div>
+    </form>
+  );
+}
+
+interface UndoProps {
+  hostId: number;
+  hostName: string;
+  app: CatalogueApp;
+  points: AppPoint[];
+  onStarted: RemoveProps["onStarted"];
+  onClose: () => void;
+}
+
+/** Asks before an app is put back to a restore point, and lets old restore points be deleted. */
+function UndoApp({ hostId, hostName, app, points, onStarted, onClose }: UndoProps) {
+  const [pointId, setPointId] = useState(points[0]?.id ?? "");
+  const [password, setPassword] = useState("");
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  // The list is read again now and then, and a restore point can be gone by then.
+  const point = points.find((one) => one.id === pointId) ?? points[0];
+
+  async function run(event: FormEvent, what: "undo" | "delete") {
+    event.preventDefault();
+    if (busy || !point) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      onStarted(await (what === "undo" ? undoApp(hostId, app.id, point.id, password) : removeAppPoint(hostId, app.id, point.id, password)));
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="confirm ask" aria-label={`Undo update of ${app.name}`} onSubmit={(event) => void run(event, "undo")}>
+      <h3>
+        Undo the update of {app.name} on {hostName}?
+      </h3>
+      {!point && <p>This app has no restore points any more.</p>}
+      {point && (
+        <>
+          <p>
+            {app.name} goes back to a restore point: the version and settings it had then{point.data ? ", and its data as it was then" : ""}. The app is stopped while that
+            happens, then started again.
+          </p>
+          <fieldset>
+            <legend>Go back to</legend>
+            {points.map((one) => (
+              <label className="choice" key={one.id}>
+                <input type="radio" name="restore-point" checked={one.id === point.id} onChange={() => setPointId(one.id)} /> <span className="wrap">{pointWords(one)}</span>
+              </label>
+            ))}
+          </fieldset>
+          {point.data ? (
+            <p className="bad">
+              Everything {app.name} has saved since then is replaced by the copy. What it has now is saved as a new restore point first, so you can undo this too. Folders
+              you pointed the app at, such as a media library, aren't touched.
+            </p>
+          ) : (
+            <p className="bad">
+              This restore point has no copy of the data, so the data stays as it is now. If the newer version has changed it, the older version may not start with it.
+            </p>
+          )}
+          <div className="field">
+            <label htmlFor="undo-password">Confirm with your password</label>
+            <input id="undo-password" type="password" className="short" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+          </div>
+        </>
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+      <div className="row">
+        {point && (
+          <button type="submit" className="main" aria-disabled={busy}>
+            {busy ? "Working…" : `Undo the update of ${app.name}`}
+          </button>
+        )}
+        {point && (
+          <button type="button" className="danger" aria-disabled={busy} onClick={(event) => (password ? void run(event, "delete") : setProblem("Enter your password to delete a restore point."))}>
+            Delete this restore point
+          </button>
+        )}
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      <p className="muted">IBRAMENU keeps the two newest restore points of each app on {hostName}, where only root can read them. Deleting one frees its space and doesn't touch the app.</p>
     </form>
   );
 }

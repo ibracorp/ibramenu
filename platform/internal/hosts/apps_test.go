@@ -106,12 +106,12 @@ func TestInstallAnApp(t *testing.T) {
 	}
 
 	// An app that controls Docker is not installed on a host that does not allow that.
-	plan, err := st.s.AppPlan(ctx, host.ID, "dozzle", ops.AppInstall, nil)
+	plan, err := st.s.AppPlan(ctx, host.ID, "dozzle", ops.AppInstall, nil, false)
 	if err != nil || plan.OK || !strings.Contains(plan.Checks[len(plan.Checks)-1].Text, "app_access") {
 		t.Fatalf("%v %+v", err, plan)
 	}
 	dozzle, _ := catalogueApp("dozzle")
-	if _, err := st.s.AppApply(ctx, host.ID, "ada", "dozzle", ops.AppInstall, dozzle.Recipe, nil); err != nil {
+	if _, err := st.s.AppApply(ctx, host.ID, "ada", "dozzle", ops.AppInstall, dozzle.Recipe, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if done := st.finished(host.ID); done.State != "failed" || !strings.Contains(done.Output, "1. Check: FAILED") || len(ran.changes()) != 0 {
@@ -121,7 +121,7 @@ func TestInstallAnApp(t *testing.T) {
 	// An app with keys that the person types.
 	unpackerr, _ := catalogueApp("unpackerr")
 	values := map[string]string{"SONARR_API_KEY": "sonarr-key-typed", "RADARR_API_KEY": "radarr-key-typed", "MEDIA_PATH": "/mnt/downloads"}
-	plan, err = st.s.AppPlan(ctx, host.ID, "unpackerr", ops.AppInstall, values)
+	plan, err = st.s.AppPlan(ctx, host.ID, "unpackerr", ops.AppInstall, values, false)
 	if err != nil || !plan.OK || plan.Folder != "/opt/appdata/unpackerr" {
 		t.Fatalf("%v %+v", err, plan)
 	}
@@ -130,7 +130,7 @@ func TestInstallAnApp(t *testing.T) {
 			t.Errorf("the plan shows a key: %+v", value)
 		}
 	}
-	job, err := st.s.AppApply(ctx, host.ID, "ada", "unpackerr", ops.AppInstall, unpackerr.Recipe, values)
+	job, err := st.s.AppApply(ctx, host.ID, "ada", "unpackerr", ops.AppInstall, unpackerr.Recipe, values, false)
 	if err != nil || job.Action != AppInstall || job.Subject != "Unpackerr" {
 		t.Fatalf("%+v %v", job, err)
 	}
@@ -188,16 +188,16 @@ func TestInstallAnApp(t *testing.T) {
 		do   func() (Job, error)
 	}{
 		{"an app that is not in the catalogue", errApp, func() (Job, error) {
-			return st.s.AppApply(ctx, host.ID, "ada", "evil", ops.AppInstall, unpackerr.Recipe, nil)
+			return st.s.AppApply(ctx, host.ID, "ada", "evil", ops.AppInstall, unpackerr.Recipe, nil, false)
 		}},
 		{"a recipe that is not the one shown", errRecipe, func() (Job, error) {
-			return st.s.AppApply(ctx, host.ID, "ada", "unpackerr", ops.AppInstall, dozzle.Recipe, nil)
+			return st.s.AppApply(ctx, host.ID, "ada", "unpackerr", ops.AppInstall, dozzle.Recipe, nil, false)
 		}},
 		{"a change that is not offered", errMode, func() (Job, error) {
-			return st.s.AppApply(ctx, host.ID, "ada", "unpackerr", "run", unpackerr.Recipe, nil)
+			return st.s.AppApply(ctx, host.ID, "ada", "unpackerr", "run", unpackerr.Recipe, nil, false)
 		}},
 		{"a value over two lines", errValues, func() (Job, error) {
-			return st.s.AppApply(ctx, host.ID, "ada", "unpackerr", ops.AppInstall, unpackerr.Recipe, map[string]string{"SONARR_URL": "http://a\nb"})
+			return st.s.AppApply(ctx, host.ID, "ada", "unpackerr", ops.AppInstall, unpackerr.Recipe, map[string]string{"SONARR_URL": "http://a\nb"}, false)
 		}},
 		{"removing what is not in the catalogue", errApp, func() (Job, error) { return st.s.AppRemove(ctx, host.ID, "ada", "../etc", true) }},
 	} {
@@ -227,12 +227,12 @@ func TestAReadOnlyServerInstallsNothing(t *testing.T) {
 	if _, err := st.s.Apps(ctx, host.ID); err != nil {
 		t.Fatal(err)
 	}
-	if plan, err := st.s.AppPlan(ctx, host.ID, "vaultwarden", ops.AppInstall, nil); err != nil || !plan.OK {
+	if plan, err := st.s.AppPlan(ctx, host.ID, "vaultwarden", ops.AppInstall, nil, false); err != nil || !plan.OK {
 		t.Fatalf("%v %+v", err, plan)
 	}
 	vault, _ := catalogueApp("vaultwarden")
 	var no NotAllowed
-	if _, err := st.s.AppApply(ctx, host.ID, "ada", "vaultwarden", ops.AppInstall, vault.Recipe, nil); !errors.As(err, &no) {
+	if _, err := st.s.AppApply(ctx, host.ID, "ada", "vaultwarden", ops.AppInstall, vault.Recipe, nil, false); !errors.As(err, &no) {
 		t.Errorf("install: %v", err)
 	}
 	if _, err := st.s.AppRemove(ctx, host.ID, "ada", "vaultwarden", false); !errors.As(err, &no) {
@@ -240,5 +240,99 @@ func TestAReadOnlyServerInstallsNothing(t *testing.T) {
 	}
 	if len(ran.changes()) != 0 {
 		t.Errorf("it ran %q", ran.changes())
+	}
+}
+
+func TestUndoAnAppUpdate(t *testing.T) {
+	st := newSite(t)
+	ctx := t.Context()
+	host, ran, root := appHost(t, st, policy.Policy{System: "read-only", Services: "off", Docker: "manage"})
+	vault, _ := catalogueApp("vaultwarden")
+	if _, err := st.s.AppApply(ctx, host.ID, "ada", "vaultwarden", ops.AppInstall, vault.Recipe, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if done := st.finished(host.ID); done.State != "ok" {
+		t.Fatalf("installed: %+v", done)
+	}
+	// The app was installed from an older recipe, and has data.
+	record := filepath.Join(root, "/var/lib/ibramenu-apps/vaultwarden/app.json")
+	raw, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := strings.Repeat("0", 64)
+	if err := os.WriteFile(record, []byte(strings.Replace(string(raw), vault.Recipe, older, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vaults := filepath.Join(root, "/opt/appdata/vaultwarden/data/db.sqlite3")
+	if err := os.WriteFile(vaults, []byte("before the update"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.s.Apps(ctx, host.ID)
+	if err != nil || len(view.Apps) != 1 || !view.Apps[0].UpdateReady || len(view.Apps[0].Points) != 0 {
+		t.Fatalf("%v %+v", err, view)
+	}
+
+	plan, err := st.s.AppPlan(ctx, host.ID, "vaultwarden", ops.AppUpdate, nil, false)
+	if err != nil || !plan.OK || !strings.Contains(plan.Checks[len(plan.Checks)-1].Text, "A restore point will be saved") {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	if _, err := st.s.AppApply(ctx, host.ID, "ada", "vaultwarden", ops.AppUpdate, vault.Recipe, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if done := st.finished(host.ID); done.State != "ok" || !strings.Contains(done.Output, "6. Save a restore point: done") {
+		t.Fatalf("updated: %+v", done)
+	}
+	if err := os.WriteFile(vaults, []byte("changed by the update"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	view, err = st.s.Apps(ctx, host.ID)
+	if err != nil || len(view.Apps) != 1 || len(view.Apps[0].Points) != 1 {
+		t.Fatalf("%v %+v", err, view)
+	}
+	point := view.Apps[0].Points[0]
+	if point.Reason != ops.PointUpdate || !point.Data || point.Bytes == 0 || len(point.Images) != 1 || view.Apps[0].UpdateReady {
+		t.Errorf("restore point: %+v", point)
+	}
+
+	// Only a restore point of an app in the catalogue is asked for.
+	var no Refused
+	if _, err := st.s.AppUndo(ctx, host.ID, "ada", "vaultwarden", "../previous"); !errors.As(err, &no) {
+		t.Errorf("a path was taken for a restore point: %v", err)
+	}
+	if _, err := st.s.AppUndo(ctx, host.ID, "ada", "evil", point.ID); !errors.As(err, &no) {
+		t.Errorf("an app outside the catalogue: %v", err)
+	}
+
+	ran.mu.Lock()
+	ran.list = nil
+	ran.mu.Unlock()
+	job, err := st.s.AppUndo(ctx, host.ID, "ada", "vaultwarden", point.ID)
+	if err != nil || job.Action != AppUndo || job.Subject != "Vaultwarden" {
+		t.Fatalf("%+v %v", job, err)
+	}
+	if done := st.finished(host.ID); done.State != "ok" || !strings.Contains(done.Output, "4. Restore the earlier data: done") {
+		t.Fatalf("undone: %+v", done)
+	}
+	if data, _ := os.ReadFile(vaults); string(data) != "before the update" {
+		t.Errorf("the data after the undo: %q", data)
+	}
+	if changes := ran.changes(); len(changes) != 2 || !strings.HasSuffix(changes[0], " stop") || !strings.HasSuffix(changes[1], " up --detach") {
+		t.Errorf("it ran %q", changes)
+	}
+	view, err = st.s.Apps(ctx, host.ID)
+	if err != nil || len(view.Apps[0].Points) != 2 || !view.Apps[0].UpdateReady || view.Apps[0].Recipe != older {
+		t.Fatalf("%v %+v", err, view)
+	}
+
+	job, err = st.s.AppPointRemove(ctx, host.ID, "ada", "vaultwarden", point.ID)
+	if err != nil || job.Action != AppPointGone {
+		t.Fatalf("%+v %v", job, err)
+	}
+	if done := st.finished(host.ID); done.State != "ok" {
+		t.Fatalf("deleted: %+v", done)
+	}
+	if view, err = st.s.Apps(ctx, host.ID); err != nil || len(view.Apps[0].Points) != 1 || view.Apps[0].Points[0].Reason != ops.PointUndo {
+		t.Errorf("%v %+v", err, view)
 	}
 }

@@ -19,6 +19,8 @@ func TestAppsOnLinuxServers(t *testing.T) {
 		{"GET", "/api/v1/hosts/7/apps", ""}, {"GET", "/api/v1/hosts/7/apps/progress", ""},
 		{"POST", "/api/v1/hosts/7/apps/sonarr/plan", `{"mode":"install"}`},
 		{"POST", "/api/v1/hosts/7/apps/sonarr/remove", `{"deleteData":false}`},
+		{"POST", "/api/v1/hosts/7/apps/sonarr/undo", `{"point":"20261229-070000","password":"correct horse battery"}`},
+		{"POST", "/api/v1/hosts/7/apps/sonarr/points/20261229-070000/remove", `{"password":"correct horse battery"}`},
 	} {
 		s.expect(s.send(call[0], call[1], call[2]), 401, `{"error":"Sign in first."}`)
 		s.expect(s.send(call[0], call[1], call[2], signedIn), 404, gone)
@@ -43,4 +45,15 @@ func TestAppsOnLinuxServers(t *testing.T) {
 	// Deleting an app's data needs the password again.
 	s.expect(s.send("POST", "/api/v1/hosts/7/apps/sonarr/remove", `{"deleteData":true}`, signedIn), 403, `{"error":"Incorrect password."}`)
 	s.expect(s.send("POST", "/api/v1/hosts/7/apps/sonarr/remove", `{"deleteData":true,"password":"wrong"}`, signedIn), 403, `{"error":"Incorrect password."}`)
+
+	// Only a restore point is named, never a path.
+	const noPoint = `{"error":"That restore point no longer exists."}`
+	s.expect(s.send("POST", "/api/v1/hosts/7/apps/sonarr/undo", `{"point":"../previous","password":"correct horse battery"}`, signedIn), 422, noPoint)
+	s.expect(s.send("POST", "/api/v1/hosts/7/apps/sonarr/points/previous/remove", `{"password":"correct horse battery"}`, signedIn), 422, noPoint)
+	s.expect(s.send("POST", "/api/v1/hosts/7/apps/evil/undo", `{"point":"20261229-070000","password":"correct horse battery"}`, signedIn), 422, noApp)
+	// Undoing an update loses what the app saved since, and a deleted restore
+	// point does not come back. Both need the password again.
+	for _, path := range []string{"/api/v1/hosts/7/apps/sonarr/undo", "/api/v1/hosts/7/apps/sonarr/points/20261229-070000/remove"} {
+		s.expect(s.send("POST", path, `{"password":"wrong"}`, signedIn), 403, `{"error":"Incorrect password."}`)
+	}
 }

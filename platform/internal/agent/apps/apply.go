@@ -88,6 +88,13 @@ func (m *Manager) step(index int, do func(out io.Writer) error) error {
 	return err
 }
 
+// skip marks a step that this change does not need.
+func (m *Manager) skip(index int) {
+	m.mu.Lock()
+	m.progress.Steps[index].State = ops.StepSkipped
+	m.mu.Unlock()
+}
+
 // addStep adds a step that only happens when something went wrong.
 func (m *Manager) addStep(name string) int {
 	m.mu.Lock()
@@ -126,7 +133,7 @@ func (m *Manager) Apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 	case ops.AppInstall:
 		steps = []string{"Check", "Write the app's files", "Pull the images", "Start the app", "Wait for it to come up"}
 	case ops.AppUpdate:
-		steps = []string{"Check", "Back up the current files", "Write the app's files", "Pull the images", "Recreate the containers", "Wait for it to come up"}
+		steps = []string{"Check", "Back up the current files", "Write the app's files", "Pull the images", "Stop the app", "Save a restore point", "Recreate the containers", "Wait for it to come up"}
 	case ops.AppAdopt:
 		steps = []string{"Check", "Back up the IBRAMENU 2 files", "Write the app's files", "Pull the images", "Remove the IBRAMENU 2 containers", "Start the app", "Wait for it to come up"}
 	default:
@@ -199,11 +206,30 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 		}
 		rec := *w.rec
 		rec.Recipe = w.print
-		// back puts the files back and, if containers were made again,
-		// starts the app from them.
-		back := func(cause error, restart bool) error {
-			index := m.addStep("Restore the previous files")
+		// saved is the restore point of this update, once there is one.
+		var saved *point
+		// back puts the files back and, if the app was stopped or its
+		// containers were made again, starts the app from them. If the
+		// newer version has run, it may have changed the data, so the copy
+		// in the restore point is put back as well.
+		back := func(cause error, restart, data bool) error {
+			data = data && saved != nil && saved.DataSaved
+			ctx, cancel := unhurried(ctx)
+			defer cancel()
+			title := "Restore the previous files"
+			if data {
+				title = "Restore the previous version and data"
+			}
+			index := m.addStep(title)
 			err := m.step(index, func(out io.Writer) error {
+				if data {
+					if err := m.stop(ctx, out, id); err != nil {
+						return err
+					}
+					if err := m.restoreData(ctx, out, w.folder, saved); err != nil {
+						return err
+					}
+				}
 				if err := copyFiles(previous, state, "compose.yaml", ".env"); err != nil {
 					return err
 				}
@@ -219,26 +245,58 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 				broken := *w.rec
 				broken.State = ops.AppFailed
 				broken.Detail = fmt.Sprintf("Updating %s failed, and the previous version couldn't be restored either. The original files are in %s.", name, filepath.Join(StateDir, id, "previous"))
+				if saved != nil {
+					broken.Detail = fmt.Sprintf("Updating %s failed, and the previous version couldn't be restored either. It's saved as a restore point, so try \"Undo update\".", name)
+				}
 				m.save(&broken)
 				return fmt.Errorf("%s: %w", broken.Detail, cause)
 			}
 			m.save(w.rec)
+			if saved != nil {
+				// The app is as the restore point has it, so that is not needed.
+				os.RemoveAll(filepath.Join(m.pointsDir(id), saved.ID))
+			}
 			return fmt.Errorf("updating %s failed, and it's running again as it was before: %w", name, cause)
 		}
 		if err := m.step(2, func(out io.Writer) error { return m.writeFiles(ctx, out, w, &rec) }); err != nil {
-			return back(err, false)
+			return back(err, false, false)
 		}
 		if err := m.step(3, func(out io.Writer) error { return m.compose(ctx, out, id, w.folder, "pull") }); err != nil {
-			return back(err, false)
+			return back(err, false, false)
 		}
-		if err := m.step(4, func(out io.Writer) error { return m.compose(ctx, out, id, w.folder, "up", "--detach") }); err != nil {
-			return back(err, true)
+		// Only now, with the new images on the host, is the app stopped
+		// for the copy of its data.
+		copyData := w.point && len(w.places) > 0
+		if copyData {
+			if err := m.step(4, func(out io.Writer) error { return m.stop(ctx, out, id) }); err != nil {
+				return back(err, true, false)
+			}
+		} else {
+			m.skip(4)
 		}
-		if err := m.step(5, func(out io.Writer) error { return m.healthy(ctx, out, w) }); err != nil {
-			return back(err, true)
+		if w.point {
+			if err := m.step(5, func(out io.Writer) error {
+				var err error
+				saved, err = m.savePoint(ctx, out, w.recipe, w.rec, previous, ops.PointUpdate, copyData)
+				return err
+			}); err != nil {
+				return back(err, copyData, false)
+			}
+		} else {
+			m.skip(5)
+		}
+		if err := m.step(6, func(out io.Writer) error { return m.compose(ctx, out, id, w.folder, "up", "--detach") }); err != nil {
+			return back(err, true, true)
+		}
+		if err := m.step(7, func(out io.Writer) error { return m.healthy(ctx, out, w) }); err != nil {
+			return back(err, true, true)
 		}
 		rec.State, rec.Detail = ops.AppInstalled, ""
-		return m.save(&rec)
+		if err := m.save(&rec); err != nil {
+			return err
+		}
+		m.prune(id)
+		return nil
 	}
 
 	// Take over an install of IBRAMENU 2.

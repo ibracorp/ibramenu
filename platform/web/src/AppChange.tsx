@@ -57,6 +57,11 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
   const [plan, setPlan] = useState<AppPlan>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  // An update to a newer version copies the app's data first, unless the
+  // person turns that off.
+  const newer = mode === "update" && current?.updateReady === true;
+  const [copyData, setCopyData] = useState(true);
+  const skipData = newer && !copyData;
   const words = modeWords[mode];
   const inputs = [...app.inputs, ...builtIns];
   // The list of the server's apps is read again now and then. That must not
@@ -124,7 +129,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     setBusy(true);
     setProblem("");
     try {
-      setPlan(await planApp(hostId, app.id, mode, chosen()));
+      setPlan(await planApp(hostId, app.id, mode, chosen(), skipData));
     } catch (error) {
       setPlan(undefined);
       setProblem((error as Error).message);
@@ -138,7 +143,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     setBusy(true);
     setProblem("");
     try {
-      onStarted(await applyApp(hostId, app.id, mode, app.recipe, chosen()));
+      onStarted(await applyApp(hostId, app.id, mode, app.recipe, chosen(), skipData));
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
@@ -219,12 +224,13 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           IBRAMENU 2 installed this app on {hostName}. Taking it over leaves its data where it is and replaces its Compose file with the IBRAMENU 3 one. The IBRAMENU 2 files are kept, and restored if the app doesn't start. {app.version2Notes}
         </p>
       )}
-      {mode === "update" && (app.backupFirst || app.upgradeNotes) && (
+      {newer && (
         <p>
-          {app.backupFirst && "Back up the app's data first: a newer version may migrate it, and that can't be undone. "}
-          {app.upgradeNotes}
+          A newer version can change the app's data in a way the current version can't read. So before the update, IBRAMENU saves a restore point: the current
+          version, its settings and a copy of its data. If the update goes wrong, you can undo it from this page.
         </p>
       )}
+      {mode === "update" && app.upgradeNotes && <p>{app.upgradeNotes}</p>}
 
       <h4>Access to the server</h4>
       {app.access.length === 0 ? (
@@ -273,6 +279,30 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           <summary>Advanced settings</summary>
           {advanced.map(field)}
         </details>
+        {newer && (
+          <>
+            <p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={copyData}
+                  aria-describedby="app-copy-hint"
+                  onChange={(event) => {
+                    setCopyData(event.target.checked);
+                    setPlan(undefined);
+                    setProblem("");
+                  }}
+                />{" "}
+                Copy the app's data before the update
+              </label>
+            </p>
+            <p id="app-copy-hint" className={copyData ? "muted" : "bad"}>
+              {copyData
+                ? `The app is stopped while the copy is made, and the copy needs free space on ${hostName}. Folders you pointed the app at, such as a media library, aren't copied.`
+                : "Without the copy, undoing the update only brings back the old version and settings. If the new version has changed the data, the old version may not start with it."}
+            </p>
+          </>
+        )}
         <div className="row">
           <button type="submit" className={plan?.ok ? undefined : "main"} aria-disabled={busy}>
             {busy && !plan ? "Checking…" : `Check on ${hostName}`}

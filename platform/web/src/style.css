@@ -400,7 +400,8 @@ input.short {
   max-width: 100%;
 }
 
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: auto;
   min-height: 0;
   accent-color: var(--accent);
