@@ -20,6 +20,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
@@ -38,11 +39,26 @@ var version = "3.0.0-dev"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:]); err != nil {
+	err := run(ctx, os.Args[1:])
+	if errors.Is(err, errRestart) {
+		// A backup was restored. Starting again as the same process works
+		// the same in a container, under systemd and in a terminal.
+		program, err := os.Executable()
+		if err == nil {
+			err = syscall.Exec(program, os.Args, os.Environ())
+		}
+		// Whatever keeps IBRAMENU running starts it again after this.
+		slog.Error("IBRAMENU couldn't start itself again after the restore: start it again, and it carries on", "error", err)
+		os.Exit(1)
+	}
+	if err != nil {
 		slog.Error("IBRAMENU stopped", "error", err)
 		os.Exit(1)
 	}
 }
+
+// errRestart ends run when IBRAMENU has to start again with restored data.
+var errRestart = errors.New("restart")
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
@@ -57,9 +73,30 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Also ends when a restore asks for a restart.
+	ctx, stopAll := context.WithCancel(ctx)
+	defer stopAll()
 
 	if len(args) == 1 && args[0] == "healthcheck" {
 		return healthcheck(ctx, cfg.Listen)
+	}
+
+	// A backup that was restored from the web interface moves into place
+	// here, before anything is opened. Only the server itself does this, not
+	// a command that runs beside it.
+	paths := backup.Paths{DataDir: cfg.DataDir, KeyFile: cfg.KeyFile}
+	restored := false
+	if len(args) == 0 {
+		if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+			return err
+		}
+		if restored, err = backup.ApplyPending(paths); err != nil {
+			return fmt.Errorf("finish restoring the backup: %w", err)
+		}
+		if restored {
+			slog.Info("the backup is restored. What was here before is kept in the folder before-restore of the data folder",
+				"folder", filepath.Join(cfg.DataDir, "before-restore"))
+		}
 	}
 
 	// The certificate of the web interface. It is made on the first start.
@@ -84,6 +121,16 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("open the database: %w", err)
 	}
 	defer db.Close()
+	if restored {
+		// Everyone signs in again. A session that was open when the backup
+		// was made may have been ended since, and must not come back.
+		if _, err := db.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
+			return fmt.Errorf("end the sessions of the restored backup: %w", err)
+		}
+		if err := backup.Finish(paths); err != nil {
+			return err
+		}
+	}
 
 	if len(args) == 1 {
 		name, password, twoFactorOff, err := auth.ResetPassword(ctx, db)
@@ -188,8 +235,15 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	restart := make(chan struct{}, 1)
 	handler := server.BehindProxies(
-		server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files()), proxies)
+		server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files(),
+			server.WithBackup(paths, func() {
+				select {
+				case restart <- struct{}{}:
+				default: // already asked
+				}
+			})), proxies)
 	scheme := "http"
 	if certificates != nil {
 		// The same port answers HTTPS and plain HTTP, so the address that
@@ -228,9 +282,13 @@ func run(ctx context.Context, args []string) error {
 		slog.Warn("HTTPS is turned off and other computers can connect, so passwords are not encrypted on the way unless a reverse proxy with HTTPS is in front")
 	}
 
+	var result error
 	select {
 	case err := <-failed:
 		return err
+	case <-restart:
+		result = errRestart
+		stopAll() // ends the calls that agents keep open
 	case <-ctx.Done():
 	}
 
@@ -243,10 +301,10 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	if err := srv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) && result == nil {
 		return err
 	}
-	return nil
+	return result
 }
 
 // describeCertificate prints what a person compares with their browser.

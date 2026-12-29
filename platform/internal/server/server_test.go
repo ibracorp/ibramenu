@@ -34,9 +34,11 @@ type testSite struct {
 	breakDB   func() error
 	db        *sql.DB
 	server    *server
+	// dir is the data folder.
+	dir string
 }
 
-func newSite(t *testing.T, files fstest.MapFS) testSite {
+func newSite(t *testing.T, files fstest.MapFS, options ...Option) testSite {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(t.Context(), dir)
@@ -58,8 +60,8 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 	}
 	proxmoxService := proxmox.NewService(db, box)
 	srv, handler := build("9.9.9", db, service, proxmoxService, hostService, provision.NewService(db, proxmoxService),
-		schedule.New(db, hostService, proxmoxService), "8443", files)
-	return testSite{t, handler, service.SetupCode(), db.Close, db, srv}
+		schedule.New(db, hostService, proxmoxService), "8443", files, options...)
+	return testSite{t, handler, service.SetupCode(), db.Close, db, srv, dir}
 }
 
 // send makes a request the way the web interface does. change can adjust it.

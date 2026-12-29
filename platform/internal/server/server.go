@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
@@ -31,22 +32,29 @@ type server struct {
 	// guests remembers the guests of all Proxmox servers, to say which
 	// Linux server is which guest.
 	guests guestIndex
+	// backupPaths is where this installation keeps its data, and restart
+	// starts IBRAMENU again after a restore. Without restart there are no backups.
+	backupPaths backup.Paths
+	restart     func()
 }
 
 // New returns the handler for the whole site. files is the built web interface.
 // agentPort is the port number that the agents of Linux servers call, or
 // empty if that port is turned off.
 func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
-	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, agentPort string, files fs.FS) http.Handler {
-	_, handler := build(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, files)
+	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, agentPort string, files fs.FS, options ...Option) http.Handler {
+	_, handler := build(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, files, options...)
 	return handler
 }
 
 // build is New, and also returns the server behind the handler, for tests.
 func build(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
-	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, agentPort string, files fs.FS) (*server, http.Handler) {
+	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, agentPort string, files fs.FS, options ...Option) (*server, http.Handler) {
 	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, create: createService,
 		schedules: schedules, agentPort: agentPort}
+	for _, option := range options {
+		option(s)
+	}
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
@@ -56,6 +64,9 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("POST /api/v1/account/two-factor", s.turnOnTwoFactor)
 	private.HandleFunc("POST /api/v1/account/two-factor/off", s.turnOffTwoFactor)
 	private.HandleFunc("POST /api/v1/account/recovery-codes", s.newRecoveryCodes)
+	private.HandleFunc("GET /api/v1/backup", s.backupInfo)
+	private.HandleFunc("POST /api/v1/backup", s.downloadBackup)
+	private.HandleFunc("POST /api/v1/restore", s.restore)
 	private.HandleFunc("GET /api/v1/proxmox", s.listProxmox)
 	private.HandleFunc("POST /api/v1/proxmox", s.addProxmox)
 	private.HandleFunc("POST /api/v1/proxmox/setup-command", s.setupCommand)
@@ -127,6 +138,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
 	mux.HandleFunc("POST /api/v1/setup", s.setUp)
+	mux.HandleFunc("POST /api/v1/setup/restore", s.restoreAtSetup)
 	mux.HandleFunc("POST /api/v1/session", s.signIn)
 	mux.HandleFunc("DELETE /api/v1/session", s.signOut)
 	mux.Handle("/", webInterface(files))

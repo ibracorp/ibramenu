@@ -2,7 +2,7 @@
 # Starts the finished program in an empty folder and checks it from the outside:
 # the web interface, setup, sign-in, private data, two-factor codes, a new password, a second start,
 # an action on a fake Proxmox server that is under way while the program restarts,
-# and a scheduled check.
+# a scheduled check, and a backup of IBRAMENU itself that is restored.
 # Build it first with: make build
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -161,5 +161,35 @@ expect "the schedule after a restart" '"name":"Nightly","kind":"check","enabled"
 expect "the result after a restart" '"runs":[{"id":1,' "$(get_any /api/v1/schedules -b "$work/cookies")"
 ! grep -qF -e "$(fake secret)" -e "$(fake action_secret)" "$work/log" || { echo "FAIL  the log has a token"; exit 1; }
 ! grep -aqF -e "$(fake secret)" -e "$(fake action_secret)" "$work/data/ibramenu.db"* || { echo "FAIL  the database has a token as text"; exit 1; }
+
+# A backup of IBRAMENU itself: downloaded, then restored after a change. The
+# program starts itself again with the restored data, as the same process.
+backup_password="a password for the backup"
+curl -s --noproxy 127.0.0.1 -b "$work/cookies" -H 'Content-Type: application/json' -o "$work/backup" \
+    -d "{\"password\":\"$new_password\",\"passphrase\":\"$backup_password\"}" "http://$address/api/v1/backup"
+[ "$(head -c 15 "$work/backup")" = "IBRAMENU-BACKUP" ] || { echo "FAIL  the download is not a backup: $(head -c 200 "$work/backup")"; exit 1; }
+! grep -aqF -e "SQLite" -e "$(cat "$work/data/secret.key")" -e "$(fake secret)" "$work/backup" || { echo "FAIL  the backup can be read without its password"; exit 1; }
+[ -z "$(ls "$work/data" | grep -v -e '^ibramenu\.db' -e '^secret\.key$' -e '^https$')" ] || { echo "FAIL  the backup left files behind: $(ls "$work/data")"; exit 1; }
+expect "remove the schedule" '{}' "$(send DELETE schedules/1 '')"
+restore() { # restore BACKUP_PASSWORD
+    curl -s --noproxy 127.0.0.1 -b "$work/cookies" --form-string "password=$new_password" --form-string "code=" \
+        --form-string "passphrase=$1" -F "file=@$work/backup" "http://$address/api/v1/restore"
+}
+expect "restore with a wrong backup password" 'Incorrect backup password' "$(restore "another password")"
+expect "the schedule is still removed" '"schedules":[]' "$(get_any /api/v1/schedules -b "$work/cookies")"
+expect "restore" '"state":"restarting"' "$(restore "$backup_password")"
+for _ in $(seq 100); do
+    grep -q "the backup is restored" "$work/log" && get /api/v1/health >/dev/null 2>&1 && break
+    sleep 0.1
+done
+grep -q "the backup is restored" "$work/log" || { echo "FAIL  the program did not start again with the backup"; cat "$work/log"; exit 1; }
+kill -0 "$pid" || { echo "FAIL  the program is gone after the restore"; cat "$work/log"; exit 1; }
+expect "the session from before the restore" '"signed-out"' "$(session)"
+expect "sign-in after the restore" '"signed-in"' "$(post session "{\"name\":\"ada\",\"password\":\"$new_password\"}")"
+expect "the schedule is back" '"name":"Nightly","kind":"check","enabled":true' "$(get_any /api/v1/schedules -b "$work/cookies")"
+expect "Proxmox after the restore" '"name":"windows-test"' "$(get_any /api/v1/proxmox/1/inventory -b "$work/cookies")"
+[ -f "$work/data/before-restore/ibramenu.db" ] || { echo "FAIL  the data from before the restore was not kept"; exit 1; }
+[ ! -e "$work/data/restore-pending" ] && [ ! -e "$work/data/restored" ] || { echo "FAIL  the restore left files behind"; exit 1; }
+! grep -qF -e "$backup_password" -e "$new_password" "$work/log" || { echo "FAIL  the log has a password"; exit 1; }
 stop
 echo "ok    the finished program works"

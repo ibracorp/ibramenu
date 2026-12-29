@@ -708,7 +708,53 @@ The container image and the service file set the first two for you. Started by h
 
 ## Look after it
 
-**Back up** the whole data folder while IBRAMENU is stopped. It holds the database and the key
+### Back up and restore from the web page
+
+Open **Account**, then **Back up or restore IBRAMENU**.
+
+**Download a backup** gives you one file, `ibramenu-backup-DATE.ibramenu`, with everything
+IBRAMENU keeps: the account, the connections to Proxmox and Linux servers with their saved tokens,
+schedules, the history, and the HTTPS certificate IBRAMENU made. Your guests, your apps and
+their data are not in it. IBRAMENU keeps running meanwhile.
+
+- You choose a **backup password** of at least 12 characters. The whole file is encrypted with
+  it (AES-256, key from Argon2id), and nothing in it can be read without it. Whoever has the file
+  and the password can reach your connected servers, so keep them in different places, and keep
+  the password in a password manager. A lost backup password can't be recovered.
+- IBRAMENU asks for your account password again, and for a two-factor code if you use them.
+- Every download is in the audit log. No copy of the backup stays on the server.
+
+**Restore from a backup** replaces everything IBRAMENU keeps with the contents of such a file.
+
+1. Choose the file and enter its backup password, your current password, and tick the box.
+2. IBRAMENU checks the file first. A wrong password, a damaged file or a backup from a newer
+   version changes nothing.
+3. IBRAMENU restarts by itself, which takes a few seconds, and everyone has to sign in again
+   with the account from the backup.
+
+The data from before the restore is kept in the folder `before-restore` of the data folder
+until the next restore, in case you picked the wrong file. To go back to it, stop IBRAMENU, move
+those files back to where they were, and start it again. Delete the folder once you're happy.
+
+**Moving to a new machine, or starting again after a loss:** install IBRAMENU, open it, and on
+the setup page choose **Restore from a backup instead**. It asks for the setup code from the
+server's log, the file and its backup password. Things to know:
+
+- The backup may be older than this IBRAMENU, not newer. Its database is updated at the restart.
+- Linux servers find IBRAMENU by the address they were added with. If the new machine has another
+  address, remove and add them again. Servers that were added after the backup was made are not
+  known any more, so add those again too.
+- Your browser may warn about the certificate once more, because the one from the backup
+  replaces the one the new installation made. If you use your own certificate
+  (`IBRAMENU_HTTPS_CERT`), it is not in the backup: it stays where you keep it.
+- If the key file is kept outside the data folder (`IBRAMENU_KEY_FILE`), a restore replaces it
+  there, and the backup contains it.
+
+IBRAMENU does not make backups on a schedule yet, so download one after changes that matter.
+
+### Back up the data folder by hand
+
+The other way is to **back up** the whole data folder while IBRAMENU is stopped. It holds the database and the key
 file, and you need both: without the key file, Proxmox connections have to be added again,
 and two-factor codes have to be turned off with `ibramenu reset-password` and set up again.
 
@@ -826,6 +872,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   an app's storage folders cannot be moved from there.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
 - A scheduled check's report is not sent by email or to a chat. It is on the Maintenance page.
+- It does not back itself up on a schedule or to another place: a backup is a file you download.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
