@@ -38,6 +38,24 @@ grep -q "no administrator yet" <<<"$(docker exec "$name" /ibramenu reset-passwor
     fail "the image has no agent for this kind of processor"
 grep -q '"the agent port is open"\|the agent port is open' <<<"$(docker logs "$name" 2>&1)" || fail "the agent port is not open in the container"
 
+# The demo runs the same way, and needs no volume.
+docker rm -f "$name" >/dev/null
+docker run -d --name "$name" -p "127.0.0.1:$port:8090" --user 65532:65532 --read-only --tmpfs /tmp --cap-drop ALL \
+    --security-opt no-new-privileges:true "$image" demo >/dev/null
+for _ in $(seq 60); do
+    grep -q '"demo":{' <<<"$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$port/api/v1/session")" && break
+    [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the demo stopped"
+    sleep 1
+done
+grep -q '"demo":{' <<<"$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$port/api/v1/session")" || fail "the demo does not start in the container"
+docker rm -f "$name" >/dev/null
+docker run --rm -d --name "$name" -p "127.0.0.1:$port:8090" "$image" demo >/dev/null
+for _ in $(seq 60); do
+    grep -q '"demo":{' <<<"$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$port/api/v1/session")" && break
+    sleep 1
+done
+grep -q '"demo":{' <<<"$(curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$port/api/v1/session")" || fail "the demo does not start with a plain docker run"
+
 # The data must survive a new container.
 docker rm -f "$name" >/dev/null
 docker run -d --name "$name" -v "$name:/data" --user 65532:65532 --read-only --tmpfs /tmp --cap-drop ALL "$image" >/dev/null

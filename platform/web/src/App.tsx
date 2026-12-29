@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { CreatePage } from "./CreatePage";
+import { DemoContext } from "./Demo";
 import { AppsPage } from "./AppsPage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
@@ -56,17 +57,19 @@ export function App() {
     );
   }
   if (session.state === "setup") return <SetupPage onDone={setSession} />;
-  if (session.state === "signed-out") return <SignInPage onDone={setSession} />;
-  return <HomePage name={session.name} version={session.version} onSignOut={setSession} />;
+  if (session.state === "signed-out") return <SignInPage onDone={setSession} demo={session.demo} />;
+  return <HomePage name={session.name} version={session.version} demo={!!session.demo} onSignOut={setSession} />;
 }
 
 interface HomeProps {
   name: string;
   version: string;
+  /** True when this IBRAMENU is a demo with made-up servers. */
+  demo: boolean;
   onSignOut: (session: Session) => void;
 }
 
-function HomePage({ name, version, onSignOut }: HomeProps) {
+function HomePage({ name, version, demo, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
@@ -112,7 +115,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
   }
 
   return (
-    <>
+    <DemoContext value={demo}>
       <header>
         <a className="brand" href="/" onClick={(event) => go(event, "/")}>
           <Mark />
@@ -132,6 +135,12 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           Sign out
         </button>
       </header>
+      {demo && (
+        <p className="demo">
+          <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
+          it all resets when the demo restarts.
+        </p>
+      )}
       <main className="wide">
         {problem && (
           <p role="alert" className="bad">
@@ -155,6 +164,6 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
         )}
       </main>
       <Footer version={version} />
-    </>
+    </DemoContext>
   );
 }
