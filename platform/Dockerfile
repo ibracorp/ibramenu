@@ -38,8 +38,9 @@ RUN release/build-agents.sh "$VERSION" /agents && \
     fi
 # A new volume takes over the owner of this folder.
 RUN mkdir -m 700 /data
-# The demo (ibramenu demo) keeps its throwaway files here.
-RUN mkdir -m 700 /demo-tmp
+# The demo (ibramenu demo) keeps its throwaway files in /tmp. Open like any
+# /tmp, because a tmpfs that is mounted over it takes over these permissions.
+RUN mkdir /demo-tmp && chmod 1777 /demo-tmp
 
 FROM scratch
 ARG VERSION=3.0.0-dev
@@ -53,7 +54,7 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /ibramenu /ibramenu
 COPY --from=build /agents /agents
 COPY --from=build --chown=65532:65532 /data /data
-COPY --from=build --chown=65532:65532 /demo-tmp /tmp
+COPY --from=build /demo-tmp /tmp
 USER 65532:65532
 # Inside a container, other computers are kept out by how the port is
 # published, so the program listens on every address.
