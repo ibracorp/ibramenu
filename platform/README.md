@@ -92,7 +92,7 @@ the network, and it only uses Proxmox's own `pveum`.
 | --- | --- | --- |
 | See everything (always) | `ibramenu@pve` with the role `PVEAuditor` on `/` | Read. It cannot change anything. |
 | Control guests | `ibramenu-actions@pve` with the role `IbramenuPower` on `/vms` and `/storage` | Start and stop guests, snapshots, backups. |
-| Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests. Proxmox's right to create also allows deleting. |
+| Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests, and restore a backup as a new guest. Proxmox's right to create also allows deleting. |
 
 Each account gets its own API token, named `setup`, and IBRAMENU uses each token only for its own
 part. Looking at a server never uses a token that can change it.
@@ -153,6 +153,13 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - **Backups** on a guest lists its backups, newest first, and makes one now on a storage that allows
   backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
   older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
+- **Restore** on a backup brings it back as a new guest with an ID of its own, on the same node.
+  The guest that was backed up is not changed and nothing is overwritten, so you can look inside
+  the copy, or take over from a broken guest once you are sure. You choose the ID and the storage
+  for its disks. The new guest stays off until you start it. It has the name and settings from the
+  backup, with new MAC addresses: if it uses a static IP address, change it on one of the two
+  before you run both. Restoring creates a guest, so it needs "Create guests" to be turned on for
+  the server. IBRAMENU does not restore over a guest that exists; do that in Proxmox itself.
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
   which system, and the result, including what was refused. Under "Linux servers and Docker" it
   lists every change on a Linux server: updates, services, the agent, and Docker containers.
@@ -170,7 +177,7 @@ own. It is optional: leave it out, and everything else works as before. Press "T
 and enter the token. The setup command above does this for you. By hand, these commands, run on the Proxmox server as root, make one:
 
 ```bash
-pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"
+pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Backup VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"
 pveum user add ibramenu-create@pve
 pveum acl modify /vms --users ibramenu-create@pve --roles IbramenuCreate
 pveum acl modify /storage --users ibramenu-create@pve --roles IbramenuCreate
@@ -184,6 +191,18 @@ deletes a guest that one of its own runs created, and only when you ask and conf
 password. To limit the token, give the role on narrower paths, such as `/storage/local-lvm` for
 one storage and `/sdn/zones/localnetwork/vmbr0` for one network. If a right is missing, the step
 that needs it fails and names the right and the path.
+
+`VM.Backup` is there for restoring: Proxmox only lets a token read a guest's backup with that
+right on the guest and `Datastore.AllocateSpace` on the storage that holds the backup. In Proxmox
+the same two rights also allow making and deleting backups of that guest. IBRAMENU never deletes a
+backup. If you made the role for an earlier version, restoring is refused until you add the right.
+Either run the setup command again from "Change permissions", or add it by hand:
+
+```bash
+pveum role modify IbramenuCreate --append 1 --privs VM.Backup
+```
+
+If you limited the token to certain storage, it also needs the storage that holds your backups.
 
 - A **container** is made from a container template that you downloaded in Proxmox (a storage, CT
   Templates, Templates). It is never a privileged container. Give it your public SSH key to sign in
@@ -687,8 +706,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 
 ## What it does not do yet
 
-- It cannot restore or delete backups, change backup jobs, or change guests that exist. That comes
-  in later milestones.
+- It cannot restore a backup over a guest that exists, restore a backup of a guest that is no
+  longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
+  backups, change backup jobs, or change guests that exist. That comes in later milestones.
+- Restoring a backup as a new guest has only run in the tests so far, not on a real server.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter
   first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
@@ -750,6 +771,10 @@ instead.
   Neither the password nor what you typed is saved.
 - A backup is asked for with `remove=0`, so Proxmox deletes nothing, and with zstd compression. The
   storage is checked first: it must allow backups and be available on the node of the guest.
+- A restore is asked for with a new ID that IBRAMENU has checked is free, and never with `force`,
+  so Proxmox itself refuses to replace a guest. `unique=1` gives the copy new MAC addresses. The
+  backup must be one that Proxmox lists for that guest, the storage must hold disks on its node,
+  and the create token is the only one used. The new guest is not started.
 - Every action is saved in the `jobs` table before Proxmox is asked, together with the name Proxmox
   gives its task. After a restart, IBRAMENU asks Proxmox about every job that was still running. A job
   that was cut off before Proxmox answered is shown as "Unknown", with a hint to check in Proxmox.

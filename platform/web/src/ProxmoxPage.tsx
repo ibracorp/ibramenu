@@ -147,7 +147,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         </div>
       )}
       {settingUp && <Permissions connection={connection} onClose={() => setSettingUp(false)} onSaved={onRemoved} />}
-      {connection.version && <InventoryView id={connection.id} canAct={!!connection.actionTokenId} />}
+      {connection.version && <InventoryView id={connection.id} canAct={!!connection.actionTokenId} canCreate={!!connection.createTokenId} />}
       {asking && (
         <>
           <p>Remove this server? IBRAMENU forgets the token. Nothing changes on the Proxmox server.</p>

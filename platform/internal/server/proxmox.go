@@ -305,3 +305,33 @@ func (s *server) guestBackups(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
 }
+
+// restoreBackup restores a backup of a guest as a new guest. Nothing that
+// exists is changed, so it needs no password. The audit log is written
+// where the backup is looked up, in the proxmox package.
+func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	guest, err := strconv.Atoi(r.PathValue("guest"))
+	if err != nil || guest <= 0 {
+		writeError(w, r, proxmox.ErrNoGuest)
+		return
+	}
+	var in struct {
+		Volume, Storage string
+		NewID           int `json:"newId"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	job, err := s.proxmox.Restore(r.Context(), id, guest, proxmox.RestoreOrder{Volume: in.Volume, NewID: in.NewID, Storage: in.Storage},
+		signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}

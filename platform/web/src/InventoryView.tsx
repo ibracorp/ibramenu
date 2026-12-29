@@ -4,6 +4,7 @@ import {
   actOnGuest,
   getInventory,
   getJobs,
+  restoreBackup,
   type Action,
   type ActionDetails,
   type Guest,
@@ -36,16 +37,19 @@ export const actionWords: Record<Action, { button: string; done: string; warning
   rollback: { button: "Roll back", done: "Roll back to" },
   "delete-snapshot": { button: "Delete", done: "Delete snapshot" },
   backup: { button: "Back up now", done: "Back up to" },
+  restore: { button: "Restore", done: "Restore a backup as new guest" },
 };
 
 interface InventoryProps {
   id: number;
   /** True if the server has an action token, so guests can be started and stopped. */
   canAct?: boolean;
+  /** True if the server has a create token, so backups can be restored as new guests. */
+  canCreate?: boolean;
 }
 
 /** Shows what one Proxmox server holds, and keeps it up to date. */
-export function InventoryView({ id, canAct = false }: InventoryProps) {
+export function InventoryView({ id, canAct = false, canCreate = false }: InventoryProps) {
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -85,6 +89,12 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
   /** Asks for an action. The message of an error is meant for the person. */
   async function order(guest: Guest, action: Action, details?: ActionDetails) {
     const job = await actOnGuest(id, guest.id, action, details);
+    setJobs((before) => [job, ...before].slice(0, 10));
+  }
+
+  /** Asks for a backup to be restored as a new guest. */
+  async function restore(guest: Guest, volume: string, newId: number, place: string) {
+    const job = await restoreBackup(id, guest.id, volume, newId, place);
     setJobs((before) => [job, ...before].slice(0, 10));
   }
 
@@ -212,6 +222,8 @@ export function InventoryView({ id, canAct = false }: InventoryProps) {
             .filter((place) => place.backups && place.active && (place.node === "" || place.node === shown.node))
             .map((place) => place.name)}
           onOrder={(action, details) => order(shown, action, details)}
+          canRestore={canCreate}
+          onRestore={(volume, newId, place) => restore(shown, volume, newId, place)}
           onClose={() => setPanel(undefined)}
         />
       )}
