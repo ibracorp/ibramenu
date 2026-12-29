@@ -113,6 +113,23 @@ The service runs as its own user without any rights, and keeps its data in `/var
 4. Enter the address of the server and paste the setup code. IBRAMENU connects, and the code also
    tells it which certificate the server has, so there is nothing to compare by eye.
 
+### The tour
+
+The first time you sign in, a small panel in the corner offers a tour. It goes from page to page
+and says in a sentence or two what each one is for, with the entries of the menu it is talking
+about marked. It takes about a minute, the page behind it stays usable, and "Skip the tour" or the
+Escape key closes it. On a new installation it ends with the two ways to connect your first
+server.
+
+After the tour, **Home** shows an administrator a list called "Getting started": connect a
+server, turn on two-factor codes, schedule a regular check, set up alerts and download a backup of
+IBRAMENU. Each line is ticked once it is really done, and "Hide this list" removes the list for good.
+
+Everyone gets the tour once, also the people you add later. For a viewer or an operator it
+leaves out what only an administrator can do, and it has no list afterwards. Accounts that
+existed before an update that brought the tour don't get it by themselves. Anyone can take it
+again under **Account**, "Take the tour".
+
 ### The home page
 
 After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, and changes nothing:

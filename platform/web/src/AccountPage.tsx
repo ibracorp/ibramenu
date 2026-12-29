@@ -15,6 +15,7 @@ import { Field, Form } from "./Form";
 import { PageLink } from "./PageLink";
 import { PeopleSection, roleHints } from "./PeopleSection";
 import { roleWords, useCan } from "./Role";
+import { TakeTheTour } from "./Tour";
 
 /** Lets the person who is signed in look after their own sign-in. */
 export function AccountPage({ name = "" }: { name?: string }) {
@@ -41,6 +42,7 @@ export function AccountPage({ name = "" }: { name?: string }) {
           </p>
         </section>
       )}
+      <TakeTheTour />
     </>
   );
 }
