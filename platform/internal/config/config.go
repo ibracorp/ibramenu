@@ -21,19 +21,41 @@ type Config struct {
 	// AgentDir holds the agent programs that new Linux servers download.
 	// Empty means the folder "agents" beside the IBRAMENU program.
 	AgentDir string
+	// HTTPS is false when the owner turned IBRAMENU's own HTTPS off.
+	HTTPS bool
+	// HTTPSCert and HTTPSKey name the owner's own certificate and its key.
+	// Both empty: IBRAMENU makes a certificate for itself.
+	HTTPSCert, HTTPSKey string
+	// HTTPSNames are more names and addresses for the certificate that
+	// IBRAMENU makes, separated by commas.
+	HTTPSNames string
 }
 
 // Load reads the settings with getenv, normally os.Getenv.
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		// Only this computer can connect by default, because IBRAMENU
-		// has no HTTPS of its own to protect passwords on the network.
+		// Only this computer can connect by default. The ways to install
+		// IBRAMENU open it to the network.
 		Listen:  "127.0.0.1:8090",
 		DataDir: "data",
 		// Agents are on other computers, and the port does its own
 		// encryption, so it is open to the network.
 		AgentListen: "0.0.0.0:8443",
 		AgentDir:    getenv("IBRAMENU_AGENT_DIR"),
+		HTTPS:       true,
+		HTTPSCert:   getenv("IBRAMENU_HTTPS_CERT"),
+		HTTPSKey:    getenv("IBRAMENU_HTTPS_KEY"),
+		HTTPSNames:  getenv("IBRAMENU_HTTPS_NAMES"),
+	}
+	switch v := getenv("IBRAMENU_HTTPS"); v {
+	case "", "on":
+	case "off":
+		cfg.HTTPS = false
+	default:
+		return Config{}, fmt.Errorf("IBRAMENU_HTTPS must be on or off, not %q", v)
+	}
+	if (cfg.HTTPSCert == "") != (cfg.HTTPSKey == "") {
+		return Config{}, fmt.Errorf("IBRAMENU_HTTPS_CERT and IBRAMENU_HTTPS_KEY belong together: set both, or neither")
 	}
 	if v := getenv("IBRAMENU_LISTEN"); v != "" {
 		cfg.Listen = v
