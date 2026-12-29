@@ -52,7 +52,11 @@ func (e Untrusted) Error() string { return "This server's certificate needs to b
 var tokenIDPattern = regexp.MustCompile(`^[^\s!@/]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+$`)
 
 // CleanAddress turns what a person typed into https://host:port.
-func CleanAddress(typed string) (string, error) {
+func CleanAddress(typed string) (string, error) { return CleanAddressWithPort(typed, "8006") }
+
+// CleanAddressWithPort is CleanAddress for a server whose usual port is
+// another one, such as Proxmox Backup Server.
+func CleanAddressWithPort(typed, usualPort string) (string, error) {
 	typed = strings.TrimSpace(typed)
 	if !strings.Contains(typed, "://") {
 		typed = "https://" + typed
@@ -65,7 +69,7 @@ func CleanAddress(typed string) (string, error) {
 	}
 	port := u.Port()
 	if port == "" {
-		port = "8006"
+		port = usualPort
 	}
 	return "https://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port), nil
 }
@@ -80,6 +84,13 @@ type Client struct {
 // NewClient returns a client. If fingerprint is not empty, only a server with
 // exactly that certificate is accepted. Otherwise the system decides.
 func NewClient(address, tokenID, secret, fingerprint string) *Client {
+	return &Client{address: address, token: "PVEAPIToken=" + tokenID + "=" + secret, http: HTTPClient(fingerprint, 10*time.Second)}
+}
+
+// HTTPClient returns what sends requests to a server of the Proxmox family.
+// If fingerprint is not empty, only a server with exactly that certificate
+// is accepted. Otherwise the system decides. It never follows a redirect.
+func HTTPClient(fingerprint string, timeout time.Duration) *http.Client {
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if fingerprint != "" {
 		// The usual check is replaced by a stricter one: this certificate only.
@@ -91,20 +102,16 @@ func NewClient(address, tokenID, secret, fingerprint string) *Client {
 			return nil
 		}
 	}
-	return &Client{
-		address: address,
-		token:   "PVEAPIToken=" + tokenID + "=" + secret,
-		http: &http.Client{
-			Timeout: 10 * time.Second,
-			Transport: &http.Transport{
-				TLSClientConfig:     config,
-				TLSHandshakeTimeout: 5 * time.Second,
-				MaxIdleConns:        1,
-				IdleConnTimeout:     30 * time.Second,
-			},
-			// A redirect could send the token to another server.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			TLSClientConfig:     config,
+			TLSHandshakeTimeout: 5 * time.Second,
+			MaxIdleConns:        1,
+			IdleConnTimeout:     30 * time.Second,
 		},
+		// A redirect could send the token to another server.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
@@ -187,6 +194,13 @@ func (c *Client) send(ctx context.Context, method, path string, parameters url.V
 	return nil
 }
 
+// ExplainConnection turns a failed connection to address into an error for the
+// person: ErrCertChanged, Untrusted or Unreachable. The original error can
+// name the token, so it is not passed on.
+func ExplainConnection(ctx context.Context, address string, err error) error {
+	return (&Client{address: address}).explain(ctx, err)
+}
+
 // forbidden says that Proxmox did not let a token change something. It
 // counts as ErrActionForbidden, and keeps what Proxmox said about it.
 type forbidden struct{ reason string }
@@ -203,6 +217,10 @@ func (e Declined) Error() string {
 	}
 	return "Proxmox rejected the action: " + e.Reason
 }
+
+// Clean makes text from a server safe to keep and show: one line of limited
+// length.
+func Clean(text string) string { return clean(text) }
 
 // clean makes text from a Proxmox server safe to keep and show: one line of
 // limited length.

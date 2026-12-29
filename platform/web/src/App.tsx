@@ -5,6 +5,7 @@ import { AlertsPage } from "./AlertsPage";
 import { CreatePage } from "./CreatePage";
 import { DemoContext } from "./Demo";
 import { AppsPage } from "./AppsPage";
+import { BackupServerPage } from "./BackupServerPage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
@@ -81,7 +82,8 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
     path === "/maintenance" ||
     path === "/alerts" ||
     path === "/account" ||
-    path === "/create"
+    path === "/create" ||
+    path === "/backup-server"
       ? path
       : "/";
 
@@ -125,6 +127,7 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
         </a>
         <nav aria-label="Pages">
           {link("/", "Proxmox", "proxmox")}
+          {link("/backup-server", "Backup Server", "backups")}
           {link("/create", "Create", "add")}
           {link("/linux", "Linux servers", "linux")}
           {link("/apps", "Apps", "apps")}
@@ -164,6 +167,8 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
           <AlertsPage />
         ) : page === "/account" ? (
           <AccountPage />
+        ) : page === "/backup-server" ? (
+          <BackupServerPage />
         ) : (
           <ProxmoxPage />
         )}

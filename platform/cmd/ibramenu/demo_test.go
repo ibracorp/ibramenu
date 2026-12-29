@@ -118,6 +118,15 @@ func TestDemo(t *testing.T) {
 	if _, answer := call("GET", "/proxmox/1/inventory", ""); !strings.Contains(answer, `"home-assistant"`) || !strings.Contains(answer, `"pve2"`) {
 		t.Errorf("the inventory: %s", answer)
 	}
+	if _, answer := call("GET", "/backup-servers", ""); !strings.Contains(answer, "https://pbs.example.com:8007") || strings.Contains(answer, "127.0.0.1") {
+		t.Errorf("the backup server: %s", answer)
+	}
+	if _, answer := call("GET", "/backup-servers/1/overview", ""); !strings.Contains(answer, `"name":"tank"`) || !strings.Contains(answer, "1 backup failed in the last 24 hours.") {
+		t.Errorf("the backup server's overview: %s", answer)
+	}
+	if _, answer := call("GET", "/backup-servers/1/datastores/tank/backups", ""); !strings.Contains(answer, `"note":"home-assistant"`) || !strings.Contains(answer, `"verify":"failed"`) {
+		t.Errorf("the backup server's backups: %s", answer)
+	}
 	_, list := call("GET", "/hosts", "")
 	var servers struct {
 		Hosts []struct {
@@ -150,6 +159,8 @@ func TestDemo(t *testing.T) {
 		{"DELETE", "/proxmox/1", ""},
 		{"PUT", "/proxmox/1/action-token", `{}`},
 		{"DELETE", "/proxmox/1/create-token", ""},
+		{"POST", "/backup-servers", `{"address":"192.0.2.9","tokenId":"a@pbs!b","secret":"x"}`},
+		{"DELETE", "/backup-servers/1", ""},
 		{"POST", "/hosts/codes", ""},
 		{"DELETE", "/hosts/1", ""},
 		{"POST", "/hosts/1/agent/update", ""},

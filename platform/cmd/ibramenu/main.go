@@ -24,6 +24,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/demo"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
@@ -217,7 +218,8 @@ func run(ctx context.Context, args []string) error {
 	handler := server.New(version, db, authService, proxmoxService, hostService, createService, schedules, alertService, agentPort, web.Files())
 	if demoMode {
 		slog.Info("preparing the demo: made-up servers, and nothing is kept")
-		running, err := demo.Start(ctx, demo.Parts{Version: version, Auth: authService, Proxmox: proxmoxService, Hosts: hostService,
+		running, err := demo.Start(ctx, demo.Parts{Version: version, Auth: authService, Proxmox: proxmoxService,
+			Backups: pbs.NewService(db, box), Hosts: hostService,
 			Schedules: schedules, DataDir: cfg.DataDir, AgentAddress: agentAddress})
 		if err != nil {
 			listener.Close()
