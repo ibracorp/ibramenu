@@ -12,6 +12,7 @@ import {
   type TwoFactorSetup,
 } from "./api";
 import { Field, Form } from "./Form";
+import { PageLink } from "./PageLink";
 
 /** Lets the person who is signed in look after their own sign-in. */
 export function AccountPage() {
@@ -20,6 +21,13 @@ export function AccountPage() {
       <h1>Account</h1>
       <PasswordSection />
       <TwoFactorSection />
+      <section>
+        <h2>Backup and restore</h2>
+        <p>
+          Save everything IBRAMENU keeps into one encrypted file, or bring this IBRAMENU back from such a file.{" "}
+          <PageLink to="/backup">Back up or restore IBRAMENU</PageLink>
+        </p>
+      </section>
     </>
   );
 }
