@@ -610,6 +610,26 @@ A patch window **never restarts a server**, and takes no snapshot in Proxmox fir
 lists the servers that need a restart to finish their updates. A window cannot be run by hand: to
 patch now, use the patch run on the Linux servers page.
 
+## Usage graphs
+
+IBRAMENU keeps a week of how busy your servers were, and draws it:
+
+- On the Proxmox page, under the nodes, press **Show graphs**. Choose the nodes (processor and
+  memory), the storage (how full it is) or one guest (processor and memory). The page remembers
+  that you opened the graphs.
+- On the Linux servers page, press **Usage** on a server: load, memory and the disk that holds `/`.
+  "Load per CPU" is the 1-minute load average divided by the number of processors, so 1.00 means
+  that every processor is busy.
+
+Choose **24 hours** or **7 days**. Move the pointer over a graph, touch it, or use the arrow keys
+to read one moment. A gap in a line means that nothing was recorded: IBRAMENU was off, the server
+didn't answer, or the guest wasn't running.
+
+It asks nothing extra of your servers. Every five minutes it writes down what it reads anyway, and
+it deletes what is older than seven days. That is about 36 KB in the database for each node, guest,
+storage or Linux server, so around 2 MB for a homelab with 50 of them. Over 7 days each point is
+the average of half an hour, so a short peak looks lower there than in the 24 hours.
+
 ## Alerts
 
 The **Alerts** page sends a message to Discord or by email when something needs attention. Nothing
@@ -925,7 +945,9 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   against stand-ins in the tests. An alert has no link back to IBRAMENU, and there is no alert
   yet for a guest that stops or for a certificate that runs out.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
-- No history of use over time, and no charts. The audit log is not cleared automatically yet.
+- The usage graphs go back seven days, not further. They show no network or disk activity, no
+  disk of a guest, and for a Linux server the load, not the processor use. The audit log is not
+  cleared automatically yet.
 - IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make

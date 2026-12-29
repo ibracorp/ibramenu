@@ -30,6 +30,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/server"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
+	"github.com/ibracorp/ibramenu/platform/internal/usage"
 	"github.com/ibracorp/ibramenu/platform/internal/webtls"
 	"github.com/ibracorp/ibramenu/platform/web"
 )
@@ -165,6 +166,8 @@ func run(ctx context.Context, args []string) error {
 	go schedules.Watch(ctx)
 	go alertService.Watch(ctx, hostService, proxmoxService)
 
+	usageService := usage.New(db)
+
 	failed := make(chan error, 2)
 	// The port for the agents of Linux servers. It encrypts by itself, and
 	// each side recognises the other by its key.
@@ -218,13 +221,16 @@ func run(ctx context.Context, args []string) error {
 	if demoMode {
 		slog.Info("preparing the demo: made-up servers, and nothing is kept")
 		running, err := demo.Start(ctx, demo.Parts{Version: version, Auth: authService, Proxmox: proxmoxService, Hosts: hostService,
-			Schedules: schedules, DataDir: cfg.DataDir, AgentAddress: agentAddress})
+			Schedules: schedules, Usage: usageService, DataDir: cfg.DataDir, AgentAddress: agentAddress})
 		if err != nil {
 			listener.Close()
 			return fmt.Errorf("start the demo: %w", err)
 		}
 		handler = running.Guard(handler)
 	}
+	// Writes down every five minutes how busy the servers are, for the
+	// graphs, and keeps a week of it. A demo has filled in its week by now.
+	go usageService.Run(ctx, hostService, proxmoxService)
 	handler = server.BehindProxies(handler, proxies)
 	scheme := "http"
 	if certificates != nil {
