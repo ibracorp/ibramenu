@@ -81,6 +81,18 @@ type Service struct {
 // NewService returns a Service. box encrypts the secrets of the tokens.
 func NewService(db *sql.DB, box *secrets.Box) *Service { return &Service{db: db, box: box} }
 
+// Secrets returns what encrypts the tokens, for the other kinds of server
+// that IBRAMENU keeps a token for.
+func (s *Service) Secrets() *secrets.Box { return s.box }
+
+// ValidTokenID and ValidSecret report whether a token of the Proxmox family
+// has the form it should have. ValidFingerprint does so for a certificate.
+func ValidTokenID(tokenID string) bool {
+	return len(tokenID) <= 200 && tokenIDPattern.MatchString(tokenID)
+}
+func ValidSecret(secret string) bool           { return validSecret(secret) }
+func ValidFingerprint(fingerprint string) bool { return fingerprintPattern.MatchString(fingerprint) }
+
 var (
 	ErrFingerprint     = errors.New("The certificate fingerprint is incomplete.")
 	fingerprintPattern = regexp.MustCompile(`^([0-9A-F]{2}:){31}[0-9A-F]{2}$`)

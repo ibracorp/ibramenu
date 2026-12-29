@@ -678,6 +678,51 @@ Which guest a Linux server is, IBRAMENU works out from the hardware address of i
 which the server's agent reports. So a managed server that lies about its address can have the
 snapshot taken of another guest instead of itself. It cannot make a workflow do anything else.
 
+## Proxmox Backup Server
+
+The Backup Server page shows what a Proxmox Backup Server says about your
+backups, so you don't have to open a second interface to know that they are
+healthy:
+
+- how full each datastore is, and when the server expects it to be full;
+- the last garbage collection, and how much space deduplication saves;
+- the verification and prune jobs: their schedule, their last run and how it went;
+- the tasks that failed in the last seven days, such as a backup or a sync;
+- on request, every backup in a datastore, grouped by guest, with whether it
+  was verified, when, and whether it is protected or encrypted.
+
+At the top it says what needs attention: a datastore that is 90% full or
+can't be read, damaged chunks, a job that failed, a backup that failed in
+the last day, and a datastore that nothing verifies on a schedule.
+
+IBRAMENU only reads there. It never prunes, deletes, verifies or changes
+anything on a backup server, and it has no way to: the page only uses
+requests that read.
+
+To connect one, create a token that can only look. Run these in the backup
+server's shell, as root. The third command prints the token: `tokenid` is the
+token ID and `value` is the secret, which is shown only once.
+
+```sh
+proxmox-backup-manager user create ibramenu@pbs
+proxmox-backup-manager acl update / Audit --auth-id ibramenu@pbs
+proxmox-backup-manager user generate-token ibramenu@pbs ibramenu
+proxmox-backup-manager acl update / Audit --auth-id 'ibramenu@pbs!ibramenu'
+```
+
+The role Audit holds the privileges Sys.Audit and Datastore.Audit. In Proxmox
+Backup Server a token never has more than its user, so both get the role.
+Then open Backup Server in IBRAMENU, enter the address (port 8007 unless you
+say otherwise), the token ID and the secret, and confirm the certificate's
+fingerprint, which the backup server shows under Dashboard, Show Fingerprint.
+The secret is saved encrypted, like the tokens of your Proxmox VE servers.
+
+To limit IBRAMENU to one datastore, give the role on `/datastore/NAME`
+instead of `/`. It then can't list the tasks, and the page says so.
+
+Restoring is done from the Proxmox page, where a backup on a Proxmox Backup
+Server storage is listed with the guest's other backups.
+
 ## Usage graphs
 
 IBRAMENU keeps a week of how busy your servers were, and draws it:
@@ -1061,6 +1106,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   against stand-ins in the tests. An alert has no link back to IBRAMENU, and there is no alert
   yet for a guest that stops or for a certificate that runs out.
 - It does not back itself up on a schedule or to another place: a backup is a file you download.
+- The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
+  published API, not against a real backup server yet. It shows nothing about tape, sync jobs
+  (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
+  alerts yet.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - The usage graphs go back seven days, not further. They show no network or disk activity, no
   disk of a guest, and for a Linux server the load, not the processor use. The audit log is not

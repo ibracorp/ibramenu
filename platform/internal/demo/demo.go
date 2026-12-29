@@ -5,8 +5,8 @@
 //
 //   - It keeps its database and key in a new throwaway folder, and never
 //     opens the data folder of an installation.
-//   - Its Proxmox server and its Linux servers are stand-ins inside this
-//     program. They hold their state in memory and start no programs.
+//   - Its Proxmox server, its backup server and its Linux servers are
+//     stand-ins inside this program. They hold their state in memory and start no programs.
 //   - Nothing real can be added: connecting a Proxmox server, adding a Linux
 //     server and setting up a new guest over SSH are refused, and the port
 //     for agents only listens on this computer.
@@ -38,6 +38,8 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/pbs"
+	"github.com/ibracorp/ibramenu/platform/internal/pbs/pbstest"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
@@ -78,9 +80,11 @@ func Prepare(cfg *config.Config) (cleanup func(), err error) {
 
 // Parts is what a demo fills with made-up servers.
 type Parts struct {
-	Version   string
-	Auth      *auth.Service
-	Proxmox   *proxmox.Service
+	Version string
+	Auth    *auth.Service
+	Proxmox *proxmox.Service
+	// Backups keeps the Proxmox Backup Servers.
+	Backups   *pbs.Service
 	Hosts     *hosts.Service
 	Schedules *schedule.Service
 	// Usage gets a made-up week, so that the graphs have something to show.
@@ -94,6 +98,8 @@ type Parts struct {
 // Demo is a running demo.
 type Demo struct {
 	fake *proxmoxtest.Server
+	// backups is the stand-in Proxmox Backup Server.
+	backups *pbstest.Server
 }
 
 // Start creates the demo account and connects the made-up servers. It
@@ -121,6 +127,14 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 	}
 	if _, err := p.Proxmox.SetCreateToken(ctx, connection.ID, proxmoxtest.CreateTokenID, proxmoxtest.CreateSecret, false); err != nil {
 		return nil, fmt.Errorf("connect the demo's Proxmox server: %w", err)
+	}
+
+	backups := pbstest.New()
+	context.AfterFunc(ctx, backups.Close)
+	backupServer(backups)
+	if _, err := p.Backups.Add(ctx, pbs.Request{Address: backups.Address(), TokenID: pbstest.TokenID, Secret: pbstest.Secret,
+		Fingerprint: backups.Fingerprint()}); err != nil {
+		return nil, fmt.Errorf("connect the demo's backup server: %w", err)
 	}
 
 	servers, err := machines(filepath.Join(filepath.Dir(p.DataDir), "servers"), p.Version)
@@ -207,7 +221,7 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 	for _, server := range servers {
 		server.quick.Store(false)
 	}
-	return &Demo{fake: fake}, nil
+	return &Demo{fake: fake, backups: backups}, nil
 }
 
 // refusal is something a demo doesn't do, and what it says instead.
@@ -220,6 +234,7 @@ type refusal struct {
 const (
 	noProxmox = "The demo's Proxmox server is made up, so its connection can't be changed. Install IBRAMENU to connect your own."
 	noServers = "The demo's Linux servers are made up, so you can't add, remove or update one here. Install IBRAMENU to add your own."
+	noBackups = "The demo's backup server is made up, so its connection can't be changed. Install IBRAMENU to connect your own."
 	noAccount = "The demo account is shared by everyone who looks around, so it can't be changed."
 	noAlerts  = "The demo doesn't send alerts, because they would go to a real Discord channel or mailbox. Install IBRAMENU to set them up."
 	noBackup  = "The demo keeps nothing, so there's nothing to back up or restore here."
@@ -229,6 +244,7 @@ const (
 var refusals = []refusal{
 	{"POST", regexp.MustCompile(`^/api/v1/proxmox(/setup-command)?$`), noProxmox},
 	{"", regexp.MustCompile(`^/api/v1/proxmox/[^/]+(/setup-code|/action-token|/create-token)?$`), noProxmox},
+	{"", regexp.MustCompile(`^/api/v1/backup-servers(/.*)?$`), noBackups},
 	{"POST", regexp.MustCompile(`^/api/v1/hosts/codes$`), noServers},
 	{"DELETE", regexp.MustCompile(`^/api/v1/hosts/[^/]+$`), noServers},
 	{"POST", regexp.MustCompile(`^/api/v1/hosts/[^/]+/agent/update$`), noServers},
@@ -264,6 +280,7 @@ func (a *answer) Write(p []byte) (int, error) { return a.body.Write(p) }
 // demo, and shows an example address for the stand-in Proxmox server.
 func (d *Demo) Guard(next http.Handler) http.Handler {
 	real := []byte(d.fake.Address())
+	realBackups := []byte(strings.TrimPrefix(d.backups.Address(), "https://"))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		if !strings.HasPrefix(path, "/api/") {
@@ -295,6 +312,7 @@ func (d *Demo) Guard(next http.Handler) http.Handler {
 		kept := &answer{header: http.Header{}, code: http.StatusOK}
 		next.ServeHTTP(kept, r)
 		body := bytes.ReplaceAll(kept.body.Bytes(), real, []byte(shownAddress))
+		body = bytes.ReplaceAll(body, realBackups, []byte(shownBackupAddress))
 		if path == "/api/v1/session" {
 			var session map[string]json.RawMessage
 			if json.Unmarshal(body, &session) == nil && session["state"] != nil {
