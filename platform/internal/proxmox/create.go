@@ -52,9 +52,10 @@ const (
 )
 
 // createRights is everything the create token can need. More rights than
-// these are only accepted after a warning.
+// these are only accepted after a warning. VM.Backup is what lets it read a
+// backup that it restores as a new guest.
 var createRights = []string{"VM.Allocate", "VM.Clone", "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Disk", "VM.Config.Network",
-	"VM.Config.Options", "VM.Config.Cloudinit", "VM.PowerMgmt", "Datastore.AllocateSpace", "SDN.Use"}
+	"VM.Config.Options", "VM.Config.Cloudinit", "VM.PowerMgmt", "VM.Backup", "Datastore.AllocateSpace", "SDN.Use"}
 
 // CreateRights lists the rights that IBRAMENU uses to create guests.
 func CreateRights() []string { return slices.Clone(createRights) }

@@ -219,7 +219,7 @@ export const setActionToken = (id: number, tokenId: string, secret: string, allo
 
 export const removeActionToken = (id: number) => send<object>("DELETE", `/proxmox/${id}/action-token`);
 
-export type Action = "start" | "shutdown" | "reboot" | "stop" | "snapshot" | "rollback" | "delete-snapshot" | "backup";
+export type Action = "start" | "shutdown" | "reboot" | "stop" | "snapshot" | "rollback" | "delete-snapshot" | "backup" | "restore";
 
 /** What goes with an action about a snapshot. The risky ones need the guest's name and the password. */
 export interface ActionDetails {
@@ -235,6 +235,8 @@ export interface ActionDetails {
 /** A backup of a guest on a storage. */
 export interface Backup {
   storage: string;
+  /** How Proxmox names the backup. Empty if it can't be restored from here. */
+  volume: string;
   /** Unix time. */
   time: number;
   /** Bytes. */
@@ -246,6 +248,13 @@ export interface Backup {
 
 export const getBackups = async (id: number, guest: number, signal?: AbortSignal) =>
   (await send<{ backups: Backup[] }>("GET", `/proxmox/${id}/guests/${guest}/backups`, undefined, signal)).backups;
+
+/**
+ * Restores a backup of a guest as a new guest with the ID newId, with its
+ * disks on storage. The guest that was backed up isn't changed.
+ */
+export const restoreBackup = (id: number, guest: number, volume: string, newId: number, storage: string) =>
+  send<Job>("POST", `/proxmox/${id}/guests/${guest}/restore`, { volume, newId, storage });
 
 /** A saved state of a guest that it can be rolled back to. */
 export interface Snapshot {
@@ -267,7 +276,7 @@ export interface Job {
   address?: string;
   user: string;
   action: Action;
-  /** The snapshot, or the storage of a backup, if the action is about one. */
+  /** The snapshot, the storage of a backup, or the ID of a restored guest, if the action is about one. */
   subject?: string;
   guestId: number;
   guestName: string;

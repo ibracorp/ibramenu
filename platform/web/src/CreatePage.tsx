@@ -27,7 +27,7 @@ const checkEvery = 2_000; // milliseconds, while a run is under way
 
 const rights =
   "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options " +
-  "VM.Config.Cloudinit VM.PowerMgmt VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use";
+  "VM.Config.Cloudinit VM.PowerMgmt VM.Backup VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use";
 
 const underWay = (run: CreateRun) => run.state === "running" || run.state === "removing";
 const kindWord = (kind: CreateRun["kind"]) => (kind === "vm" ? "virtual machine" : "container");
@@ -272,6 +272,9 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
       </p>
       <p>
         <strong>What this token can do.</strong> Proxmox uses a single privilege, VM.Allocate, for both creating and deleting guests. So a token that can create can also delete, on the paths you give it. IBRAMENU itself only ever deletes a guest that one of its own runs created, and only when you ask it to and confirm with your password.
+      </p>
+      <p>
+        The token is also what restores a backup as a new guest, from a guest's Backups on the Proxmox page. For that it has the VM.Backup privilege, which in Proxmox also allows making and deleting backups. IBRAMENU never deletes a backup.
       </p>
       <Field
         name={`createTokenId-${id}`}

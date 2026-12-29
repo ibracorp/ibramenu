@@ -114,7 +114,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
           <input type="checkbox" checked={create} onChange={(event) => change(setCreate)(event.target.checked)} /> Create
           guests{" "}
           <span className="muted">
-            (new containers and virtual machines; in Proxmox, the privilege to create also allows deleting)
+            (new containers and virtual machines, and backups restored as new guests; in Proxmox, the privilege to create also allows deleting)
           </span>
         </label>
         <p className="muted">

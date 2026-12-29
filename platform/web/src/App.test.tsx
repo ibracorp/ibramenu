@@ -447,6 +447,88 @@ test("shows the backups of a guest, and makes one now", async () => {
   expect(screen.getByRole("button", { name: "Back up now" })).toBeTruthy();
 });
 
+test("restores a backup as a new guest", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  let connections = [connection];
+  const volume = "backups:backup/vzdump-qemu-100-2026_12_28-02_30_00.vma.zst";
+  let jobs: object[] = [];
+  const requests = serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections }],
+    "GET /proxmox/3/inventory": () => [200, inventory],
+    "GET /proxmox/3/jobs": () => [200, { jobs }],
+    "GET /proxmox/3/guests/100/backups": () => [
+      200,
+      {
+        backups: [
+          { storage: "backups", volume, time: 1798425000, size: 21 * gib, notes: "docker", protected: false },
+          // Proxmox named this one in a way IBRAMENU doesn't pass on.
+          { storage: "backups", volume: "", time: 1798338600, size: 20 * gib, notes: "", protected: false },
+        ],
+      },
+    ],
+    "GET /proxmox/3/create-options": () => [
+      200,
+      {
+        nextId: 102,
+        nodes: [
+          {
+            name: "pve1",
+            cpus: 8,
+            maxMemoryMb: 32768,
+            bridges: ["vmbr0"],
+            containerStorage: [{ name: "local", free: 85 * gib }],
+            vmStorage: [
+              { name: "local", free: 85 * gib },
+              { name: "fast", free: 400 * gib },
+            ],
+            containerTemplates: [],
+            vmTemplates: [],
+          },
+        ],
+      },
+    ],
+    "POST /proxmox/3/guests/100/restore": () => {
+      jobs = [{ id: 1, user: "Ada", guestId: 100, guestName: "docker", state: "running", startedAt: 1798511400, action: "restore", subject: "140" }];
+      return [202, jobs[0] as object];
+    },
+  });
+  const view = render(<App />);
+  await screen.findByRole("button", { name: "Backups of docker" });
+  press("Backups of docker");
+  // Without a create token, the page says how to turn restoring on.
+  expect(await screen.findByText(/it needs permission to create guests on this server/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Restore the backup/ })).toBeNull();
+  view.unmount();
+
+  connections = [{ ...connection, createTokenId: "new@pve!create" } as typeof connection];
+  render(<App />);
+  await screen.findByRole("button", { name: "Backups of docker" });
+  press("Backups of docker");
+  await screen.findByText("21.0 GiB");
+  // Only a backup that can be named to Proxmox gets the button.
+  expect(screen.getAllByRole("button", { name: /^Restore the backup/ })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /^Restore the backup/ }));
+  expect(await screen.findByText(/docker \(100\) itself isn't changed, and nothing is overwritten/)).toBeTruthy();
+
+  // Proxmox's next free ID is filled in, and only storage for a virtual machine's disks is offered.
+  const newId = (await screen.findByLabelText("ID of the new guest")) as HTMLInputElement;
+  expect(newId.value).toBe("102");
+  const options = Array.from(screen.getByLabelText("Storage for the new guest's disks").querySelectorAll("option")).map((option) => option.textContent);
+  expect(options).toEqual(["local (85.0 GiB free)", "fast (400 GiB free)"]);
+  fireEvent.change(newId, { target: { value: "140" } });
+  fireEvent.change(screen.getByLabelText("Storage for the new guest's disks"), { target: { value: "fast" } });
+  press("Restore as a new guest");
+
+  expect(await screen.findByText("Restore a backup as new guest 140")).toBeTruthy();
+  expect(requests.filter((request) => request.route.startsWith("POST")).map((request) => request.body)).toEqual([
+    { volume, newId: 140, storage: "fast" },
+  ]);
+  // While it runs, the form is gone and no second restore can be asked for.
+  expect(screen.queryByLabelText("ID of the new guest")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Restore the backup/ })).toBeNull();
+});
+
 test("shows all actions and the audit log on their own page", async () => {
   const job = { id: 9, address: "https://pve.example.net:8006", user: "Ada", action: "rollback", subject: "clean-install", guestId: 100, guestName: "docker", state: "failed", detail: "the disk is in use", startedAt: 1798511400 };
   const entry = { id: 5, at: 1798511400, user: "Ada", action: "stop guest", target: "https://pve.example.net:8006 vm 100 (docker)", result: "refused: This guest is not running." };
