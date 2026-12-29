@@ -419,6 +419,17 @@ func (d *docker) run(ctx context.Context, out io.Writer, args ...string) error {
 			return true
 		})
 		return nil
+	case "stop", "start", "restart":
+		d.wait(time.Second)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, b := range d.sorted() {
+			if b.Project == name {
+				d.act(b, rest[0])
+				fmt.Fprintf(out, " Container %s  %s\n", b.Name, strings.ToUpper(actWords[rest[0]][:1])+actWords[rest[0]][1:])
+			}
+		}
+		return nil
 	}
 	return fmt.Errorf("the demo's Docker doesn't know: docker compose %s", strings.Join(rest, " "))
 }
