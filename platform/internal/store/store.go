@@ -28,6 +28,13 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 	return open(ctx, dir, migrations)
 }
 
+// Migrations returns how many updates a database of this version has had.
+// A database with more was made by a newer IBRAMENU.
+func Migrations() int {
+	names, _ := fs.Glob(migrationFiles, "migrations/*.sql")
+	return len(names)
+}
+
 func open(ctx context.Context, dir string, migrations fs.FS) (*sql.DB, error) {
 	// The database will hold passwords and tokens, so only its owner may read it.
 	if err := os.MkdirAll(dir, 0o700); err != nil {

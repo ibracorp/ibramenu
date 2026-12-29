@@ -1084,6 +1084,94 @@ export const runSchedule = (id: number) => send<ScheduleRun>("POST", `/schedules
 
 export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);
 
+/** Whether this IBRAMENU can back itself up and restore a backup. */
+export const getBackupInfo = (signal?: AbortSignal) => send<{ available: boolean }>("GET", "/backup", undefined, signal);
+
+/** Reads the problem that the server explains, from an answer that isn't the expected one. */
+async function problemOf(response: Response) {
+  try {
+    const { error } = (await response.json()) as { error?: string };
+    if (error) return new Problem(error);
+  } catch {
+    // not JSON
+  }
+  return new Problem(`The server returned an error (HTTP ${response.status}).`);
+}
+
+const unreachable = "Can't reach the IBRAMENU server. Check that it's running, then try again.";
+
+/**
+ * Makes a backup of everything IBRAMENU keeps, encrypted with passphrase.
+ * code is the two-factor code, for someone who uses them.
+ */
+export async function downloadBackup(password: string, code: string, passphrase: string) {
+  let response: Response;
+  try {
+    response = await fetch("/api/v1/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password, code, passphrase }),
+    });
+  } catch {
+    throw new Problem(unreachable);
+  }
+  if (!response.ok) throw await problemOf(response);
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "ibramenu-backup.ibramenu";
+  try {
+    return { name, file: await response.blob() };
+  } catch {
+    throw new Problem("The download was interrupted. Try again.");
+  }
+}
+
+/** What the server says about a backup it accepted. It restarts right after. */
+export interface Restoring {
+  state: "restarting";
+  /** The IBRAMENU version that made the backup. */
+  version: string;
+  /** Unix time at which the backup was made. */
+  created: number;
+}
+
+/**
+ * Replaces everything IBRAMENU keeps with a backup. Someone who is signed in
+ * proves it with their password (and two-factor code); a new installation
+ * asks for its setup code instead.
+ */
+export async function restoreInstallation(
+  file: Blob,
+  passphrase: string,
+  proof: { password: string; code: string } | { setupCode: string },
+): Promise<Restoring> {
+  // The server reads the fields in this order, and the file last.
+  const form = new FormData();
+  if ("setupCode" in proof) {
+    form.append("code", proof.setupCode);
+  } else {
+    form.append("password", proof.password);
+    form.append("code", proof.code);
+  }
+  form.append("passphrase", passphrase);
+  form.append("file", file, "backup.ibramenu");
+  let response: Response;
+  try {
+    response = await fetch("setupCode" in proof ? "/api/v1/setup/restore" : "/api/v1/restore", { method: "POST", body: form });
+  } catch {
+    throw new Problem(unreachable);
+  }
+  if (!response.ok) throw await problemOf(response);
+  return (await response.json()) as Restoring;
+}
+
+/** True once the server answers again. */
+export async function serverIsUp() {
+  try {
+    return (await fetch("/api/v1/health", { cache: "no-store" })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** What an alert channel can be told about. */
 export type AlertEvent = "backup" | "linux" | "proxmox" | "check" | "patch";
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
@@ -197,6 +198,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
 	case errors.Is(err, provision.ErrBusy), errors.Is(err, provision.ErrNotFailed), errors.Is(err, proxmox.ErrIDTaken):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case errors.Is(err, backup.ErrTooLarge):
+		writeJSON(w, http.StatusRequestEntityTooLarge, problem{err.Error()})
+	case backup.ForPerson(err):
+		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case provision.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, pbs.ErrExists):

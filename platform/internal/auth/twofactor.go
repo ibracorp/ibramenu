@@ -198,6 +198,17 @@ func (s *Service) confirmWithCode(ctx context.Context, address string, user User
 	return s.checkCode(ctx, user, sealed, code)
 }
 
+// ConfirmFully checks the password of a signed-in user once more, and a
+// two-factor code as well if they use them. It guards what is worth as much
+// as the account itself, such as a backup of everything IBRAMENU keeps.
+func (s *Service) ConfirmFully(ctx context.Context, address string, user User, password, code string) error {
+	err := s.confirmWithCode(ctx, address, user, password, code)
+	if errors.Is(err, ErrTwoFactorOff) {
+		return nil // the password was right, and there are no codes to ask for
+	}
+	return err
+}
+
 // checkCode accepts the current code of the authenticator app, or a recovery
 // code that has not been used. Either works only once. Wrong codes are counted
 // for the account, and slowed down like wrong passwords: this only starts
