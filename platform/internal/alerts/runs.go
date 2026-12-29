@@ -49,7 +49,8 @@ func FromRun(run schedule.Run) (Event, bool) {
 					continue
 				}
 				listed++
-				e.Lines = append(e.Lines, system.Name+": "+finding.Text)
+				// A Proxmox server is named by its address.
+				e.Lines = append(e.Lines, shown(system.Name)+": "+finding.Text)
 			}
 		}
 	}

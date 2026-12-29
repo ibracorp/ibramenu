@@ -1039,3 +1039,83 @@ export const removeSchedule = (id: number) => send<object>("DELETE", `/schedules
 export const runSchedule = (id: number) => send<ScheduleRun>("POST", `/schedules/${id}/run`, {});
 
 export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);
+
+/** What an alert channel can be told about. */
+export type AlertEvent = "backup" | "linux" | "proxmox" | "check" | "patch";
+
+/** How email is sent. The password is never part of an answer. */
+export interface EmailSettings {
+  /** The mail server, such as smtp.gmail.com, and its port. */
+  host: string;
+  port: number;
+  /** How the connection is protected. */
+  security: "starttls" | "tls" | "none";
+  /** Empty for a mail server that asks for no sign-in. */
+  username: string;
+  from: string;
+  to: string[];
+}
+
+/** One alert on its way to one channel. */
+export interface AlertDelivery {
+  channel: string;
+  state: "pending" | "sent" | "failed";
+  /** Why the last attempt failed. */
+  detail?: string;
+  /** Unix time of the alert. */
+  at?: number;
+}
+
+/** What a person enters to add or change an alert channel. */
+export interface AlertChannelRequest {
+  name: string;
+  kind: "discord" | "email";
+  enabled: boolean;
+  events: AlertEvent[];
+  /** For Discord. Left out, the saved one is kept. */
+  webhook?: string;
+  email?: EmailSettings;
+  /** The mail server's password. Left out, the saved one is kept. */
+  password?: string;
+}
+
+/** A place that alerts are sent to: a Discord channel or email addresses. */
+export interface AlertChannel {
+  id: number;
+  name: string;
+  kind: "discord" | "email";
+  enabled: boolean;
+  events: AlertEvent[];
+  email?: EmailSettings;
+  /** How the latest alert to this channel went. */
+  last?: AlertDelivery;
+}
+
+/** An alert that was raised, with where it went. */
+export interface Alert {
+  id: number;
+  /** Unix time. */
+  at: number;
+  kind: AlertEvent;
+  /** "recovered" means that a problem is over. */
+  level: "problem" | "recovered";
+  title: string;
+  lines: string[];
+  deliveries: AlertDelivery[];
+}
+
+/** Everything the Alerts page shows. */
+export interface Alerts {
+  channels: AlertChannel[];
+  alerts: Alert[];
+}
+
+export const listAlerts = (signal?: AbortSignal) => send<Alerts>("GET", "/alerts", undefined, signal);
+
+export const saveAlertChannel = (request: AlertChannelRequest, id?: number) =>
+  send<AlertChannel>(id ? "PUT" : "POST", id ? `/alerts/channels/${id}` : "/alerts/channels", request);
+
+export const removeAlertChannel = (id: number) => send<object>("DELETE", `/alerts/channels/${id}`);
+
+/** Sends a test message now. A failure says why, in words for the person. */
+export const testAlertChannel = (id: number) => send<object>("POST", `/alerts/channels/${id}/test`, {});

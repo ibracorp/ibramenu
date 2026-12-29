@@ -266,7 +266,7 @@ func TestWhatAScheduledRunTellsPeople(t *testing.T) {
 			{Level: schedule.Attention, Check: "health", Text: "Its disk is 93% full, with 4.1 GB free."},
 			{Level: schedule.Fine, Check: "health", Text: "No failed services."},
 		}},
-		{Kind: "proxmox", Name: "pve.example:8006", Findings: []schedule.Finding{{Level: schedule.Attention, Check: "proxmox", Text: "Node pve2 is offline."}}},
+		{Kind: "proxmox", Name: "https://pve.example:8006", Findings: []schedule.Finding{{Level: schedule.Attention, Check: "proxmox", Text: "Node pve2 is offline."}}},
 	}}
 	for name, tt := range map[string]struct {
 		run   schedule.Run

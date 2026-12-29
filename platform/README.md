@@ -7,7 +7,8 @@ a real server, so use it on things you can afford to lose.
 It shows the nodes, virtual machines, containers, storage and backup jobs of your Proxmox VE
 servers, and what needs attention. It only reads, until you turn on more. Then it can start, stop,
 snapshot, back up and create guests, look after Linux servers through a small agent, manage Docker
-on them, install apps from a catalogue, and run checks and updates on a schedule.
+on them, install apps from a catalogue, run checks and updates on a schedule, and alert you on
+Discord or by email when something needs attention.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs.
@@ -499,7 +500,8 @@ What happens in the awkward cases:
   clocks go back and it comes twice: it runs once.
 - A check that is not done after 15 minutes is given up, with what it had found.
 
-IBRAMENU does not send the report anywhere yet: you read it on the page, or save it as a file.
+You read the report on the page, or save it as a file. To be told when a check finds a problem,
+add a place on the [Alerts](#alerts) page.
 
 ### Patch windows
 
@@ -540,6 +542,53 @@ fails, with the servers after it not touched.
 A patch window **never restarts a server**, and takes no snapshot in Proxmox first. Its result
 lists the servers that need a restart to finish their updates. A window cannot be run by hand: to
 patch now, use the patch run on the Linux servers page.
+
+## Alerts
+
+The **Alerts** page sends a message to Discord or by email when something needs attention. Nothing
+is sent until you add a place there. For each place you choose what it is told about:
+
+- **A backup fails**: any backup on a connected Proxmox server, whether a backup job, IBRAMENU or
+  someone in Proxmox started it. A backup that ended with warnings was still made, and is not
+  reported. Backups that failed before you turned this on are not reported either.
+- **A Linux server stops responding**: its agent has not connected for 5 minutes. A reboot after
+  updates is over before that, so it sends nothing.
+- **A Proxmox server or node stops responding**: IBRAMENU cannot reach the server, or a node of
+  the cluster is offline, for 3 minutes.
+- **A scheduled check finds a problem**: the alert lists what needs attention. This is how you
+  hear of a full disk, a failed service or security updates, so add a
+  [scheduled check](#scheduled-checks) for them. A check that you start with Run now is reported too.
+- **A patch window has a problem**: it failed, was missed, or left a server that needs a reboot.
+  A window that installed everything without trouble sends nothing.
+
+Each problem is sent once, not once a minute. When a server or node is back, you are told that as
+well, with how long it was away. IBRAMENU looks once a minute. After a restart of IBRAMENU it
+starts counting again, so servers that were silent while it was off are not all reported at once.
+
+**Discord.** In Discord, hover over the channel, select the cog (Edit Channel), then Integrations,
+Webhooks, New Webhook, and Copy Webhook URL. Paste that on the Alerts page. Only addresses at
+discord.com are accepted. Anyone who has the address can post to the channel, so IBRAMENU
+encrypts it with the key file and never shows it again.
+
+**Email.** Enter your provider's outgoing mail server (SMTP), such as `smtp.gmail.com`, with
+STARTTLS on port 587 or TLS on port 465, your user name, and the address to send from and to.
+Gmail, Outlook, iCloud and most others want an **app password** here, which you create in the
+security settings of your account. The password is encrypted with the key file and never shown
+again. It is only ever sent to the mail server you entered it for: change the server or the user
+name and IBRAMENU asks for it again. IBRAMENU does not send a password over an unencrypted
+connection, and it does not accept a mail server whose certificate your system does not trust.
+"None" is for a relay on your own network that asks for no sign-in.
+
+**Send a test** sends a message now and says why if that fails. Do this once after adding a place.
+
+If a place does not answer, IBRAMENU tries again after 30 seconds, 2 minutes and 10 minutes, and
+then gives up on that alert. **Recent alerts** lists the last alerts with where each went, and why
+one was not sent. An alert that waits when IBRAMENU stops is sent after the next start.
+
+An alert names your servers and says what is wrong with them. Discord alerts pass through
+Discord, and everyone who can read the channel sees them. Email travels like any other email.
+IBRAMENU can only send an alert while it is running and can reach the internet, so it cannot tell
+you that the computer it runs on is off.
 
 ## Who can open it
 
@@ -706,7 +755,10 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   An app whose record on the server was lost cannot be attached again from the web interface, and
   an app's storage folders cannot be moved from there.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
-- A scheduled check's report is not sent by email or to a chat. It is on the Maintenance page.
+- Alerts go to Discord and email. ntfy, Telegram and other places come later. Sending to a real
+  Discord channel and through a real mail provider has not been tried yet: both have only run
+  against stand-ins in the tests. An alert has no link back to IBRAMENU, and there is no alert
+  yet for a guest that stops or for a certificate that runs out.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
 - No history of use over time, and no charts. The audit log is not cleared automatically yet.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
