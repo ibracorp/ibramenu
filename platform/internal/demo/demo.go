@@ -243,6 +243,7 @@ var refusals = []refusal{
 	{"DELETE", regexp.MustCompile(`^/api/v1/hosts/[^/]+$`), noServers},
 	{"POST", regexp.MustCompile(`^/api/v1/hosts/[^/]+/agent/update$`), noServers},
 	{"POST", regexp.MustCompile(`^/api/v1/account/`), noAccount},
+	{"", regexp.MustCompile(`^/api/v1/people(/.*)?$`), noAccount},
 	// Without a channel, nothing is ever sent.
 	{"", regexp.MustCompile(`^/api/v1/alerts/channels(/.*)?$`), noAlerts},
 	{"POST", regexp.MustCompile(`^/api/v1/setup(/restore)?$`), noAccount},

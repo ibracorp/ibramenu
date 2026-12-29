@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 )
@@ -49,6 +50,12 @@ func (s *server) applyHostApp(w http.ResponseWriter, r *http.Request) {
 		SkipData bool              `json:"skipData"`
 	}
 	if !readBody(w, r, &in) {
+		return
+	}
+	// An operator keeps apps up to date. Installing one, taking one over or
+	// changing its settings decides what runs on the server, so that is for
+	// administrators. An update without values keeps the settings as they are.
+	if (in.Mode != ops.AppUpdate || len(in.Values) > 0) && !s.adminOnly(w, r, "install apps or change their settings") {
 		return
 	}
 	s.changeHost(w, r, func(id int64, user string) (any, error) {

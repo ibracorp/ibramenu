@@ -232,9 +232,12 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := signedInUser(r)
-	// What cannot be undone needs the password again, so that an open browser
-	// is not enough.
+	// What cannot be undone is for administrators, and needs the password
+	// again, so that an open browser is not enough.
 	if proxmox.Risky(in.Action) {
+		if !s.adminOnly(w, r, "roll back or delete snapshots") {
+			return
+		}
 		if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
 			// Someone at an open browser who guesses the password leaves a trace.
 			if errors.Is(err, auth.ErrNotConfirmed) {

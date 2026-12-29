@@ -1,6 +1,7 @@
 package store
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,5 +75,54 @@ func TestNewerDatabaseIsRefused(t *testing.T) {
 	db.Close()
 	if _, err := Open(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "newer version") {
 		t.Errorf("error = %v, want one about a newer version", err)
+	}
+}
+
+// Whoever had an account before roles existed set IBRAMENU up, and keeps
+// full access.
+func TestExistingAccountsBecomeAdministrators(t *testing.T) {
+	all, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.Glob(all, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fstest.MapFS{}
+	for _, name := range names {
+		if name == "0019_roles.sql" {
+			break
+		}
+		data, err := fs.ReadFile(all, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	if len(before) == len(names) {
+		t.Fatal("the roles migration is missing")
+	}
+	dir := t.TempDir()
+	db, err := open(t.Context(), dir, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO users (name, password_hash, created_at) VALUES ('Ada', 'x', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	db, err = Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var role string
+	if err := db.QueryRow("SELECT role FROM users WHERE name = 'Ada'").Scan(&role); err != nil || role != "admin" {
+		t.Errorf("role = %q, %v; want admin", role, err)
+	}
+	if _, err := db.Exec("UPDATE users SET role = 'root'"); err == nil {
+		t.Error("the database took a role that doesn't exist")
 	}
 }

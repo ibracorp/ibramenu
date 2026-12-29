@@ -35,7 +35,7 @@ func TestChangePassword(t *testing.T) {
 	s.expect(s.send("POST", path, `{"current":"correct horse battery","new":"a much better password"}`, with(here)),
 		200, `{}`)
 
-	s.expect(s.send("GET", "/api/v1/session", "", with(here)), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9"}`)
+	s.expect(s.send("GET", "/api/v1/session", "", with(here)), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin"}`)
 	s.expect(s.send("GET", "/api/v1/session", "", with(elsewhere)), 200, `{"state":"signed-out"}`)
 	s.expect(s.send("POST", "/api/v1/session", `{"name":"Ada","password":"correct horse battery"}`),
 		403, `{"error":"`+auth.ErrWrongPassword.Error()+`"}`)
@@ -89,7 +89,7 @@ func TestTwoFactor(t *testing.T) {
 	s.expect(s.send("POST", "/api/v1/session", `{"name":"Ada",`+password+`,"code":"AAAA-AAAA-AAAA"}`),
 		403, `{"error":"`+auth.ErrWrongTwoFactor.Error()+`"}`)
 	w = s.send("POST", "/api/v1/session", `{"name":"Ada",`+password+`,"code":"`+code(1)+`"}`)
-	s.expect(w, 200, `{"state":"signed-in","name":"Ada","version":"9.9.9"}`)
+	s.expect(w, 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin"}`)
 	if len(w.Result().Cookies()) != 1 {
 		t.Error("the right code gave no cookie")
 	}
@@ -103,7 +103,7 @@ func TestTwoFactor(t *testing.T) {
 		403, `{"error":"`+auth.ErrNotConfirmed.Error()+`"}`)
 	s.expect(s.send("POST", "/api/v1/account/two-factor/off", `{`+password+`,"code":"`+fresh.RecoveryCodes[0]+`"}`, with(here)), 200, `{}`)
 	s.expect(s.send("GET", "/api/v1/account", "", with(here)), 200, `{"twoFactor":false,"recoveryCodesLeft":0}`)
-	s.expect(s.send("POST", "/api/v1/session", `{"name":"Ada",`+password+`}`), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9"}`)
+	s.expect(s.send("POST", "/api/v1/session", `{"name":"Ada",`+password+`}`), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin"}`)
 
 	// The audit log tells the story, without any code or secret in it.
 	rows, err := s.db.Query("SELECT action || ': ' || result FROM audit_log WHERE action <> 'sign in' OR result <> 'ok' ORDER BY id")

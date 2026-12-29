@@ -185,11 +185,11 @@ func TestLimiterAddresses(t *testing.T) {
 
 func TestResetPassword(t *testing.T) {
 	s, db := newService(t)
-	if _, _, _, err := ResetPassword(t.Context(), db); err == nil {
+	if _, _, _, err := ResetPassword(t.Context(), db, ""); err == nil {
 		t.Error("a password was reset before setup")
 	}
 	token := setUp(t, s)
-	name, password, _, err := ResetPassword(t.Context(), db)
+	name, password, _, err := ResetPassword(t.Context(), db, "")
 	if err != nil {
 		t.Fatal(err)
 	}
