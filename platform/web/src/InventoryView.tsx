@@ -13,6 +13,7 @@ import {
 } from "./api";
 import { BackupsPanel } from "./BackupsPanel";
 import { SnapshotsPanel } from "./SnapshotsPanel";
+import { ProxmoxUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 30_000; // milliseconds
@@ -177,6 +178,8 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           </tr>
         ))}
       </Table>
+
+      <ProxmoxUsage id={id} guests={guests} />
 
       {asking && (
         <div className="confirm ask" role="group" aria-label="Confirm the action">

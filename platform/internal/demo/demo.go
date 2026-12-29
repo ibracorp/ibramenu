@@ -41,6 +41,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
+	"github.com/ibracorp/ibramenu/platform/internal/usage"
 )
 
 // The account of a demo. Everyone who opens the demo is told both.
@@ -82,6 +83,8 @@ type Parts struct {
 	Proxmox   *proxmox.Service
 	Hosts     *hosts.Service
 	Schedules *schedule.Service
+	// Usage gets a made-up week, so that the graphs have something to show.
+	Usage *usage.Service
 	// DataDir is the folder that Prepare chose.
 	DataDir string
 	// AgentAddress is where the agent port listens, such as 127.0.0.1:41234.
@@ -194,6 +197,11 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 		}
 	} else {
 		slog.Warn("the demo's first check didn't start", "error", err)
+	}
+	if p.Usage != nil {
+		if err := pastWeek(ctx, p, time.Now()); err != nil {
+			return nil, fmt.Errorf("prepare the demo's usage graphs: %w", err)
+		}
 	}
 	// From here on, changes take as long as a person expects.
 	for _, server := range servers {

@@ -9,6 +9,7 @@ import { HostJobList, useHostJobs } from "./HostJobs";
 import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
 import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
+import { HostUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 10_000; // milliseconds
@@ -102,6 +103,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [services, setServices] = useState(false);
   const [updates, setUpdates] = useState(false);
   const [docker, setDocker] = useState(false);
+  const [usage, setUsage] = useState(false);
   const [problem, setProblem] = useState("");
   const { facts, limits } = host;
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
@@ -143,6 +145,11 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
         {host.connected && limits && limits.docker !== "off" && (
           <button type="button" aria-label={`Docker on ${host.name}`} aria-expanded={docker} onClick={() => setDocker(!docker)}>
             Docker
+          </button>
+        )}
+        {limits && limits.system !== "off" && (
+          <button type="button" aria-label={`Usage of ${host.name}`} aria-expanded={usage} onClick={() => setUsage(!usage)}>
+            Usage
           </button>
         )}
         {!asking && (
@@ -212,6 +219,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
           <code>/etc/ibramenu-agent/policy.json</code>.
         </p>
       )}
+      {usage && <HostUsage id={host.id} name={host.name} onClose={() => setUsage(false)} />}
       {services && host.connected && (
         <ServicesPanel id={host.id} name={host.name} canManage={limits?.services === "manage"} />
       )}

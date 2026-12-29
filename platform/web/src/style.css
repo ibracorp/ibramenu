@@ -24,6 +24,7 @@
     .views               buttons that choose between views of the same thing
     .menu                a button that opens a short list of choices under it
     ul.findings          lines with a dot that says how each one is
+    .usage               a panel of graphs; figure.chart is one graph
     ul.findings.panel    the same lines in a frame of their own, as on the home page
     .overview            the home page: tiles, then a table for each kind of server
     ol.chain             the steps of a workflow in a row, each leading to the next
@@ -1331,4 +1332,101 @@ ol.chain li + li::before {
 ol.chain li:last-child {
   background: var(--panel);
   color: var(--muted);
+
+/* Usage graphs */
+
+.usage .tools {
+  margin-bottom: 0.25rem;
+}
+
+.usage .grow {
+  max-width: 22rem;
+}
+
+.usage h4 {
+  margin: 0.75rem 0 0;
+}
+
+.charts > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.chart {
+  min-width: 0;
+  /* A graph that fills a very wide screen would be all line and no shape. */
+  max-width: 44rem;
+  margin: 0;
+  padding: 0.75rem 0.875rem 0.625rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--round-small);
+}
+
+.chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+
+.chart .reading {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: 150px;
+  margin-top: 0.25rem;
+  border-radius: 0.25rem;
+  /* A finger on the graph reads a moment; it still scrolls the page up and down. */
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+.chart p {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.chart .scale {
+  font-size: 0.75rem;
+  fill: var(--muted);
+}
+
+.chart .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart .area {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+
+.chart .lone {
+  fill: var(--accent);
+}
+
+.chart .cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart .mark {
+  fill: var(--accent);
+  stroke: var(--panel);
+  stroke-width: 2;
 }
