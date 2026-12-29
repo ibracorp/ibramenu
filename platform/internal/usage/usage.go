@@ -224,8 +224,13 @@ func (s *Service) Record(ctx context.Context, times []time.Time, at func(time.Ti
 		return err
 	}
 	defer tx.Rollback()
+	w, err := newWriter(ctx, tx)
+	if err != nil {
+		return err
+	}
+	defer w.insert.Close()
 	for _, moment := range times {
-		if err := record(ctx, tx, moment, at(moment)); err != nil {
+		if err := w.write(ctx, moment, at(moment)); err != nil {
 			return err
 		}
 	}
@@ -241,25 +246,53 @@ func thousandths(part float64) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(math.Round(min(part, 100) * 1000)), Valid: true}
 }
 
-func record(ctx context.Context, tx *sql.Tx, at time.Time, readings []Reading) error {
+// writer writes measurements inside one transaction. It looks each series
+// up once, so that a week of them is written quickly.
+type writer struct {
+	tx     *sql.Tx
+	insert *sql.Stmt
+	series map[[3]string]int64
+}
+
+func newWriter(ctx context.Context, tx *sql.Tx) (*writer, error) {
+	insert, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO usage_samples (series, at, cpu, memory, disk) VALUES (?, ?, ?, ?, ?)")
+	if err != nil {
+		return nil, err
+	}
+	return &writer{tx: tx, insert: insert, series: map[[3]string]int64{}}, nil
+}
+
+func (w *writer) write(ctx context.Context, at time.Time, readings []Reading) error {
 	moment := at.Truncate(Every).Unix()
 	for _, r := range readings {
 		cpu, memory, disk := thousandths(r.CPU), thousandths(r.Memory), thousandths(r.Disk)
 		if !cpu.Valid && !memory.Valid && !disk.Valid {
 			continue
 		}
-		var series int64
-		err := tx.QueryRowContext(ctx, `INSERT INTO usage_series (kind, owner, ref, name) VALUES (?, ?, ?, ?)
-			ON CONFLICT (kind, owner, ref) DO UPDATE SET name = excluded.name RETURNING id`, r.Kind, r.Owner, r.Ref, r.Name).Scan(&series)
-		if err != nil {
-			return err
+		key := [3]string{r.Kind, strconv.FormatInt(r.Owner, 10), r.Ref}
+		series, known := w.series[key]
+		if !known {
+			err := w.tx.QueryRowContext(ctx, `INSERT INTO usage_series (kind, owner, ref, name) VALUES (?, ?, ?, ?)
+				ON CONFLICT (kind, owner, ref) DO UPDATE SET name = excluded.name RETURNING id`, r.Kind, r.Owner, r.Ref, r.Name).Scan(&series)
+			if err != nil {
+				return err
+			}
+			w.series[key] = series
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO usage_samples (series, at, cpu, memory, disk) VALUES (?, ?, ?, ?, ?)",
-			series, moment, cpu, memory, disk); err != nil {
+		if _, err := w.insert.ExecContext(ctx, series, moment, cpu, memory, disk); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func record(ctx context.Context, tx *sql.Tx, at time.Time, readings []Reading) error {
+	w, err := newWriter(ctx, tx)
+	if err != nil {
+		return err
+	}
+	defer w.insert.Close()
+	return w.write(ctx, at, readings)
 }
 
 // Query says which graphs are wanted.

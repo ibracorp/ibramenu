@@ -21,12 +21,17 @@ func pastWeek(ctx context.Context, p Parts, now time.Time) error {
 	for at := now.Add(-usage.Keep).Truncate(usage.Every); !at.After(now); at = at.Add(usage.Every) {
 		times = append(times, at)
 	}
+	// A number from 0 to 1 that differs for each server, so that no two graphs look alike.
+	shapes := make([]float64, len(current))
+	for i, r := range current {
+		seed := fnv.New32a()
+		seed.Write([]byte(r.Kind + r.Ref + r.Name))
+		shapes[i] = float64(seed.Sum32()%1000) / 1000
+	}
 	return p.Usage.Record(ctx, times, func(at time.Time) []usage.Reading {
 		readings := make([]usage.Reading, len(current))
 		for i, r := range current {
-			seed := fnv.New32a()
-			seed.Write([]byte(r.Kind + r.Ref + r.Name))
-			shape := float64(seed.Sum32()%1000) / 1000 // differs for each server
+			shape := shapes[i]
 			ago := now.Sub(at).Hours()
 			// The made-up past meets the present over the last two hours.
 			blend := min(ago/2, 1)
