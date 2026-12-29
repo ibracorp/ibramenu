@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
@@ -58,7 +59,7 @@ func newSite(t *testing.T, files fstest.MapFS) testSite {
 	}
 	proxmoxService := proxmox.NewService(db, box)
 	srv, handler := build("9.9.9", db, service, proxmoxService, hostService, provision.NewService(db, proxmoxService),
-		schedule.New(db, hostService, proxmoxService), "8443", files)
+		schedule.New(db, hostService, proxmoxService), alerts.New(db, box), "8443", files)
 	return testSite{t, handler, service.SetupCode(), db.Close, db, srv}
 }
 
