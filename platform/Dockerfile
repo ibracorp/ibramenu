@@ -40,7 +40,8 @@ RUN release/build-agents.sh "$VERSION" /agents && \
 RUN mkdir -m 700 /data
 # The demo (ibramenu demo) keeps its throwaway files in /tmp. Open like any
 # /tmp, because a tmpfs that is mounted over it takes over these permissions.
-RUN mkdir /demo-tmp && chmod 1777 /demo-tmp
+# It is copied as part of a folder, which keeps its permissions.
+RUN mkdir -p /demo-root/tmp && chmod 1777 /demo-root/tmp
 
 FROM scratch
 ARG VERSION=3.0.0-dev
@@ -54,7 +55,7 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /ibramenu /ibramenu
 COPY --from=build /agents /agents
 COPY --from=build --chown=65532:65532 /data /data
-COPY --from=build /demo-tmp /tmp
+COPY --from=build /demo-root/ /
 USER 65532:65532
 # Inside a container, other computers are kept out by how the port is
 # published, so the program listens on every address.
