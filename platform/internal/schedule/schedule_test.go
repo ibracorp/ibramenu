@@ -71,6 +71,20 @@ func (f *fakeHosts) DockerImageCheck(_ context.Context, id int64) (ops.ImageChec
 type fakeProxmox struct {
 	inventory proxmox.Inventory
 	err       error
+
+	// For the snapshots of a workflow: see workflow_test.go.
+	mu        sync.Mutex
+	guests    []proxmox.GuestAddresses
+	snapshots map[int][]proxmox.Snapshot
+	jobs      []*proxmox.Job
+	did       []string
+	taken     int
+	// slow keeps the tasks in Proxmox running.
+	slow bool
+	// refuse is what Proxmox answers when asked for a snapshot of a guest,
+	// and broken is how the task of such a snapshot fails.
+	refuse map[int]error
+	broken map[int]string
 }
 
 func (f *fakeProxmox) List(context.Context) ([]proxmox.Connection, error) {

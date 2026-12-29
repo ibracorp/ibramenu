@@ -1,0 +1,419 @@
+package schedule
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
+)
+
+// The part of fakeProxmox that a workflow's snapshots use.
+
+func (f *fakeProxmox) AllGuestAddresses(context.Context, bool) []proxmox.GuestAddresses {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.guests
+}
+
+func (f *fakeProxmox) Snapshots(_ context.Context, _ int64, guest int) ([]proxmox.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.snapshots[guest]), nil
+}
+
+func (f *fakeProxmox) Act(_ context.Context, id int64, guest int, order proxmox.Order, user string) (proxmox.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.refuse[guest]; err != nil && order.Action == "snapshot" {
+		return proxmox.Job{}, err
+	}
+	exists := slices.ContainsFunc(f.snapshots[guest], func(s proxmox.Snapshot) bool { return s.Name == order.Snapshot })
+	switch {
+	case order.Action == "snapshot" && exists:
+		return proxmox.Job{}, proxmox.ErrSnapshotExists
+	case order.Action == "delete-snapshot" && !exists:
+		return proxmox.Job{}, proxmox.ErrNoSnapshot
+	case order.Action == "delete-snapshot" && !order.Confirmed:
+		return proxmox.Job{}, proxmox.ErrConfirm
+	}
+	job := &proxmox.Job{ID: int64(len(f.jobs) + 1), ConnectionID: id, User: user, Action: order.Action, Subject: order.Snapshot, GuestID: guest, State: "running"}
+	f.jobs = append(f.jobs, job)
+	f.did = append(f.did, fmt.Sprintf("%s %s of %d as %s", order.Action, order.Snapshot, guest, user))
+	return *job, nil
+}
+
+func (f *fakeProxmox) JobByID(_ context.Context, id int64) (proxmox.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id < 1 || int(id) > len(f.jobs) {
+		return proxmox.Job{}, proxmox.ErrNoJob
+	}
+	job := f.jobs[id-1]
+	if job.State == "running" && !f.slow {
+		// The task in Proxmox ends.
+		job.State = "ok"
+		if f.broken[job.GuestID] != "" && job.Action == "snapshot" {
+			job.State, job.Detail = "failed", f.broken[job.GuestID]
+		}
+		switch {
+		case job.State != "ok":
+		case job.Action == "snapshot":
+			f.taken++
+			f.snapshots[job.GuestID] = append(f.snapshots[job.GuestID], proxmox.Snapshot{Name: job.Subject, Time: int64(1000 + f.taken)})
+		default:
+			f.snapshots[job.GuestID] = slices.DeleteFunc(f.snapshots[job.GuestID], func(s proxmox.Snapshot) bool { return s.Name == job.Subject })
+		}
+	}
+	return *job, nil
+}
+
+func (f *fakeProxmox) Jobs(_ context.Context, id int64) ([]proxmox.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var jobs []proxmox.Job
+	for _, job := range f.jobs {
+		jobs = append([]proxmox.Job{*job}, jobs...)
+	}
+	return jobs, nil
+}
+
+func (f *fakeProxmox) done() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.did, "; ")
+}
+
+func (f *fakeProxmox) names(guest int) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var names []string
+	for _, snapshot := range f.snapshots[guest] {
+		names = append(names, snapshot.Name)
+	}
+	return strings.Join(names, " ")
+}
+
+// flowSite is patchSite where alpha and beta are guests 100 and 101 of a
+// Proxmox server, and gamma is a machine that Proxmox doesn't know.
+func flowSite(t *testing.T) *site {
+	st := patchSite(t)
+	for i := range st.hosts.list {
+		facts := *st.hosts.list[i].Facts
+		facts.MACs = []string{fmt.Sprintf("bc:24:11:00:00:%02x", i+1)}
+		st.hosts.list[i].Facts = &facts
+	}
+	st.hosts.services = map[int64][]ops.Service{}
+	st.pve.guests = []proxmox.GuestAddresses{
+		{Connection: 1, Guest: proxmox.Guest{ID: 100, Name: "alpha-vm", Kind: "vm"}, MACs: []string{"bc:24:11:00:00:01"}},
+		{Connection: 1, Guest: proxmox.Guest{ID: 101, Name: "beta-ct", Kind: "container"}, MACs: []string{"aa:aa:aa:aa:aa:aa", "bc:24:11:00:00:02"}},
+	}
+	st.pve.snapshots = map[int][]proxmox.Snapshot{}
+	st.pve.refuse = map[int]error{}
+	st.pve.broken = map[int]string{}
+	return st
+}
+
+// chain is a workflow of all three steps on Monday at 10:00 in Sydney.
+func chain() Schedule {
+	return Schedule{Name: "Safe updates", Kind: Workflow, Days: []int{1}, Time: "10:00", Zone: "Australia/Sydney",
+		Steps: []string{StepCheck, StepSnapshot, StepPatch}, Checks: []string{Health}, AllServers: true, SecurityOnly: true, KeepSnapshots: 2}
+}
+
+func TestAWorkflowIsCheckedWhenItIsSaved(t *testing.T) {
+	st := flowSite(t)
+	for name, change := range map[string]func(*Schedule){
+		"one step":           func(s *Schedule) { s.Steps = []string{StepPatch} },
+		"an unknown step":    func(s *Schedule) { s.Steps = []string{StepPatch, StepCheck, "reboot"} },
+		"a check of Proxmox": func(s *Schedule) { s.Checks = []string{Health, Proxmox} },
+		"nothing to check":   func(s *Schedule) { s.Checks = nil },
+		"too many snapshots": func(s *Schedule) { s.KeepSnapshots = 11 },
+		"no server":          func(s *Schedule) { s.AllServers = false },
+	} {
+		sch := chain()
+		change(&sch)
+		if _, err := st.s.Save(t.Context(), "admin", sch); !errors.As(err, new(Invalid)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	sch := chain()
+	sch.Enabled = true // asking for it while saving is not enough
+	saved := st.save(sch)
+	if saved.Enabled || saved.NextDue != 0 || strings.Join(saved.Steps, " ") != "snapshot patch check" {
+		t.Fatalf("saved: %+v", saved)
+	}
+	if !strings.Contains(st.audit(), "workflow (snapshot, then patch, then check; security updates; keeps 2 of its snapshots)") {
+		t.Errorf("audit log: %s", st.audit())
+	}
+	// Steps that a workflow doesn't have leave nothing behind.
+	sch = chain()
+	sch.Steps = []string{StepSnapshot, StepCheck}
+	if saved := st.save(sch); saved.SecurityOnly || saved.KeepSnapshots != 2 {
+		t.Errorf("without updates: %+v", saved)
+	}
+	sch.Steps = []string{StepPatch, StepCheck}
+	if saved := st.save(sch); !saved.SecurityOnly || saved.KeepSnapshots != 0 {
+		t.Errorf("without snapshots: %+v", saved)
+	}
+	// Other schedules have no steps.
+	check := daily()
+	check.Steps = []string{StepSnapshot, StepPatch}
+	if saved := st.save(check); len(saved.Steps) != 0 || !saved.Enabled {
+		t.Errorf("a check with steps: %+v", saved)
+	}
+}
+
+func TestAWorkflowTakesSnapshotsThenUpdatesThenChecks(t *testing.T) {
+	st := flowSite(t)
+	st.on(chain())
+	st.clock.set(monday.Add(time.Hour + time.Minute))
+	st.tick()
+
+	runs := st.runs()
+	if len(runs) != 1 || runs[0].State != "ok" || runs[0].Kind != Workflow ||
+		runs[0].Detail != "2 snapshots taken. Updates installed on 2 servers." {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if got, want := st.pve.done(), "snapshot ibramenu-wf1-run1 of 100 as schedule: Safe updates; snapshot ibramenu-wf1-run1 of 101 as schedule: Safe updates"; got != want {
+		t.Errorf("Proxmox was asked for:\n%s\nwant:\n%s", got, want)
+	}
+	// Only security updates, and never on gamma, which only lets IBRAMENU look.
+	if got := st.patcher.done(); !strings.HasSuffix(got, "patch run 1 as schedule: Safe updates (1: openssl=3.0.2, 2: curl=8.5)") ||
+		strings.Contains(got, "on 3") {
+		t.Errorf("the servers were asked for: %s", got)
+	}
+	want := `alpha: ok: Snapshot ibramenu-wf1-run1 of alpha-vm (100) was taken before anything was changed.
+alpha: info: 1 security update to install. 1 other update skipped, because this schedule only installs security updates.
+alpha: ok: Updates installed. The agent is responding, and no service has failed since.
+alpha: ok: Its disk is 40% full.
+alpha: ok: No failed services.
+beta: ok: Snapshot ibramenu-wf1-run1 of beta-ct (101) was taken before anything was changed.
+beta: info: 1 update to install.
+beta: ok: Updates installed. The agent is responding, and no service has failed since.
+beta: ok: Its disk is 40% full.
+beta: ok: No failed services.
+gamma: info: Skipped: system access on this server is read-only.
+gamma: ok: Its disk is 40% full.
+gamma: ok: No failed services.`
+	if got := st.report(runs[0].ID); got != want {
+		t.Errorf("report:\n%s\nwant:\n%s", got, want)
+	}
+	if runs[0].State == "ok" && runs[0].Attention != 0 {
+		t.Errorf("attention: %d", runs[0].Attention)
+	}
+}
+
+func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
+	st := flowSite(t)
+	sch := chain()
+	sch.AllServers, sch.Servers = false, []int64{3, 1, 2}
+	st.hosts.list[2].Limits = allLimits("manage")
+	st.hosts.updates[3] = ops.UpdateList{Updates: []ops.Update{{Name: "bash", New: "5.3", Security: true}}}
+	st.pve.broken[100] = "snapshot feature is not available"
+	st.on(sch)
+	st.clock.set(monday.Add(time.Hour))
+	st.tick()
+
+	runs := st.runs()
+	if len(runs) != 1 || runs[0].State != "attention" || !strings.HasPrefix(runs[0].Detail, "1 snapshot taken. Updates installed on 1 server.") {
+		t.Fatalf("runs: %+v", runs)
+	}
+	// Only beta is patched: alpha's snapshot failed, and gamma is no guest.
+	if got := st.patcher.done(); !strings.HasSuffix(got, "patch run 1 as schedule: Safe updates (2: curl=8.5)") || strings.Contains(got, "lists on 1") || strings.Contains(got, "lists on 3") {
+		t.Errorf("the servers were asked for: %s", got)
+	}
+	report := st.report(runs[0].ID)
+	for _, line := range []string{
+		"gamma: attention: Skipped: IBRAMENU couldn't match this server to a guest on a connected Proxmox server, so there was no snapshot to take first.",
+		"alpha: attention: Skipped: the snapshot of alpha-vm (100) failed, so nothing was changed on this server. snapshot feature is not available",
+		"beta: ok: Updates installed.",
+		"alpha: ok: No failed services.", // it is still checked
+	} {
+		if !strings.Contains(report, line) {
+			t.Errorf("the report lacks %q:\n%s", line, report)
+		}
+	}
+
+	// A guest that Proxmox refuses to snapshot is skipped in the same way.
+	st.pve.broken[100] = ""
+	st.pve.refuse[100] = proxmox.MissingRight{Right: "VM.Snapshot"}
+	if _, err := st.s.RunNow(t.Context(), 1, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if report := st.report(st.runs()[0].ID); !strings.Contains(report, "alpha: attention: Skipped: couldn't take a snapshot of alpha-vm (100), so nothing was changed on this server.") ||
+		!strings.Contains(report, "VM.Snapshot") {
+		t.Errorf("report:\n%s", report)
+	}
+}
+
+func TestAWorkflowDeletesOnlyItsOwnOlderSnapshots(t *testing.T) {
+	st := flowSite(t)
+	st.pve.snapshots[100] = []proxmox.Snapshot{
+		{Name: "ibramenu-wf1-run3", Time: 30}, {Name: "before-upgrade", Time: 40}, {Name: "ibramenu-wf1-run7", Time: 70},
+		{Name: "ibramenu-wf2-run8", Time: 80}, {Name: "ibramenu-wf1-run9", Time: 90},
+	}
+	sch := chain()
+	sch.Steps = []string{StepSnapshot, StepCheck}
+	saved := st.save(sch)
+	// A person runs it, with the schedule off.
+	if _, err := st.s.RunNow(t.Context(), saved.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if got, want := st.pve.names(100), "before-upgrade ibramenu-wf2-run8 ibramenu-wf1-run9 ibramenu-wf1-run1"; got != want {
+		t.Errorf("snapshots of 100: %s, want %s", got, want)
+	}
+	if got := st.pve.names(101); got != "ibramenu-wf1-run1" {
+		t.Errorf("snapshots of 101: %s", got)
+	}
+	runs := st.runs()
+	if report := st.report(runs[0].ID); !strings.Contains(report, "alpha: ok: Deleted 2 older snapshots that this workflow took earlier. It keeps the latest 2.") {
+		t.Errorf("report:\n%s", report)
+	}
+	if runs[0].StartedBy != "admin" || st.patcher.done() != "" {
+		t.Errorf("run: %+v, %s", runs[0], st.patcher.done())
+	}
+
+	// Told to keep them all, it deletes nothing.
+	saved.KeepSnapshots = 0
+	st.save(saved)
+	if _, err := st.s.RunNow(t.Context(), saved.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if got := st.pve.names(101); got != "ibramenu-wf1-run1 ibramenu-wf1-run2" {
+		t.Errorf("snapshots of 101: %s", got)
+	}
+}
+
+func TestAWorkflowGoesOnAfterARestartAndDoesNothingTwice(t *testing.T) {
+	st := flowSite(t)
+	st.pve.slow = true
+	st.patcher.keep = true
+	st.on(chain())
+	st.clock.set(monday.Add(time.Hour))
+
+	// IBRAMENU stops while Proxmox takes the first snapshot.
+	ctx, stop := context.WithCancel(t.Context())
+	st.s.Tick(ctx)
+	until(t, "the first snapshot is asked for", func() bool { return strings.Contains(st.pve.done(), "of 100") })
+	stop()
+	st.s.working.Wait()
+	if runs := st.runs(); len(runs) != 1 || runs[0].State != "running" || runs[0].Detail != "Step 1 of 3: taking snapshots" {
+		t.Fatalf("after the first stop: %+v", runs)
+	}
+
+	// It starts again, waits for that snapshot and takes the second. Then
+	// it stops while the updates are under way.
+	st.pve.mu.Lock()
+	st.pve.slow = false
+	st.pve.mu.Unlock()
+	second := New(st.db, fakeLinux{st.hosts, st.patcher}, st.pve)
+	second.now, second.poll = st.clock.now, 5*time.Millisecond
+	ctx, stop = context.WithCancel(t.Context())
+	second.Tick(ctx)
+	until(t, "the patch run starts", func() bool { return strings.Contains(st.patcher.done(), "patch run 1") })
+	stop()
+	second.working.Wait()
+	if runs := st.runs(); runs[0].State != "running" || runs[0].Detail != "Step 2 of 3: installing updates" {
+		t.Fatalf("after the second stop: %+v", runs)
+	}
+
+	// It starts once more and follows the same patch run to its end.
+	third := New(st.db, fakeLinux{st.hosts, st.patcher}, st.pve)
+	third.now, third.poll = st.clock.now, 5*time.Millisecond
+	third.Tick(t.Context())
+	st.patcher.mu.Lock()
+	st.patcher.end(st.patcher.runs[1], "ok", 2)
+	st.patcher.mu.Unlock()
+	third.working.Wait()
+
+	runs := st.runs()
+	if len(runs) != 1 || runs[0].State != "ok" || runs[0].Detail != "2 snapshots taken. Updates installed on 2 servers." {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if got := st.pve.done(); strings.Count(got, "snapshot ") != 2 {
+		t.Errorf("Proxmox was asked for: %s", got)
+	}
+	if got := st.patcher.done(); strings.Count(got, "patch run") != 1 {
+		t.Errorf("the servers were asked for: %s", got)
+	}
+	if report := st.report(runs[0].ID); strings.Count(report, "alpha: ok: Snapshot") != 1 || strings.Count(report, "alpha: info: 1 security update to install") != 1 {
+		t.Errorf("report:\n%s", report)
+	}
+}
+
+func TestAWorkflowThatWouldStartMuchLaterIsMissed(t *testing.T) {
+	st := flowSite(t)
+	st.on(chain())
+	// IBRAMENU comes back three hours after the planned time.
+	st.clock.set(monday.Add(4 * time.Hour))
+	st.tick()
+	runs := st.runs()
+	if len(runs) != 1 || runs[0].State != "missed" || runs[0].Detail != "IBRAMENU wasn't running at the planned time, so nothing was done." {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if st.pve.done() != "" || st.patcher.done() != "" {
+		t.Errorf("something was done: %s, %s", st.pve.done(), st.patcher.done())
+	}
+	// A person may still run it.
+	if _, err := st.s.RunNow(t.Context(), 1, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if runs := st.runs(); runs[0].State != "ok" {
+		t.Errorf("run now: %+v", runs[0])
+	}
+}
+
+func TestTurningAWorkflowOffStopsItsUpdates(t *testing.T) {
+	st := flowSite(t)
+	st.patcher.keep = true
+	sch := st.on(chain())
+	st.clock.set(monday.Add(time.Hour))
+	st.s.Tick(t.Context())
+	until(t, "the patch run starts", func() bool { return strings.Contains(st.patcher.done(), "patch run 1") })
+	if _, err := st.s.SetEnabled(t.Context(), sch.ID, "admin", false); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	runs := st.runs()
+	if runs[0].State != "attention" || !strings.Contains(runs[0].Detail, "Updates installed on 1 server.") ||
+		!strings.HasSuffix(runs[0].Detail, "It stopped early, because the workflow was turned off.") {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if got := st.patcher.done(); !strings.HasSuffix(got, "stop patch run 1 as schedule: Safe updates") {
+		t.Errorf("the servers were asked for: %s", got)
+	}
+	// What was not patched is not checked either: the run has stopped.
+	if report := st.report(runs[0].ID); strings.Contains(report, "failed services") {
+		t.Errorf("report:\n%s", report)
+	}
+}
+
+func TestAWorkflowWaitsForAnotherPatchRun(t *testing.T) {
+	st := flowSite(t)
+	st.patcher.other = true
+	sch := chain()
+	sch.Steps = []string{StepPatch, StepCheck}
+	st.on(sch)
+	st.clock.set(monday.Add(time.Hour))
+	st.s.Tick(t.Context())
+	until(t, "the lists are fetched", func() bool { return strings.Contains(st.patcher.done(), "fetch lists on 2") })
+	// Hours later the other run is still going.
+	st.clock.set(monday.Add(4 * time.Hour))
+	st.s.working.Wait()
+	runs := st.runs()
+	if runs[0].State != "attention" || runs[0].Detail != "No updates were installed. 2 things need attention." {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if report := st.report(runs[0].ID); !strings.Contains(report, "beta: attention: Its updates weren't installed. Another patch run was still in progress after 2 hours.") {
+		t.Errorf("report:\n%s", report)
+	}
+}

@@ -295,7 +295,31 @@ func (s *Service) finishPatch(ctx context.Context, run Run, patched hosts.PatchR
 		return err
 	}
 	json.Unmarshal([]byte(saved), &report)
-	done, untouched, restart := 0, 0, 0
+	done, untouched, restart := patchFindings(&report, patched)
+	detail := "Updates installed on " + count(done, "server", "servers") + "."
+	state := "ok"
+	switch {
+	case patched.State == "failed":
+		state = "failed"
+		detail = patched.Detail + " " + detail
+	case patched.State == "stopped" && stopped != "":
+		detail += " Then " + stopped + ", so " + count(untouched, "server was", "servers were") + " skipped."
+	case patched.State == "stopped":
+		detail += " " + patched.Detail
+	}
+	if restart > 0 {
+		detail += " " + count(restart, "server needs", "servers need") + " a reboot."
+	}
+	if state == "ok" && report.attention() > 0 {
+		state = "attention"
+	}
+	return s.finish(ctx, run, state, detail, &report)
+}
+
+// patchFindings adds to a report what a patch run did on each of its
+// servers. It returns how many servers were patched, how many were left
+// alone, and how many need a reboot.
+func patchFindings(report *Report, patched hosts.PatchRun) (done, untouched, restart int) {
 	for _, step := range patched.Steps {
 		at := slices.IndexFunc(report.Systems, func(sys System) bool { return sys.Name == step.HostName })
 		if at < 0 {
@@ -318,22 +342,5 @@ func (s *Service) finishPatch(ctx context.Context, run Run, patched hosts.PatchR
 			sys.add(Attention, Patching, "It needs a reboot to finish these updates. IBRAMENU never reboots a server on its own.")
 		}
 	}
-	detail := "Updates installed on " + count(done, "server", "servers") + "."
-	state := "ok"
-	switch {
-	case patched.State == "failed":
-		state = "failed"
-		detail = patched.Detail + " " + detail
-	case patched.State == "stopped" && stopped != "":
-		detail += " Then " + stopped + ", so " + count(untouched, "server was", "servers were") + " skipped."
-	case patched.State == "stopped":
-		detail += " " + patched.Detail
-	}
-	if restart > 0 {
-		detail += " " + count(restart, "server needs", "servers need") + " a reboot."
-	}
-	if state == "ok" && report.attention() > 0 {
-		state = "attention"
-	}
-	return s.finish(ctx, run, state, detail, &report)
+	return done, untouched, restart
 }

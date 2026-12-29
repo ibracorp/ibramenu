@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import { daysText, resultText, scopeText, windowText } from "./MaintenancePage";
+import { daysText, keepText, resultText, scopeText, windowText } from "./MaintenancePage";
 import type { Maintenance, Schedule, ScheduleRun } from "./api";
 
 afterEach(() => {
@@ -196,6 +196,123 @@ test("adds a patch window, which stays off until the password turns it on", asyn
   expect(screen.queryByLabelText("Confirm with your password")).toBeNull();
 });
 
+const safe: Schedule = {
+  id: 11,
+  name: "Safe updates",
+  kind: "workflow",
+  enabled: false,
+  days: [0],
+  time: "03:00",
+  zone: "Australia/Sydney",
+  checks: ["health", "updates"],
+  allServers: false,
+  servers: [1],
+  securityOnly: true,
+  steps: ["snapshot", "patch", "check"],
+  keepSnapshots: 3,
+};
+
+test("adds a workflow, which needs the password to run and to be turned on", async () => {
+  window.history.pushState(null, "", "/maintenance");
+  const guests = { ...empty, servers: [{ ...servers[0], guest: "alpha-vm (100)" }, servers[1]] };
+  const started: ScheduleRun = { ...run, id: 4, scheduleId: 11, scheduleName: "Safe updates", kind: "workflow", startedBy: "Ada", state: "running", detail: "Step 1 of 3: taking snapshots" };
+  const done: ScheduleRun = { ...started, state: "ok", detail: "1 snapshot taken. Updates installed on 1 server." };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, guests],
+    [200, safe],
+    [200, { ...guests, schedules: [safe] }],
+    [403, { error: "Incorrect password." }],
+    [202, started],
+    [200, { ...guests, schedules: [{ ...safe, lastRun: started }], runs: [started] }],
+    [200, { ...guests, schedules: [{ ...safe, lastRun: done }], runs: [done] }],
+    [200, { ...safe, enabled: true, nextDue: 1798905600 }],
+    [200, { ...guests, schedules: [{ ...safe, enabled: true, nextDue: 1798905600, lastRun: done }], runs: [done] }],
+  );
+  render(<App />);
+  await screen.findByRole("button", { name: "Add a workflow" });
+  press("Add a workflow");
+  // It says what it will do before anything is saved, and has no switch to turn it on.
+  expect(screen.getByText(/A server whose snapshot can't be taken gets no updates, and the other servers carry on\./)).toBeTruthy();
+  expect(screen.getByText(/It's saved turned off, and you can run it by hand at any time\./)).toBeTruthy();
+  expect(screen.queryByLabelText(/On: run it/)).toBeNull();
+  // The steps are shown as a chain that ends with the report.
+  const chain = () => within(screen.getAllByRole("list", { name: "Steps" })[0] as HTMLElement).getAllByRole("listitem").map((item) => item.textContent);
+  expect(chain()).toEqual(["Snapshot", "Install updates", "Check", "Report"]);
+  // A workflow follows its Linux servers, so Proxmox is not among its checks.
+  expect(screen.queryByLabelText(/^Proxmox/)).toBeNull();
+  fireEvent.click(screen.getByLabelText(/^Docker/));
+  type("Name", "Safe updates");
+  type("Snapshots to keep", "3");
+  fireEvent.click(screen.getByLabelText(/Every Linux server that allows changes/));
+  // A server that can't be snapshotted or patched says so.
+  expect(screen.getByLabelText(/^beta \(system access is read-only right now\) \(not a guest on a connected Proxmox server/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("alpha"));
+  press("Add workflow");
+  await screen.findByText(/^On alpha: takes a snapshot in Proxmox, installs security updates, then checks health, updates\. Sunday at 03:00/);
+  expect(sent(fetch, 2)).toEqual([
+    "POST",
+    "/api/v1/schedules",
+    {
+      name: "Safe updates",
+      kind: "workflow",
+      enabled: false,
+      days: [0],
+      time: "03:00",
+      zone: expect.any(String),
+      checks: ["health", "updates"],
+      allServers: false,
+      servers: [1],
+      securityOnly: true,
+      steps: ["snapshot", "patch", "check"],
+      keepSnapshots: 3,
+    },
+  ]);
+  expect(screen.getByText(/It keeps its latest 3 snapshots of each server and deletes its older ones\./)).toBeTruthy();
+  expect(screen.getByText("Off. It only runs when you press Run now.")).toBeTruthy();
+  expect(chain()).toEqual(["Snapshot", "Install updates", "Check", "Report"]);
+
+  // Running it changes servers, so it asks first, and for the password.
+  press("Run Safe updates now");
+  expect(screen.getByText(/Run Safe updates now\? It starts right away and changes your servers/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  type("Confirm with your password", "wrong");
+  press("Yes, run it now");
+  expect((await screen.findByRole("alert")).textContent).toBe("Incorrect password.");
+  type("Confirm with your password", "correct horse battery");
+  press("Yes, run it now");
+  // While it runs, the page says which step it is at.
+  expect((await screen.findAllByText(/Step 1 of 3: taking snapshots…/)).length).toBe(2);
+  expect(sent(fetch, 5)).toEqual(["POST", "/api/v1/schedules/11/run", { password: "correct horse battery" }]);
+  expect(screen.queryByLabelText("Confirm with your password")).toBeNull();
+  expect((await screen.findAllByText(/1 snapshot taken\. Updates installed on 1 server\./, undefined, { timeout: 4000 })).length).toBe(2);
+
+  press("Turn on Safe updates");
+  expect(screen.getByText(/runs automatically, with nobody watching/)).toBeTruthy();
+  type("Confirm with your password", "correct horse battery");
+  press("Yes, turn it on");
+  await screen.findByText(/^On\. Next run: /);
+  expect(sent(fetch, 8)).toEqual(["POST", "/api/v1/schedules/11/enabled", { enabled: true, password: "correct horse battery" }]);
+});
+
+test("leaves out what a workflow's missing steps would need", async () => {
+  window.history.pushState(null, "", "/maintenance");
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, safe], [200, empty]);
+  render(<App />);
+  await screen.findByRole("button", { name: "Add a workflow" });
+  press("Add a workflow");
+  type("Name", "Snapshot and check");
+  fireEvent.click(screen.getByLabelText(/^Install updates/));
+  expect(screen.queryByLabelText("Security updates only")).toBeNull();
+  // Without updates, a server that only lets IBRAMENU look is fine.
+  expect(screen.getByLabelText(/^Every Linux server, including any you add later/)).toBeTruthy();
+  // No server here is a guest, and the form says so before the first run.
+  expect(screen.getByText("Not a guest on a connected Proxmox server, so skipped: alpha, beta.")).toBeTruthy();
+  press("Add workflow");
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+  expect(sent(fetch, 2)[2]).toMatchObject({ steps: ["snapshot", "check"], securityOnly: false, keepSnapshots: 2, checks: ["health", "updates", "docker"] });
+});
+
 test("runs a check now and shows its report", async () => {
   window.history.pushState(null, "", "/maintenance");
   const withRun = { ...empty, schedules: [{ ...nightly, lastRun: run }], runs: [run] };
@@ -311,6 +428,12 @@ test("says when and what in words", () => {
   expect(scopeText({ ...sunday, allServers: true, securityOnly: false }, servers)).toBe(
     "Installs all pending updates on every Linux server that allows changes, in alphabetical order",
   );
+  expect(scopeText({ ...safe, allServers: true, securityOnly: false, steps: ["patch", "check"], checks: ["docker"] }, servers)).toBe(
+    "On every Linux server: installs all pending updates, then checks docker",
+  );
+  expect(resultText({ ...run, kind: "workflow", state: "running", detail: "Step 2 of 3: installing updates" })).toBe("Step 2 of 3: installing updates…");
+  expect(resultText({ ...run, kind: "workflow", state: "running", detail: undefined })).toBe("Running now…");
+  expect(keepText(1)).toBe("It keeps its latest snapshot of each server and deletes its older ones.");
   expect(windowText(120)).toBe("2 hours");
   expect(windowText(45)).toBe("45 minutes");
 });

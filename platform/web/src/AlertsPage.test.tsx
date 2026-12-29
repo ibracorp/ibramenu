@@ -60,7 +60,7 @@ test("adds a Discord channel, with the steps to get a webhook", async () => {
   type("Webhook URL", " https://example.com/hook ");
   // Everything is ticked to begin with.
   fireEvent.click(screen.getByLabelText(/A scheduled check finds a problem/));
-  fireEvent.click(screen.getByLabelText(/A patch window has a problem/));
+  fireEvent.click(screen.getByLabelText(/A patch window or workflow has a problem/));
   fireEvent.click(screen.getByLabelText(/A Proxmox server or node stops responding/));
   press("Add Discord channel");
   expect((await screen.findByRole("alert")).textContent).toContain("That isn't a Discord webhook URL");
@@ -200,7 +200,7 @@ test("sends a test, changes a channel without its secret, turns it off and remov
 });
 
 test("says things in words", () => {
-  expect(eventsText(["patch", "backup"])).toBe("failed backups and patch windows with a problem");
+  expect(eventsText(["patch", "backup"])).toBe("failed backups and patch windows and workflows with a problem");
   expect(eventsText(["check"])).toBe("scheduled checks that find a problem");
   expect(eventsText(["proxmox", "linux", "backup"])).toBe(
     "failed backups, Linux servers that stop responding and Proxmox servers and nodes that stop responding",

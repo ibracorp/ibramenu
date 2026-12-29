@@ -62,7 +62,8 @@ func (s *Service) Run(ctx context.Context, id int64) (Run, error) {
 
 // addRun saves a run of a schedule, unless one is still under way: then it
 // saves that this one was skipped. A patch whose window has passed is saved
-// as missed. Old runs leave the history.
+// as missed, and so is a workflow that would start much later than planned.
+// Old runs leave the history.
 func addRun(ctx context.Context, tx *sql.Tx, sch Schedule, by string, due, now time.Time) (Run, error) {
 	run := Run{ScheduleID: sch.ID, ScheduleName: sch.Name, Kind: sch.Kind, StartedBy: by, DueAt: due.Unix(), StartedAt: now.Unix(), State: "running"}
 	var busy int
@@ -81,6 +82,10 @@ func addRun(ctx context.Context, tx *sql.Tx, sch Schedule, by string, due, now t
 		// Updates are never installed outside the window, however late.
 		run.State, run.FinishedAt = "missed", now.Unix()
 		run.Detail = "IBRAMENU wasn't running during this window, so nothing was installed."
+	case sch.Kind == Workflow && by == "schedule" && now.Sub(due) > workflowLate:
+		// A workflow changes servers, and the person chose a time for that.
+		run.State, run.FinishedAt = "missed", now.Unix()
+		run.Detail = "IBRAMENU wasn't running at the planned time, so nothing was done."
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO schedule_runs (schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, window_end)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, run.ScheduleID, run.ScheduleName, run.Kind, run.StartedBy, run.DueAt, run.StartedAt, run.FinishedAt, run.State, run.Detail,
@@ -95,13 +100,14 @@ func addRun(ctx context.Context, tx *sql.Tx, sch Schedule, by string, due, now t
 	return run, err
 }
 
-// RunNow runs a check at once, whether its schedule is on or off.
+// RunNow runs a check or a workflow at once, whether its schedule is on or
+// off. Whoever calls it for a workflow has asked for the person's password.
 func (s *Service) RunNow(ctx context.Context, id int64, user string) (Run, error) {
 	sch, err := s.schedule(ctx, id)
 	if err != nil {
 		return Run{}, err
 	}
-	if sch.Kind != Check {
+	if sch.Kind == Patch {
 		return Run{}, ErrWindow
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -267,6 +273,9 @@ func (s *Service) work(ctx context.Context, id int64) error {
 	}
 	if sch.Kind == Patch {
 		return s.patch(ctx, run, sch)
+	}
+	if sch.Kind == Workflow {
+		return s.workflow(ctx, run, sch)
 	}
 	limited, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()

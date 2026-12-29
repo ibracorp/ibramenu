@@ -195,6 +195,28 @@ func TestDemo(t *testing.T) {
 	if _, answer := call("GET", "/hosts/2/services", ""); strings.Contains(answer, "failed") {
 		t.Errorf("the services of media after the restart: %s", answer)
 	}
+
+	// A workflow runs against the stand-ins: a snapshot of dns in the made-up
+	// Proxmox server, then a check. It asks for the password like an installation.
+	if _, answer := call("GET", "/schedules", ""); !strings.Contains(answer, `"name":"Safe update night","kind":"workflow","enabled":false`) ||
+		!strings.Contains(answer, `"name":"dns","canPatch":true,"guest":"dns (200)"`) {
+		t.Errorf("the demo's workflow: %s", answer)
+	}
+	flow := `{"name":"Snapshot dns","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"UTC","checks":["health"],"allServers":false,"servers":[3],"steps":["snapshot","check"],"keepSnapshots":1}`
+	if code, answer := call("POST", "/schedules", flow); code != 200 || !strings.Contains(answer, `"id":4`) {
+		t.Fatalf("add a workflow: %d %s", code, answer)
+	}
+	if code, answer := call("POST", "/schedules/4/run", `{}`); code != http.StatusForbidden {
+		t.Errorf("run a workflow without the password: %d %s", code, answer)
+	}
+	if code, answer := call("POST", "/schedules/4/run", fmt.Sprintf(`{"password":%q}`, demo.Password)); code != http.StatusAccepted {
+		t.Fatalf("run a workflow: %d %s", code, answer)
+	}
+	until("/schedules", `"scheduleName":"Snapshot dns","kind":"workflow","startedBy":"demo"`)
+	until("/schedules", `"detail":"1 snapshot taken."`)
+	if _, answer := call("GET", "/proxmox/1/guests/200/snapshots", ""); !strings.Contains(answer, `"name":"ibramenu-wf4-run`) {
+		t.Errorf("the snapshots of dns: %s", answer)
+	}
 	inventory := until("/proxmox/1/inventory", `"id":103,"name":"windows-lab","kind":"vm","node":"pve1","status":"running"`)
 	if strings.Contains(inventory, "127.0.0.1") {
 		t.Errorf("the inventory shows the stand-in's address: %s", inventory)
