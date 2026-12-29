@@ -1,7 +1,17 @@
-export type Session =
+/** The account that everyone signs in with when this IBRAMENU is a demo. */
+export interface DemoAccount {
+  name: string;
+  password: string;
+}
+
+export type Session = (
   | { state: "setup" }
   | { state: "signed-out" }
-  | { state: "signed-in"; name: string; version: string };
+  | { state: "signed-in"; name: string; version: string }
+) & {
+  /** Set when this IBRAMENU runs as a demo: its servers are made up. */
+  demo?: DemoAccount;
+};
 
 /** A problem that the server explains in words meant for the person. */
 export class Problem extends Error {}

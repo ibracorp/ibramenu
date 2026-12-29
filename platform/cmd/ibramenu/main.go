@@ -22,6 +22,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
+	"github.com/ibracorp/ibramenu/platform/internal/demo"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
@@ -50,9 +51,11 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(version)
 		return nil
 	}
-	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" {
-		return errors.New("usage: ibramenu [reset-password | certificate | healthcheck | version]")
+	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" && args[0] != "demo" {
+		return errors.New("usage: ibramenu [demo | reset-password | certificate | healthcheck | version]")
 	}
+	// A demo has made-up servers and keeps nothing: see the package demo.
+	demoMode := len(args) == 1 && args[0] == "demo"
 
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -61,6 +64,15 @@ func run(ctx context.Context, args []string) error {
 
 	if len(args) == 1 && args[0] == "healthcheck" {
 		return healthcheck(ctx, cfg.Listen)
+	}
+
+	if demoMode {
+		// From here on, nothing touches the data folder of an installation.
+		cleanup, err := demo.Prepare(&cfg)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
 	}
 
 	// The certificate of the web interface. It is made on the first start.
@@ -86,7 +98,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 
-	if len(args) == 1 {
+	if len(args) == 1 && args[0] == "reset-password" {
 		name, password, twoFactorOff, err := auth.ResetPassword(ctx, db)
 		if err != nil {
 			return err
@@ -157,7 +169,7 @@ func run(ctx context.Context, args []string) error {
 	// The port for the agents of Linux servers. It encrypts by itself, and
 	// each side recognises the other by its key.
 	var agentSrv *http.Server
-	agentPort := ""
+	agentPort, agentAddress := "", ""
 	if cfg.AgentListen != "" {
 		tlsConfig, err := hostService.TLSConfig()
 		if err != nil {
@@ -167,7 +179,8 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("open the agent port (IBRAMENU_AGENT_LISTEN=off turns it off): %w", err)
 		}
-		_, agentPort, _ = net.SplitHostPort(agentListener.Addr().String())
+		agentAddress = agentListener.Addr().String()
+		_, agentPort, _ = net.SplitHostPort(agentAddress)
 		agentSrv = &http.Server{
 			Handler:           hostService.AgentHandler(),
 			ReadHeaderTimeout: 5 * time.Second,
@@ -184,7 +197,8 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	// A run can set up the server it created only while agents can call.
-	if agentPort != "" {
+	// A demo never does: setting up signs in to another machine over SSH.
+	if agentPort != "" && !demoMode {
 		createService.EnableSetup(box, hostService, agentPort)
 	}
 	go createService.Watch(ctx)
@@ -200,8 +214,18 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	handler := server.BehindProxies(
-		server.New(version, db, authService, proxmoxService, hostService, createService, schedules, alertService, agentPort, web.Files()), proxies)
+	handler := server.New(version, db, authService, proxmoxService, hostService, createService, schedules, alertService, agentPort, web.Files())
+	if demoMode {
+		slog.Info("preparing the demo: made-up servers, and nothing is kept")
+		running, err := demo.Start(ctx, demo.Parts{Version: version, Auth: authService, Proxmox: proxmoxService, Hosts: hostService,
+			Schedules: schedules, DataDir: cfg.DataDir, AgentAddress: agentAddress})
+		if err != nil {
+			listener.Close()
+			return fmt.Errorf("start the demo: %w", err)
+		}
+		handler = running.Guard(handler)
+	}
+	handler = server.BehindProxies(handler, proxies)
 	scheme := "http"
 	if certificates != nil {
 		// The same port answers HTTPS and plain HTTP, so the address that
@@ -232,6 +256,10 @@ func run(ctx context.Context, args []string) error {
 	}
 	if len(proxies) > 0 {
 		slog.Info("requests through these reverse proxies count for the address the proxy names", "proxies", fmt.Sprint(proxies))
+	}
+	if demoMode {
+		slog.Info("this is a demo: sign in with the name and password below. Everything is made up and is gone when it stops",
+			"name", demo.Name, "password", demo.Password)
 	}
 	if code := authService.SetupCode(); code != "" {
 		slog.Info("open the address to set up IBRAMENU", "setup code", code)
