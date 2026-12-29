@@ -2,7 +2,7 @@
 # Starts the finished program in an empty folder and checks it from the outside:
 # the web interface, setup, sign-in, private data, two-factor codes, a new password, a second start,
 # an action on a fake Proxmox server that is under way while the program restarts,
-# and a scheduled check.
+# a scheduled check, and an alert about it that arrives by email.
 # Build it first with: make build
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -10,7 +10,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 work="$(mktemp -d)"
 pid=""
 fake_pid=""
-trap 'kill $pid $fake_pid 2>/dev/null || true; rm -rf "$work"' EXIT
+mail_pid=""
+trap 'kill $pid $fake_pid $mail_pid 2>/dev/null || true; rm -rf "$work"' EXIT
 address="127.0.0.1:18090"
 
 start() {
@@ -147,6 +148,22 @@ expect "the new backup" '"storage":"backups"' "$(get_any /api/v1/proxmox/1/guest
 check='{"name":"Nightly","kind":"check","enabled":true,"days":[0,1,2,3,4,5,6],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}'
 expect "a schedule in an unknown time zone" 'valid time zone' "$(TZ=UTC send POST schedules "${check/Australia\/Sydney/Mars\/Olympus}")"
 expect "add a schedule" '"nextDue":' "$(send POST schedules "$check")"
+
+# Alerts by email, to a fake mail server. The password of a mail server is never sent unencrypted.
+go build -o "$work/fakesmtp" ./internal/alerts/alertstest/fakesmtp
+"$work/fakesmtp" >"$work/mail" &
+mail_pid=$!
+for _ in $(seq 50); do grep -q '^port=' "$work/mail" && break; sleep 0.1; done
+mail_port="$(sed -n 's/^port=//p' "$work/mail")"
+channel="{\"name\":\"Mail\",\"kind\":\"email\",\"enabled\":true,\"events\":[\"check\"],\"email\":{\"host\":\"127.0.0.1\",\"port\":$mail_port,\"security\":\"none\",\"username\":\"\",\"from\":\"ibramenu@example.com\",\"to\":[\"ada@example.com\"]}}"
+expect "alerts, signed out" 'Sign in first' "$(get_any /api/v1/alerts)"
+expect "a password without encryption" "won't send a password" "$(send POST alerts/channels "${channel/\"username\":\"\"/\"username\":\"ada\"}")"
+expect "a webhook that is not Discord's" "isn't a Discord webhook URL" "$(send POST alerts/channels \
+    '{"name":"Chat","kind":"discord","enabled":true,"events":["check"],"webhook":"https://127.0.0.1/api/webhooks/1/abc"}')"
+expect "add an alert channel" '"name":"Mail","kind":"email"' "$(send POST alerts/channels "$channel")"
+expect "send a test alert" '{}' "$(send POST alerts/channels/1/test '{}')"
+for _ in $(seq 50); do grep -q 'Test alert from IBRAMENU' "$work/mail" && break; sleep 0.1; done
+expect "the test alert by email" 'Subject: [IBRAMENU] Test alert from IBRAMENU' "$(cat "$work/mail")"
 expect "run the check now" '"state":"running"' "$(send POST schedules/1/run '{}')"
 for _ in $(seq 100); do
     result="$(get_any /api/v1/schedule-runs/1 -b "$work/cookies")"
@@ -155,6 +172,11 @@ for _ in $(seq 100); do
 done
 expect "the check's result" '"state":"attention"' "$result"
 expect "the check's report" 'No backup job covers' "$result"
+# The check found something, so an alert goes out by itself.
+for _ in $(seq 150); do grep -q 'Nightly' "$work/mail" && break; sleep 0.1; done
+expect "the alert about the check" 'things need attention' "$(cat "$work/mail")"
+expect "what the alert lists" 'No backup job covers' "$(cat "$work/mail")"
+expect "the alert in the list" '"channel":"Mail","state":"sent"' "$(get_any /api/v1/alerts -b "$work/cookies")"
 stop
 start
 expect "the schedule after a restart" '"name":"Nightly","kind":"check","enabled":true' "$(get_any /api/v1/schedules -b "$work/cookies")"

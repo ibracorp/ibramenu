@@ -10,6 +10,7 @@
 //   - Nothing real can be added: connecting a Proxmox server, adding a Linux
 //     server and setting up a new guest over SSH are refused, and the port
 //     for agents only listens on this computer.
+//   - It sends nothing out: alert channels can't be added.
 //
 // Everything else is the real IBRAMENU, so a demo shows what an
 // installation does.
@@ -206,6 +207,7 @@ const (
 	noProxmox = "The demo's Proxmox server is made up, so its connection can't be changed. Install IBRAMENU to connect your own."
 	noServers = "The demo's Linux servers are made up, so you can't add, remove or update one here. Install IBRAMENU to add your own."
 	noAccount = "The demo account is shared by everyone who looks around, so it can't be changed."
+	noAlerts  = "The demo doesn't send alerts, because they would go to a real Discord channel or mailbox. Install IBRAMENU to set them up."
 	noSetup   = "The demo can create guests, but it can't set one up as a Linux server, because there's no real machine behind it. Turn off the server setup and try again."
 )
 
@@ -216,6 +218,8 @@ var refusals = []refusal{
 	{"DELETE", regexp.MustCompile(`^/api/v1/hosts/[^/]+$`), noServers},
 	{"POST", regexp.MustCompile(`^/api/v1/hosts/[^/]+/agent/update$`), noServers},
 	{"POST", regexp.MustCompile(`^/api/v1/account/`), noAccount},
+	// Without a channel, nothing is ever sent.
+	{"", regexp.MustCompile(`^/api/v1/alerts/channels(/.*)?$`), noAlerts},
 	{"POST", regexp.MustCompile(`^/api/v1/setup$`), noAccount},
 	{"POST", regexp.MustCompile(`^/api/v1/create-runs/[^/]+/address$`), noSetup},
 }

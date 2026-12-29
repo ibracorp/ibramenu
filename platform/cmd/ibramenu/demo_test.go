@@ -154,6 +154,8 @@ func TestDemo(t *testing.T) {
 		{"DELETE", "/hosts/1", ""},
 		{"POST", "/hosts/1/agent/update", ""},
 		{"POST", "/account/password", `{}`},
+		{"POST", "/alerts/channels", `{"kind":"discord","name":"x","url":"https://discord.com/api/webhooks/1/x"}`},
+		{"POST", "/alerts/channels/1/test", ""},
 		{"POST", "/account/two-factor/setup", `{}`},
 		{"POST", "/create-runs", `{"connectionId":1,"spec":{},"setup":{"level":"manage","server":"https://192.0.2.9:8443"}}`},
 		{"POST", "/create-runs", `not JSON`},
