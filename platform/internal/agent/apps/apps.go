@@ -75,6 +75,9 @@ type Manager struct {
 	// MemoryMB returns the host's memory, or 0 if it cannot be told.
 	MemoryMB func() int
 	Arch     string
+	// Free returns the free space in the file system of a folder, or -1.
+	// Nil means the host's own answer.
+	Free func(dir string) int64
 	// Pause waits. Tests replace it.
 	Pause func(ctx context.Context, d time.Duration)
 	Now   func() time.Time
@@ -333,6 +336,9 @@ func (m *Manager) List(ctx context.Context, pol policy.Policy) (ops.AppList, err
 		}
 		if r.Web != nil {
 			app.WebPort, _ = strconv.Atoi(portValue(r.Web.Port, kept))
+		}
+		for _, p := range m.points(id) {
+			app.Points = append(app.Points, m.listed(p))
 		}
 		list.Apps = append(list.Apps, app)
 	}

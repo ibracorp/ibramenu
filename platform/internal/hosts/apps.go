@@ -25,12 +25,15 @@ const (
 	AppAdopt      = "app-adopt"
 	AppRemove     = "app-remove"
 	AppRemoveData = "app-remove-data"
+	AppUndo       = "app-undo"
+	AppPointGone  = "app-point-remove"
 )
 
 func init() {
 	for action, words := range map[string]string{
 		AppInstall: "install app", AppUpdate: "update app", AppAdopt: "take over app of IBRAMENU 2",
 		AppRemove: "remove app", AppRemoveData: "remove app and delete its data",
+		AppUndo: "undo app update", AppPointGone: "delete app restore point",
 	} {
 		actionWords[action] = words
 	}
@@ -42,6 +45,8 @@ var (
 	errMode    = Refused{"Choose install, update or take over."}
 	errRecipe  = Refused{"The app's recipe has changed since this page was loaded. Reload the page and review what the app needs before you continue."}
 	errValues  = Refused{"One of the settings isn't valid. A value must be a single line of up to 2000 characters."}
+	errPoint   = Refused{"That restore point no longer exists."}
+	errNoUndo  = Refused{"The agent on this server is older than this IBRAMENU and can't undo app updates yet. Update the agent first."}
 	errNoAgent = Refused{"The agent on this server is older than this IBRAMENU and doesn't support the app catalogue. Update the agent first."}
 )
 
@@ -278,6 +283,13 @@ func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
 				item.Values[in.Name] = clean(value, ops.MaxValueLength)
 			}
 		}
+		for _, point := range app.Points {
+			if len(item.Points) == 20 || !ops.ValidPoint(point.ID) || point.Reason != ops.PointUpdate && point.Reason != ops.PointUndo {
+				continue
+			}
+			item.Points = append(item.Points, ops.AppPoint{ID: point.ID, CreatedAt: point.CreatedAt, Reason: point.Reason,
+				Images: cleanList(point.Images, 300), Data: point.Data, Bytes: max(point.Bytes, 0)})
+		}
 		if ops.ValidFingerprint(app.Recipe) {
 			item.Recipe = app.Recipe
 			item.UpdateReady = app.State == ops.AppInstalled && app.Recipe != known.Recipe && !slices.Contains(out.Outdated, app.ID)
@@ -287,7 +299,7 @@ func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
 	return out, nil
 }
 
-func appRequest(app, mode, recipe string, values map[string]string) (ops.AppRequest, CatalogueApp, error) {
+func appRequest(app, mode, recipe string, values map[string]string, skipData bool) (ops.AppRequest, CatalogueApp, error) {
 	known, ok := catalogueApp(app)
 	if !ok {
 		return ops.AppRequest{}, known, errApp
@@ -298,7 +310,8 @@ func appRequest(app, mode, recipe string, values map[string]string) (ops.AppRequ
 	if recipe != known.Recipe {
 		return ops.AppRequest{}, known, errRecipe
 	}
-	request := ops.AppRequest{App: app, Recipe: known.Recipe, Mode: mode, Values: values}
+	// Only an update saves a copy of the data, so only an update can skip it.
+	request := ops.AppRequest{App: app, Recipe: known.Recipe, Mode: mode, Values: values, SkipData: skipData && mode == ops.AppUpdate}
 	if request.Validate() != nil {
 		return ops.AppRequest{}, known, errValues
 	}
@@ -307,9 +320,9 @@ func appRequest(app, mode, recipe string, values map[string]string) (ops.AppRequ
 
 // AppPlan asks a server to check a change to an app and to say what it
 // would do. Nothing changes on the server.
-func (s *Service) AppPlan(ctx context.Context, id int64, app, mode string, values map[string]string) (ops.AppPlan, error) {
+func (s *Service) AppPlan(ctx context.Context, id int64, app, mode string, values map[string]string, skipData bool) (ops.AppPlan, error) {
 	known, _ := catalogueApp(app)
-	request, _, err := appRequest(app, mode, known.Recipe, values)
+	request, _, err := appRequest(app, mode, known.Recipe, values, skipData)
 	if err != nil {
 		return ops.AppPlan{}, err
 	}
@@ -317,6 +330,9 @@ func (s *Service) AppPlan(ctx context.Context, id int64, app, mode string, value
 	if err := s.askFor(ctx, id, ops.AppsPlan, request, &answer); err != nil {
 		if strings.Contains(err.Error(), "not on the list of operations") {
 			return ops.AppPlan{}, errNoAgent
+		}
+		if skipData && strings.Contains(err.Error(), "parameters are not valid") {
+			return ops.AppPlan{}, errNoUndo
 		}
 		return ops.AppPlan{}, err
 	}
@@ -346,9 +362,10 @@ func (s *Service) AppPlan(ctx context.Context, id int64, app, mode string, value
 }
 
 // AppApply asks a server to install an app, update it, or take over an
-// install of IBRAMENU 2. recipe is the one the person was shown.
-func (s *Service) AppApply(ctx context.Context, id int64, user, app, mode, recipe string, values map[string]string) (Job, error) {
-	request, known, err := appRequest(app, mode, recipe, values)
+// install of IBRAMENU 2. recipe is the one the person was shown. skipData
+// updates without a copy of the app's data.
+func (s *Service) AppApply(ctx context.Context, id int64, user, app, mode, recipe string, values map[string]string, skipData bool) (Job, error) {
+	request, known, err := appRequest(app, mode, recipe, values, skipData)
 	if err != nil {
 		return Job{}, err
 	}
@@ -376,6 +393,33 @@ func (s *Service) AppRemove(ctx context.Context, id int64, user, app string, del
 		action = AppRemoveData
 	}
 	return s.start(ctx, id, user, action, known.Name, ops.Request{Op: ops.AppsRemove, Params: raw})
+}
+
+// AppUndo asks a server to put an app back to one of its restore points:
+// the version, the settings and the data it had then.
+func (s *Service) AppUndo(ctx context.Context, id int64, user, app, point string) (Job, error) {
+	return s.pointJob(ctx, id, user, app, point, AppUndo, ops.AppsUndo)
+}
+
+// AppPointRemove asks a server to delete one restore point of an app.
+func (s *Service) AppPointRemove(ctx context.Context, id int64, user, app, point string) (Job, error) {
+	return s.pointJob(ctx, id, user, app, point, AppPointGone, ops.AppsPointRemove)
+}
+
+func (s *Service) pointJob(ctx context.Context, id int64, user, app, point, action, op string) (Job, error) {
+	known, ok := catalogueApp(app)
+	if !ok {
+		return Job{}, errApp
+	}
+	if !ops.ValidPoint(point) {
+		return Job{}, errPoint
+	}
+	// Both requests have the same two fields.
+	raw, err := json.Marshal(ops.AppUndoRequest{App: app, Point: point})
+	if err != nil {
+		return Job{}, err
+	}
+	return s.start(ctx, id, user, action, known.Name, ops.Request{Op: op, Params: raw})
 }
 
 // AppProgress asks a server how far its change to an app has come.

@@ -133,6 +133,20 @@ func (e *Executor) appOps(ctx context.Context, req ops.Request, pol policy.Polic
 		}
 		progress, err := m.Remove(ctx, p)
 		return appResult(progress, err)
+	case ops.AppsUndo:
+		var p ops.AppUndoRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		progress, err := m.Undo(ctx, p)
+		return appResult(progress, err)
+	case ops.AppsPointRemove:
+		var p ops.AppPointRemoveRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		progress, err := m.RemovePoint(ctx, p)
+		return appResult(progress, err)
 	}
 	return refused("%s is planned and not built yet", req.Op)
 }

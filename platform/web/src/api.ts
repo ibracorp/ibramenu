@@ -498,7 +498,9 @@ export interface HostJob {
     | "app-update"
     | "app-adopt"
     | "app-remove"
-    | "app-remove-data";
+    | "app-remove-data"
+    | "app-undo"
+    | "app-point-remove";
   subject?: string;
   /** "unknown" means that IBRAMENU could not find out how it ended. */
   state: "queued" | "running" | "ok" | "failed" | "unknown";
@@ -904,6 +906,21 @@ export interface HostApp {
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
   updateReady?: boolean;
+  /** Its restore points, newest first. */
+  points?: AppPoint[];
+}
+
+/** What an app had at one moment: its version, its settings and, with data, a copy of its data. */
+export interface AppPoint {
+  id: string;
+  createdAt: number;
+  /** "update": saved before an update. "undo": saved before an undo. */
+  reason: "update" | "undo";
+  /** The images the app ran from at that moment. */
+  images?: string[];
+  data: boolean;
+  /** The space it takes on the server. */
+  bytes: number;
 }
 
 export interface HostApps {
@@ -936,12 +953,20 @@ export interface AppPlan {
   mounts?: string[];
 }
 
-export const planApp = (id: number, app: string, mode: AppMode, values: Record<string, string>) =>
-  send<AppPlan>("POST", `/hosts/${id}/apps/${app}/plan`, { mode, values });
+export const planApp = (id: number, app: string, mode: AppMode, values: Record<string, string>, skipData = false) =>
+  send<AppPlan>("POST", `/hosts/${id}/apps/${app}/plan`, skipData ? { mode, values, skipData } : { mode, values });
 
 /** Installs, updates or takes over an app, with the recipe that was shown. */
-export const applyApp = (id: number, app: string, mode: AppMode, recipe: string, values: Record<string, string>) =>
-  send<HostJob>("POST", `/hosts/${id}/apps/${app}/apply`, { mode, recipe, values });
+export const applyApp = (id: number, app: string, mode: AppMode, recipe: string, values: Record<string, string>, skipData = false) =>
+  send<HostJob>("POST", `/hosts/${id}/apps/${app}/apply`, skipData ? { mode, recipe, values, skipData } : { mode, recipe, values });
+
+/** Puts an app back to a restore point. What it saved since then is lost, so this needs the password. */
+export const undoApp = (id: number, app: string, point: string, password: string) =>
+  send<HostJob>("POST", `/hosts/${id}/apps/${app}/undo`, { point, password });
+
+/** Deletes one restore point of an app, which needs the password. */
+export const removeAppPoint = (id: number, app: string, point: string, password: string) =>
+  send<HostJob>("POST", `/hosts/${id}/apps/${app}/points/${point}/remove`, { password });
 
 /** Removes an app's containers. Its data goes only with deleteData, which needs the password. */
 export const removeApp = (id: number, app: string, deleteData: boolean, password?: string) =>

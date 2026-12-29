@@ -201,3 +201,91 @@ test("says plainly that a recipe was never started, and what it needs from outsi
   expect(panel.getByText("A domain name managed by Cloudflare")).toBeTruthy();
   expect(panel.getByText(/can't run on the same server as Nginx Proxy Manager or SWAG/)).toBeTruthy();
 });
+
+const onServer = (more: object = {}) => ({ id: "sonarr", name: "Sonarr", state: "installed", folder: "/opt/appdata/sonarr", containers: 1, running: 1, ...more });
+const before = { id: "20261228-070000", createdAt: 1_798_441_200, reason: "update", images: ["linuxserver/sonarr:4.0.19"], data: true, bytes: 1_300_000_000 };
+
+test("an update to a newer version copies the data first, unless that is turned off", async () => {
+  const fetch = serverAt({
+    ...base("manage", [onServer({ updateReady: true })]),
+    "POST /hosts/4/apps/sonarr/plan": [200, plan(usual, { mode: "update", images: ["linuxserver/sonarr:4.0.19 -> linuxserver/sonarr:4.0.20"] })],
+    "POST /hosts/4/apps/sonarr/apply": [202, { ...job, action: "app-update", subject: "Sonarr" }],
+  });
+  await openApps();
+  expect(screen.queryByRole("button", { name: "Undo update of Sonarr" })).toBeNull();
+  press("Update Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Update or change Sonarr" }));
+  expect(panel.getByText(/saves a restore point/)).toBeTruthy();
+  const copy = panel.getByLabelText("Copy the app's data before the update") as HTMLInputElement;
+  expect(copy.checked).toBe(true);
+  press("Check on media");
+  await panel.findByText(/4.0.19 -> linuxserver\/sonarr:4.0.20/);
+
+  // Turning the copy off needs a new check, and says what is given up.
+  fireEvent.click(copy);
+  expect(panel.getByText(/the old version may not start with it/)).toBeTruthy();
+  expect(panel.queryByRole("button", { name: "Update Sonarr on media" })).toBeNull();
+  press("Check on media");
+  fireEvent.click(await panel.findByRole("button", { name: "Update Sonarr on media" }));
+  await screen.findByText("Waiting for the server");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/plan").slice(-2)).toEqual([
+    { mode: "update", values: {} },
+    { mode: "update", values: {}, skipData: true },
+  ]);
+  expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "update", recipe: "a".repeat(64), values: {}, skipData: true }]);
+});
+
+test("a change of settings alone offers no copy of the data", async () => {
+  serverAt({ ...base("manage", [onServer()]), "POST /hosts/4/apps/sonarr/plan": [200, plan(usual, { mode: "update" })] });
+  await openApps();
+  press("Change Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Update or change Sonarr" }));
+  expect(panel.queryByLabelText("Copy the app's data before the update")).toBeNull();
+});
+
+test("undoes an update from a restore point, after the password", async () => {
+  const earlier = { ...before, id: "20261220-070000", createdAt: 1_797_750_000, images: ["linuxserver/sonarr:4.0.18"], data: false, bytes: 2048 };
+  const fetch = serverAt({
+    ...base("manage", [onServer({ points: [before, earlier] })]),
+    "POST /hosts/4/apps/sonarr/undo": [202, { ...job, action: "app-undo", subject: "Sonarr" }],
+  });
+  await openApps();
+  expect(screen.getByText(/2 restore points/)).toBeTruthy();
+  press("Undo update of Sonarr");
+  const ask = within(await screen.findByRole("form", { name: "Undo update of Sonarr" }));
+  // The newest is chosen, and it says what is lost.
+  const newest = ask.getByLabelText(/linuxserver\/sonarr:4.0.19, saved before the update on .* with a copy of the data \(1\.2 GiB\)/) as HTMLInputElement;
+  expect(newest.checked).toBe(true);
+  expect(ask.getByText(/Everything Sonarr has saved since then is replaced by the copy/)).toBeTruthy();
+  fireEvent.click(ask.getByLabelText(/sonarr:4.0.18.*without the data/));
+  expect(ask.getByText(/the data stays as it is now/)).toBeTruthy();
+  fireEvent.click(newest);
+  fireEvent.change(ask.getByLabelText("Confirm with your password"), { target: { value: "secret words" } });
+  fireEvent.click(ask.getByRole("button", { name: "Undo the update of Sonarr" }));
+  await screen.findByText("Waiting for the server");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/undo")).toEqual([{ point: "20261228-070000", password: "secret words" }]);
+});
+
+test("deletes a restore point, only with the password", async () => {
+  const fetch = serverAt({
+    ...base("manage", [onServer({ points: [before] })]),
+    "POST /hosts/4/apps/sonarr/points/20261228-070000/remove": [202, { ...job, action: "app-point-remove", subject: "Sonarr" }],
+  });
+  await openApps();
+  expect(screen.getByText(/1 restore point$/)).toBeTruthy();
+  press("Undo update of Sonarr");
+  const ask = within(await screen.findByRole("form", { name: "Undo update of Sonarr" }));
+  fireEvent.click(ask.getByRole("button", { name: "Delete this restore point" }));
+  expect(ask.getByRole("alert").textContent).toBe("Enter your password to delete a restore point.");
+  fireEvent.change(ask.getByLabelText("Confirm with your password"), { target: { value: "secret words" } });
+  fireEvent.click(ask.getByRole("button", { name: "Delete this restore point" }));
+  await screen.findByText("Waiting for the server");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/points/20261228-070000/remove")).toEqual([{ password: "secret words" }]);
+});
+
+test("a server that only lets IBRAMENU look offers no undo", async () => {
+  serverAt(base("read-only", [onServer({ points: [before] })]));
+  await openApps();
+  expect(screen.getByText(/1 restore point$/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo update of Sonarr" })).toBeNull();
+});
