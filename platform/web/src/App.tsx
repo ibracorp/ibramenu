@@ -5,6 +5,7 @@ import { AlertsPage } from "./AlertsPage";
 import { CreatePage } from "./CreatePage";
 import { DemoContext } from "./Demo";
 import { AppsPage } from "./AppsPage";
+import { BackupPage } from "./BackupPage";
 import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
@@ -81,6 +82,7 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
     path === "/maintenance" ||
     path === "/alerts" ||
     path === "/account" ||
+    path === "/backup" ||
     path === "/create"
       ? path
       : "/";
@@ -97,10 +99,12 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
     setPath(to);
   }
 
+  // The Backup page is reached from the Account page, so that one stays marked.
+  const marked = page === "/backup" ? "/account" : page;
   const link = (to: string, name: string, icon: Parameters<typeof Icon>[0]["name"]) => (
     <a
       href={to}
-      aria-current={page === to ? "page" : undefined}
+      aria-current={marked === to ? "page" : undefined}
       onClick={(event) => go(event, to)}
     >
       <Icon name={icon} />
@@ -160,6 +164,8 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
           <AppsPage />
         ) : page === "/maintenance" ? (
           <MaintenancePage />
+        ) : page === "/backup" ? (
+          <BackupPage />
         ) : page === "/alerts" ? (
           <AlertsPage />
         ) : page === "/account" ? (
