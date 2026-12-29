@@ -1,33 +1,48 @@
 <div align="center">
 
-<img src="ibramenu-logo.png" alt="IBRAMENU logo" width="300">
+<img src="ibramenu-logo.png" alt="IBRAMENU logo" width="200">
 
 # IBRAMENU
 
 **Self-hosting made simple. Free and open source, for everyone.**
 
-Today, a friendly menu that installs self-hosted apps with Docker.<br>
-Next, one web interface for your whole homelab.
+**Version 2.5**, the stable release: a friendly menu that installs self-hosted apps with Docker.<br>
+**Version 3.0**, in early preview: one web interface for your whole homelab.
 
 [![Tests](https://github.com/ibracorp/ibramenu/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ibracorp/ibramenu/actions/workflows/tests.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/ibracorp/ibramenu)](https://github.com/ibracorp/ibramenu/stargazers)
 [![Discord](https://img.shields.io/discord/595508571135803403?label=Discord&logo=discord&logoColor=white)](https://discord.gg/VWAG7rZ)
 
-[Install](#install) ·
+[Install 2.5](#install) ·
+[Try the 3.0 preview](#try-the-preview) ·
 [Apps](#apps) ·
-[Version 3.0](#version-30) ·
+[Roadmap](#roadmap) ·
 [Free for everyone](#free-for-everyone) ·
 [Contributing](#contributing) ·
 [Discord](https://discord.gg/VWAG7rZ)
+
+<br>
+
+<a href="docs/images/preview-proxmox.webp"><img src="docs/images/preview-proxmox.webp" alt="IBRAMENU 3.0 showing two Proxmox nodes, a warning about a guest without a backup, and buttons to start, stop, snapshot and back up each guest" width="900"></a>
+
+<sub>The 3.0 early preview, with example servers. <a href="#version-30">See more of it</a>.</sub>
 
 </div>
 
 ---
 
-> [!IMPORTANT]
-> **What works today is version 2.x, the Bash menu.** Version 3.0 is planned and approved, but there is
-> nothing to install yet. This page always says which one it is talking about.
+## Which version is for me?
+
+| | Version 2.5 | Version 3.0 |
+|---|---|---|
+| **What it is** | A menu in your terminal | A web interface |
+| **What it does** | Installs about 40 apps on one server | Manages Proxmox, Linux servers, Docker and apps in one place |
+| **Status** | Stable | Early preview, for testing |
+| **Choose it if** | You want something to rely on today | You want to try what is next and help shape it |
+| **Get it** | [Install 2.5](#install) | [**Try the preview**](#try-the-preview) |
+
+The two are separate. Trying 3.0 does not change a 2.x install.
 
 > [!WARNING]
 > **Did you install Code Server, Traefik or Dockerproxy with version 2.4 or earlier?** Each has a security problem that
@@ -35,8 +50,8 @@ Next, one web interface for your whole homelab.
 
 ## What is IBRAMENU?
 
-IBRAMENU takes the hard part out of running your own apps. Pick one from a menu, and IBRAMENU writes the
-Docker Compose file, starts the app and shows you its address.
+IBRAMENU takes the hard part out of running your own apps. In version 2.5, you pick an app from a menu, and IBRAMENU
+writes the Docker Compose file, starts the app and shows you its address.
 
 - **About 40 apps,** from Plex and Jellyfin to Vaultwarden and Uptime Kuma.
 - **Plain Docker Compose.** Every app gets its own folder in `/opt/appdata`, with a normal `compose.yaml` that you
@@ -45,6 +60,8 @@ Docker Compose file, starts the app and shows you its address.
 - **No account and no cloud service** needed to run it.
 
 ## Install
+
+These steps install **version 2.5**, the stable release. For 3.0, see [Try the preview](#try-the-preview).
 
 You need a server running **Ubuntu 22.04** and a user with `sudo` rights. Docker is installed for you if it is missing.
 
@@ -126,6 +143,8 @@ sudo IBRAMENU_DEBUG=1 /opt/ibracorp/ibramenu/ibramenu.sh
 
 ## Apps
 
+These are the apps in version 2.5. The 3.0 preview has its own catalogue, with 33 apps so far.
+
 | Category | Apps |
 |---|---|
 | Media players | Plex, Jellyfin, Emby, Plex Meta Manager |
@@ -145,7 +164,49 @@ added, so check an app's own page before you rely on it.
 ## Version 3.0
 
 Running a homelab usually means jumping between Proxmox, SSH, a Docker tool, a monitoring page and a folder of scripts.
-**IBRAMENU 3.0 aims to bring that work into one web interface,** where you can act on what you see and not only look at it.
+**IBRAMENU 3.0 brings that work into one web interface,** where you can act on what you see and not only look at it.
+
+The [first early preview](https://github.com/ibracorp/ibramenu/releases/tag/v3.0.0-preview.1) is out, and everyone is welcome to try it.
+
+<table>
+<tr>
+<td width="50%"><a href="docs/images/preview-create.webp"><img src="docs/images/preview-create.webp" alt="A new virtual machine being created step by step, with Docker being installed"></a><br><b>Create a server.</b> From a template to a running server with Docker, one visible step at a time.</td>
+<td width="50%"><a href="docs/images/preview-docker.webp"><img src="docs/images/preview-docker.webp" alt="Compose projects and their containers on a server, with buttons for details, logs, restart and stop"></a><br><b>Manage Docker.</b> Projects, containers, logs and image updates on every server.</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/images/preview-apps.webp"><img src="docs/images/preview-apps.webp" alt="The app catalogue with search, categories and install buttons"></a><br><b>Install apps.</b> Choose from the catalogue, or take over apps that 2.x installed.</td>
+<td width="50%"><a href="docs/images/preview-maintenance.webp"><img src="docs/images/preview-maintenance.webp" alt="A nightly check report that lists a failed service, pending updates and a guest without a backup"></a><br><b>Stay on top of maintenance.</b> Scheduled checks tell you what needs attention.</td>
+</tr>
+</table>
+
+<sub>Screenshots of 3.0.0-preview.1 with example data. Select one to enlarge it.</sub>
+
+### Try the preview
+
+You need a machine with Docker on the same network as your servers, such as a small VM. IBRAMENU uses about 35 MB of memory.
+
+> [!CAUTION]
+> **This is for testing, so expect some rough edges.** Start with a test guest or a spare server, not one you depend on.
+> It has no built-in HTTPS yet: use it only on a network you trust or over a VPN, and never open it to the internet.
+
+```bash
+mkdir ibramenu && cd ibramenu
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+docker compose up -d
+docker compose logs ibramenu    # shows the setup code
+```
+
+Open `http://<address of the machine>:8090`, enter the setup code and create your account. It starts read-only, and you choose
+what it may change.
+
+Please read the [preview guide](https://github.com/ibracorp/ibramenu/blob/v3/platform/PREVIEW.md) first. It covers what has been
+tested, what to be careful with, and how to update or remove it.
+
+**Tell us how it goes.** [Open an issue](https://github.com/ibracorp/ibramenu/issues) for a problem, or share ideas on
+[Discord](https://discord.gg/VWAG7rZ). Reports from Proxmox VE 8, clusters and ARM servers are especially welcome, because we have
+not tried those on real hardware yet.
+
+### How it works
 
 ```mermaid
 flowchart LR
@@ -161,7 +222,7 @@ flowchart LR
 **What it means for you**
 
 - **One place to work.** Go from a Proxmox node to a VM, to its Docker host, to a single container.
-- **Guided setup.** Create a server, install Docker, deploy an app and check that it is backed up, in one flow.
+- **Guided setup.** Create a server, add Docker and check that a backup job covers it, in one flow. Then install apps on it.
 - **Safe by design.** It starts read-only. Risky actions ask for confirmation, and each server sets its own limit on what
   IBRAMENU may do there.
 - **Light to run.** One program and one database file, with no extra services to look after.
@@ -169,37 +230,37 @@ flowchart LR
 
 ### Roadmap
 
-Each step should be useful on its own, and the next one starts when the last one works. There are no dates yet.
-
-| Step | What you will be able to do | Status |
+| Step | What you can do | Status |
 |---|---|---|
 | 2.5 | Install and update 2.x with security and reliability problems fixed | [**Released**](docs/release-notes-2.5.md) |
-| 1 | See your Proxmox nodes, guests, storage and health | Planned |
-| 2 | Start, stop, snapshot and back up guests | Planned |
-| 3 | Manage Linux servers: services, logs and approved updates | Planned |
-| 4 | Manage Docker containers, projects and image updates | Planned |
-| 5 | Install apps from a new catalogue, and bring in your 2.x apps | Planned |
-| 6 | Create a VM or LXC, through to a running and backed-up app | Planned |
-| 7 | Schedule maintenance and automate routine work | Planned |
+| 1 | See your Proxmox nodes, guests, storage and health | In the preview |
+| 2 | Start, stop, snapshot and back up guests | In the preview |
+| 3 | Manage Linux servers: services, logs and approved updates | In the preview |
+| 4 | Manage Docker containers, projects and image updates | In the preview |
+| 5 | Install apps from a new catalogue, and bring in your 2.x apps | In the preview |
+| 6 | Create a VM or LXC, with Docker if you want it | In the preview |
+| 7 | Schedule checks and patch windows | In the preview |
+| 3.0 | The full release, after more features, more testing and an outside security review | Planned |
 
-Steps 1 to 6 will be public previews. Version 3.0 is the full release after step 7 and an outside security review.
+There is no date for the full release yet. What you report from the preview helps decide what comes first.
 
 <details>
 <summary><b>I use 2.x. What happens to my setup?</b></summary>
 <br>
 
-Nothing changes for now. The Bash menu stays available, and 3.0 is being built separately from it. The plan is for 3.0 to find
-apps you installed with 2.x and let you choose whether to bring each one in, with its data left in place.
+Nothing changes. The Bash menu stays available, and 3.0 is separate from it. If you add your server to 3.0, it finds
+apps you installed with 2.x and lets you choose whether to take over each one, with its data left in place. While 3.0 is a
+preview, try that on a copy or a snapshot first.
 
 </details>
 
 <details>
-<summary><b>What will 3.0 be built with?</b></summary>
+<summary><b>What is 3.0 built with?</b></summary>
 <br>
 
 A single Go program with a built-in React interface and an SQLite database, plus an optional small agent for Linux and Docker
-hosts. Proxmox is managed through its official API. Apps will be described in plain YAML and Compose files, so
-adding one will not require writing Go.
+hosts. Proxmox is managed through its official API. Apps are described in plain YAML and Compose files, so
+adding one does not require writing Go. The code is on the [`v3` branch](https://github.com/ibracorp/ibramenu/tree/v3/platform).
 
 </details>
 
