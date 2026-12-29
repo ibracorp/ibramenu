@@ -1332,6 +1332,7 @@ ol.chain li + li::before {
 ol.chain li:last-child {
   background: var(--panel);
   color: var(--muted);
+}
 
 /* Usage graphs */
 

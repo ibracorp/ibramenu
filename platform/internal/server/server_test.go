@@ -744,6 +744,7 @@ func TestAWorkflowNeedsThePasswordToRunAndToBeTurnedOn(t *testing.T) {
 	// Changing it turns it off again.
 	s.expect(s.send("PUT", "/api/v1/schedules/1", strings.Replace(flow, `"keepSnapshots":2`, `"keepSnapshots":3`, 1), signedIn), 200,
 		strings.Replace(saved, `"keepSnapshots":2`, `"keepSnapshots":3`, 1))
+}
 
 func TestUsageNeedsSignInAndAnswersWithHistory(t *testing.T) {
 	s := newSite(t, site)
