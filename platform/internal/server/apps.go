@@ -27,14 +27,15 @@ func (s *server) hostAppProgress(w http.ResponseWriter, r *http.Request) {
 // would do. Nothing changes on the server.
 func (s *server) planHostApp(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Mode   string            `json:"mode"`
-		Values map[string]string `json:"values"`
+		Mode     string            `json:"mode"`
+		Values   map[string]string `json:"values"`
+		SkipData bool              `json:"skipData"`
 	}
 	if !readBody(w, r, &in) {
 		return
 	}
 	s.askHost(w, r, func(id int64) (any, error) {
-		return s.hosts.AppPlan(r.Context(), id, r.PathValue("app"), in.Mode, in.Values)
+		return s.hosts.AppPlan(r.Context(), id, r.PathValue("app"), in.Mode, in.Values, in.SkipData)
 	})
 }
 
@@ -42,15 +43,16 @@ func (s *server) planHostApp(w http.ResponseWriter, r *http.Request) {
 // IBRAMENU 2, with the recipe that the person was shown.
 func (s *server) applyHostApp(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Mode   string            `json:"mode"`
-		Recipe string            `json:"recipe"`
-		Values map[string]string `json:"values"`
+		Mode     string            `json:"mode"`
+		Recipe   string            `json:"recipe"`
+		Values   map[string]string `json:"values"`
+		SkipData bool              `json:"skipData"`
 	}
 	if !readBody(w, r, &in) {
 		return
 	}
 	s.changeHost(w, r, func(id int64, user string) (any, error) {
-		return s.hosts.AppApply(r.Context(), id, user, r.PathValue("app"), in.Mode, in.Recipe, in.Values)
+		return s.hosts.AppApply(r.Context(), id, user, r.PathValue("app"), in.Mode, in.Recipe, in.Values, in.SkipData)
 	})
 }
 
@@ -64,18 +66,55 @@ func (s *server) removeHostApp(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &in) {
 		return
 	}
-	user := signedInUser(r)
-	if in.DeleteData {
-		if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
-			// Someone at an open browser who guesses the password leaves a trace.
-			if errors.Is(err, auth.ErrNotConfirmed) {
-				s.record(r, user.Name, "confirm with password", "app "+r.PathValue("app"), "refused: "+err.Error())
-			}
-			writeError(w, r, err)
-			return
-		}
+	if in.DeleteData && !s.confirmed(w, r, in.Password) {
+		return
 	}
 	s.changeHost(w, r, func(id int64, user string) (any, error) {
 		return s.hosts.AppRemove(r.Context(), id, user, r.PathValue("app"), in.DeleteData)
+	})
+}
+
+// confirmed checks the password again before a change to an app that
+// cannot be taken back. It answers the request itself if the check fails.
+func (s *server) confirmed(w http.ResponseWriter, r *http.Request, password string) bool {
+	user := signedInUser(r)
+	err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, password)
+	if err == nil {
+		return true
+	}
+	// Someone at an open browser who guesses the password leaves a trace.
+	if errors.Is(err, auth.ErrNotConfirmed) {
+		s.record(r, user.Name, "confirm with password", "app "+r.PathValue("app"), "refused: "+err.Error())
+	}
+	writeError(w, r, err)
+	return false
+}
+
+// undoHostApp puts an app back to a restore point. What the app saved
+// since then goes with it, so that needs the password again.
+func (s *server) undoHostApp(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Point    string `json:"point"`
+		Password string `json:"password"`
+	}
+	if !readBody(w, r, &in) || !s.confirmed(w, r, in.Password) {
+		return
+	}
+	s.changeHost(w, r, func(id int64, user string) (any, error) {
+		return s.hosts.AppUndo(r.Context(), id, user, r.PathValue("app"), in.Point)
+	})
+}
+
+// removeHostAppPoint deletes one restore point of an app. It is a backup
+// that does not come back, so that needs the password again.
+func (s *server) removeHostAppPoint(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !readBody(w, r, &in) || !s.confirmed(w, r, in.Password) {
+		return
+	}
+	s.changeHost(w, r, func(id int64, user string) (any, error) {
+		return s.hosts.AppPointRemove(r.Context(), id, user, r.PathValue("app"), r.PathValue("point"))
 	})
 }

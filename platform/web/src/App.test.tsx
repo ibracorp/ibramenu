@@ -73,6 +73,21 @@ test("signs in after a wrong password, and out again", async () => {
   expect(await screen.findByRole("heading", { name: "Sign in to IBRAMENU" })).toBeTruthy();
 });
 
+test("a demo fills in its account and says that its servers are made up", async () => {
+  const demo = { name: "demo", password: "ibramenu-demo" };
+  const fetch = serverAnswers([200, { state: "signed-out", demo }], [200, { ...signedIn, demo }], [200, { connections: [] }]);
+  render(<App />);
+  await screen.findByRole("heading", { name: "Sign in to IBRAMENU" });
+  expect(screen.getByText(/This is a demo with made-up servers/)).toBeTruthy();
+  expect(screen.queryByText(/reset-password/)).toBeNull();
+  press("Sign in");
+  expect((await screen.findByText(/These servers and apps are made up/)).textContent).toContain("Demo");
+  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual(demo);
+  // No form that would bring in a real server.
+  expect(await screen.findByText(/you can't connect your own here/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show the command" })).toBeNull();
+});
+
 test("can try again when the server does not answer", async () => {
   serverAnswers();
   render(<App />);

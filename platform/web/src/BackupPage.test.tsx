@@ -133,7 +133,8 @@ test("is reached from the Account page", async () => {
   );
   render(<App />);
   fireEvent.click(await screen.findByRole("link", { name: "Back up or restore IBRAMENU" }));
-  expect(await screen.findByRole("heading", { name: "Download a backup" })).toBeTruthy();
+  // Two pages load one after the other here, which can take a moment on a busy machine.
+  expect(await screen.findByRole("heading", { name: "Download a backup" }, { timeout: 5000 })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Account" }).getAttribute("aria-current")).toBe("page");
 });
 

@@ -187,6 +187,8 @@ type host struct {
 	containers []Container
 	used       map[int]bool
 	files      fstest.MapFS
+	// onRun is called for every docker command, before it answers.
+	onRun func(line string)
 }
 
 func newHost(t *testing.T) *host {
@@ -217,6 +219,9 @@ func newHost(t *testing.T) *host {
 		Run: func(_ context.Context, out io.Writer, args ...string) error {
 			line := strings.Join(args, " ")
 			h.calls = append(h.calls, line)
+			if h.onRun != nil {
+				h.onRun(line)
+			}
 			if h.fail != "" && strings.Contains(line, h.fail) {
 				fmt.Fprintln(out, "the stand-in was told to fail")
 				return errors.New("exit status 1")
@@ -503,7 +508,7 @@ func TestUpdateAndGoingBack(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "running again as it was before") {
 		t.Fatalf("%v", err)
 	}
-	if last := progress.Steps[len(progress.Steps)-1]; last.Name != "Restore the previous files" || last.State != ops.StepOK {
+	if last := progress.Steps[len(progress.Steps)-1]; last.Name != "Restore the previous version and data" || last.State != ops.StepOK {
 		t.Errorf("steps: %+v", progress.Steps)
 	}
 	if h.read("/opt/appdata/demo/compose.yaml") != demoCompose || h.read(StateDir+"/demo/compose.yaml") != demoCompose {

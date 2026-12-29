@@ -73,6 +73,9 @@ type Task struct {
 // like a new installation of Proxmox.
 type Server struct {
 	*httptest.Server
+	// Version is the version of Proxmox VE that the server says it runs.
+	// Empty means 8.4.1.
+	Version string
 	// Rights is the answer of /access/permissions: path -> right -> passed on.
 	// Change it before the request you want to test.
 	Rights any
@@ -220,7 +223,15 @@ func New() *Server {
 		})
 	}
 	answer("/version", func(string) any {
-		return map[string]string{"version": "8.4.1", "release": "8.4", "repoid": "2a5fa54a8503f96d"}
+		version := s.Version
+		if version == "" {
+			version = "8.4.1"
+		}
+		release, _, _ := strings.Cut(version, ".")
+		if parts := strings.SplitN(version, ".", 3); len(parts) >= 2 {
+			release = parts[0] + "." + parts[1]
+		}
+		return map[string]string{"version": version, "release": release, "repoid": "2a5fa54a8503f96d"}
 	})
 	answer("/access/permissions", func(who string) any {
 		if who == "action" {

@@ -21,6 +21,8 @@ export const hostActionWords: Record<HostJob["action"], string> = {
   "app-adopt": "Take over",
   "app-remove": "Remove",
   "app-remove-data": "Remove and delete data of",
+  "app-undo": "Undo update of",
+  "app-point-remove": "Delete restore point of",
 };
 
 export const hostStateWords: Record<HostJob["state"], string> = {

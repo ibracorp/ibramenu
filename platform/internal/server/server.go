@@ -122,6 +122,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("POST /api/v1/hosts/{id}/apps/{app}/plan", s.planHostApp)
 	private.HandleFunc("POST /api/v1/hosts/{id}/apps/{app}/apply", s.applyHostApp)
 	private.HandleFunc("POST /api/v1/hosts/{id}/apps/{app}/remove", s.removeHostApp)
+	private.HandleFunc("POST /api/v1/hosts/{id}/apps/{app}/undo", s.undoHostApp)
+	private.HandleFunc("POST /api/v1/hosts/{id}/apps/{app}/points/{point}/remove", s.removeHostAppPoint)
 	private.HandleFunc("GET /api/v1/patch-runs", s.patchRuns)
 	private.HandleFunc("POST /api/v1/patch-runs", s.startPatchRun)
 	private.HandleFunc("POST /api/v1/patch-runs/{id}/stop", s.stopPatchRun)
