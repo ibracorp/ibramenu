@@ -108,6 +108,11 @@ type Order struct {
 	Snapshot, Description string
 	// Confirm is the name of the guest as the person typed it, for risky actions.
 	Confirm string
+	// Confirmed takes the place of Confirm for something that runs with
+	// nobody watching, and that a person allowed beforehand with their
+	// password: a workflow that deletes its own older snapshots. It is never
+	// read from a request.
+	Confirmed bool
 }
 
 // Job is an action that IBRAMENU asked a Proxmox server for.
@@ -296,7 +301,7 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 		return refuse(ErrNotRunning)
 	case kind.state == "stopped" && guest.Status == "running":
 		return refuse(ErrRunning)
-	case kind.risky && order.Confirm != confirmName(guest):
+	case kind.risky && !order.Confirmed && order.Confirm != confirmName(guest):
 		return refuse(ErrConfirm)
 	}
 	api := "/nodes/" + url.PathEscape(guest.Node) + "/qemu/" + strconv.Itoa(guest.ID)
@@ -613,6 +618,21 @@ func (s *Service) audit(ctx context.Context, user, action, target, result string
 	if err := store.Record(ctx, s.db, user, action, target, result); err != nil {
 		slog.Error("the audit log could not be written", "error", err)
 	}
+}
+
+// ErrNoJob means that an action is no longer in the history.
+var ErrNoJob = errors.New("this action is no longer in the history")
+
+// JobByID returns one action, for whoever started it and waits for its end.
+func (s *Service) JobByID(ctx context.Context, id int64) (Job, error) {
+	jobs, err := s.jobs(ctx, "id = ?", id, 1)
+	if err != nil {
+		return Job{}, err
+	}
+	if len(jobs) == 0 {
+		return Job{}, ErrNoJob
+	}
+	return jobs[0], nil
 }
 
 // Jobs returns the latest actions on a server, newest first.

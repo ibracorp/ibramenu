@@ -196,6 +196,12 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 		Days: []int{0}, Time: "04:00", Zone: "UTC", Servers: []int64{3, 1, 2}, WindowMinutes: 120, SecurityOnly: true}); err != nil {
 		return nil, fmt.Errorf("prepare the demo's schedules: %w", err)
 	}
+	// A workflow to try with Run now. Like every workflow, it is saved off.
+	if _, err := p.Schedules.Save(ctx, Name, schedule.Schedule{Name: "Safe update night", Kind: schedule.Workflow,
+		Days: []int{6}, Time: "03:30", Zone: "UTC", AllServers: true, SecurityOnly: true, KeepSnapshots: 2,
+		Steps: []string{schedule.StepSnapshot, schedule.StepPatch, schedule.StepCheck}, Checks: []string{"health", "updates", "docker"}}); err != nil {
+		return nil, fmt.Errorf("prepare the demo's schedules: %w", err)
+	}
 	// One finished check, so that the Maintenance page has a report to show.
 	if run, err := p.Schedules.RunNow(ctx, check.ID, Name); err == nil {
 		for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {

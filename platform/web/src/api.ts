@@ -1002,12 +1002,15 @@ export const getAppProgress = (id: number) => send<AppProgress>("GET", `/hosts/$
 /** What a check can look at. */
 export type CheckName = "health" | "updates" | "docker" | "proxmox";
 
+/** A step of a workflow. They always run in this order. */
+export type StepName = "snapshot" | "patch" | "check";
+
 /** What a person enters for a schedule. */
 export interface ScheduleRequest {
   name: string;
-  /** A check only looks. A patch installs waiting updates inside its window. */
-  kind: "check" | "patch";
-  /** A patch is always saved turned off, whatever is sent here. */
+  /** A check only looks. A patch installs waiting updates inside its window. A workflow chains steps on each server. */
+  kind: "check" | "patch" | "workflow";
+  /** A patch and a workflow are always saved turned off, whatever is sent here. */
   enabled: boolean;
   /** Days of the week: 0 is Sunday, 6 Saturday. */
   days: number[];
@@ -1020,8 +1023,12 @@ export interface ScheduleRequest {
   servers: number[];
   /** For a patch: how long after its start a further server may still be begun. */
   windowMinutes?: number;
-  /** For a patch: install only security updates. */
+  /** For a patch, and the updates of a workflow: install only security updates. */
   securityOnly?: boolean;
+  /** For a workflow: what it does on each server. */
+  steps?: StepName[];
+  /** For a workflow: how many of its own snapshots stay on each guest. 0 keeps them all. */
+  keepSnapshots?: number;
 }
 
 export interface Schedule extends ScheduleRequest {
@@ -1033,7 +1040,7 @@ export interface Schedule extends ScheduleRequest {
 
 export interface Finding {
   level: "attention" | "info" | "ok";
-  check: CheckName | "patch";
+  check: CheckName | "patch" | "snapshot";
   text: string;
 }
 
@@ -1047,7 +1054,7 @@ export interface ScheduleRun {
   id: number;
   scheduleId: number;
   scheduleName: string;
-  kind: "check" | "patch";
+  kind: "check" | "patch" | "workflow";
   /** "schedule", or the name of the person who asked for it now. */
   startedBy: string;
   /** Unix times. */
@@ -1066,7 +1073,14 @@ export interface Maintenance {
   schedules: Schedule[];
   runs: ScheduleRun[];
   /** The Linux servers that a schedule can name. */
-  servers: { id: number; name: string; /** It allows changes to its system. */ canPatch: boolean }[];
+  servers: {
+    id: number;
+    name: string;
+    /** It allows changes to its system. */
+    canPatch: boolean;
+    /** The guest in Proxmox that it is, such as "web (100)". Left out: it matches none, so no snapshot can be taken. */
+    guest?: string;
+  }[];
 }
 
 export const listSchedules = (signal?: AbortSignal) => send<Maintenance>("GET", "/schedules", undefined, signal);
@@ -1074,13 +1088,14 @@ export const listSchedules = (signal?: AbortSignal) => send<Maintenance>("GET", 
 export const saveSchedule = (request: ScheduleRequest, id?: number) =>
   id ? send<Schedule>("PUT", `/schedules/${id}`, request) : send<Schedule>("POST", "/schedules", request);
 
-/** Turning on a patch needs the person's password again. */
+/** Turning on a patch or a workflow needs the person's password again. */
 export const switchSchedule = (id: number, enabled: boolean, password?: string) =>
   send<Schedule>("POST", `/schedules/${id}/enabled`, { enabled, password });
 
 export const removeSchedule = (id: number) => send<object>("DELETE", `/schedules/${id}`);
 
-export const runSchedule = (id: number) => send<ScheduleRun>("POST", `/schedules/${id}/run`, {});
+/** Running a workflow needs the person's password again. A check needs none. */
+export const runSchedule = (id: number, password?: string) => send<ScheduleRun>("POST", `/schedules/${id}/run`, { password });
 
 export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);
 

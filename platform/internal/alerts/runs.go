@@ -9,11 +9,14 @@ import (
 // maxFindings is how many findings of a report an alert lists.
 const maxFindings = 12
 
-// FromRun says what to tell people about how a scheduled check or a patch
-// window ended. It reports false for a run that needs nobody's attention.
+// FromRun says what to tell people about how a scheduled check, a patch
+// window or a workflow ended. It reports false for a run that needs nobody's
+// attention.
 func FromRun(run schedule.Run) (Event, bool) {
 	e := Event{Kind: Check, Level: Problem}
-	if run.Kind == schedule.Patch {
+	// A workflow changes servers, as a patch window does, so whoever hears
+	// about the one hears about the other.
+	if run.Kind != schedule.Check {
 		e.Kind = Patch
 	}
 	switch run.State {
@@ -34,7 +37,7 @@ func FromRun(run schedule.Run) (Event, bool) {
 		return Event{}, false
 	}
 	// A check that found something says so in its title already.
-	if run.Detail != "" && (run.Kind == schedule.Patch || run.State != "attention") {
+	if run.Detail != "" && (run.Kind != schedule.Check || run.State != "attention") {
 		e.Lines = append(e.Lines, run.Detail)
 	}
 	listed, more := 0, 0

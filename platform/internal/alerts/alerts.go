@@ -30,7 +30,7 @@ const (
 // What a channel can be told about.
 const (
 	Check   = "check"   // a scheduled check found something, or failed
-	Patch   = "patch"   // a patch window failed, was missed or left something to do
+	Patch   = "patch"   // a patch window or a workflow failed, was missed or left something to do
 	Linux   = "linux"   // a Linux server stopped responding
 	Proxmox = "proxmox" // a Proxmox server or one of its nodes stopped responding
 	Backup  = "backup"  // a backup on a Proxmox server failed
