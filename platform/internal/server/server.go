@@ -87,6 +87,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Viewer, "POST /api/v1/account/two-factor", s.turnOnTwoFactor)
 	s.route(private, auth.Viewer, "POST /api/v1/account/two-factor/off", s.turnOffTwoFactor)
 	s.route(private, auth.Viewer, "POST /api/v1/account/recovery-codes", s.newRecoveryCodes)
+	s.route(private, auth.Viewer, "GET /api/v1/tour", s.getTour)
+	s.route(private, auth.Viewer, "PUT /api/v1/tour", s.setTour)
 	s.route(private, auth.Admin, "GET /api/v1/people", s.listPeople)
 	s.route(private, auth.Admin, "POST /api/v1/people", s.addPerson)
 	s.route(private, auth.Admin, "PUT /api/v1/people/{id}/role", s.setPersonRole)

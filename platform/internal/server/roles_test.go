@@ -36,6 +36,7 @@ var (
 		"POST /api/v1/account/two-factor",
 		"POST /api/v1/account/two-factor/off",
 		"POST /api/v1/account/two-factor/setup",
+		"PUT /api/v1/tour", // only their own: whether the tour still opens for them
 	}
 	operatorChanges = []string{
 		"POST /api/v1/hosts/{id}/apps/{app}/apply", // updates only: see TestOperatorLimits
@@ -201,7 +202,7 @@ func TestPeople(t *testing.T) {
 	if w := s.send("PUT", "/api/v1/people/2/role", `{"role":"operator",`+adasPassword+`}`, with(admin)); w.Code != 200 || !strings.Contains(w.Body.String(), `"role":"operator"`) {
 		t.Fatalf("change the role: %d %s", w.Code, w.Body)
 	}
-	s.expect(s.send("GET", "/api/v1/session", "", with(viewer)), 200, `{"state":"signed-in","name":"Vik","version":"9.9.9","role":"operator"}`)
+	s.expect(s.send("GET", "/api/v1/session", "", with(viewer)), 200, `{"state":"signed-in","name":"Vik","version":"9.9.9","role":"operator","tour":"new"}`)
 	if w := s.send("POST", "/api/v1/patch-runs", `{}`, with(viewer)); w.Code == 403 {
 		t.Errorf("the new operator is still refused: %s", w.Body)
 	}

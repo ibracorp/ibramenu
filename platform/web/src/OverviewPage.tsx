@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { getOverview, type Overview, type OverviewIssue, type OverviewLinux, type OverviewProxmox } from "./api";
 import { formatPart, formatTime } from "./format";
 import { PageLink } from "./PageLink";
 import { useCan } from "./Role";
+import { GettingStarted, TourContext } from "./Tour";
 
 /** How often the page reads everything again by itself. */
 const refreshEvery = 60_000;
@@ -51,6 +52,8 @@ function Containers({ server }: { server: OverviewLinux }) {
 /** The home page: how everything is, pending updates and backups, at a glance. */
 export function OverviewPage() {
   const can = useCan();
+  // While the list of what is left to set up is on the page, it is what says where to start.
+  const guided = useContext(TourContext).state === "guide" && can.admin;
   const [overview, setOverview] = useState<Overview>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,7 +117,7 @@ export function OverviewPage() {
             <strong>Welcome to IBRAMENU.</strong> Nothing is connected yet. Once it is, this page shows the health of every server, pending
             updates and backups at a glance.
           </p>
-          {can.admin ? (
+          {guided ? null : can.admin ? (
             <p>
               Start by <PageLink to="/proxmox">connecting a Proxmox server</PageLink> or{" "}
               <PageLink to="/linux">adding a Linux server</PageLink>.
@@ -123,6 +126,7 @@ export function OverviewPage() {
             <p>An administrator can connect a Proxmox server or add a Linux server.</p>
           )}
         </div>
+        <GettingStarted />
       </>
     );
   }
@@ -157,6 +161,8 @@ export function OverviewPage() {
           {problem}
         </p>
       )}
+
+      <GettingStarted />
 
       <dl className="tiles">
         <div>

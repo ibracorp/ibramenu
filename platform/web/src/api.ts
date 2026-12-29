@@ -9,7 +9,14 @@ export interface DemoAccount {
 export type Session = (
   | { state: "setup" }
   | { state: "signed-out" }
-  | { state: "signed-in"; name: string; version: string; role: Role }
+  | {
+      state: "signed-in";
+      name: string;
+      version: string;
+      role: Role;
+      /** Left out once the person is done with the tour and the list on the home page. */
+      tour?: "new" | "guide";
+    }
 ) & {
   /** Set when this IBRAMENU runs as a demo: its servers are made up. */
   demo?: DemoAccount;
@@ -1550,3 +1557,27 @@ export interface Overview {
 }
 
 export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);
+
+/**
+ * How far a person is with the first look around. "new": the tour opens.
+ * "guide": the tour is over, and the home page lists what is left to set up.
+ * "done": neither is shown.
+ */
+export type TourState = "new" | "guide" | "done";
+
+/** One thing worth setting up on a new installation. */
+export interface TourStep {
+  id: "server" | "two-factor" | "schedule" | "alerts" | "backup";
+  done: boolean;
+}
+
+export interface Tour {
+  state: TourState;
+  /** What is left to set up. Empty for anyone who isn't an administrator. */
+  steps: TourStep[];
+}
+
+export const getTour = (signal?: AbortSignal) => send<Tour>("GET", "/tour", undefined, signal);
+
+/** Remembers that the person finished, hid or restarted the tour. */
+export const setTour = (state: TourState) => send<Tour>("PUT", "/tour", { state });

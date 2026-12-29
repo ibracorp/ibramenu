@@ -126,3 +126,57 @@ func TestExistingAccountsBecomeAdministrators(t *testing.T) {
 		t.Error("the database took a role that doesn't exist")
 	}
 }
+
+// Whoever had an account before the tour existed already knows their way, so
+// it doesn't open for them. It opens for every account made after that.
+func TestTheTourIsForNewAccounts(t *testing.T) {
+	all, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.Glob(all, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fstest.MapFS{}
+	for _, name := range names {
+		if name == "0020_tour.sql" {
+			break
+		}
+		data, err := fs.ReadFile(all, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	if len(before) == len(names) {
+		t.Fatal("the tour migration is missing")
+	}
+	dir := t.TempDir()
+	db, err := open(t.Context(), dir, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO users (name, password_hash, created_at) VALUES ('Ada', 'x', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	db, err = Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("INSERT INTO users (name, password_hash, created_at) VALUES ('Grace', 'x', 2)"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"Ada": "done", "Grace": "new"} {
+		var tour string
+		if err := db.QueryRow("SELECT tour FROM users WHERE name = ?", name).Scan(&tour); err != nil || tour != want {
+			t.Errorf("tour of %s = %q, %v; want %s", name, tour, err, want)
+		}
+	}
+	if _, err := db.Exec("UPDATE users SET tour = 'later'"); err == nil {
+		t.Error("the database took a tour state that doesn't exist")
+	}
+}

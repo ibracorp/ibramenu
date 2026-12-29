@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { AlertsPage } from "./AlertsPage";
@@ -16,6 +16,7 @@ import { ProxmoxPage } from "./ProxmoxPage";
 import { roleWords, RoleContext, type Role } from "./Role";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
+import { TourContext, useTour, Walkthrough } from "./Tour";
 
 export function App() {
   const [session, setSession] = useState<Session>();
@@ -68,7 +69,14 @@ export function App() {
   const role = session.role ?? "admin";
   return (
     <RoleContext value={role}>
-      <HomePage name={session.name} role={role} version={session.version} demo={!!session.demo} onSignOut={setSession} />
+      <HomePage
+        name={session.name}
+        role={role}
+        version={session.version}
+        demo={!!session.demo}
+        tour={session.tour ?? "done"}
+        onSignOut={setSession}
+      />
     </RoleContext>
   );
 }
@@ -80,11 +88,17 @@ interface HomeProps {
   version: string;
   /** True when this IBRAMENU is a demo with made-up servers. */
   demo: boolean;
+  /** Whether the first look around still opens for this person. */
+  tour: "new" | "guide" | "done";
   onSignOut: (session: Session) => void;
 }
 
-function HomePage({ name, role, version, demo, onSignOut }: HomeProps) {
+function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
+  const { state: tourState, set: setTourState } = useTour(tourAtFirst, demo);
+  const tour = useMemo(() => ({ state: tourState, set: setTourState }), [tourState, setTourState]);
+  // The entries of the menu that the tour is talking about.
+  const [pointed, setPointed] = useState<string[]>([]);
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
   const page =
@@ -107,11 +121,20 @@ function HomePage({ name, role, version, demo, onSignOut }: HomeProps) {
     return () => window.removeEventListener("popstate", moved);
   }, []);
 
+  const show = useCallback((to: string) => {
+    if (window.location.pathname !== to) window.history.pushState(null, "", to);
+    setPath(to);
+  }, []);
+
   function go(event: MouseEvent, to: string) {
     event.preventDefault();
-    window.history.pushState(null, "", to);
-    setPath(to);
+    show(to);
   }
+
+  // On a phone the menu scrolls sideways, so what the tour talks about is brought into view.
+  useEffect(() => {
+    if (pointed.length > 0) document.querySelector("nav a.pointed")?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [pointed]);
 
   // The Backup page is reached from the Account page, so that one stays marked.
   const marked = page === "/backup" ? "/account" : page;
@@ -119,6 +142,7 @@ function HomePage({ name, role, version, demo, onSignOut }: HomeProps) {
     <a
       href={to}
       aria-current={marked === to ? "page" : undefined}
+      className={pointed.includes(to) ? "pointed" : undefined}
       onClick={(event) => go(event, to)}
     >
       <Icon name={icon} />
@@ -136,68 +160,71 @@ function HomePage({ name, role, version, demo, onSignOut }: HomeProps) {
 
   return (
     <DemoContext value={demo}>
-      <header>
-        <a className="brand" href="/" onClick={(event) => go(event, "/")}>
-          <Mark />
-          IBRAMENU
-        </a>
-        <nav aria-label="Pages">
-          {link("/", "Home", "home")}
-          {link("/proxmox", "Proxmox", "proxmox")}
-          {link("/backup-server", "Backup Server", "backups")}
-          {role === "admin" && link("/create", "Create", "add")}
-          {link("/linux", "Linux servers", "linux")}
-          {link("/apps", "Apps", "apps")}
-          {link("/maintenance", "Maintenance", "schedule")}
-          {link("/alerts", "Alerts", "alerts")}
-          {link("/activity", "Activity", "activity")}
-          {link("/account", "Account", "account")}
-        </nav>
-        <span className="name">
-          {name}
-          {role !== "admin" && <span className="note">{roleWords[role]}</span>}
-        </span>
-        <button type="button" onClick={() => void leave()}>
-          Sign out
-        </button>
-      </header>
-      {demo && (
-        <p className="demo">
-          <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
-          it all resets when the demo restarts.
-        </p>
-      )}
-      <main className="wide">
-        {problem && (
-          <p role="alert" className="bad">
-            {problem}
+      <TourContext value={tour}>
+        <header>
+          <a className="brand" href="/" onClick={(event) => go(event, "/")}>
+            <Mark />
+            IBRAMENU
+          </a>
+          <nav aria-label="Pages">
+            {link("/", "Home", "home")}
+            {link("/proxmox", "Proxmox", "proxmox")}
+            {link("/backup-server", "Backup Server", "backups")}
+            {role === "admin" && link("/create", "Create", "add")}
+            {link("/linux", "Linux servers", "linux")}
+            {link("/apps", "Apps", "apps")}
+            {link("/maintenance", "Maintenance", "schedule")}
+            {link("/alerts", "Alerts", "alerts")}
+            {link("/activity", "Activity", "activity")}
+            {link("/account", "Account", "account")}
+          </nav>
+          <span className="name">
+            {name}
+            {role !== "admin" && <span className="note">{roleWords[role]}</span>}
+          </span>
+          <button type="button" onClick={() => void leave()}>
+            Sign out
+          </button>
+        </header>
+        {demo && (
+          <p className="demo">
+            <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
+            it all resets when the demo restarts.
           </p>
         )}
-        {page === "/activity" ? (
-          <ActivityPage />
-        ) : page === "/linux" ? (
-          <LinuxPage />
-        ) : page === "/create" ? (
-          <CreatePage />
-        ) : page === "/apps" ? (
-          <AppsPage />
-        ) : page === "/maintenance" ? (
-          <MaintenancePage />
-        ) : page === "/backup" ? (
-          <BackupPage />
-        ) : page === "/alerts" ? (
-          <AlertsPage />
-        ) : page === "/account" ? (
-          <AccountPage name={name} />
-        ) : page === "/backup-server" ? (
-          <BackupServerPage />
-        ) : page === "/proxmox" ? (
-          <ProxmoxPage />
-        ) : (
-          <OverviewPage />
-        )}
-      </main>
-      <Footer version={version} />
+        <main className="wide">
+          {problem && (
+            <p role="alert" className="bad">
+              {problem}
+            </p>
+          )}
+          {page === "/activity" ? (
+            <ActivityPage />
+          ) : page === "/linux" ? (
+            <LinuxPage />
+          ) : page === "/create" ? (
+            <CreatePage />
+          ) : page === "/apps" ? (
+            <AppsPage />
+          ) : page === "/maintenance" ? (
+            <MaintenancePage />
+          ) : page === "/backup" ? (
+            <BackupPage />
+          ) : page === "/alerts" ? (
+            <AlertsPage />
+          ) : page === "/account" ? (
+            <AccountPage name={name} />
+          ) : page === "/backup-server" ? (
+            <BackupServerPage />
+          ) : page === "/proxmox" ? (
+            <ProxmoxPage />
+          ) : (
+            <OverviewPage />
+          )}
+        </main>
+        {tourState === "new" && <Walkthrough name={name} role={role} onShow={show} onMark={setPointed} />}
+        <Footer version={version} />
+      </TourContext>
     </DemoContext>
   );
 }

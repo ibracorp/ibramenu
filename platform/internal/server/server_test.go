@@ -90,7 +90,7 @@ func (s testSite) expect(w *httptest.ResponseRecorder, code int, body string) {
 func (s testSite) setUp() *http.Cookie {
 	s.t.Helper()
 	w := s.send("POST", "/api/v1/setup", `{"code":"`+s.setupCode+`","name":"Ada","password":"correct horse battery"}`)
-	s.expect(w, 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin"}`)
+	s.expect(w, 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin","tour":"new"}`)
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 {
 		s.t.Fatalf("got %d cookies, want 1", len(cookies))
@@ -155,10 +155,10 @@ func TestSetupSignInAndSignOut(t *testing.T) {
 	}
 
 	with := func(c *http.Cookie) func(*http.Request) { return func(r *http.Request) { r.AddCookie(c) } }
-	s.expect(s.send("GET", "/api/v1/session", "", with(second)), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin"}`)
+	s.expect(s.send("GET", "/api/v1/session", "", with(second)), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin","tour":"new"}`)
 	s.expect(s.send("DELETE", "/api/v1/session", "", with(second)), 200, `{"state":"signed-out"}`)
 	s.expect(s.send("GET", "/api/v1/session", "", with(second)), 200, `{"state":"signed-out"}`)
-	s.expect(s.send("GET", "/api/v1/session", "", with(first)), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin"}`)
+	s.expect(s.send("GET", "/api/v1/session", "", with(first)), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin","tour":"new"}`)
 }
 
 func TestAPIIsClosedByDefault(t *testing.T) {
