@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
+import { AlertsPage } from "./AlertsPage";
 import { CreatePage } from "./CreatePage";
 import { AppsPage } from "./AppsPage";
 import { BackupPage } from "./BackupPage";
@@ -76,6 +77,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
     path === "/linux" ||
     path === "/apps" ||
     path === "/maintenance" ||
+    path === "/alerts" ||
     path === "/account" ||
     path === "/backup" ||
     path === "/create"
@@ -128,6 +130,7 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           {link("/linux", "Linux servers", "linux")}
           {link("/apps", "Apps", "apps")}
           {link("/maintenance", "Maintenance", "schedule")}
+          {link("/alerts", "Alerts", "alerts")}
           {link("/activity", "Activity", "activity")}
           {link("/account", "Account", "account")}
         </nav>
@@ -154,6 +157,8 @@ function HomePage({ name, version, onSignOut }: HomeProps) {
           <MaintenancePage />
         ) : page === "/backup" ? (
           <BackupPage />
+        ) : page === "/alerts" ? (
+          <AlertsPage />
         ) : page === "/account" ? (
           <AccountPage />
         ) : (

@@ -168,7 +168,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var wait auth.TooManyAttempts
-	if scheduleProblem(w, err) {
+	if scheduleProblem(w, err) || alertProblem(w, err) {
 		return
 	}
 	switch {

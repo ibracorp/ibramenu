@@ -1,0 +1,670 @@
+// Package alerts tells people when something needs attention: it keeps the
+// places that alerts go to (a Discord channel, an email address), sends each
+// alert there, and tries again when a place does not answer.
+package alerts
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
+	"github.com/ibracorp/ibramenu/platform/internal/store"
+)
+
+// Kinds of channel.
+const (
+	Discord = "discord"
+	Email   = "email"
+)
+
+// What a channel can be told about.
+const (
+	Check   = "check"   // a scheduled check found something, or failed
+	Patch   = "patch"   // a patch window failed, was missed or left something to do
+	Linux   = "linux"   // a Linux server stopped responding
+	Proxmox = "proxmox" // a Proxmox server or one of its nodes stopped responding
+	Backup  = "backup"  // a backup on a Proxmox server failed
+)
+
+// AllEvents lists what a channel can be told about, in the order of the page.
+var AllEvents = []string{Backup, Linux, Proxmox, Check, Patch}
+
+// Levels of an alert.
+const (
+	Problem   = "problem"
+	Recovered = "recovered" // the problem is over
+	testLevel = "test"
+)
+
+const (
+	// MaxChannels is the most channels that can be saved.
+	MaxChannels = 20
+	maxName     = 60 // characters
+	// keepAlerts is how many alerts stay in the history.
+	keepAlerts = 200
+	// maxLines and maxLine limit what one alert says.
+	maxLines = 20
+	maxLine  = 400 // characters
+	// maxAttempts is how often an alert is sent to a channel that fails.
+	maxAttempts = 4
+	// sendEvery is how often the alerts that wait are looked at.
+	sendEvery = 10 * time.Second
+	// sendTime is the longest that one attempt may take.
+	sendTime = 45 * time.Second
+)
+
+// retryAfter is how long to wait after the first, second and third failure.
+var retryAfter = [...]time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
+
+// These errors are written for the person.
+var (
+	ErrNotFound = errors.New("That alert channel no longer exists.")
+	ErrTooMany  = fmt.Errorf("You can have up to %d alert channels. Remove one first.", MaxChannels)
+)
+
+// Invalid says what is wrong with a channel that a person entered.
+type Invalid struct{ Text string }
+
+func (e Invalid) Error() string { return e.Text }
+
+// NotSent says why a channel did not take a message, in words for the person.
+type NotSent struct{ Text string }
+
+func (e NotSent) Error() string { return e.Text }
+
+// ForPerson reports whether the text of an error is meant for the person.
+func ForPerson(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrTooMany) || errors.As(err, new(Invalid)) || errors.As(err, new(NotSent))
+}
+
+// EmailSettings say how email is sent. The password is not among them.
+type EmailSettings struct {
+	// Host and Port are the mail server, such as smtp.gmail.com and 587.
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	// Security is how the connection is protected: "starttls", "tls" or "none".
+	Security string `json:"security"`
+	// Username is empty for a mail server that asks for no sign-in.
+	Username string `json:"username"`
+	// From is the sender's address, and To are the recipients.
+	From string   `json:"from"`
+	To   []string `json:"to"`
+}
+
+// Channel is a place that alerts are sent to. It never includes the webhook
+// address or the password.
+type Channel struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Kind is "discord" or "email".
+	Kind    string `json:"kind"`
+	Enabled bool   `json:"enabled"`
+	// Events is what it is told about.
+	Events []string `json:"events"`
+	// Email is set for an email channel.
+	Email *EmailSettings `json:"email,omitempty"`
+	// Last is how the latest alert to this channel went.
+	Last *Delivery `json:"last,omitempty"`
+}
+
+// Request is what a person enters to add or change a channel.
+type Request struct {
+	Name    string
+	Kind    string
+	Enabled bool
+	Events  []string
+	// Webhook is the webhook address of a Discord channel. Empty keeps the
+	// saved one.
+	Webhook string
+	Email   *EmailSettings
+	// Password is the mail server's password. Empty keeps the saved one, as
+	// long as the mail server and the user name stay the same.
+	Password string
+}
+
+// Event is something that people may want to be told about.
+type Event struct {
+	// Kind is one of AllEvents, and Level is Problem or Recovered.
+	Kind, Level string
+	// Title says it in one line, and Lines add the details.
+	Title string
+	Lines []string
+}
+
+// Delivery is one alert on its way to one channel.
+type Delivery struct {
+	Channel string `json:"channel"`
+	// State is "pending", "sent" or "failed".
+	State string `json:"state"`
+	// Detail says why the last attempt failed.
+	Detail string `json:"detail,omitempty"`
+	// At is the Unix time of the alert.
+	At int64 `json:"at,omitempty"`
+}
+
+// Alert is an alert that was raised, with where it went.
+type Alert struct {
+	ID int64 `json:"id"`
+	// At is a Unix time.
+	At         int64      `json:"at"`
+	Kind       string     `json:"kind"`
+	Level      string     `json:"level"`
+	Title      string     `json:"title"`
+	Lines      []string   `json:"lines"`
+	Deliveries []Delivery `json:"deliveries"`
+}
+
+// Service keeps the channels and sends the alerts.
+type Service struct {
+	db  *sql.DB
+	box *secrets.Box
+	now func() time.Time
+	// http sends to Discord.
+	http *http.Client
+	// Where the watcher looks. Nil until Watch is given them.
+	linux   LinuxServers
+	proxmox ProxmoxServers
+	// started is when this program began to watch.
+	started time.Time
+
+	mu sync.Mutex
+	// failing holds when each problem was first seen that has not lasted
+	// long enough for an alert yet.
+	failing map[string]time.Time
+	// nudge wakes the sender when there is something new to send.
+	nudge chan struct{}
+}
+
+// New returns a Service.
+func New(db *sql.DB, box *secrets.Box) *Service {
+	return &Service{db: db, box: box, now: time.Now, http: discordClient(), failing: map[string]time.Time{}, nudge: make(chan struct{}, 1)}
+}
+
+func (s *Service) audit(ctx context.Context, user, action, target, result string) {
+	slog.Info("audit", "user", user, "action", action, "target", target, "result", result)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := store.Record(ctx, s.db, user, action, target, result); err != nil {
+		slog.Error("the audit log could not be written", "error", err)
+	}
+}
+
+// clean makes text safe to save, show and send: one line, without signs
+// that cannot be printed, and not longer than max characters.
+func clean(text string, max int) string {
+	text = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, text)), " ")
+	if runes := []rune(text); len(runes) > max {
+		text = string(runes[:max-1]) + "…"
+	}
+	return text
+}
+
+// purpose ties a saved secret to what it is for. A mail password can only
+// be read for the mail server and user name it was saved with, so nobody
+// gets it sent elsewhere by changing the database.
+func purpose(kind string, email *EmailSettings) string {
+	if kind == Email && email != nil {
+		return fmt.Sprintf("alerts:email:%s:%d:%s:%s", email.Host, email.Port, email.Security, email.Username)
+	}
+	return "alerts:" + kind
+}
+
+// check reads a channel that a person entered, and says what is wrong with it.
+func (r *Request) check() error {
+	r.Name = clean(r.Name, maxName+1)
+	if r.Name == "" || len([]rune(r.Name)) > maxName {
+		return Invalid{fmt.Sprintf("Give the channel a name of up to %d characters.", maxName)}
+	}
+	chosen := []string{}
+	for _, name := range AllEvents {
+		if slices.Contains(r.Events, name) {
+			chosen = append(chosen, name)
+		}
+	}
+	if len(chosen) == 0 || len(chosen) != len(slices.Compact(slices.Sorted(slices.Values(r.Events)))) {
+		return Invalid{"Choose at least one thing to be alerted about."}
+	}
+	r.Events = chosen
+	switch r.Kind {
+	case Discord:
+		r.Email, r.Password = nil, ""
+		if r.Webhook == "" {
+			return nil // keeps the saved one
+		}
+		webhook, err := cleanWebhook(r.Webhook)
+		if err != nil {
+			return err
+		}
+		r.Webhook = webhook
+	case Email:
+		r.Webhook = ""
+		if r.Email == nil {
+			return Invalid{"Enter the mail server's details."}
+		}
+		if err := r.Email.check(); err != nil {
+			return err
+		}
+		if len(r.Password) > 500 || strings.ContainsAny(r.Password, "\r\n\x00") {
+			return Invalid{"That password isn't valid."}
+		}
+		if r.Email.Username == "" {
+			r.Password = ""
+		}
+	default:
+		return Invalid{"Unknown channel type."}
+	}
+	return nil
+}
+
+type row struct {
+	Channel
+	settings string
+	secret   []byte
+}
+
+const channelColumns = "id, name, kind, enabled, events, settings, secret"
+
+func scanChannel(from interface{ Scan(...any) error }) (row, error) {
+	var c row
+	var events string
+	if err := from.Scan(&c.ID, &c.Name, &c.Kind, &c.Enabled, &events, &c.settings, &c.secret); err != nil {
+		return row{}, err
+	}
+	c.Events = strings.Split(events, ",")
+	if c.Kind == Email {
+		c.Email = &EmailSettings{To: []string{}}
+		json.Unmarshal([]byte(c.settings), c.Email)
+	}
+	return c, nil
+}
+
+func (s *Service) channel(ctx context.Context, id int64) (row, error) {
+	c, err := scanChannel(s.db.QueryRowContext(ctx, "SELECT "+channelColumns+" FROM alert_channels WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return row{}, ErrNotFound
+	}
+	return c, err
+}
+
+func (s *Service) channels(ctx context.Context) ([]row, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+channelColumns+" FROM alert_channels ORDER BY name COLLATE NOCASE, id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []row{}
+	for rows.Next() {
+		c, err := scanChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	return list, rows.Err()
+}
+
+// List returns every channel by name, each with how its latest alert went.
+func (s *Service) List(ctx context.Context) ([]Channel, error) {
+	rows, err := s.channels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := []Channel{}
+	for _, c := range rows {
+		var last Delivery
+		err := s.db.QueryRowContext(ctx, `SELECT d.channel_name, d.state, d.detail, a.at FROM alert_deliveries d JOIN alerts a ON a.id = d.alert_id
+			WHERE d.channel_id = ? ORDER BY d.id DESC LIMIT 1`, c.ID).Scan(&last.Channel, &last.State, &last.Detail, &last.At)
+		if err == nil {
+			c.Last = &last
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		list = append(list, c.Channel)
+	}
+	return list, nil
+}
+
+// Save adds a channel, or changes the one with the number id.
+func (s *Service) Save(ctx context.Context, user string, id int64, in Request) (Channel, error) {
+	if err := in.check(); err != nil {
+		return Channel{}, err
+	}
+	settings := "{}"
+	if in.Email != nil {
+		raw, err := json.Marshal(in.Email)
+		if err != nil {
+			return Channel{}, err
+		}
+		settings = string(raw)
+	}
+	secret := in.Webhook
+	if in.Kind == Email {
+		secret = in.Password
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Channel{}, err
+	}
+	defer tx.Rollback()
+	var sealed []byte
+	if secret != "" {
+		sealed = s.box.Seal(secret, purpose(in.Kind, in.Email))
+	}
+	action := "change alert channel"
+	if id == 0 {
+		action = "add alert channel"
+		if in.Kind == Discord && secret == "" {
+			return Channel{}, Invalid{"Paste the webhook URL of the Discord channel."}
+		}
+		if in.Kind == Email && in.Email.Username != "" && secret == "" {
+			return Channel{}, Invalid{"Enter the password for that user name."}
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM alert_channels").Scan(&count); err != nil {
+			return Channel{}, err
+		}
+		if count >= MaxChannels {
+			return Channel{}, ErrTooMany
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO alert_channels (name, kind, enabled, events, settings, secret, created_by, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, in.Name, in.Kind, in.Enabled, strings.Join(in.Events, ","), settings, sealed, user, s.now().Unix())
+		if err != nil {
+			return Channel{}, err
+		}
+		if id, err = result.LastInsertId(); err != nil {
+			return Channel{}, err
+		}
+	} else {
+		old, err := scanChannel(tx.QueryRowContext(ctx, "SELECT "+channelColumns+" FROM alert_channels WHERE id = ?", id))
+		// The kind stays: a channel never turns into another under its name.
+		if errors.Is(err, sql.ErrNoRows) || err == nil && old.Kind != in.Kind {
+			return Channel{}, ErrNotFound
+		}
+		if err != nil {
+			return Channel{}, err
+		}
+		if sealed == nil {
+			sealed = old.secret
+			// A saved password is only ever sent to the mail server it was
+			// entered for: someone at an open browser cannot point it elsewhere.
+			if in.Kind == Email && in.Email.Username != "" && (old.secret == nil || purpose(Email, old.Email) != purpose(Email, in.Email)) {
+				return Channel{}, Invalid{"Enter the password again, because the mail server or the user name changed."}
+			}
+			if in.Kind == Email && in.Email.Username == "" {
+				sealed = nil
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE alert_channels SET name = ?, enabled = ?, events = ?, settings = ?, secret = ? WHERE id = ?",
+			in.Name, in.Enabled, strings.Join(in.Events, ","), settings, sealed, id); err != nil {
+			return Channel{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Channel{}, err
+	}
+	state := "on"
+	if !in.Enabled {
+		state = "off"
+	}
+	s.audit(ctx, user, action, in.Name, fmt.Sprintf("ok: %s, %s, for %s", in.Kind, state, strings.Join(in.Events, " ")))
+	return Channel{ID: id, Name: in.Name, Kind: in.Kind, Enabled: in.Enabled, Events: in.Events, Email: in.Email}, nil
+}
+
+// Remove forgets a channel and its secret. The history of what was sent
+// there stays.
+func (s *Service) Remove(ctx context.Context, id int64, user string) error {
+	var name string
+	err := s.db.QueryRowContext(ctx, "DELETE FROM alert_channels WHERE id = ? RETURNING name", id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, user, "remove alert channel", name, "ok")
+	return nil
+}
+
+// Test sends a test message to a channel now, whether it is on or off, and
+// reports why if that fails.
+func (s *Service) Test(ctx context.Context, id int64, user string) error {
+	c, err := s.channel(ctx, id)
+	if err != nil {
+		return err
+	}
+	err = s.send(ctx, c, message{Level: testLevel, Title: "Test alert from IBRAMENU",
+		Lines: []string{fmt.Sprintf("Alerts to “%s” are working.", c.Name)}})
+	result := "ok"
+	if err != nil {
+		result = "failed: " + personText(err)
+	}
+	s.audit(ctx, user, "send test alert", c.Name, result)
+	return err
+}
+
+// personText is what to show a person about a failed attempt.
+func personText(err error) string {
+	if ForPerson(err) {
+		return err.Error()
+	}
+	return "Something went wrong. The server's log has the details."
+}
+
+// message is what a channel is sent.
+type message struct {
+	Level, Title string
+	Lines        []string
+}
+
+// send delivers one message to one channel.
+func (s *Service) send(ctx context.Context, c row, m message) error {
+	ctx, cancel := context.WithTimeout(ctx, sendTime)
+	defer cancel()
+	secret := ""
+	if c.secret != nil {
+		var err error
+		if secret, err = s.box.Open(c.secret, purpose(c.Kind, c.Email)); err != nil {
+			return NotSent{"Its saved webhook or password can't be read with this key file. Enter it again."}
+		}
+	}
+	var err error
+	switch c.Kind {
+	case Discord:
+		err = sendDiscord(ctx, s.http, secret, m)
+	case Email:
+		err = sendEmail(ctx, *c.Email, secret, m, s.now())
+	default:
+		err = NotSent{"Unknown channel type."}
+	}
+	if err != nil && !ForPerson(err) {
+		slog.Error("an alert could not be sent", "channel", c.Name, "error", err)
+	}
+	return err
+}
+
+// Raise saves an alert and sends it to every channel that is on and wants
+// to hear of its kind. Without such a channel, nothing is saved.
+func (s *Service) Raise(ctx context.Context, e Event) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := s.raise(ctx, e); err != nil {
+		slog.Error("an alert could not be saved", "title", e.Title, "error", err)
+	}
+}
+
+func (s *Service) raise(ctx context.Context, e Event) error {
+	e.Title = clean(e.Title, 200)
+	lines := []string{}
+	for _, line := range e.Lines {
+		if line = clean(line, maxLine); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > maxLines {
+		more := len(lines) - (maxLines - 1)
+		lines = append(lines[:maxLines-1], fmt.Sprintf("And %d more.", more))
+	}
+	text, err := json.Marshal(lines)
+	if err != nil {
+		return err
+	}
+	channels, err := s.channels(ctx)
+	if err != nil {
+		return err
+	}
+	channels = slices.DeleteFunc(channels, func(c row) bool { return !c.Enabled || !slices.Contains(c.Events, e.Kind) })
+	if len(channels) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := s.now().Unix()
+	result, err := tx.ExecContext(ctx, "INSERT INTO alerts (at, kind, level, title, lines) VALUES (?, ?, ?, ?, ?)", now, e.Kind, e.Level, e.Title, string(text))
+	if err != nil {
+		return err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	for _, c := range channels {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO alert_deliveries (alert_id, channel_id, channel_name, state, next_try) VALUES (?, ?, ?, 'pending', ?)",
+			id, c.ID, c.Name, now); err != nil {
+			return err
+		}
+	}
+	// Old alerts leave the history, and take what was sent of them along.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM alerts WHERE id <= ?", id-keepAlerts); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	slog.Info("alert", "kind", e.Kind, "level", e.Level, "title", e.Title)
+	select {
+	case s.nudge <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// Recent returns the latest alerts, newest first, with where each went.
+func (s *Service) Recent(ctx context.Context, limit int) ([]Alert, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, at, kind, level, title, lines FROM alerts ORDER BY id DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	list := []Alert{}
+	for rows.Next() {
+		a := Alert{Lines: []string{}, Deliveries: []Delivery{}}
+		var lines string
+		if err := rows.Scan(&a.ID, &a.At, &a.Kind, &a.Level, &a.Title, &lines); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		json.Unmarshal([]byte(lines), &a.Lines)
+		list = append(list, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		rows, err := s.db.QueryContext(ctx, "SELECT channel_name, state, detail FROM alert_deliveries WHERE alert_id = ? ORDER BY id", list[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var d Delivery
+			if err := rows.Scan(&d.Channel, &d.State, &d.Detail); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			list[i].Deliveries = append(list[i].Deliveries, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
+}
+
+// SendPending sends the alerts that wait for their first or next attempt.
+func (s *Service) SendPending(ctx context.Context) {
+	type waiting struct {
+		id, channel int64
+		attempts    int
+		m           message
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT d.id, d.channel_id, d.attempts, a.level, a.title, a.lines FROM alert_deliveries d
+		JOIN alerts a ON a.id = d.alert_id WHERE d.state = 'pending' AND d.next_try <= ? ORDER BY d.id`, s.now().Unix())
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("the alerts that wait could not be read", "error", err)
+		}
+		return
+	}
+	var list []waiting
+	for rows.Next() {
+		var w waiting
+		var lines string
+		if rows.Scan(&w.id, &w.channel, &w.attempts, &w.m.Level, &w.m.Title, &lines) == nil {
+			json.Unmarshal([]byte(lines), &w.m.Lines)
+			list = append(list, w)
+		}
+	}
+	rows.Close()
+	for _, w := range list {
+		if ctx.Err() != nil {
+			return // it stays pending and is sent after the next start
+		}
+		state, detail, next := "sent", "", int64(0)
+		c, err := s.channel(ctx, w.channel)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			state, detail = "failed", "The channel was removed before this was sent."
+		case err != nil:
+			continue
+		case !c.Enabled:
+			state, detail = "failed", "The channel was turned off before this was sent."
+		default:
+			err = s.send(ctx, c, w.m)
+			if ctx.Err() != nil {
+				return
+			}
+			w.attempts++
+			if err != nil && w.attempts >= maxAttempts {
+				state, detail = "failed", personText(err)
+				s.audit(ctx, "alerts", "send alert", c.Name, fmt.Sprintf("failed after %d attempts: %s", w.attempts, detail))
+			} else if err != nil {
+				state, detail, next = "pending", personText(err), s.now().Add(retryAfter[w.attempts-1]).Unix()
+			}
+		}
+		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if _, err := s.db.ExecContext(save, "UPDATE alert_deliveries SET state = ?, detail = ?, attempts = ?, next_try = ? WHERE id = ?",
+			state, detail, w.attempts, next, w.id); err != nil {
+			slog.Error("the result of an alert could not be saved", "error", err)
+		}
+		cancel()
+	}
+}

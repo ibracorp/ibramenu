@@ -188,6 +188,9 @@ func (s *Service) startOne(ctx context.Context, sch Schedule, now time.Time) err
 	}
 	if run.State != "running" {
 		s.audit(ctx, actor(sch.Name), "scheduled "+sch.Kind, sch.Name, run.State+": "+run.Detail)
+		if s.ended != nil {
+			s.ended(ctx, run)
+		}
 	}
 	return nil
 }
@@ -310,6 +313,10 @@ func (s *Service) finish(ctx context.Context, run Run, state, detail string, rep
 	}
 	if n, _ := result.RowsAffected(); n > 0 {
 		s.audit(ctx, actor(run.ScheduleName), "scheduled "+run.Kind, run.ScheduleName, state+": "+detail)
+		if s.ended != nil {
+			run.State, run.Detail, run.Attention, run.Report, run.FinishedAt = state, detail, attention, report, now.Unix()
+			s.ended(ctx, run)
+		}
 	}
 	return nil
 }

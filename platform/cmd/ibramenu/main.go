@@ -19,6 +19,7 @@ import (
 	// own. Schedules run at a time of day in the person's zone.
 	_ "time/tzdata"
 
+	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
@@ -186,7 +187,18 @@ func run(ctx context.Context, args []string) error {
 	// Starts the scheduled checks when their time comes, and picks up the
 	// ones that a restart interrupted.
 	schedules := schedule.New(db, hostService, proxmoxService)
+
+	// Tells people on Discord or by email when something needs attention:
+	// a scheduled run that found a problem, a server that stopped
+	// responding, a backup that failed.
+	alertService := alerts.New(db, box)
+	schedules.OnEnd(func(ctx context.Context, run schedule.Run) {
+		if event, worth := alerts.FromRun(run); worth {
+			alertService.Raise(ctx, event)
+		}
+	})
 	go schedules.Watch(ctx)
+	go alertService.Watch(ctx, hostService, proxmoxService)
 
 	failed := make(chan error, 2)
 	// The port for the agents of Linux servers. It encrypts by itself, and
@@ -237,7 +249,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	restart := make(chan struct{}, 1)
 	handler := server.BehindProxies(
-		server.New(version, db, authService, proxmoxService, hostService, createService, schedules, agentPort, web.Files(),
+		server.New(version, db, authService, proxmoxService, hostService, createService, schedules, alertService, agentPort, web.Files(),
 			server.WithBackup(paths, func() {
 				select {
 				case restart <- struct{}{}:
