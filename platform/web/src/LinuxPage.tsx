@@ -192,7 +192,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             <p>
               This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
               {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
-              <PageLink to="/">View in Proxmox</PageLink>
+              <PageLink to="/proxmox">View in Proxmox</PageLink>
             </p>
           )}
           <dl className="tiles">

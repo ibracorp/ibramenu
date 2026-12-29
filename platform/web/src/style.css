@@ -25,6 +25,9 @@
     .menu                a button that opens a short list of choices under it
     ul.findings          lines with a dot that says how each one is
     .usage               a panel of graphs; figure.chart is one graph
+
+    ul.findings.panel    the same lines in a frame of their own, as on the home page
+    .overview            the home page: tiles, then a table for each kind of server
 */
 
 :root {
@@ -1222,6 +1225,47 @@ ul.servers.pairs ul.findings {
   max-width: 44rem;
   margin: 0;
   padding: 0.75rem 0.875rem 0.625rem;
+
+/* The home page: everything at a glance. */
+
+.overview > .row h1 {
+  flex: 1;
+}
+
+.overview > .row p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.overview .tiles {
+  margin-top: 1.25rem;
+}
+
+.overview .tiles div {
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.tiles dd small {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.tiles dd small.bad {
+  color: var(--bad);
+}
+
+.overview h2 {
+  margin: 2rem 0 0.75rem;
+}
+
+.overview section > p {
+  margin: 0.75rem 0 0;
+}
+
+ul.findings.panel {
+  padding: 0.5rem 0.875rem;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--round-small);
@@ -1291,4 +1335,48 @@ ul.servers.pairs ul.findings {
   fill: var(--accent);
   stroke: var(--panel);
   stroke-width: 2;
+
+.overview .tools {
+  margin-bottom: 0.75rem;
+}
+
+.overview table {
+  background: var(--panel);
+}
+
+.overview .os {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.overview td .note {
+  margin-left: 0.25rem;
+}
+
+.overview td:nth-child(2) .note {
+  margin-left: 0;
+}
+
+main.wide .overview section {
+  max-width: none;
+}
+
+.overview ul.findings.panel,
+.overview section > p {
+  max-width: 60rem;
+}
+
+/* A server's name stays on one line where it can, so that the rows stay short. */
+.overview tbody th {
+  min-width: 11rem;
+}
+
+@media (max-width: 40rem) {
+  .overview tbody th {
+    min-width: 7rem;
+  }
+
+  .overview .os {
+    display: none;
+  }
 }

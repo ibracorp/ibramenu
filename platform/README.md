@@ -107,11 +107,31 @@ The service runs as its own user without any rights, and keeps its data in `/var
 2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
    nobody else on your network can claim your new installation. A new one is made at every start until there is an
    account.
-3. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
+3. Open **Proxmox** in the menu. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
    command". Paste the command into the shell of your Proxmox node, as root. It sets up the
    accounts and prints a setup code.
 4. Enter the address of the server and paste the setup code. IBRAMENU connects, and the code also
    tells it which certificate the server has, so there is nothing to compare by eye.
+
+### The home page
+
+After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, and changes nothing:
+
+- **The numbers at the top:** how many servers need attention, how many are online, pending
+  updates and how many of them are security updates, guests that no backup job covers, and failed
+  backups.
+- **Needs attention:** one line for each problem, with the server it is about. A full disk, a
+  server that needs a reboot, a failed service, an unhealthy container, an offline node, storage
+  that is full, a guest without a backup job and a backup that failed are all listed here.
+- **Proxmox and backups:** one line for each Proxmox server, with its nodes, guests, backup jobs,
+  the next backup and the last backup that worked. A failed backup stays listed until a later
+  backup of the same guest works, or Proxmox drops it from its list of recent tasks.
+- **Linux servers:** one line for each server, with the ones that need attention first. Show only
+  those, or find a server by name.
+
+The page reads everything again every minute while it is open, and "Refresh" does it now. It only
+asks a Linux server what that server allows: with "services" or "docker" off, those columns show a
+dash.
 
 ### What the setup command does
 

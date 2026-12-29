@@ -58,6 +58,8 @@ expect "setup" '"signed-in"' "$(post setup "{\"code\":\"$code\",\"name\":\"ada\"
 [ "$(stat -c %a "$work/data/secret.key")" = 600 ] || { echo "FAIL  other users can read the key file"; exit 1; }
 expect "Proxmox servers, signed out" 'Sign in first' "$(get_any /api/v1/proxmox)"
 expect "Proxmox servers" '{"connections":[]}' "$(get_any /api/v1/proxmox -b "$work/cookies")"
+expect "the home page, signed out" 'Sign in first' "$(get_any /api/v1/overview)"
+expect "the home page with nothing connected" '"linux":[],"proxmox":[]' "$(get_any /api/v1/overview -b "$work/cookies")"
 IBRAMENU_LISTEN="$address" ./bin/ibramenu healthcheck || { echo "FAIL  healthcheck fails while the program runs"; exit 1; }
 echo "memory in use: $(($(awk '/VmRSS/ {print $2}' "/proc/$pid/status") / 1024)) MB, program size: $(du -m bin/ibramenu | cut -f1) MB"
 

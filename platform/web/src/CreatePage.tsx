@@ -995,7 +995,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           <p>
             The new server is ready{run.hostAddress ? ` at ${run.hostAddress}` : ""}. Its system, services and updates are
             under <PageLink to="/linux">Linux servers</PageLink>, and its power, snapshots and backups on the{" "}
-            <PageLink to="/">Proxmox</PageLink> page.
+            <PageLink to="/proxmox">Proxmox</PageLink> page.
           </p>
           {run.setup.docker && (
             <p>

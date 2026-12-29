@@ -225,6 +225,13 @@ func TestProxmoxConnections(t *testing.T) {
 	s.expect(s.send("POST", "/api/v1/proxmox", request+`,"allowChanges":true}`, signedIn), 200, `{"state":"connected","connection":`+connection+`}`)
 	s.expect(s.send("POST", "/api/v1/proxmox", request+`,"allowChanges":true}`, signedIn), 422, `{"error":"`+proxmox.ErrExists.Error()+`"}`)
 
+	// The home page reads the same server, and nothing without signing in.
+	s.expect(s.send("GET", "/api/v1/overview", ""), 401, `{"error":"Sign in first."}`)
+	w := s.send("GET", "/api/v1/overview", "", signedIn)
+	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"linux":[],"proxmox":[{"id":1,"name":"`+fake.Address()+`","reachable":true,"version":"8.4.1"`) {
+		t.Errorf("got %d %s", w.Code, got)
+	}
+
 	list := s.send("GET", "/api/v1/proxmox", "", signedIn)
 	s.expect(list, 200, `{"connections":[`+connection+`]}`)
 
