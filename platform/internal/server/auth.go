@@ -57,6 +57,16 @@ func (s *server) getSession(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, r, err)
 	case ok:
+		// Someone who signed in over plain HTTP, before this IBRAMENU used
+		// HTTPS, has a cookie that their browser also sends unencrypted, for
+		// example when they open an old bookmark. Over HTTPS it is sent
+		// again here, marked so that it only ever travels encrypted. The
+		// session itself still ends when it would have.
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			if again := cookie(r, c.Value, int(auth.SessionLength.Seconds())); again.Secure {
+				http.SetCookie(w, again)
+			}
+		}
 		writeJSON(w, http.StatusOK, s.sessionOf(r, user))
 	case s.auth.SetupCode() != "":
 		writeJSON(w, http.StatusOK, session{State: "setup"})

@@ -47,7 +47,13 @@ func (s *server) adminOnly(w http.ResponseWriter, r *http.Request, what string) 
 func (s *server) forbid(w http.ResponseWriter, r *http.Request, what string) {
 	user := signedInUser(r)
 	if r.Method != http.MethodGet {
-		s.record(r, user.Name, "use "+r.Method+" "+r.URL.Path, "IBRAMENU", "refused: the account is "+user.Role.Word())
+		// The address is the person's own text, so only its start is kept:
+		// the log is not a place to fill up.
+		path := []rune(r.URL.Path)
+		if len(path) > 200 {
+			path = append(path[:200], '…')
+		}
+		s.record(r, user.Name, "use "+r.Method+" "+string(path), "IBRAMENU", "refused: the account is "+user.Role.Word())
 	}
 	message := "Your account is " + user.Role.Word() + ", so it can't do that. Ask an administrator."
 	if what != "" {

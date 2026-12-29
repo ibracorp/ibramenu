@@ -115,3 +115,32 @@ func TestRequireHTTPS(t *testing.T) {
 		}
 	})
 }
+
+// A session that began over plain HTTP has a cookie that the browser also
+// sends unencrypted. The first time it comes over HTTPS it is marked so that
+// it never does again.
+func TestSessionCookieIsMarkedSecureOverHTTPS(t *testing.T) {
+	s := newSite(t, site)
+	plain := s.setUp()
+	if plain.Secure {
+		t.Fatal("the cookie of a plain HTTP sign-in is already marked Secure")
+	}
+	// Over plain HTTP nothing is sent again.
+	if cookies := s.send("GET", "/api/v1/session", "", with(plain)).Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("plain HTTP: got %d cookies, want none", len(cookies))
+	}
+	for name, change := range map[string]func(*http.Request){
+		"HTTPS":              func(r *http.Request) { r.TLS = &tls.ConnectionState{} },
+		"a proxy with HTTPS": func(r *http.Request) { r.Header.Set("X-Forwarded-Proto", "https") },
+	} {
+		cookies := s.send("GET", "/api/v1/session", "", with(plain), change).Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Name != sessionCookie || cookies[0].Value != plain.Value ||
+			!cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+			t.Errorf("%s: got %+v, want the same session marked Secure", name, cookies)
+		}
+	}
+	// Someone who is not signed in gets no cookie.
+	if cookies := s.send("GET", "/api/v1/session", "", func(r *http.Request) { r.TLS = &tls.ConnectionState{} }).Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("signed out: got %d cookies, want none", len(cookies))
+	}
+}
