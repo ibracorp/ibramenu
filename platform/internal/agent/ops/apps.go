@@ -27,13 +27,18 @@ const (
 	AppsApply = "apps.apply"
 	// AppsRemove removes an app's containers, and its data only if asked.
 	AppsRemove = "apps.remove"
+	// AppsUndo puts an app back to a restore point: the version, the
+	// settings and the data it had before an update.
+	AppsUndo = "apps.undo"
+	// AppsPointRemove deletes one restore point of an app.
+	AppsPointRemove = "apps.point.remove"
 )
 
 func init() {
 	for _, op := range []string{AppsList, AppsPlan, AppsProgress} {
 		Catalogue[op] = Spec{Area: Docker, Min: ReadOnly}
 	}
-	for _, op := range []string{AppsApply, AppsRemove} {
+	for _, op := range []string{AppsApply, AppsRemove, AppsUndo, AppsPointRemove} {
 		Catalogue[op] = Spec{Area: Docker, Min: Manage}
 	}
 }
@@ -55,6 +60,7 @@ const (
 
 var (
 	appIDRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,60}$`)
+	pointIDRE     = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?$`)
 	fingerprintRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	valueNameRE   = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,60}$`)
 )
@@ -64,6 +70,9 @@ func ValidApp(text string) bool { return appIDRE.MatchString(text) }
 
 // ValidFingerprint reports whether text names the content of a recipe.
 func ValidFingerprint(text string) bool { return fingerprintRE.MatchString(text) }
+
+// ValidPoint reports whether text is the ID of a restore point.
+func ValidPoint(text string) bool { return pointIDRE.MatchString(text) }
 
 // Limits on the values of one request.
 const (
@@ -83,6 +92,10 @@ type AppRequest struct {
 	// recipe's inputs. Passwords that IBRAMENU creates are not among them:
 	// the agent makes those on the host and they never leave it.
 	Values map[string]string `json:"values,omitempty"`
+	// SkipData updates to a newer version without copying the app's data
+	// first. The update is quicker and needs no free space, but it can only
+	// be undone if the newer version left the data as it was.
+	SkipData bool `json:"skipData,omitempty"`
 }
 
 func (p AppRequest) Validate() error {
@@ -124,6 +137,52 @@ func (p AppRemoveRequest) Validate() error {
 		return fmt.Errorf("%q is not the ID of an app", p.App)
 	}
 	return nil
+}
+
+// AppUndoRequest puts an app back to one of its restore points.
+type AppUndoRequest struct {
+	App   string `json:"app"`
+	Point string `json:"point"`
+}
+
+func (p AppUndoRequest) Validate() error {
+	if !ValidApp(p.App) {
+		return fmt.Errorf("%q is not the ID of an app", p.App)
+	}
+	if !ValidPoint(p.Point) {
+		return fmt.Errorf("%q is not the ID of a restore point", p.Point)
+	}
+	return nil
+}
+
+// AppPointRemoveRequest deletes one restore point of an app.
+type AppPointRemoveRequest struct {
+	App   string `json:"app"`
+	Point string `json:"point"`
+}
+
+func (p AppPointRemoveRequest) Validate() error { return AppUndoRequest(p).Validate() }
+
+// Why a restore point was saved.
+const (
+	PointUpdate = "update" // before an update to a newer version
+	PointUndo   = "undo"   // before an undo, so that the undo can be undone
+)
+
+// AppPoint is one restore point of an app: its Compose file, its settings
+// and a copy of its data, as they were at one moment. The agent keeps them
+// where only root can reach them.
+type AppPoint struct {
+	ID        string `json:"id"`
+	CreatedAt int64  `json:"createdAt"`
+	Reason    string `json:"reason"`
+	// Images are the images the app ran from at that moment.
+	Images []string `json:"images,omitempty"`
+	// Data is true if the app's data was copied. Without it, only the
+	// version and the settings can be put back.
+	Data bool `json:"data"`
+	// Bytes is the space the restore point takes on the host.
+	Bytes int64 `json:"bytes"`
 }
 
 // Results of one check of a plan.
@@ -190,6 +249,8 @@ type App struct {
 	WebPort int `json:"webPort,omitempty"`
 	// Values are the settings it runs with. Passwords are left out.
 	Values map[string]string `json:"values,omitempty"`
+	// Points are its restore points, newest first.
+	Points []AppPoint `json:"points,omitempty"`
 }
 
 // AppList is the answer to apps.list.
@@ -224,7 +285,7 @@ type AppStep struct {
 // on this host, or the last one that ended.
 type AppProgress struct {
 	App  string `json:"app,omitempty"`
-	Mode string `json:"mode,omitempty"` // install, update, adopt or remove
+	Mode string `json:"mode,omitempty"` // install, update, adopt, remove, undo or point-remove
 	// Running is true until the change has ended.
 	Running   bool      `json:"running"`
 	Steps     []AppStep `json:"steps"`

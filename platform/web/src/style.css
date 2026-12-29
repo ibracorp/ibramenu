@@ -4,6 +4,7 @@
   :root, so a new page gets the look by using the same pieces:
 
     button.main          the one main action of a form
+    .demo                the strip under the bar of a demo
     .cards > li          a panel for one server or one thing
     .tiles               a row of large numbers
     .good .bad .muted    status words; in a table they get a coloured dot
@@ -174,6 +175,27 @@ header::after {
   inset: auto 0 -1px;
   height: 2px;
   background: linear-gradient(90deg, var(--brand-red), var(--brand-magenta) 40%, transparent 85%);
+}
+
+/* The strip that says this IBRAMENU is a demo. */
+.demo {
+  margin: 0;
+  padding: 0.375rem 1.25rem;
+  font-size: 0.875rem;
+  color: var(--text);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+}
+
+.demo strong {
+  margin-right: 0.5rem;
+  padding: 0.0625rem 0.5rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--brand);
+  border-radius: 1rem;
 }
 
 .brand {
@@ -402,7 +424,8 @@ input.short {
   max-width: 100%;
 }
 
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: auto;
   min-height: 0;
   accent-color: var(--accent);

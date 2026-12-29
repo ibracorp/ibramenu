@@ -49,6 +49,10 @@ type work struct {
 	oldProject string
 	oldCompose []byte
 	plan       ops.AppPlan
+	// point is true for an update to a newer version, which saves a
+	// restore point first. places are the storage folders it copies.
+	point  bool
+	places []pointData
 }
 
 func (w *work) value(name string) string {
@@ -267,6 +271,7 @@ func (m *Manager) prepare(ctx context.Context, req ops.AppRequest, pol policy.Po
 	m.checkPorts(w)
 	m.checkOthers(ctx, w)
 	m.checkConflicts(ctx, w)
+	m.checkPoint(ctx, w)
 	m.describe(w)
 	return w, nil
 }
@@ -632,9 +637,23 @@ func (m *Manager) describe(w *work) {
 		say("Back up the app's current files")
 		say("Write the new files to %s", w.folder)
 		say("Download %s", strings.Join(after, ", "))
+		switch {
+		case w.point && len(w.places) > 0:
+			say("Stop the app and save a restore point: the current version, its settings and a copy of its data. The app is down while the copy is made")
+		case w.point:
+			say("Save a restore point: the current version and its settings")
+		}
 		say("Recreate the app's containers. Its data stays where it is")
 		say("%s", health)
-		say("If it doesn't work, the current files are restored and the app is started from them. Data that a newer version has already migrated isn't migrated back.")
+		switch {
+		case w.point && len(w.places) > 0:
+			say("If it doesn't work, the current version, settings and data are restored and the app is started again.")
+			say("If it works but you're not happy with it, you can undo the update from the Apps page. The two newest restore points of each app are kept.")
+		case w.point:
+			say("If it doesn't work, the current files are restored and the app is started from them. Data that the newer version has already changed isn't changed back.")
+		default:
+			say("If it doesn't work, the current files are restored and the app is started from them.")
+		}
 	case ops.AppAdopt:
 		w.plan.Images = changes(w.plan.Images, after)
 		say("Back up the IBRAMENU 2 files, where only root can read them")

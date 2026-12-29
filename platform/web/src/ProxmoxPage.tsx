@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { DemoContext, NotInDemo } from "./Demo";
 import {
   addProxmox,
   listProxmox,
@@ -16,6 +17,7 @@ import { InventoryView } from "./InventoryView";
 import { LevelProblems, SetupCommand } from "./ProxmoxSetup";
 
 export function ProxmoxPage() {
+  const demo = useContext(DemoContext);
   const [connections, setConnections] = useState<Connection[]>();
   const [problem, setProblem] = useState("");
 
@@ -53,7 +55,13 @@ export function ProxmoxPage() {
           ))}
         </ul>
       )}
-      {connections && <AddProxmox onAdded={load} />}
+      {demo ? (
+        <NotInDemo id="add-heading" heading="Connect a Proxmox server">
+          The demo's Proxmox server is made up, so you can't connect your own here. In your own IBRAMENU, one command on the Proxmox server sets up the connection.
+        </NotInDemo>
+      ) : (
+        connections && <AddProxmox onAdded={load} />
+      )}
     </>
   );
 }

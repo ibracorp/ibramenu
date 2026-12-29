@@ -17,6 +17,33 @@ nothing here can reach 2.x installs.
 anything. Read [the preview notes](PREVIEW.md) first: they say what to be careful with, how to
 update, and how to report a problem.
 
+## Look around first: the demo
+
+The demo is IBRAMENU with made-up servers: a small Proxmox cluster, three Linux servers, Docker
+and a handful of apps. Start a guest, install updates, install an app or take one over from
+IBRAMENU 2, and see what happens. Nothing reaches a real machine.
+
+```bash
+docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo
+```
+
+Open `https://<address of the machine>:8090`. The browser warns the first time, as it does for an
+installation, because the demo makes its own certificate. The sign-in page gives the name and
+password. The image has the demo from the second preview on. From the code it is `make build`, then
+`./bin/ibramenu demo`.
+
+A demo is kept apart from a real installation:
+
+- It never opens your data folder. It keeps its own database in a temporary folder and deletes
+  it when it stops, so every start is a fresh demo.
+- Its servers are stand-ins inside the program. You can't connect a Proxmox server or add a Linux
+  server to a demo, and it never signs in to another machine or sends an alert.
+- Every page says "Demo" under the top bar.
+
+It listens like an installation does (see [Settings](#settings)), so it can run beside one on
+another port: `IBRAMENU_LISTEN=127.0.0.1:8091 ./bin/ibramenu demo`. Everyone who can open it
+signs in with the same account, so don't put a demo on the internet as it is.
+
 ## Install
 
 IBRAMENU is one small program. It needs about 35 MB of memory, and no database server.
@@ -417,10 +444,29 @@ each step as it runs and says plainly which step succeeded and which failed.
   given when the agent is installed, with `--app-access` and `--app-folders`.
 - **When an install fails**, everything stays where it is, so you can read the step that failed,
   change a setting and install again, or remove the app.
-- **Update** or **Change** writes the new files and starts the app again. The previous files are
-  kept first. If the app does not answer afterwards, they are put back and the app is started as
-  it was. An image that already moved its data to a newer form may not start with the older
-  version, and the page says when going back failed too.
+- **Change** writes new settings and starts the app again. The previous files are kept first. If
+  the app does not answer afterwards, they are put back and the app is started as it was.
+- **Update** moves the app to a newer version. A newer version can change the app's data in a way
+  the older one cannot read, so going back to the old image alone is often not enough. Before the
+  update, IBRAMENU therefore saves a **restore point**: the Compose file and settings the app runs
+  with, and a copy of its data. The new images are downloaded first, then the app is stopped for
+  the copy, so it is down no longer than the copy takes. If the new version does not answer
+  afterwards, the old version, settings and data are put back and the app is started as it was.
+- **Undo update** appears on an app that has a restore point. It stops the app, saves what the app
+  has now as a restore point of its own, puts the earlier data, version and settings back and
+  starts the app. Everything the app saved after the update is replaced, which is why it asks for
+  your password, and why an undo can itself be undone. Good to know:
+  - The copy covers the app's own storage folders under `/opt/appdata/<app>/` that its recipe
+    marks as worth backing up. Folders that you chose yourself, such as a media library, caches,
+    and Docker volumes are not copied.
+  - Restore points are in `/var/lib/ibramenu-apps/<app>/points/`, which only root can open. The
+    check before an update says how large the copy is and how much space is free there, and stops
+    if there is not enough room. Untick **Copy the app's data before the update** to update
+    anyway: the app is then not stopped for a copy, and an undo only brings back the version and
+    settings.
+  - The two newest restore points of each app are kept. **Delete this restore point** frees the
+    space of one. Removing an app together with its data deletes its restore points too.
+  - A restore point is not a backup: it is on the same disk as the app. Keep backing up the server.
 - **Remove** stops the app and removes its containers. Its data stays unless you tick **Also
   delete its data** and type your password. Then the app's own folder under `/opt/appdata` and
   its Docker volumes are deleted. A folder that you chose yourself is never deleted.
@@ -1002,8 +1048,12 @@ two releases.
   package manager offers at that moment. Only an upgrade of an installed package to exactly the
   offered version passes. So it cannot be used to install another package, to downgrade one, or to
   pass an option to `apt-get`.
-- Apps are five more operations: `apps.list`, `apps.plan` and `apps.progress` need Docker
-  `read-only`, `apps.apply` and `apps.remove` need `manage`. The catalogue is built into the agent.
+- Apps are seven more operations: `apps.list`, `apps.plan` and `apps.progress` need Docker
+  `read-only`, `apps.apply`, `apps.remove`, `apps.undo` and `apps.point.remove` need `manage`. An
+  undo names an app and one of its restore points, and nothing else: the Compose file it starts
+  the app from is the one the agent wrote itself before the update, kept where only root can reach
+  it, and the data is unpacked through `os.Root` into the app's own folder. The catalogue is built
+  into the agent.
   A request names an app, the fingerprint of the recipe that the person was shown, and values for
   the settings that the recipe declares. It cannot carry a Compose file, an image, a command, a
   secret or the place of a storage folder, and the agent refuses it when its own recipe has

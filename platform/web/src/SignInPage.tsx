@@ -1,9 +1,15 @@
 import { useState } from "react";
-import { signIn, type Session } from "./api";
+import { signIn, type DemoAccount, type Session } from "./api";
 import { Entrance } from "./Brand";
 import { Field, Form } from "./Form";
 
-export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
+interface Props {
+  onDone: (session: Session) => void;
+  /** The account to sign in with, when this IBRAMENU is a demo. */
+  demo?: DemoAccount;
+}
+
+export function SignInPage({ onDone, demo }: Props) {
   // Filled in when the password was right and a two-factor code is asked next.
   // It is only kept until the code is sent with it.
   const [checked, setChecked] = useState<{ name: string; password: string }>();
@@ -47,12 +53,32 @@ export function SignInPage({ onDone }: { onDone: (session: Session) => void }) {
     <Entrance>
       <h1>Sign in to IBRAMENU</h1>
       <Form button="Sign in" onSend={(values) => send(String(values.get("name")), String(values.get("password")))}>
-        <Field name="name" label="Name" autoComplete="username" autoCapitalize="none" autoFocus />
-        <Field name="password" label="Password" type="password" autoComplete="current-password" />
+        <Field
+          name="name"
+          label="Name"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoFocus
+          defaultValue={demo?.name}
+        />
+        <Field
+          name="password"
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          defaultValue={demo?.password}
+        />
       </Form>
-      <p className="muted">
-        Forgot your password? Run <code>ibramenu reset-password</code> on the server.
-      </p>
+      {demo ? (
+        <p className="muted">
+          This is a demo with made-up servers. The name is <code>{demo.name}</code> and the password is{" "}
+          <code>{demo.password}</code>, and both are already filled in.
+        </p>
+      ) : (
+        <p className="muted">
+          Forgot your password? Run <code>ibramenu reset-password</code> on the server.
+        </p>
+      )}
     </Entrance>
   );
 }

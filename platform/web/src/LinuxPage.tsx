@@ -1,6 +1,7 @@
 import { PageLink } from "./PageLink";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
+import { DemoContext, NotInDemo } from "./Demo";
 import { DockerPanel } from "./DockerPanel";
 import { copyText, selectText } from "./copyText";
 import { Field, Form } from "./Form";
@@ -13,6 +14,7 @@ import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 const refreshEvery = 10_000; // milliseconds
 
 export function LinuxPage() {
+  const demo = useContext(DemoContext);
   const [servers, setServers] = useState<LinuxServers>();
   const [problem, setProblem] = useState("");
 
@@ -63,7 +65,13 @@ export function LinuxPage() {
         </ul>
       )}
       {servers && <PatchRunPanel hosts={servers.hosts} run={servers.patchRun} onChanged={load} />}
-      {servers && <AddHost port={servers.agentPort} />}
+      {demo ? (
+        <NotInDemo id="add-host-heading" heading="Add a Linux server">
+          The demo's servers are made up, so you can't add your own here. In your own IBRAMENU, this is where you get the one command that adds a server.
+        </NotInDemo>
+      ) : (
+        servers && <AddHost port={servers.agentPort} />
+      )}
     </>
   );
 }
