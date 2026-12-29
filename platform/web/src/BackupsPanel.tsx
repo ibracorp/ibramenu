@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { getBackups, type Action, type ActionDetails, type Backup, type Guest } from "./api";
-import { Form } from "./Form";
+import { getBackups, getCreateOptions, type Action, type ActionDetails, type Backup, type CreateOptions, type Guest } from "./api";
+import { Field, Form } from "./Form";
 import { formatBytes, formatTime } from "./format";
 
 interface BackupsProps {
@@ -13,13 +13,22 @@ interface BackupsProps {
   storage: string[];
   /** Asks for an action. The message of an error is shown to the person. */
   onOrder: (action: Action, details: ActionDetails) => Promise<void>;
+  /** True if the server has a create token, which restoring needs. */
+  canRestore: boolean;
+  /** Asks for a backup to be restored as a new guest. The message of an error is shown to the person. */
+  onRestore: (volume: string, newId: number, storage: string) => Promise<void>;
   onClose: () => void;
 }
 
-/** Shows the backups of a guest, and lets the person make one now. */
-export function BackupsPanel({ id, guest, busy, storage, onOrder, onClose }: BackupsProps) {
+/** Shows the backups of a guest, and lets the person make one now or restore one as a new guest. */
+export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, onRestore, onClose }: BackupsProps) {
   const [backups, setBackups] = useState<Backup[]>();
   const [problem, setProblem] = useState("");
+  // The backup that the person is about to restore.
+  const [restoring, setRestoring] = useState<Backup>();
+  // Free IDs and storage for a restored guest, read when the person asks to restore.
+  const [options, setOptions] = useState<CreateOptions>();
+  const [optionsProblem, setOptionsProblem] = useState("");
   const label = guest.name ? `${guest.name} (${guest.id})` : String(guest.id);
   const field = (part: string) => `${part}-${id}-${guest.id}`;
 
@@ -39,6 +48,26 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, onClose }: Bac
     return () => controller.abort();
   }, [id, guest.id, busy]);
 
+  useEffect(() => {
+    if (!restoring) return;
+    const controller = new AbortController();
+    setOptions(undefined);
+    setOptionsProblem("");
+    getCreateOptions(id, controller.signal)
+      .then((next) => {
+        if (!controller.signal.aborted) setOptions(next);
+      })
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) setOptionsProblem(error.message);
+      });
+    return () => controller.abort();
+  }, [id, restoring]);
+
+  // Storage on the guest's node that can hold the disks of a guest of its kind.
+  const node = options?.nodes.find((candidate) => candidate.name === guest.node);
+  const disks = (guest.kind === "vm" ? node?.vmStorage : node?.containerStorage) ?? [];
+  const canOffer = canRestore && !busy && backups?.some((backup) => backup.volume);
+
   return (
     <div className="confirm" role="group" aria-label={`Backups of ${label}`}>
       <div className="row">
@@ -55,7 +84,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, onClose }: Bac
           <table>
             <thead>
               <tr>
-                {["Made", "Storage", "Size", "Notes"].map((column) => (
+                {["Made", "Storage", "Size", "Notes", ...(canOffer ? ["Actions"] : [])].map((column) => (
                   <th key={column} scope="col">
                     {column}
                   </th>
@@ -72,15 +101,94 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, onClose }: Bac
                     {backup.notes}
                     {backup.protected && " (protected)"}
                   </td>
+                  {canOffer && (
+                    <td>
+                      {backup.volume && (
+                        <button
+                          type="button"
+                          aria-label={`Restore the backup from ${formatTime(backup.time)}`}
+                          aria-expanded={restoring?.volume === backup.volume}
+                          onClick={() => setRestoring(restoring?.volume === backup.volume ? undefined : backup)}
+                        >
+                          Restore
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {backups && backups.length > 0 && !canRestore && (
+        <p className="muted">
+          IBRAMENU restores a backup as a new guest, so it needs permission to create guests on this server. To turn that on, press "Change permissions" above and tick "Create guests".
+        </p>
+      )}
 
       {busy ? (
-        <p role="status">An action is running for this guest. You can back it up once it has finished.</p>
+        <p role="status">An action is running for this guest. You can back it up or restore a backup once it has finished.</p>
+      ) : restoring && canRestore ? (
+        <Form
+          key={`${restoring.volume} ${options?.nextId ?? 0}`}
+          button="Restore as a new guest"
+          onSend={async (values) => {
+            if (!options || disks.length === 0) throw new Error("There's no storage to restore to yet.");
+            await onRestore(restoring.volume, Number(values.get(field("new-id"))), String(values.get(field("disks"))));
+            setRestoring(undefined);
+          }}
+          extra={
+            <button type="button" onClick={() => setRestoring(undefined)}>
+              Cancel
+            </button>
+          }
+        >
+          <p>
+            <strong>
+              Restore the backup of {label} from {formatTime(restoring.time)} as a new guest?
+            </strong>{" "}
+            The backup becomes a separate guest with an ID of its own. {label} itself isn't changed, and nothing is overwritten. The new guest stays off until you start it.
+          </p>
+          <p>
+            The new guest has the same name and settings as {guest.name || "the original"} had at the time of the backup, with new MAC addresses. If it uses a static IP address, change it on one of the two before you run both, or shut the original down first.
+          </p>
+          {optionsProblem && <p className="bad">{optionsProblem}</p>}
+          {!options && !optionsProblem && <p role="status">Loading the free IDs and storage…</p>}
+          {options && disks.length === 0 && (
+            <p className="bad">
+              No storage on {guest.node} can hold this guest's disks right now. Check the storage in Proxmox under Datacenter, Storage.
+            </p>
+          )}
+          {options && disks.length > 0 && (
+            <>
+              <Field
+                name={field("new-id")}
+                label="ID of the new guest"
+                hint={options.nextId > 0 ? `${options.nextId} is the next free ID in Proxmox.` : "An ID that no other guest uses, from 100 up."}
+                type="number"
+                inputMode="numeric"
+                min={100}
+                max={999999999}
+                defaultValue={options.nextId > 0 ? options.nextId : undefined}
+                autoComplete="off"
+              />
+              <div className="field">
+                <label htmlFor={field("disks")}>Storage for the new guest's disks</label>
+                <select id={field("disks")} name={field("disks")} aria-describedby={field("disks-hint")}>
+                  {disks.map((place) => (
+                    <option key={place.name} value={place.name}>
+                      {place.name} ({formatBytes(place.free)} free)
+                    </option>
+                  ))}
+                </select>
+                <p id={field("disks-hint")} className="muted">
+                  A restored guest needs as much space as its disks are large, which is usually more than the size of the backup.
+                </p>
+              </div>
+            </>
+          )}
+        </Form>
       ) : storage.length === 0 ? (
         <p className="muted">
           No storage that allows backups is available on this guest's node. Add one in Proxmox under Datacenter, Storage.

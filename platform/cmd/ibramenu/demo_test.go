@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,10 +60,12 @@ func TestDemo(t *testing.T) {
 	}()
 
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	// The demo makes its own certificate, like an installation, in its own folder.
+	client := &http.Client{Jar: jar, Timeout: 30 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	call := func(method, path, body string) (int, string) {
 		t.Helper()
-		request, _ := http.NewRequest(method, "http://"+address+"/api/v1"+path, strings.NewReader(body))
+		request, _ := http.NewRequest(method, "https://"+address+"/api/v1"+path, strings.NewReader(body))
 		if body != "" {
 			request.Header.Set("Content-Type", "application/json")
 		}

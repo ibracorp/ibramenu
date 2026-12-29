@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	// The time zones, for computers and containers that have none of their
@@ -28,6 +29,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/server"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
+	"github.com/ibracorp/ibramenu/platform/internal/webtls"
 	"github.com/ibracorp/ibramenu/platform/web"
 )
 
@@ -48,8 +50,8 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(version)
 		return nil
 	}
-	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "demo" {
-		return errors.New("usage: ibramenu [demo | reset-password | healthcheck | version]")
+	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" && args[0] != "demo" {
+		return errors.New("usage: ibramenu [demo | reset-password | certificate | healthcheck | version]")
 	}
 	// A demo has made-up servers and keeps nothing: see the package demo.
 	demoMode := len(args) == 1 && args[0] == "demo"
@@ -70,6 +72,23 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer cleanup()
+	}
+
+	// The certificate of the web interface. It is made on the first start.
+	var certificates *webtls.Certificates
+	if cfg.HTTPS {
+		names, err := webtls.ParseNames(cfg.HTTPSNames)
+		if err != nil {
+			return fmt.Errorf("IBRAMENU_HTTPS_NAMES: %w", err)
+		}
+		certificates, err = webtls.Open(webtls.Options{Dir: filepath.Join(cfg.DataDir, "https"),
+			CertFile: cfg.HTTPSCert, KeyFile: cfg.HTTPSKey, Names: names})
+		if err != nil {
+			return fmt.Errorf("prepare HTTPS (IBRAMENU_HTTPS=off turns it off): %w", err)
+		}
+	}
+	if len(args) == 1 && args[0] == "certificate" {
+		return describeCertificate(certificates)
 	}
 
 	db, err := store.Open(ctx, cfg.DataDir)
@@ -194,8 +213,18 @@ func run(ctx context.Context, args []string) error {
 		}
 		handler = running.Guard(handler)
 	}
+	handler = server.BehindProxies(handler, proxies)
+	scheme := "http"
+	if certificates != nil {
+		// The same port answers HTTPS and plain HTTP, so the address that
+		// people and reverse proxies already use keeps working. A browser
+		// that comes over plain HTTP is sent on to HTTPS.
+		scheme = "https"
+		listener = webtls.Listen(listener, certificates.Config())
+		handler = server.RequireHTTPS(handler, proxies, certificates.Info().Own)
+	}
 	srv := &http.Server{
-		Handler:           server.BehindProxies(handler, proxies),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -203,7 +232,16 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	go func() { failed <- srv.Serve(listener) }()
-	slog.Info("IBRAMENU is running", "version", version, "address", "http://"+listener.Addr().String())
+	slog.Info("IBRAMENU is running", "version", version, "address", scheme+"://"+listener.Addr().String())
+	if certificates != nil {
+		info := certificates.Info()
+		if info.Own {
+			slog.Info("HTTPS uses your own certificate", "valid until", info.NotAfter.Format(time.DateOnly), "fingerprint (SHA-256)", info.Fingerprint)
+		} else {
+			slog.Info("HTTPS uses a certificate that IBRAMENU made, so a browser warns the first time: check that it shows this fingerprint",
+				"fingerprint (SHA-256)", info.Fingerprint)
+		}
+	}
 	if len(proxies) > 0 {
 		slog.Info("requests through these reverse proxies count for the address the proxy names", "proxies", fmt.Sprint(proxies))
 	}
@@ -214,8 +252,8 @@ func run(ctx context.Context, args []string) error {
 	if code := authService.SetupCode(); code != "" {
 		slog.Info("open the address to set up IBRAMENU", "setup code", code)
 	}
-	if address, ok := listener.Addr().(*net.TCPAddr); ok && !address.IP.IsLoopback() {
-		slog.Warn("other computers can connect, and passwords are not encrypted on the way: use a reverse proxy with HTTPS")
+	if address, ok := listener.Addr().(*net.TCPAddr); ok && !address.IP.IsLoopback() && certificates == nil {
+		slog.Warn("HTTPS is turned off and other computers can connect, so passwords are not encrypted on the way unless a reverse proxy with HTTPS is in front")
 	}
 
 	select {
@@ -236,6 +274,22 @@ func run(ctx context.Context, args []string) error {
 	if err := srv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+// describeCertificate prints what a person compares with their browser.
+func describeCertificate(certificates *webtls.Certificates) error {
+	if certificates == nil {
+		fmt.Println("HTTPS is turned off (IBRAMENU_HTTPS=off).")
+		return nil
+	}
+	info := certificates.Info()
+	kind := "made by IBRAMENU"
+	if info.Own {
+		kind = "your own"
+	}
+	fmt.Printf("Certificate:           %s\nValid until:           %s\nNames and addresses:   %s\nFingerprint (SHA-256): %s\n",
+		kind, info.NotAfter.Local().Format("2 January 2006"), strings.Join(info.Names, ", "), info.Fingerprint)
 	return nil
 }
 

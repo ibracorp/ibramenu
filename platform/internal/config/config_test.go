@@ -9,12 +9,19 @@ func TestLoad(t *testing.T) {
 		want    Config
 		wantErr bool
 	}{
-		{"only this computer can connect by default", nil, Config{"127.0.0.1:8090", "data", "data/secret.key", "0.0.0.0:8443", ""}, false},
-		{"settings are used", map[string]string{"IBRAMENU_LISTEN": ":9000", "IBRAMENU_DATA_DIR": "/srv/x"}, Config{":9000", "/srv/x", "/srv/x/secret.key", "0.0.0.0:8443", ""}, false},
-		{"the key can be kept elsewhere", map[string]string{"IBRAMENU_KEY_FILE": "/etc/ibramenu/key"}, Config{"127.0.0.1:8090", "data", "/etc/ibramenu/key", "0.0.0.0:8443", ""}, false},
+		{"only this computer can connect by default", nil, Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", AgentDir: "", HTTPS: true}, false},
+		{"settings are used", map[string]string{"IBRAMENU_LISTEN": ":9000", "IBRAMENU_DATA_DIR": "/srv/x"}, Config{Listen: ":9000", DataDir: "/srv/x", KeyFile: "/srv/x/secret.key", AgentListen: "0.0.0.0:8443", AgentDir: "", HTTPS: true}, false},
+		{"the key can be kept elsewhere", map[string]string{"IBRAMENU_KEY_FILE": "/etc/ibramenu/key"}, Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "/etc/ibramenu/key", AgentListen: "0.0.0.0:8443", AgentDir: "", HTTPS: true}, false},
 		{"the agent port can be moved, and its programs kept elsewhere", map[string]string{"IBRAMENU_AGENT_LISTEN": "127.0.0.1:9443", "IBRAMENU_AGENT_DIR": "/opt/agents"},
-			Config{"127.0.0.1:8090", "data", "data/secret.key", "127.0.0.1:9443", "/opt/agents"}, false},
-		{"the agent port can be turned off", map[string]string{"IBRAMENU_AGENT_LISTEN": "off"}, Config{"127.0.0.1:8090", "data", "data/secret.key", "", ""}, false},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "127.0.0.1:9443", AgentDir: "/opt/agents", HTTPS: true}, false},
+		{"the agent port can be turned off", map[string]string{"IBRAMENU_AGENT_LISTEN": "off"}, Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "", AgentDir: "", HTTPS: true}, false},
+		{"HTTPS can be turned off", map[string]string{"IBRAMENU_HTTPS": "off"},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443"}, false},
+		{"your own certificate is used", map[string]string{"IBRAMENU_HTTPS_CERT": "/c/fullchain.pem", "IBRAMENU_HTTPS_KEY": "/c/privkey.pem", "IBRAMENU_HTTPS_NAMES": "ibramenu.lan"},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", HTTPS: true,
+				HTTPSCert: "/c/fullchain.pem", HTTPSKey: "/c/privkey.pem", HTTPSNames: "ibramenu.lan"}, false},
+		{"a certificate without its key is refused", map[string]string{"IBRAMENU_HTTPS_CERT": "/c/fullchain.pem"}, Config{}, true},
+		{"a misspelt HTTPS setting is refused", map[string]string{"IBRAMENU_HTTPS": "no"}, Config{}, true},
 		{"an agent port without a port is refused", map[string]string{"IBRAMENU_AGENT_LISTEN": "on"}, Config{}, true},
 		{"an address without a port is refused", map[string]string{"IBRAMENU_LISTEN": "localhost"}, Config{}, true},
 	}

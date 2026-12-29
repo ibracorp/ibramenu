@@ -11,6 +11,7 @@
     .empty               the line that says a list has nothing in it yet
     [role="status"]      something is being fetched or done; gets a spinner
     [role="alert"]       a problem, in a tinted box
+    .unencrypted         the bar above every page while the connection is plain HTTP
     .confirm             a panel inside a card, such as the services of a server
     .confirm.ask         the box that asks "are you sure?"
     button.danger        an action that can lose work, such as Stop
@@ -136,6 +137,20 @@ a {
 }
 
 /* The bar at the top */
+
+.unencrypted {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--bad-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  color: var(--text);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.unencrypted strong {
+  color: var(--bad);
+}
 
 header {
   position: sticky;

@@ -107,6 +107,9 @@ type Server struct {
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
+	// Privileged marks the containers, by their ID, whose backups only root
+	// may restore.
+	Privileged map[int]bool
 	// Addresses are the addresses that running guests got from the network,
 	// by their ID. A virtual machine with one runs the QEMU guest agent.
 	Addresses map[int]string
@@ -313,8 +316,10 @@ func New() *Server {
 		}
 		for _, backup := range s.Backups {
 			if backup.Storage == r.PathValue("storage") && backup.GuestID == id && r.URL.Query().Get("content") == "backup" {
-				list = append(list, map[string]any{"volid": fmt.Sprintf("%s:backup/vzdump-%d-%d.vma.zst", backup.Storage, id, backup.Time),
-					"content": "backup", "format": "vma.zst", "vmid": id, "ctime": backup.Time, "size": backup.Size, "notes": backup.Notes})
+				volume := s.volume(backup)
+				_, format, _ := strings.Cut(volume[strings.LastIndex(volume, "/"):], ".")
+				list = append(list, map[string]any{"volid": volume,
+					"content": "backup", "format": format, "vmid": id, "ctime": backup.Time, "size": backup.Size, "notes": backup.Notes})
 			}
 		}
 		send(w, list)
