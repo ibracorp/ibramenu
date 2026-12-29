@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
+
+// The home page is at "/". These tests are about the Proxmox page, unless one goes elsewhere.
+beforeEach(() => window.history.replaceState(null, "", "/proxmox"));
 
 afterEach(() => {
   cleanup();

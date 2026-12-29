@@ -127,6 +127,15 @@ func TestDemo(t *testing.T) {
 	if _, answer := call("GET", "/backup-servers/1/datastores/tank/backups", ""); !strings.Contains(answer, `"note":"home-assistant"`) || !strings.Contains(answer, `"verify":"failed"`) {
 		t.Errorf("the backup server's backups: %s", answer)
 	}
+	// A made-up week of usage, so that the graphs have a shape from the start.
+	for _, path := range []string{"/proxmox/1/usage?hours=168", "/proxmox/1/usage?hours=168&show=storage", "/hosts/1/usage?hours=168"} {
+		var week struct {
+			Series []struct{ Points [][]any }
+		}
+		if _, answer := call("GET", path, ""); json.Unmarshal([]byte(answer), &week) != nil || len(week.Series) == 0 || len(week.Series[0].Points) < 7*48 {
+			t.Errorf("%s doesn't hold a week: %.300s", path, answer)
+		}
+	}
 	_, list := call("GET", "/hosts", "")
 	var servers struct {
 		Hosts []struct {

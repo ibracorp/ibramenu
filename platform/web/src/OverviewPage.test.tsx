@@ -1,0 +1,148 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { App } from "./App";
+import type { Overview } from "./api";
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  vi.unstubAllGlobals();
+});
+
+/** Lets the server give these answers, in this order. */
+function serverAnswers(...answers: [code: number, body: object][]) {
+  const fetch = vi.fn(async (_path: string, _options?: RequestInit) => {
+    const next = answers.shift();
+    if (!next) throw new TypeError("no connection");
+    return new Response(JSON.stringify(next[1]), { status: next[0] });
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+const signedIn = { state: "signed-in", name: "Ada", version: "1.2.3" };
+
+const overview: Overview = {
+  at: 1798430000,
+  linux: [
+    { id: 1, name: "web", os: "Debian GNU/Linux 12 (bookworm)", connected: true, lastSeen: 1798430000, level: "ok", disk: 0.4, updates: 0, security: 0, failedServices: 0, containers: 4, troubled: 0, issues: [] },
+    {
+      id: 2,
+      name: "media",
+      connected: true,
+      lastSeen: 1798430000,
+      level: "attention",
+      disk: 0.95,
+      rebootRequired: true,
+      updates: 7,
+      security: 2,
+      failedServices: 1,
+      containers: 12,
+      troubled: 1,
+      issues: [
+        { level: "attention", area: "health", text: "Its disk is 95% full, with 5.0 GB free." },
+        { level: "attention", area: "updates", text: "7 updates are pending, 2 of them security updates." },
+      ],
+    },
+    { id: 3, name: "dns", connected: false, lastSeen: 0, level: "attention", issues: [{ level: "attention", area: "health", text: "Its agent has never connected." }] },
+    { id: 4, name: "backup", connected: true, lastSeen: 1798430000, level: "info", updates: 3, security: 0, issues: [{ level: "info", area: "updates", text: "3 updates are pending. None are security updates." }] },
+  ],
+  proxmox: [
+    {
+      id: 1,
+      name: "pve.example.com:8006",
+      reachable: true,
+      version: "8.4.1",
+      level: "attention",
+      nodes: 2,
+      nodesOnline: 2,
+      guests: 9,
+      guestsRunning: 7,
+      backupsKnown: true,
+      backupJobs: 1,
+      nextBackup: 1798470000,
+      unprotected: 2,
+      lastBackup: 1798400000,
+      failedBackups: 1,
+      issues: [{ level: "attention", area: "backups", text: "No backup job covers 2 guests: db (101), test (105)." }],
+    },
+  ],
+  lastCheck: { runId: 7, name: "Morning check", finishedAt: 1798420000, attention: 3 },
+};
+
+test("shows health, pending updates and backups at a glance", async () => {
+  const fetch = serverAnswers([200, signedIn], [200, overview], [200, { connections: [] }]);
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Refresh" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Home" })).toBeTruthy();
+  expect(fetch.mock.calls[1]?.[0]).toBe("/api/v1/overview");
+  expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+
+  // The numbers: three of five servers need a look, four are online.
+  const tile = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent?.replace(/\s+/g, " ").trim();
+  expect(tile("Need attention")).toBe("3 of 5 servers");
+  expect(tile("Online")).toBe("4 of 5");
+  expect(tile("Pending updates")).toBe("10 2 security");
+  expect(tile("Guests without a backup job")).toBe("2");
+  expect(tile("Failed backups")).toBe("1");
+
+  // What needs attention, with the server each line is about. Notes are not listed.
+  const attention = within(screen.getByRole("region", { name: "Needs attention" }));
+  expect(attention.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "pve.example.com:8006: No backup job covers 2 guests: db (101), test (105).",
+    "dns: Its agent has never connected.",
+    "media: Its disk is 95% full, with 5.0 GB free.",
+    "media: 7 updates are pending, 2 of them security updates.",
+  ]);
+  expect(attention.getByText(/Last scheduled check: Morning check, .* It found 3 things that need attention\./)).toBeTruthy();
+
+  // The servers that need a look come first.
+  const linux = within(screen.getByRole("region", { name: "Linux servers" }));
+  expect(linux.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(["dns", "media", "backup", "webDebian GNU/Linux 12 (bookworm)"]);
+  const media = within(linux.getByRole("rowheader", { name: "media" }).closest("tr")!);
+  expect(media.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2 issues", "7 2 security", "95%", "Needed", "1", "12 1 unhealthy"]);
+  expect(linux.getByText("Never connected.")).toBeTruthy();
+
+  // Only the ones that need attention, or one by name.
+  fireEvent.click(linux.getByRole("button", { name: "Needs attention (2)" }));
+  expect(linux.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(["dns", "media"]);
+  fireEvent.change(linux.getByLabelText("Find a server"), { target: { value: "WEB" } });
+  expect(linux.getByText("No server matches that name.")).toBeTruthy();
+  fireEvent.click(linux.getByRole("button", { name: "All (4)" }));
+  expect(linux.getAllByRole("rowheader")).toHaveLength(1);
+
+  const proxmox = within(screen.getByRole("region", { name: "Proxmox and backups" }));
+  expect(proxmox.getAllByRole("cell").map((cell) => cell.textContent).slice(0, 4)).toEqual(["1 issue", "2 of 2", "7 of 9", "1"]);
+  expect(proxmox.getByText("2 guests")).toBeTruthy();
+
+  // A server's name leads to its page.
+  fireEvent.click(proxmox.getByRole("link", { name: "pve.example.com:8006" }));
+  expect(window.location.pathname).toBe("/proxmox");
+  expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
+});
+
+test("says so when everything is fine", async () => {
+  serverAnswers([200, signedIn], [200, { at: 1798430000, linux: [overview.linux[0]], proxmox: [] }]);
+  render(<App />);
+  expect(await screen.findByText("Everything looks good. No server needs attention right now.")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Proxmox and backups" })).toBeNull();
+  expect(screen.queryByText("Failed backups")).toBeNull();
+});
+
+test("welcomes a new install, and refreshes when asked", async () => {
+  const fetch = serverAnswers([200, signedIn], [200, { at: 1798430000, linux: [], proxmox: [] }]);
+  render(<App />);
+  expect(await screen.findByText("Welcome to IBRAMENU.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "connecting a Proxmox server" }).getAttribute("href")).toBe("/proxmox");
+  expect(screen.getByRole("link", { name: "adding a Linux server" }).getAttribute("href")).toBe("/linux");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("keeps the last reading when a refresh fails", async () => {
+  const fetch = serverAnswers([200, signedIn], [200, overview], [502, { error: "Can't reach the servers." }]);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Can't reach the servers.");
+  expect(screen.getByRole("rowheader", { name: "media" })).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(3);
+});

@@ -107,11 +107,31 @@ The service runs as its own user without any rights, and keeps its data in `/var
 2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
    nobody else on your network can claim your new installation. A new one is made at every start until there is an
    account.
-3. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
+3. Open **Proxmox** in the menu. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
    command". Paste the command into the shell of your Proxmox node, as root. It sets up the
    accounts and prints a setup code.
 4. Enter the address of the server and paste the setup code. IBRAMENU connects, and the code also
    tells it which certificate the server has, so there is nothing to compare by eye.
+
+### The home page
+
+After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, and changes nothing:
+
+- **The numbers at the top:** how many servers need attention, how many are online, pending
+  updates and how many of them are security updates, guests that no backup job covers, and failed
+  backups.
+- **Needs attention:** one line for each problem, with the server it is about. A full disk, a
+  server that needs a reboot, a failed service, an unhealthy container, an offline node, storage
+  that is full, a guest without a backup job and a backup that failed are all listed here.
+- **Proxmox and backups:** one line for each Proxmox server, with its nodes, guests, backup jobs,
+  the next backup and the last backup that worked. A failed backup stays listed until a later
+  backup of the same guest works, or Proxmox drops it from its list of recent tasks.
+- **Linux servers:** one line for each server, with the ones that need attention first. Show only
+  those, or find a server by name.
+
+The page reads everything again every minute while it is open, and "Refresh" does it now. It only
+asks a Linux server what that server allows: with "services" or "docker" off, those columns show a
+dash.
 
 ### What the setup command does
 
@@ -655,6 +675,26 @@ instead of `/`. It then can't list the tasks, and the page says so.
 Restoring is done from the Proxmox page, where a backup on a Proxmox Backup
 Server storage is listed with the guest's other backups.
 
+## Usage graphs
+
+IBRAMENU keeps a week of how busy your servers were, and draws it:
+
+- On the Proxmox page, under the nodes, press **Show graphs**. Choose the nodes (processor and
+  memory), the storage (how full it is) or one guest (processor and memory). The page remembers
+  that you opened the graphs.
+- On the Linux servers page, press **Usage** on a server: load, memory and the disk that holds `/`.
+  "Load per CPU" is the 1-minute load average divided by the number of processors, so 1.00 means
+  that every processor is busy.
+
+Choose **24 hours** or **7 days**. Move the pointer over a graph, touch it, or use the arrow keys
+to read one moment. A gap in a line means that nothing was recorded: IBRAMENU was off, the server
+didn't answer, or the guest wasn't running.
+
+It asks nothing extra of your servers. Every five minutes it writes down what it reads anyway, and
+it deletes what is older than seven days. That is about 36 KB in the database for each node, guest,
+storage or Linux server, so around 2 MB for a homelab with 50 of them. Over 7 days each point is
+the average of half an hour, so a short peak looks lower there than in the 24 hours.
+
 ## Alerts
 
 The **Alerts** page sends a message to Discord or by email when something needs attention. Nothing
@@ -1021,7 +1061,9 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
   (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
   alerts yet.
 - One administrator, no other roles, no single sign-on, no passkeys or security keys.
-- No history of use over time, and no charts. The audit log is not cleared automatically yet.
+- The usage graphs go back seven days, not further. They show no network or disk activity, no
+  disk of a guest, and for a Linux server the load, not the processor use. The audit log is not
+  cleared automatically yet.
 - IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make

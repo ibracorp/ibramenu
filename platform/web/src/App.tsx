@@ -11,6 +11,7 @@ import { getSession, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
+import { OverviewPage } from "./OverviewPage";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
@@ -77,6 +78,7 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
   const page =
+    path === "/proxmox" ||
     path === "/activity" ||
     path === "/linux" ||
     path === "/apps" ||
@@ -130,7 +132,8 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
           IBRAMENU
         </a>
         <nav aria-label="Pages">
-          {link("/", "Proxmox", "proxmox")}
+          {link("/", "Home", "home")}
+          {link("/proxmox", "Proxmox", "proxmox")}
           {link("/backup-server", "Backup Server", "backups")}
           {link("/create", "Create", "add")}
           {link("/linux", "Linux servers", "linux")}
@@ -175,8 +178,10 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
           <AccountPage />
         ) : page === "/backup-server" ? (
           <BackupServerPage />
-        ) : (
+        ) : page === "/proxmox" ? (
           <ProxmoxPage />
+        ) : (
+          <OverviewPage />
         )}
       </main>
       <Footer version={version} />

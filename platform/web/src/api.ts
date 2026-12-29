@@ -1409,3 +1409,101 @@ export interface DatastoreContents {
 
 export const getDatastoreContents = (id: number, store: string, signal?: AbortSignal) =>
   send<DatastoreContents>("GET", `/backup-servers/${id}/datastores/${encodeURIComponent(store)}/backups`, undefined, signal);
+
+/** One moment of a usage graph: the time, then each value as a part (1 is all of it), or null if unknown. */
+export type UsagePoint = [at: number, cpu: number | null, memory: number | null, disk: number | null];
+
+/** The history of one node, guest, storage or Linux server. */
+export interface UsageSeries {
+  kind: "node" | "guest" | "storage" | "linux";
+  ref: string;
+  name: string;
+  points: UsagePoint[];
+}
+
+export interface UsageHistory {
+  /** Unix times: the graphs cover this time. */
+  from: number;
+  to: number;
+  /** Seconds between two points. Where points are further apart, nothing was recorded in between. */
+  step: number;
+  series: UsageSeries[];
+}
+
+/** How far back the graphs go, in hours: a day or a week. */
+export type UsageHours = 24 | 168;
+
+/** What of a Proxmox server the graphs show: its nodes, its storage, or one guest. */
+export type UsageSubject = "nodes" | "storage" | { guest: number };
+
+export const getProxmoxUsage = (id: number, subject: UsageSubject, hours: UsageHours, signal?: AbortSignal) =>
+  send<UsageHistory>(
+    "GET",
+    `/proxmox/${id}/usage?hours=${hours}&` + (typeof subject === "string" ? `show=${subject}` : `show=guest&guest=${subject.guest}`),
+    undefined,
+    signal,
+  );
+
+export const getHostUsage = (id: number, hours: UsageHours, signal?: AbortSignal) =>
+  send<UsageHistory>("GET", `/hosts/${id}/usage?hours=${hours}`, undefined, signal);
+
+/** One thing about a server that is worth a line on the home page. */
+export interface OverviewIssue {
+  level: "attention" | "info";
+  area: "health" | "updates" | "docker" | "backups";
+  text: string;
+}
+
+/** A Linux server at a glance. A number the server doesn't allow to be read is left out. */
+export interface OverviewLinux {
+  id: number;
+  name: string;
+  os?: string;
+  connected: boolean;
+  lastSeen: number;
+  level: "attention" | "info" | "ok";
+  /** The part of its disk in use, from 0 to 1. */
+  disk?: number;
+  rebootRequired?: boolean;
+  updates?: number;
+  security?: number;
+  failedServices?: number;
+  containers?: number;
+  /** Containers that are unhealthy or keep restarting. */
+  troubled?: number;
+  issues: OverviewIssue[];
+}
+
+/** A Proxmox server at a glance. */
+export interface OverviewProxmox {
+  id: number;
+  name: string;
+  reachable: boolean;
+  version?: string;
+  level: "attention" | "info" | "ok";
+  nodes: number;
+  nodesOnline: number;
+  /** Virtual machines and containers, without templates. */
+  guests: number;
+  guestsRunning: number;
+  /** False when the backup jobs couldn't be read. */
+  backupsKnown: boolean;
+  backupJobs: number;
+  nextBackup?: number;
+  /** Guests that no backup job covers. */
+  unprotected: number;
+  /** When the latest backup that worked ended. */
+  lastBackup?: number;
+  failedBackups: number;
+  issues: OverviewIssue[];
+}
+
+/** Everything the home page shows. */
+export interface Overview {
+  at: number;
+  linux: OverviewLinux[];
+  proxmox: OverviewProxmox[];
+  lastCheck?: { runId: number; name: string; finishedAt: number; attention: number };
+}
+
+export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);

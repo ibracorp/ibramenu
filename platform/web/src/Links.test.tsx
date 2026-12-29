@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
 import { snapshotName } from "./PatchRunPanel";
+
+// The home page is at "/". These tests are about the Proxmox page, unless one goes elsewhere.
+beforeEach(() => window.history.replaceState(null, "", "/proxmox"));
 
 afterEach(() => {
   cleanup();
@@ -58,7 +61,7 @@ test("a guest names its Linux server, and the server names its guest", async () 
   const back = screen.getAllByRole("link", { name: "View in Proxmox" });
   expect(back).toHaveLength(2);
   fireEvent.click(back[0]!);
-  expect(window.location.pathname).toBe("/");
+  expect(window.location.pathname).toBe("/proxmox");
   expect(await screen.findByRole("rowheader", { name: "docker" })).toBeTruthy();
 });
 

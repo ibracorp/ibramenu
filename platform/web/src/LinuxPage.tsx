@@ -9,6 +9,7 @@ import { HostJobList, useHostJobs } from "./HostJobs";
 import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
 import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
+import { HostUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 
 const refreshEvery = 10_000; // milliseconds
@@ -102,6 +103,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [services, setServices] = useState(false);
   const [updates, setUpdates] = useState(false);
   const [docker, setDocker] = useState(false);
+  const [usage, setUsage] = useState(false);
   const [problem, setProblem] = useState("");
   const { facts, limits } = host;
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
@@ -145,6 +147,11 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             Docker
           </button>
         )}
+        {limits && limits.system !== "off" && (
+          <button type="button" aria-label={`Usage of ${host.name}`} aria-expanded={usage} onClick={() => setUsage(!usage)}>
+            Usage
+          </button>
+        )}
         {!asking && (
           <button type="button" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
             Remove
@@ -185,7 +192,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             <p>
               This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
               {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
-              <PageLink to="/">View in Proxmox</PageLink>
+              <PageLink to="/proxmox">View in Proxmox</PageLink>
             </p>
           )}
           <dl className="tiles">
@@ -212,6 +219,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
           <code>/etc/ibramenu-agent/policy.json</code>.
         </p>
       )}
+      {usage && <HostUsage id={host.id} name={host.name} onClose={() => setUsage(false)} />}
       {services && host.connected && (
         <ServicesPanel id={host.id} name={host.name} canManage={limits?.services === "manage"} />
       )}
