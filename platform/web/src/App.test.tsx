@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
+
+// The home page is at "/". These tests are about the Proxmox page, unless one goes elsewhere.
+beforeEach(() => window.history.replaceState(null, "", "/proxmox"));
 
 afterEach(() => {
   cleanup();
@@ -555,7 +558,7 @@ test("shows all actions and the audit log on their own page", async () => {
   expect(requests.map((request) => request.route)).toContain("GET /activity/jobs?before=9");
 
   // Back in the browser returns to the servers.
-  window.history.pushState(null, "", "/");
+  window.history.pushState(null, "", "/proxmox");
   fireEvent.popState(window);
   expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
 });

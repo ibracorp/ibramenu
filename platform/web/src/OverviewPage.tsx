@@ -1,0 +1,369 @@
+import { useCallback, useEffect, useState } from "react";
+import { getOverview, type Overview, type OverviewIssue, type OverviewLinux, type OverviewProxmox } from "./api";
+import { formatPart, formatTime } from "./format";
+import { PageLink } from "./PageLink";
+
+/** How often the page reads everything again by itself. */
+const refreshEvery = 60_000;
+
+const plural = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`;
+const rank = { attention: 0, info: 1, ok: 2 } as const;
+const byLevel = <T extends { level: keyof typeof rank; name: string }>(list: T[]) =>
+  [...list].sort((a, b) => rank[a.level] - rank[b.level] || a.name.localeCompare(b.name));
+const attention = (issues: OverviewIssue[]) => issues.filter((issue) => issue.level === "attention");
+
+/** How a server is, as a short mark. */
+function Mark({ server }: { server: OverviewLinux | OverviewProxmox }) {
+  const issues = attention(server.issues).length;
+  if ("connected" in server ? !server.connected : !server.reachable) return <span className="note bad">Offline</span>;
+  if (issues > 0) return <span className="note bad">{plural(issues, "issue", "issues")}</span>;
+  return <span className="note good">OK</span>;
+}
+
+const unknown = <span className="muted">–</span>;
+
+function Updates({ server }: { server: OverviewLinux }) {
+  if (server.updates === undefined) return unknown;
+  if (server.updates === 0) return <span className="muted">None</span>;
+  if (server.security) {
+    return (
+      <>
+        {server.updates} <span className="note bad">{server.security} security</span>
+      </>
+    );
+  }
+  return <>{server.updates}</>;
+}
+
+function Containers({ server }: { server: OverviewLinux }) {
+  if (server.containers === undefined) return unknown;
+  if (server.troubled) {
+    return (
+      <>
+        {server.containers} <span className="note bad">{server.troubled} unhealthy</span>
+      </>
+    );
+  }
+  return <>{server.containers}</>;
+}
+
+/** The home page: how everything is, pending updates and backups, at a glance. */
+export function OverviewPage() {
+  const [overview, setOverview] = useState<Overview>();
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [onlyTroubled, setOnlyTroubled] = useState(false);
+  const [words, setWords] = useState("");
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const answer = await getOverview(signal);
+      if (signal?.aborted) return;
+      setOverview(answer);
+      setProblem("");
+    } catch (error) {
+      if (!signal?.aborted) setProblem((error as Error).message);
+    }
+  }, []);
+
+  // Reads again every minute, but not while nobody is looking at the page.
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void load(controller.signal);
+    }, refreshEvery);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [load]);
+
+  async function refresh() {
+    setBusy(true);
+    await load();
+    setBusy(false);
+  }
+
+  if (!overview) {
+    return (
+      <>
+        <h1>Home</h1>
+        {problem ? (
+          <p role="alert" className="bad">
+            {problem}
+          </p>
+        ) : (
+          <p role="status">Checking your servers…</p>
+        )}
+      </>
+    );
+  }
+
+  const linux = byLevel(overview.linux);
+  const proxmox = byLevel(overview.proxmox);
+  const servers = [...proxmox, ...linux];
+  if (servers.length === 0) {
+    return (
+      <>
+        <h1>Home</h1>
+        <div className="confirm">
+          <p>
+            <strong>Welcome to IBRAMENU.</strong> Nothing is connected yet. Once it is, this page shows the health of every server, pending
+            updates and backups at a glance.
+          </p>
+          <p>
+            Start by <PageLink to="/proxmox">connecting a Proxmox server</PageLink> or{" "}
+            <PageLink to="/linux">adding a Linux server</PageLink>.
+          </p>
+        </div>
+      </>
+    );
+  }
+
+  const troubled = servers.filter((server) => server.level === "attention");
+  const online = overview.linux.filter((server) => server.connected).length + overview.proxmox.filter((server) => server.reachable).length;
+  const counted = overview.linux.filter((server) => server.updates !== undefined);
+  const updates = counted.reduce((sum, server) => sum + (server.updates ?? 0), 0);
+  const security = counted.reduce((sum, server) => sum + (server.security ?? 0), 0);
+  const withBackups = overview.proxmox.filter((server) => server.reachable && server.backupsKnown);
+  const unprotected = withBackups.reduce((sum, server) => sum + server.unprotected, 0);
+  const failedBackups = overview.proxmox.reduce((sum, server) => sum + server.failedBackups, 0);
+
+  const wanted = words.trim().toLowerCase();
+  const shownLinux = linux.filter(
+    (server) => (!onlyTroubled || server.level === "attention") && (!wanted || server.name.toLowerCase().includes(wanted)),
+  );
+  const troubledLinux = linux.filter((server) => server.level === "attention").length;
+  const check = overview.lastCheck;
+
+  return (
+    <div className="overview">
+      <div className="row">
+        <h1>Home</h1>
+        <p className="muted">Updated {new Date(overview.at * 1000).toLocaleTimeString(undefined, { timeStyle: "short" })}</p>
+        <button type="button" disabled={busy} onClick={() => void refresh()}>
+          {busy ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+
+      <dl className="tiles">
+        <div>
+          <dt>Need attention</dt>
+          <dd className={troubled.length > 0 ? "bad" : "good"}>
+            {troubled.length} <small>of {plural(servers.length, "server", "servers")}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Online</dt>
+          <dd className={online < servers.length ? "bad" : undefined}>
+            {online} <small>of {servers.length}</small>
+          </dd>
+        </div>
+        {overview.linux.length > 0 && (
+          <div>
+            <dt>Pending updates</dt>
+            <dd>
+              {updates} {security > 0 && <small className="bad">{security} security</small>}
+            </dd>
+          </div>
+        )}
+        {overview.proxmox.length > 0 && (
+          <>
+            <div>
+              <dt>Guests without a backup job</dt>
+              <dd className={unprotected > 0 ? "bad" : undefined}>{withBackups.length > 0 ? unprotected : "–"}</dd>
+            </div>
+            <div>
+              <dt>Failed backups</dt>
+              <dd className={failedBackups > 0 ? "bad" : undefined}>{failedBackups}</dd>
+            </div>
+          </>
+        )}
+      </dl>
+
+      <section aria-labelledby="overview-attention">
+        <h2 id="overview-attention">Needs attention</h2>
+        {troubled.length === 0 ? (
+          <p className="good">Everything looks good. No server needs attention right now.</p>
+        ) : (
+          <ul className="findings panel">
+            {troubled.flatMap((server) =>
+              attention(server.issues).map((issue) => (
+                <li key={`${"connected" in server ? "linux" : "proxmox"} ${server.id} ${issue.text}`} className="bad">
+                  <strong>
+                    <PageLink to={"connected" in server ? "/linux" : "/proxmox"}>{server.name}</PageLink>:
+                  </strong>{" "}
+                  {issue.text}
+                </li>
+              )),
+            )}
+          </ul>
+        )}
+        {check && (
+          <p className="muted">
+            Last scheduled check: {check.name}, {formatTime(check.finishedAt)}.{" "}
+            {check.attention > 0 ? `It found ${plural(check.attention, "thing", "things")} that need attention.` : "It found nothing that needs attention."}{" "}
+            <PageLink to="/maintenance">Open Maintenance</PageLink>
+          </p>
+        )}
+      </section>
+
+      {proxmox.length > 0 && (
+        <section aria-labelledby="overview-proxmox">
+          <h2 id="overview-proxmox">Proxmox and backups</h2>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Server</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Nodes online</th>
+                  <th scope="col">Guests running</th>
+                  <th scope="col">Backup jobs</th>
+                  <th scope="col">Next backup</th>
+                  <th scope="col">Last successful backup</th>
+                  <th scope="col">Without a backup job</th>
+                  <th scope="col">Failed backups</th>
+                </tr>
+              </thead>
+              <tbody>
+                {proxmox.map((server) => (
+                  <tr key={server.id}>
+                    <th scope="row">
+                      <PageLink to="/proxmox">{server.name}</PageLink>
+                    </th>
+                    <td>
+                      <Mark server={server} />
+                    </td>
+                    {server.reachable ? (
+                      <>
+                        <td>
+                          <span className={server.nodesOnline < server.nodes ? "bad" : undefined}>
+                            {server.nodesOnline} of {server.nodes}
+                          </span>
+                        </td>
+                        <td>
+                          {server.guestsRunning} of {server.guests}
+                        </td>
+                        <td>{server.backupsKnown ? server.backupJobs || <span className="bad">None</span> : unknown}</td>
+                        <td>{server.nextBackup ? formatTime(server.nextBackup) : unknown}</td>
+                        <td>{server.lastBackup ? formatTime(server.lastBackup) : unknown}</td>
+                        <td>
+                          {!server.backupsKnown ? (
+                            unknown
+                          ) : server.unprotected > 0 ? (
+                            <span className="note bad">{plural(server.unprotected, "guest", "guests")}</span>
+                          ) : (
+                            <span className="muted">None</span>
+                          )}
+                        </td>
+                        <td>{server.failedBackups > 0 ? <span className="note bad">{server.failedBackups}</span> : <span className="muted">None</span>}</td>
+                      </>
+                    ) : (
+                      <td colSpan={7}>
+                        <span className="muted">Nothing could be read.</span>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {linux.length > 0 && (
+        <section aria-labelledby="overview-linux">
+          <h2 id="overview-linux">Linux servers</h2>
+          <div className="row tools">
+            <div className="views" role="group" aria-label="Show">
+              <button type="button" aria-pressed={!onlyTroubled} onClick={() => setOnlyTroubled(false)}>
+                All ({linux.length})
+              </button>
+              <button type="button" aria-pressed={onlyTroubled} onClick={() => setOnlyTroubled(true)}>
+                Needs attention ({troubledLinux})
+              </button>
+            </div>
+            <input
+              type="search"
+              className="grow"
+              aria-label="Find a server"
+              placeholder="Find a server"
+              value={words}
+              onChange={(event) => setWords(event.target.value)}
+            />
+          </div>
+          {shownLinux.length === 0 ? (
+            <p className="empty">{wanted ? "No server matches that name." : "No Linux server needs attention."}</p>
+          ) : (
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Server</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Pending updates</th>
+                    <th scope="col">Disk</th>
+                    <th scope="col">Reboot</th>
+                    <th scope="col">Failed services</th>
+                    <th scope="col">Containers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shownLinux.map((server) => (
+                    <tr key={server.id}>
+                      <th scope="row">
+                        <PageLink to="/linux">{server.name}</PageLink>
+                        {server.os && <div className="muted os">{server.os}</div>}
+                      </th>
+                      <td>
+                        <Mark server={server} />
+                      </td>
+                      {server.connected ? (
+                        <>
+                          <td>
+                            <Updates server={server} />
+                          </td>
+                          <td>
+                            {server.disk === undefined ? (
+                              unknown
+                            ) : (
+                              <span className={server.disk >= 0.9 ? "bad" : undefined}>{formatPart(server.disk)}</span>
+                            )}
+                          </td>
+                          <td>{server.rebootRequired ? <span className="note bad">Needed</span> : <span className="muted">No</span>}</td>
+                          <td>
+                            {server.failedServices === undefined ? (
+                              unknown
+                            ) : server.failedServices > 0 ? (
+                              <span className="note bad">{server.failedServices}</span>
+                            ) : (
+                              <span className="muted">None</span>
+                            )}
+                          </td>
+                          <td>
+                            <Containers server={server} />
+                          </td>
+                        </>
+                      ) : (
+                        <td colSpan={5}>
+                          <span className="muted">{server.lastSeen ? `Last connected ${formatTime(server.lastSeen)}.` : "Never connected."}</span>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

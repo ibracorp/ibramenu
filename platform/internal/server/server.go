@@ -13,6 +13,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
@@ -29,6 +30,8 @@ type server struct {
 	schedules *schedule.Service
 	// alerts tells people when something needs attention.
 	alerts *alerts.Service
+	// overview gathers what the home page shows.
+	overview *overview.Service
 	// agentPort is the port number that agents call. Empty: turned off.
 	agentPort string
 	// guests remembers the guests of all Proxmox servers, to say which
@@ -50,9 +53,11 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, alertService *alerts.Service, agentPort string, files fs.FS) (*server, http.Handler) {
 	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, create: createService,
 		schedules: schedules, alerts: alertService, agentPort: agentPort}
+	s.overview = overview.New(hostService, proxmoxService, schedules)
 
 	// Everything in the API needs a signed-in user, except what is listed below it.
 	private := http.NewServeMux()
+	private.HandleFunc("GET /api/v1/overview", s.getOverview)
 	private.HandleFunc("GET /api/v1/account", s.account)
 	private.HandleFunc("POST /api/v1/account/password", s.changePassword)
 	private.HandleFunc("POST /api/v1/account/two-factor/setup", s.startTwoFactor)

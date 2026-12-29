@@ -70,6 +70,7 @@ export function Footer({ version }: { version?: string }) {
 }
 
 const icons = {
+  home: "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6",
   proxmox: "M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01",
   linux: "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h3",
   activity: "M3 12h4l3-7 4 14 3-7h4",
