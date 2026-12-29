@@ -1251,3 +1251,64 @@ export const removeAlertChannel = (id: number) => send<object>("DELETE", `/alert
 
 /** Sends a test message now. A failure says why, in words for the person. */
 export const testAlertChannel = (id: number) => send<object>("POST", `/alerts/channels/${id}/test`, {});
+
+/** One thing about a server that is worth a line on the home page. */
+export interface OverviewIssue {
+  level: "attention" | "info";
+  area: "health" | "updates" | "docker" | "backups";
+  text: string;
+}
+
+/** A Linux server at a glance. A number the server doesn't allow to be read is left out. */
+export interface OverviewLinux {
+  id: number;
+  name: string;
+  os?: string;
+  connected: boolean;
+  lastSeen: number;
+  level: "attention" | "info" | "ok";
+  /** The part of its disk in use, from 0 to 1. */
+  disk?: number;
+  rebootRequired?: boolean;
+  updates?: number;
+  security?: number;
+  failedServices?: number;
+  containers?: number;
+  /** Containers that are unhealthy or keep restarting. */
+  troubled?: number;
+  issues: OverviewIssue[];
+}
+
+/** A Proxmox server at a glance. */
+export interface OverviewProxmox {
+  id: number;
+  name: string;
+  reachable: boolean;
+  version?: string;
+  level: "attention" | "info" | "ok";
+  nodes: number;
+  nodesOnline: number;
+  /** Virtual machines and containers, without templates. */
+  guests: number;
+  guestsRunning: number;
+  /** False when the backup jobs couldn't be read. */
+  backupsKnown: boolean;
+  backupJobs: number;
+  nextBackup?: number;
+  /** Guests that no backup job covers. */
+  unprotected: number;
+  /** When the latest backup that worked ended. */
+  lastBackup?: number;
+  failedBackups: number;
+  issues: OverviewIssue[];
+}
+
+/** Everything the home page shows. */
+export interface Overview {
+  at: number;
+  linux: OverviewLinux[];
+  proxmox: OverviewProxmox[];
+  lastCheck?: { runId: number; name: string; finishedAt: number; attention: number };
+}
+
+export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);
