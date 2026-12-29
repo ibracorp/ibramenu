@@ -73,7 +73,7 @@ build_agent 3.0.0 "$work/served/ibramenu-agent-linux-$arch" || exit 1
 cp "$work/served/ibramenu-agent-linux-$arch" "$work/served/first"
 docker network create "$run" >/dev/null || exit 1
 docker run -d --name "$server" --network "$run" -p 127.0.0.1::8090 -v "$PWD/bin:/app:ro" -v "$work/data:/data" -v "$work/served:/served:ro" \
-    -e IBRAMENU_LISTEN=0.0.0.0:8090 -e IBRAMENU_DATA_DIR=/data -e IBRAMENU_AGENT_DIR=/served debian:bookworm-slim /app/ibramenu >/dev/null || exit 1
+    -e IBRAMENU_LISTEN=0.0.0.0:8090 -e IBRAMENU_HTTPS=off -e IBRAMENU_DATA_DIR=/data -e IBRAMENU_AGENT_DIR=/served debian:bookworm-slim /app/ibramenu >/dev/null || exit 1
 for h in "$debian=debian:bookworm-slim" "$ubuntu=ubuntu:24.04"; do
     docker run -d --name "${h%%=*}" --hostname "${h%%=*}" --network "$run" -v "$work/served/first:/agents-first:ro" "${h#*=}" sleep infinity >/dev/null || exit 1
     # What the install script does on a real server, without systemd.

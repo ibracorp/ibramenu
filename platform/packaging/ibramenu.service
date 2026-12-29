@@ -14,9 +14,9 @@ Group=ibramenu
 StateDirectory=ibramenu
 StateDirectoryMode=0700
 Environment=IBRAMENU_DATA_DIR=/var/lib/ibramenu
-# Every computer on your network can open it on port 8090. To keep others
-# out, for example behind a reverse proxy, change this to 127.0.0.1:8090
-# with: systemctl edit ibramenu
+# Every computer on your network can open it on port 8090, encrypted with
+# HTTPS. To keep others out, for example behind a reverse proxy, change this
+# to 127.0.0.1:8090 with: systemctl edit ibramenu
 Environment=IBRAMENU_LISTEN=0.0.0.0:8090
 # Where the agents of Linux servers call, and the agent programs they download.
 Environment=IBRAMENU_AGENT_LISTEN=0.0.0.0:8443

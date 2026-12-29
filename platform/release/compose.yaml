@@ -12,10 +12,8 @@ services:
     image: ghcr.io/ibracorp/ibramenu:${IBRAMENU_VERSION:-preview}
     restart: unless-stopped
     ports:
-      # Every computer on your network can open it on port 8090. IBRAMENU has
-      # no HTTPS of its own, so add a reverse proxy with HTTPS if passwords
-      # must not cross your network unencrypted. To keep others out, set
-      # IBRAMENU_BIND=127.0.0.1
+      # Every computer on your network can open it on port 8090, encrypted
+      # with HTTPS. To keep others out, set IBRAMENU_BIND=127.0.0.1
       - "${IBRAMENU_BIND:-0.0.0.0}:${IBRAMENU_PORT:-8090}:8090"
       # Where the agents of Linux servers call. This port encrypts by itself
       # and must be reached directly, not through a reverse proxy.
@@ -24,6 +22,13 @@ services:
       # The address or network that your reverse proxy calls from, if you
       # use one, such as 172.18.0.0/16. See "Who can open it" in the guide.
       IBRAMENU_TRUSTED_PROXIES: "${IBRAMENU_TRUSTED_PROXIES:-}"
+      # IBRAMENU encrypts the web interface with a certificate it makes for
+      # itself. "off" turns that off. The names and addresses you open it by,
+      # such as ibramenu.lan,192.168.1.20, only matter if you tell your
+      # devices to trust that certificate. For your own certificate, see
+      # "HTTPS" in the guide.
+      IBRAMENU_HTTPS: "${IBRAMENU_HTTPS:-on}"
+      IBRAMENU_HTTPS_NAMES: "${IBRAMENU_HTTPS_NAMES:-}"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

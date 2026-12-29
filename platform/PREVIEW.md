@@ -12,10 +12,10 @@ beside 3.0.
 - **Use it on things you can afford to lose.** Start with a test guest, a spare server or a
   snapshot. IBRAMENU can stop guests, delete snapshots, install updates and remove apps, and it
   has had one full test on a real server so far.
-- **Keep it on a network you trust, and never on the internet.** The web interface has no HTTPS
-  of its own. On a network you do not trust, someone could read your password, or change the
-  install commands that the page shows, and those run as root. Use it on your own network, over
-  a VPN such as Tailscale or WireGuard, or behind a reverse proxy with HTTPS.
+- **Keep it on a network you trust, and never on the internet.** Use it on your own network, over
+  a VPN such as Tailscale or WireGuard, or behind a reverse proxy. From 3.0.0-preview.2 the web
+  interface encrypts itself with HTTPS, so nobody on the network can read your password or change
+  the install commands that the page shows. 3.0.0-preview.1 has no HTTPS of its own.
 - **Give it only the rights you want it to use.** It starts read-only everywhere. When you
   connect a Proxmox server, you tick what IBRAMENU may do there (see everything, control guests,
   create guests), and you can limit control to certain guests. Each Linux server allows more
@@ -40,7 +40,10 @@ docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
 
-Open `http://<address of the machine>:8090`, enter the setup code, and choose a name and a
+Open `https://<address of the machine>:8090`. The first time, your browser warns about the
+certificate that IBRAMENU made for itself: choose **Advanced** and continue
+([why, and how to check it](README.md#https)). With 3.0.0-preview.1, open `http://` instead.
+Enter the setup code, and choose a name and a
 password. To connect a Proxmox server, tick what IBRAMENU may do, paste the command that the
 page shows into the shell of your Proxmox node, and paste the code it prints back into the page.
 The [guide](README.md#first-setup) has the details.
@@ -57,6 +60,12 @@ docker compose up -d
 
 Your data stays, and the database is updated at the next start. Back up first: an older version
 refuses to open a database from a newer one, so the backup is your way back.
+
+**From 3.0.0-preview.2, IBRAMENU uses HTTPS.** Your old `http://` address still works: it shows
+a short page about the warning your browser gives once, and then takes you to `https://` on the
+same port. You stay signed in, connected servers are not affected, and a reverse proxy in front
+keeps working. [HTTPS in the guide](README.md#https) covers your own certificate and turning it
+off, for which you download `compose.yaml` again.
 
 After an update, the card of a Linux server says when a newer agent is ready for it. **Update the
 agent** works on servers whose system is set to `manage`. The agent only accepts a program that
