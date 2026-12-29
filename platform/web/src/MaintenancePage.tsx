@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useCan } from "./Role";
 import {
   listSchedules,
   removeSchedule,
@@ -142,6 +143,7 @@ export function scopeText(schedule: ScheduleRequest, servers: Maintenance["serve
 }
 
 export function MaintenancePage() {
+  const can = useCan();
   const [data, setData] = useState<Maintenance>();
   const [problem, setProblem] = useState("");
   const [report, setReport] = useState<number>();
@@ -194,7 +196,7 @@ export function MaintenancePage() {
         <>
           <h2>Schedules</h2>
           {data.schedules.length === 0 ? (
-            <p className="empty">No schedule yet. Add one below.</p>
+            <p className="empty">No schedule yet. {can.admin ? "Add one below." : "An administrator can add one."}</p>
           ) : (
             <ul className="cards">
               {data.schedules.map((schedule) => (
@@ -208,13 +210,15 @@ export function MaintenancePage() {
               ))}
             </ul>
           )}
-          <div className="row">
-            {(["check", "patch", "workflow"] as const).map((kind) => (
-              <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
-                {addWords[kind]}
-              </button>
-            ))}
-          </div>
+          {can.admin && (
+            <div className="row">
+              {(["check", "patch", "workflow"] as const).map((kind) => (
+                <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
+                  {addWords[kind]}
+                </button>
+              ))}
+            </div>
+          )}
           {adding && (
             <ScheduleForm
               key={adding}
@@ -305,6 +309,8 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
   const [problem, setProblem] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [starting, setStarting] = useState(false);
+  // An operator runs a schedule now. When it runs by itself, and what it does, is for administrators.
+  const can = useCan();
   const patch = schedule.kind === "patch";
   const flow = schedule.kind === "workflow";
   // What changes servers needs the password.
@@ -330,7 +336,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
     <li>
       <div className="row">
         <strong>{schedule.name}</strong>
-        {!changes && (
+        {!changes && can.operate && (
           <button
             type="button"
             aria-label={`Run ${schedule.name} now`}
@@ -340,7 +346,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
             Run now
           </button>
         )}
-        {flow && (
+        {flow && can.operate && (
           <button
             type="button"
             aria-label={`Run ${schedule.name} now`}
@@ -351,7 +357,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
             Run now
           </button>
         )}
-        {changes && !schedule.enabled ? (
+        {!can.admin ? null : changes && !schedule.enabled ? (
           <button type="button" aria-label={`Turn on ${schedule.name}`} aria-expanded={confirming} onClick={() => setConfirming(!confirming)}>
             Turn on
           </button>
@@ -364,12 +370,16 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
             {schedule.enabled ? "Turn off" : "Turn on"}
           </button>
         )}
-        <button type="button" aria-label={`Change ${schedule.name}`} aria-expanded={changing} onClick={() => setChanging(!changing)}>
-          Change
-        </button>
-        <button type="button" className="quiet" aria-label={`Remove ${schedule.name}`} onClick={() => setAsking(true)}>
-          Remove
-        </button>
+        {can.admin && (
+          <>
+            <button type="button" aria-label={`Change ${schedule.name}`} aria-expanded={changing} onClick={() => setChanging(!changing)}>
+              Change
+            </button>
+            <button type="button" className="quiet" aria-label={`Remove ${schedule.name}`} onClick={() => setAsking(true)}>
+              Remove
+            </button>
+          </>
+        )}
       </div>
       {flow && <Chain steps={schedule.steps ?? []} />}
       <p>

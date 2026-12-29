@@ -107,7 +107,7 @@ export function PeopleSection({ me }: { me: string }) {
   const isMe = (person: Person) => person.name.toLowerCase() === me.toLowerCase();
 
   return (
-    <section aria-labelledby="people-heading">
+    <section className="people" aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <p>
         Give everyone who uses this IBRAMENU an account of their own, with only as much access as they need. The Activity page shows who did what.
