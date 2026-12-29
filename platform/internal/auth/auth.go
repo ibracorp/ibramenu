@@ -96,6 +96,25 @@ func (s *Service) SetupCode() string {
 	return s.setupCode
 }
 
+// CheckSetupCode says whether code is the setup code of an installation that
+// has no administrator yet. Restoring a backup into a new installation asks
+// for it, for the same reason as SetUp. Wrong codes are slowed down.
+func (s *Service) CheckSetupCode(address, code string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.setupCode == "" {
+		return ErrAlreadySetUp
+	}
+	if wait := s.limiter.start(address, s.now()); wait > 0 {
+		return TooManyAttempts{wait}
+	}
+	if subtle.ConstantTimeCompare([]byte(plainCode(code)), []byte(plainCode(s.setupCode))) != 1 {
+		return ErrWrongCode
+	}
+	s.limiter.succeeded(address)
+	return nil
+}
+
 // SetUp creates the administrator and signs them in. The code proves that they
 // can read the server's log, so a stranger cannot claim a new installation.
 func (s *Service) SetUp(ctx context.Context, address, code, name, password string) (User, string, error) {
