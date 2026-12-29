@@ -83,6 +83,9 @@ type Server struct {
 	// that the token may not read them.
 	BackupJobs, NotBackedUp any
 	NoBackupRights          bool
+	// ClusterTasks is the answer of /cluster/tasks: the tasks that ended
+	// recently, newest first.
+	ClusterTasks []map[string]any
 	// Configs are the settings of each guest, by its ID, as far as a test
 	// needs them: the network lines.
 	Configs map[int]map[string]any
@@ -227,6 +230,12 @@ func New() *Server {
 	answer("/cluster/resources", func(string) any { return s.Resources })
 	answer("/cluster/backup", func(string) any { return s.BackupJobs })
 	answer("/cluster/backup-info/not-backed-up", func(string) any { return s.NotBackedUp })
+	answer("/cluster/tasks", func(string) any {
+		if s.ClusterTasks == nil {
+			return []map[string]any{}
+		}
+		return s.ClusterTasks
+	})
 
 	// act starts a task for a guest, if the action token has the right for it.
 	act := func(action, right string) http.HandlerFunc {
@@ -372,6 +381,13 @@ func (s *Server) actionTokenMay(right string) bool {
 		}
 	}
 	return false
+}
+
+// SetClusterTasks replaces the answer of /cluster/tasks.
+func (s *Server) SetClusterTasks(tasks []map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ClusterTasks = tasks
 }
 
 // Tasks returns a copy of everything the server was asked to do, oldest first.

@@ -592,3 +592,33 @@ func TestThereIsALimitToTheNumberOfSchedules(t *testing.T) {
 		t.Errorf("one too many: %v", err)
 	}
 }
+
+func TestWhoeverAsksIsToldHowEachRunEnded(t *testing.T) {
+	st := newSite(t)
+	var mu sync.Mutex
+	var told []Run
+	st.s.OnEnd(func(_ context.Context, run Run) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, run)
+	})
+	sch, err := st.s.Save(t.Context(), "ada", Schedule{Name: "Daily", Kind: Check, Days: []int{0, 1, 2, 3, 4, 5, 6}, Time: "06:00",
+		Zone: "Australia/Sydney", Checks: []string{Health}, AllServers: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.s.RunNow(t.Context(), sch.ID, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(told) != 1 {
+		t.Fatalf("told %d times", len(told))
+	}
+	// beta's disk is nearly full, it needs a reboot and a service failed.
+	if run := told[0]; run.State != "attention" || run.Attention != 3 || run.Detail != "3 things need attention." || run.Report == nil ||
+		len(run.Report.Systems) != 2 || run.ScheduleName != "Daily" || run.FinishedAt == 0 {
+		t.Errorf("got %+v", run)
+	}
+}

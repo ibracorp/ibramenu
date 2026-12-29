@@ -181,7 +181,13 @@ type Service struct {
 	working sync.WaitGroup
 	// stop ends when IBRAMENU stops. Nil until Watch runs.
 	stop context.Context
+	// ended is told how every run ended, with its report. Nil: nobody asks.
+	ended func(context.Context, Run)
 }
+
+// OnEnd names who is told how each run ended: one that finished, with its
+// report, and one that was missed. Call it before Watch.
+func (s *Service) OnEnd(tell func(context.Context, Run)) { s.ended = tell }
 
 // New returns a Service.
 func New(db *sql.DB, linux Linux, servers Servers) *Service {

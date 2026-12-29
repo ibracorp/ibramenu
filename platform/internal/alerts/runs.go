@@ -1,0 +1,63 @@
+package alerts
+
+import (
+	"fmt"
+
+	"github.com/ibracorp/ibramenu/platform/internal/schedule"
+)
+
+// maxFindings is how many findings of a report an alert lists.
+const maxFindings = 12
+
+// FromRun says what to tell people about how a scheduled check or a patch
+// window ended. It reports false for a run that needs nobody's attention.
+func FromRun(run schedule.Run) (Event, bool) {
+	e := Event{Kind: Check, Level: Problem}
+	if run.Kind == schedule.Patch {
+		e.Kind = Patch
+	}
+	switch run.State {
+	case "attention":
+		e.Title = run.ScheduleName + " needs attention"
+		if run.Kind == schedule.Check && run.Attention == 1 {
+			e.Title = run.ScheduleName + ": 1 thing needs attention"
+		} else if run.Kind == schedule.Check {
+			e.Title = fmt.Sprintf("%s: %d things need attention", run.ScheduleName, run.Attention)
+		}
+	case "failed":
+		e.Title = run.ScheduleName + " failed"
+	case "missed":
+		e.Title = run.ScheduleName + " was missed"
+	default:
+		// "ok" needs nobody, and "skipped" means the run before it is
+		// still going and will report for itself.
+		return Event{}, false
+	}
+	// A check that found something says so in its title already.
+	if run.Detail != "" && (run.Kind == schedule.Patch || run.State != "attention") {
+		e.Lines = append(e.Lines, run.Detail)
+	}
+	listed, more := 0, 0
+	if run.Report != nil {
+		for _, system := range run.Report.Systems {
+			for _, finding := range system.Findings {
+				if finding.Level != schedule.Attention {
+					continue
+				}
+				if listed == maxFindings {
+					more++
+					continue
+				}
+				listed++
+				e.Lines = append(e.Lines, system.Name+": "+finding.Text)
+			}
+		}
+	}
+	if more > 0 {
+		e.Lines = append(e.Lines, fmt.Sprintf("And %d more.", more))
+	}
+	if run.Report != nil {
+		e.Lines = append(e.Lines, "The full report is on the Maintenance page.")
+	}
+	return e, true
+}
