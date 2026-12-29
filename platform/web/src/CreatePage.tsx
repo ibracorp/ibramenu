@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCan } from "./Role";
 import {
   getCreateOptions,
   addressCreateRun,
@@ -34,6 +35,19 @@ const kindWord = (kind: CreateRun["kind"]) => (kind === "vm" ? "virtual machine"
 
 /** Creates new virtual machines and containers on connected Proxmox servers. */
 export function CreatePage() {
+  const can = useCan();
+  if (!can.admin) {
+    return (
+      <>
+        <h1>Create</h1>
+        <p className="empty">Creating containers and virtual machines is for administrators.</p>
+      </>
+    );
+  }
+  return <CreateForAdmin />;
+}
+
+function CreateForAdmin() {
   const [connections, setConnections] = useState<Connection[]>();
   const [runs, setRuns] = useState<CreateRun[]>();
   const [setupPort, setSetupPort] = useState<string>();

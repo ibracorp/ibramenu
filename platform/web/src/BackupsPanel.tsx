@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCan } from "./Role";
 import { getBackups, getCreateOptions, type Action, type ActionDetails, type Backup, type CreateOptions, type Guest } from "./api";
 import { Field, Form } from "./Form";
 import { formatBytes, formatTime } from "./format";
@@ -24,6 +25,7 @@ interface BackupsProps {
 export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, onRestore, onClose }: BackupsProps) {
   const [backups, setBackups] = useState<Backup[]>();
   const [problem, setProblem] = useState("");
+  const can = useCan();
   // The backup that the person is about to restore.
   const [restoring, setRestoring] = useState<Backup>();
   // Free IDs and storage for a restored guest, read when the person asks to restore.
@@ -66,7 +68,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
   // Storage on the guest's node that can hold the disks of a guest of its kind.
   const node = options?.nodes.find((candidate) => candidate.name === guest.node);
   const disks = (guest.kind === "vm" ? node?.vmStorage : node?.containerStorage) ?? [];
-  const canOffer = canRestore && !busy && backups?.some((backup) => backup.volume);
+  const canOffer = can.admin && canRestore && !busy && backups?.some((backup) => backup.volume);
 
   return (
     <div className="confirm" role="group" aria-label={`Backups of ${label}`}>
@@ -121,15 +123,18 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
           </table>
         </div>
       )}
-      {backups && backups.length > 0 && !canRestore && (
+      {backups && backups.length > 0 && !can.admin && (
+        <p className="muted">Restoring a backup creates a new guest, which is for administrators.</p>
+      )}
+      {backups && backups.length > 0 && can.admin && !canRestore && (
         <p className="muted">
           IBRAMENU restores a backup as a new guest, so it needs permission to create guests on this server. To turn that on, press "Change permissions" above and tick "Create guests".
         </p>
       )}
 
-      {busy ? (
+      {!can.operate ? null : busy ? (
         <p role="status">An action is running for this guest. You can back it up or restore a backup once it has finished.</p>
-      ) : restoring && canRestore ? (
+      ) : restoring && canRestore && can.admin ? (
         <Form
           key={`${restoring.volume} ${options?.nextId ?? 0}`}
           button="Restore as a new guest"

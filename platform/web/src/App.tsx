@@ -13,6 +13,7 @@ import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
 import { OverviewPage } from "./OverviewPage";
 import { ProxmoxPage } from "./ProxmoxPage";
+import { roleWords, RoleContext, type Role } from "./Role";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
 
@@ -62,18 +63,27 @@ export function App() {
   }
   if (session.state === "setup") return <SetupPage onDone={setSession} />;
   if (session.state === "signed-out") return <SignInPage onDone={setSession} demo={session.demo} />;
-  return <HomePage name={session.name} version={session.version} demo={!!session.demo} onSignOut={setSession} />;
+  // An answer without a role comes from an older server, where everyone could do everything.
+  // What a person may really do is decided by the server for every request.
+  const role = session.role ?? "admin";
+  return (
+    <RoleContext value={role}>
+      <HomePage name={session.name} role={role} version={session.version} demo={!!session.demo} onSignOut={setSession} />
+    </RoleContext>
+  );
 }
 
 interface HomeProps {
   name: string;
+  /** What the person may do. The pages leave out the rest. */
+  role: Role;
   version: string;
   /** True when this IBRAMENU is a demo with made-up servers. */
   demo: boolean;
   onSignOut: (session: Session) => void;
 }
 
-function HomePage({ name, version, demo, onSignOut }: HomeProps) {
+function HomePage({ name, role, version, demo, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   // The pages have addresses of their own, so that Back and a reload work.
   const [path, setPath] = useState(window.location.pathname);
@@ -135,7 +145,7 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
           {link("/", "Home", "home")}
           {link("/proxmox", "Proxmox", "proxmox")}
           {link("/backup-server", "Backup Server", "backups")}
-          {link("/create", "Create", "add")}
+          {role === "admin" && link("/create", "Create", "add")}
           {link("/linux", "Linux servers", "linux")}
           {link("/apps", "Apps", "apps")}
           {link("/maintenance", "Maintenance", "schedule")}
@@ -143,7 +153,10 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
           {link("/activity", "Activity", "activity")}
           {link("/account", "Account", "account")}
         </nav>
-        <span className="name">{name}</span>
+        <span className="name">
+          {name}
+          {role !== "admin" && <span className="note">{roleWords[role]}</span>}
+        </span>
         <button type="button" onClick={() => void leave()}>
           Sign out
         </button>
@@ -175,7 +188,7 @@ function HomePage({ name, version, demo, onSignOut }: HomeProps) {
         ) : page === "/alerts" ? (
           <AlertsPage />
         ) : page === "/account" ? (
-          <AccountPage />
+          <AccountPage name={name} />
         ) : page === "/backup-server" ? (
           <BackupServerPage />
         ) : page === "/proxmox" ? (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useCan } from "./Role";
 import {
   listAlerts,
   removeAlertChannel,
@@ -63,6 +64,7 @@ const deliveryClass = (delivery: AlertDelivery) => (delivery.state === "sent" ? 
 export const addresses = (typed: string) => typed.split(/[\s,;]+/).filter(Boolean);
 
 export function AlertsPage() {
+  const can = useCan();
   const [data, setData] = useState<Alerts>();
   const [problem, setProblem] = useState("");
   const [adding, setAdding] = useState<AlertChannel["kind"]>();
@@ -104,7 +106,9 @@ export function AlertsPage() {
         <>
           <h2>Where alerts are sent</h2>
           {data.channels.length === 0 ? (
-            <p className="empty">Nowhere yet, so no alerts are sent. Add a Discord channel or an email address below.</p>
+            <p className="empty">
+              Nowhere yet, so no alerts are sent. {can.admin ? "Add a Discord channel or an email address below." : "An administrator can add a Discord channel or an email address."}
+            </p>
           ) : (
             <ul className="cards">
               {data.channels.map((channel) => (
@@ -112,13 +116,15 @@ export function AlertsPage() {
               ))}
             </ul>
           )}
-          <div className="row">
-            {(["discord", "email"] as const).map((kind) => (
-              <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
-                {kind === "discord" ? "Add a Discord channel" : "Add an email address"}
-              </button>
-            ))}
-          </div>
+          {can.admin && (
+            <div className="row">
+              {(["discord", "email"] as const).map((kind) => (
+                <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
+                  {kind === "discord" ? "Add a Discord channel" : "Add an email address"}
+                </button>
+              ))}
+            </div>
+          )}
           {adding && (
             <ChannelForm
               key={adding}
@@ -179,6 +185,7 @@ function ChannelCard({ channel, onChanged }: CardProps) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [tested, setTested] = useState(false);
+  const can = useCan();
   const email = channel.email;
 
   async function act(what: string, change: () => Promise<unknown>) {
@@ -211,22 +218,26 @@ function ChannelCard({ channel, onChanged }: CardProps) {
       <div className="row">
         <strong>{channel.name}</strong>
         <span className="note">{channel.kind === "discord" ? "Discord" : "Email"}</span>
-        <button type="button" aria-label={`Send a test to ${channel.name}`} aria-disabled={busy !== ""} onClick={() => void act("test", () => testAlertChannel(channel.id))}>
-          {busy === "test" ? "Sending…" : "Send a test"}
-        </button>
-        <button
-          type="button"
-          aria-label={`${channel.enabled ? "Turn off" : "Turn on"} ${channel.name}`}
-          onClick={() => void act("switch", () => saveAlertChannel(asRequest(!channel.enabled), channel.id))}
-        >
-          {channel.enabled ? "Turn off" : "Turn on"}
-        </button>
-        <button type="button" aria-label={`Change ${channel.name}`} aria-expanded={changing} onClick={() => setChanging(!changing)}>
-          Change
-        </button>
-        <button type="button" className="quiet" aria-label={`Remove ${channel.name}`} onClick={() => setAsking(true)}>
-          Remove
-        </button>
+        {can.admin && (
+          <>
+            <button type="button" aria-label={`Send a test to ${channel.name}`} aria-disabled={busy !== ""} onClick={() => void act("test", () => testAlertChannel(channel.id))}>
+              {busy === "test" ? "Sending…" : "Send a test"}
+            </button>
+            <button
+              type="button"
+              aria-label={`${channel.enabled ? "Turn off" : "Turn on"} ${channel.name}`}
+              onClick={() => void act("switch", () => saveAlertChannel(asRequest(!channel.enabled), channel.id))}
+            >
+              {channel.enabled ? "Turn off" : "Turn on"}
+            </button>
+            <button type="button" aria-label={`Change ${channel.name}`} aria-expanded={changing} onClick={() => setChanging(!changing)}>
+              Change
+            </button>
+            <button type="button" className="quiet" aria-label={`Remove ${channel.name}`} onClick={() => setAsking(true)}>
+              Remove
+            </button>
+          </>
+        )}
       </div>
       <p>
         {email ? `Emails ${email.to.join(", ")} through ${email.host}, port ${email.port}` : "Posts to a Discord channel"} about {eventsText(channel.events)}.

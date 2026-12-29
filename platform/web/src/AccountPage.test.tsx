@@ -22,7 +22,8 @@ function serverAnswers(...answers: [code: number, body: object][]) {
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const signedIn = { state: "signed-in", name: "Ada", version: "1.2.3" };
+// An operator looks after their own sign-in like everyone else, and has no list of people to load.
+const signedIn = { state: "signed-in", name: "Ada", version: "1.2.3", role: "operator" };
 
 test("changes the password", async () => {
   window.history.pushState(null, "", "/account");

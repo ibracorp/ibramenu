@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCan } from "./Role";
 import {
   getAppProgress,
   getCatalogue,
@@ -162,7 +163,10 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
   const [chosen, setChosen] = useState<Chosen>();
   const [progress, setProgress] = useState<AppProgress>();
   const id = host?.id ?? 0;
-  const canManage = host?.limits?.docker === "manage";
+  const can = useCan();
+  // What the server allows, and what the person may do.
+  const allowed = host?.limits?.docker === "manage";
+  const canManage = allowed && can.operate;
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -245,7 +249,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                           Open
                         </a>
                       )}
-                      {canManage && app.state === "installed" && (
+                      {canManage && app.state === "installed" && (can.admin || app.updateReady) && (
                         <button type="button" aria-label={`${app.updateReady ? "Update" : "Change"} ${app.name}`} onClick={() => choose(byId.get(app.id), "update")}>
                           {app.updateReady ? "Update" : "Change"}
                         </button>
@@ -255,17 +259,17 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                           Undo update
                         </button>
                       )}
-                      {canManage && (app.state === "failed" || app.state === "removed") && (
+                      {canManage && can.admin && (app.state === "failed" || app.state === "removed") && (
                         <button type="button" aria-label={`Install ${app.name} again`} onClick={() => choose(byId.get(app.id), "install")}>
                           Install again
                         </button>
                       )}
-                      {canManage && app.state === "version-2" && (
+                      {canManage && can.admin && app.state === "version-2" && (
                         <button type="button" aria-label={`Take over ${app.name}`} onClick={() => choose(byId.get(app.id), "adopt")}>
                           Take over
                         </button>
                       )}
-                      {canManage && app.state !== "version-2" && (
+                      {canManage && can.admin && app.state !== "version-2" && (
                         <button type="button" className="danger" aria-label={`Remove ${app.name}`} onClick={() => choose(byId.get(app.id), "remove")}>
                           Remove
                         </button>
@@ -284,7 +288,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
               })}
             </ul>
           )}
-          {!canManage && (
+          {!allowed && can.admin && (
             <p className="muted">
               Docker is read-only on this server. To install apps from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
             </p>
@@ -353,7 +357,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
             <li key={app.id}>
               <div className="row">
                 <strong>{app.name}</strong>
-                {host && canManage && !here && !view?.outdated.includes(app.id) && (
+                {host && canManage && can.admin && !here && !view?.outdated.includes(app.id) && (
                   <button type="button" aria-label={`Install ${app.name}`} aria-disabled={busy} onClick={() => !busy && choose(app, "install")}>
                     Install
                   </button>
@@ -485,6 +489,7 @@ function UndoApp({ hostId, hostName, app, points, onStarted, onClose }: UndoProp
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const can = useCan();
   // The list is read again now and then, and a restore point can be gone by then.
   const point = points.find((one) => one.id === pointId) ?? points[0];
 
@@ -549,7 +554,7 @@ function UndoApp({ hostId, hostName, app, points, onStarted, onClose }: UndoProp
             {busy ? "Working…" : `Undo the update of ${app.name}`}
           </button>
         )}
-        {point && (
+        {point && can.admin && (
           <button type="button" className="danger" aria-disabled={busy} onClick={(event) => (password ? void run(event, "delete") : setProblem("Enter your password to delete a restore point."))}>
             Delete this restore point
           </button>

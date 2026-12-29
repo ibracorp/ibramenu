@@ -3,14 +3,17 @@ import { downloadBackup, getAccount, getBackupInfo, Problem, restoreInstallation
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
 import { PageLink } from "./PageLink";
+import { useCan } from "./Role";
 
 /** Backs up everything IBRAMENU keeps into one file, and restores such a file. */
 export function BackupPage() {
   const [ready, setReady] = useState<{ available: boolean; twoFactor: boolean }>();
   const [problem, setProblem] = useState("");
   const [restoring, setRestoring] = useState<Restoring>();
+  const can = useCan();
 
   useEffect(() => {
+    if (!can.admin) return;
     const controller = new AbortController();
     Promise.all([getBackupInfo(controller.signal), getAccount(controller.signal)])
       .then(([info, account]) => {
@@ -20,8 +23,16 @@ export function BackupPage() {
         if (!controller.signal.aborted) setProblem(error.message);
       });
     return () => controller.abort();
-  }, []);
+  }, [can.admin]);
 
+  if (!can.admin) {
+    return (
+      <>
+        <h1>Backup</h1>
+        <p className="empty">Backing up and restoring IBRAMENU is for administrators.</p>
+      </>
+    );
+  }
   if (restoring) {
     return (
       <>

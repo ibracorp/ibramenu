@@ -18,12 +18,14 @@ import {
 } from "./api";
 import { copyText, selectText } from "./copyText";
 import { DemoContext, NotInDemo } from "./Demo";
+import { useCan } from "./Role";
 import { Field, Form } from "./Form";
 import { formatBytes, formatTime, formatUse } from "./format";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 export function BackupServerPage() {
+  const can = useCan();
   const demo = useContext(DemoContext);
   const [connections, setConnections] = useState<BackupServer[]>();
   const [problem, setProblem] = useState("");
@@ -58,7 +60,11 @@ export function BackupServerPage() {
         </p>
       )}
       {!connections && !problem && <p role="status">Loading…</p>}
-      {connections?.length === 0 && <p className="empty">No backup servers connected yet.</p>}
+      {connections?.length === 0 && (
+        <p className="empty">
+          No backup servers connected yet.{!can.admin && " An administrator can connect one."}
+        </p>
+      )}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (
@@ -66,7 +72,7 @@ export function BackupServerPage() {
           ))}
         </ul>
       )}
-      {demo ? (
+      {!can.admin ? null : demo ? (
         <NotInDemo id="add-backup-server-heading" heading="Connect a backup server">
           The demo's backup server is made up, so you can't connect your own here. In your own IBRAMENU, a read-only token is all it takes.
         </NotInDemo>
@@ -79,6 +85,7 @@ export function BackupServerPage() {
 
 function ServerCard({ connection, onRemoved }: { connection: BackupServer; onRemoved: () => Promise<void> }) {
   const demo = useContext(DemoContext);
+  const can = useCan();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState("");
   const name = connection.address.replace("https://", "");
@@ -96,7 +103,7 @@ function ServerCard({ connection, onRemoved }: { connection: BackupServer; onRem
     <li>
       <div className="row">
         <strong>{name}</strong>
-        {!asking && !demo && (
+        {!asking && !demo && can.admin && (
           <button type="button" aria-label={`Remove ${name}`} onClick={() => setAsking(true)}>
             Remove
           </button>

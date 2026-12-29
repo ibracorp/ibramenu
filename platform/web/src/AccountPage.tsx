@@ -13,21 +13,34 @@ import {
 } from "./api";
 import { Field, Form } from "./Form";
 import { PageLink } from "./PageLink";
+import { PeopleSection, roleHints } from "./PeopleSection";
+import { roleWords, useCan } from "./Role";
 
 /** Lets the person who is signed in look after their own sign-in. */
-export function AccountPage() {
+export function AccountPage({ name = "" }: { name?: string }) {
+  const can = useCan();
   return (
     <>
       <h1>Account</h1>
-      <PasswordSection />
-      <TwoFactorSection />
       <section>
-        <h2>Backup and restore</h2>
+        <h2>Your role</h2>
         <p>
-          Save everything IBRAMENU keeps into one encrypted file, or bring this IBRAMENU back from such a file.{" "}
-          <PageLink to="/backup">Back up or restore IBRAMENU</PageLink>
+          <strong>{roleWords[can.role]}.</strong> {roleHints[can.role]}
+          {!can.admin && " To do more, ask an administrator to change your role."}
         </p>
       </section>
+      <PasswordSection />
+      <TwoFactorSection />
+      {can.admin && <PeopleSection me={name} />}
+      {can.admin && (
+        <section>
+          <h2>Backup and restore</h2>
+          <p>
+            Save everything IBRAMENU keeps into one encrypted file, or bring this IBRAMENU back from such a file.{" "}
+            <PageLink to="/backup">Back up or restore IBRAMENU</PageLink>
+          </p>
+        </section>
+      )}
     </>
   );
 }

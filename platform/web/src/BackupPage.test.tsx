@@ -128,6 +128,7 @@ test("is reached from the Account page", async () => {
   serverAnswers(
     [200, signedIn],
     [200, { twoFactor: false, recoveryCodesLeft: 0 }],
+    [200, { people: [] }],
     [200, { available: true }],
     [200, { twoFactor: false, recoveryCodesLeft: 0 }],
   );

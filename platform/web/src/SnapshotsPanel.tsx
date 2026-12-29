@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCan } from "./Role";
 import { getSnapshots, type Action, type ActionDetails, type Guest, type Snapshot } from "./api";
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
@@ -21,6 +22,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
   // The action that the person is asked to confirm, which cannot be undone.
   const [risky, setRisky] = useState<{ action: "rollback" | "delete-snapshot"; snapshot: Snapshot }>();
   const [formNumber, setFormNumber] = useState(0);
+  const can = useCan();
   const name = guest.name || String(guest.id);
   const label = guest.name ? `${guest.name} (${guest.id})` : String(guest.id);
   const field = (part: string) => `${part}-${id}-${guest.id}`;
@@ -57,7 +59,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
           <table>
             <thead>
               <tr>
-                {["Snapshot", "Taken", "Description", "Actions"].map((column) => (
+                {["Snapshot", "Taken", "Description", ...(can.admin ? ["Actions"] : [])].map((column) => (
                   <th key={column} scope="col">
                     {column}
                   </th>
@@ -73,28 +75,30 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
                     {snapshot.description}
                     {snapshot.memory && " (with memory)"}
                   </td>
-                  <td>
-                    {busy ? (
-                      <span role="status">Working…</span>
-                    ) : (
-                      <span className="actions">
-                        <button
-                          type="button"
-                          aria-label={`Roll back to ${snapshot.name}`}
-                          onClick={() => setRisky({ action: "rollback", snapshot })}
-                        >
-                          Roll back
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Delete ${snapshot.name}`}
-                          onClick={() => setRisky({ action: "delete-snapshot", snapshot })}
-                        >
-                          Delete
-                        </button>
-                      </span>
-                    )}
-                  </td>
+                  {can.admin && (
+                    <td>
+                      {busy ? (
+                        <span role="status">Working…</span>
+                      ) : (
+                        <span className="actions">
+                          <button
+                            type="button"
+                            aria-label={`Roll back to ${snapshot.name}`}
+                            onClick={() => setRisky({ action: "rollback", snapshot })}
+                          >
+                            Roll back
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${snapshot.name}`}
+                            onClick={() => setRisky({ action: "delete-snapshot", snapshot })}
+                          >
+                            Delete
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -145,7 +149,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
           />
           <Field name={field("password")} label="Your password" type="password" autoComplete="current-password" />
         </Form>
-      ) : (
+      ) : !can.operate ? null : (
         <Form
           key={formNumber}
           button="Take snapshot"
@@ -168,6 +172,9 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
           />
           <Field name={field("description")} label="Description" required={false} autoComplete="off" maxLength={200} />
         </Form>
+      )}
+      {can.operate && !can.admin && snapshots && snapshots.length > 0 && (
+        <p className="muted">Rolling back to a snapshot or deleting one is for administrators.</p>
       )}
     </div>
   );

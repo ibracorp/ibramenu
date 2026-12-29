@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useCan } from "./Role";
 import {
   actOnContainer,
   actOnProject,
@@ -57,7 +58,10 @@ const actionWords: Record<ContainerAction, string> = { start: "Start", stop: "St
 type Asking = { action: ContainerAction; container?: Container; project?: string };
 
 /** Docker on one Linux server: its Compose projects and containers. */
-export function DockerPanel({ id, name, canManage }: { id: number; name: string; canManage: boolean }) {
+export function DockerPanel({ id, name, canManage: allowed }: { id: number; name: string; canManage: boolean }) {
+  // What the server allows, and what the person may do.
+  const can = useCan();
+  const canManage = allowed && can.operate;
   const [view, setView] = useState<DockerView>();
   const [problem, setProblem] = useState("");
   const [asking, setAsking] = useState<Asking>();
@@ -267,7 +271,7 @@ export function DockerPanel({ id, name, canManage }: { id: number; name: string;
               {table(alone, "Containers without a Compose project")}
             </div>
           )}
-          {!canManage && (
+          {!allowed && can.operate && (
             <p className="muted">
               Docker is read-only on this server. To start, stop and update containers from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
             </p>
