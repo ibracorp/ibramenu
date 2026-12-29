@@ -15,6 +15,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
+	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
@@ -26,8 +27,10 @@ type server struct {
 	db      *sql.DB
 	auth    *auth.Service
 	proxmox *proxmox.Service
-	hosts   *hosts.Service
-	create  *provision.Service
+	// backupServers reads Proxmox Backup Servers.
+	backupServers *pbs.Service
+	hosts         *hosts.Service
+	create        *provision.Service
 	// schedules runs maintenance at planned times.
 	schedules *schedule.Service
 	// alerts tells people when something needs attention.
@@ -60,7 +63,9 @@ func New(version string, db *sql.DB, authService *auth.Service, proxmoxService *
 func build(version string, db *sql.DB, authService *auth.Service, proxmoxService *proxmox.Service,
 	hostService *hosts.Service, createService *provision.Service, schedules *schedule.Service, alertService *alerts.Service, agentPort string, files fs.FS, options ...Option) (*server, http.Handler) {
 	s := &server{version: version, db: db, auth: authService, proxmox: proxmoxService, hosts: hostService, create: createService,
-		schedules: schedules, alerts: alertService, agentPort: agentPort}
+		schedules: schedules, alerts: alertService, agentPort: agentPort,
+		// It keeps its tokens the way the Proxmox servers do, with the same key.
+		backupServers: pbs.NewService(db, proxmoxService.Secrets())}
 	// Reading the history only needs the database. What writes it runs beside the server.
 	s.usage = usage.New(db)
 	s.overview = overview.New(hostService, proxmoxService, schedules)
@@ -97,6 +102,11 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	private.HandleFunc("PUT /api/v1/proxmox/{id}/create-token", s.setCreateToken)
 	private.HandleFunc("DELETE /api/v1/proxmox/{id}/create-token", s.removeCreateToken)
 	private.HandleFunc("GET /api/v1/proxmox/{id}/create-options", s.createOptions)
+	private.HandleFunc("GET /api/v1/backup-servers", s.listBackupServers)
+	private.HandleFunc("POST /api/v1/backup-servers", s.addBackupServer)
+	private.HandleFunc("DELETE /api/v1/backup-servers/{id}", s.removeBackupServer)
+	private.HandleFunc("GET /api/v1/backup-servers/{id}/overview", s.backupServerOverview)
+	private.HandleFunc("GET /api/v1/backup-servers/{id}/datastores/{store}/backups", s.backupServerContents)
 	private.HandleFunc("GET /api/v1/create-runs", s.createRuns)
 	private.HandleFunc("POST /api/v1/create-runs", s.startCreateRun)
 	private.HandleFunc("POST /api/v1/create-runs/{id}/retry", s.retryCreateRun)

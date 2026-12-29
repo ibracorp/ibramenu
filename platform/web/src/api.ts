@@ -1252,6 +1252,164 @@ export const removeAlertChannel = (id: number) => send<object>("DELETE", `/alert
 /** Sends a test message now. A failure says why, in words for the person. */
 export const testAlertChannel = (id: number) => send<object>("POST", `/alerts/channels/${id}/test`, {});
 
+/** A Proxmox Backup Server that IBRAMENU can read. */
+export interface BackupServer {
+  id: number;
+  address: string;
+  tokenId: string;
+  /** The certificate that was confirmed by hand, if any. */
+  fingerprint?: string;
+  /** Filled in when the server answers. Otherwise, problem says why not. */
+  version?: string;
+  problem?: string;
+}
+
+export interface BackupServerRequest {
+  address: string;
+  tokenId: string;
+  secret: string;
+  fingerprint?: string;
+  allowMore?: boolean;
+}
+
+/** Either the server is connected, or the person has to confirm something first. */
+export type BackupServerAnswer =
+  | { state: "connected"; connection: BackupServer }
+  | { state: "confirm-certificate"; fingerprint: string }
+  | { state: "confirm-rights"; rights: string[] };
+
+export const listBackupServers = async (signal?: AbortSignal) =>
+  (await send<{ connections: BackupServer[] }>("GET", "/backup-servers", undefined, signal)).connections;
+
+export const addBackupServer = (request: BackupServerRequest) => send<BackupServerAnswer>("POST", "/backup-servers", request);
+
+export const removeBackupServer = (id: number) => send<object>("DELETE", `/backup-servers/${id}`);
+
+/** The last garbage collection of a datastore, which frees the space of deleted backups. */
+export interface GarbageCollection {
+  schedule?: string;
+  nextRun?: number;
+  /** When it last ended, as a Unix time. Missing if it never ran. */
+  lastRun?: number;
+  lastState?: string;
+  failed?: boolean;
+  removedBytes: number;
+  pendingBytes: number;
+  /** The size of all backups as their guests see them, and what they take on disk. */
+  dataBytes: number;
+  diskBytes: number;
+  /** Damaged pieces of backups that are still there. */
+  badChunks: number;
+}
+
+/** A verification or prune job of a datastore. */
+export interface DatastoreJob {
+  id: string;
+  namespace?: string;
+  comment?: string;
+  schedule?: string;
+  disabled?: boolean;
+  nextRun?: number;
+  lastRun?: number;
+  lastState?: string;
+  failed?: boolean;
+  /** What a prune job keeps, such as "7 daily, 4 weekly". */
+  keep?: string;
+  /** After how many days a verification job checks a backup again. */
+  reverifyDays?: number;
+}
+
+export interface Datastore {
+  name: string;
+  comment?: string;
+  /** Set while the datastore is in maintenance mode, such as "read-only". */
+  maintenance?: string;
+  /** Why the server could not read the datastore. */
+  problem?: string;
+  /** In bytes. All 0 if the token may not see the use. */
+  total: number;
+  used: number;
+  available: number;
+  /** The server's estimate of when the datastore is full, as a Unix time. */
+  fullAt?: number;
+  gc?: GarbageCollection;
+  verifyJobs: DatastoreJob[];
+  pruneJobs: DatastoreJob[];
+}
+
+/** Something the backup server did that ended with an error. */
+export interface BackupServerTask {
+  upid: string;
+  kind: string;
+  subject?: string;
+  user: string;
+  startedAt: number;
+  endedAt: number;
+  status: string;
+}
+
+export interface BackupServerFinding {
+  level: "attention" | "info";
+  text: string;
+  datastore?: string;
+}
+
+export interface BackupServerOverview {
+  datastores: Datastore[];
+  /** From the last seven days, newest first. */
+  failedTasks: BackupServerTask[];
+  findings: BackupServerFinding[];
+  /** The parts that the token may not read: "jobs" or "tasks". */
+  unread?: ("jobs" | "tasks")[];
+}
+
+export const getBackupServerOverview = (id: number, signal?: AbortSignal) =>
+  send<BackupServerOverview>("GET", `/backup-servers/${id}/overview`, undefined, signal);
+
+/** One backup on a backup server. */
+export interface BackupSnapshot {
+  time: number;
+  size?: number;
+  /** Missing if it was never verified. */
+  verify?: "ok" | "failed";
+  verifiedAt?: number;
+  /** Protected backups are never pruned. */
+  protected?: boolean;
+  encrypted?: boolean;
+  note?: string;
+}
+
+/** Every backup of one guest or one computer. */
+export interface BackupGroup {
+  namespace?: string;
+  kind: "vm" | "ct" | "host";
+  /** The guest's number in Proxmox VE, or the name of a computer. */
+  id: string;
+  owner?: string;
+  /** The first line of the newest backup's notes: usually the guest's name. */
+  note?: string;
+  count: number;
+  lastBackup: number;
+  verified: number;
+  failed: number;
+  unverified: number;
+  /** Newest first. At most 100, even when count is higher. */
+  snapshots: BackupSnapshot[];
+}
+
+export interface DatastoreContents {
+  groups: BackupGroup[];
+  snapshots: number;
+  verified: number;
+  failed: number;
+  unverified: number;
+  /** Namespaces that could not be read. */
+  skipped?: string[];
+}
+
+export const getDatastoreContents = (id: number, store: string, signal?: AbortSignal) =>
+  send<DatastoreContents>("GET", `/backup-servers/${id}/datastores/${encodeURIComponent(store)}/backups`, undefined, signal);
+
 /** One moment of a usage graph: the time, then each value as a part (1 is all of it), or null if unknown. */
 export type UsagePoint = [at: number, cpu: number | null, memory: number | null, disk: number | null];
 

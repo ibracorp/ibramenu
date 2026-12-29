@@ -13,6 +13,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
@@ -181,7 +182,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
 	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSamePassword):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
-	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot):
+	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot),
+		errors.Is(err, pbs.ErrNotFound), errors.Is(err, pbs.ErrNoStore):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning),
 		errors.Is(err, proxmox.ErrSnapshotExists):
@@ -202,7 +204,9 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case provision.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
-	case proxmox.ForPerson(err), hosts.ForPerson(err):
+	case errors.Is(err, pbs.ErrExists):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case proxmox.ForPerson(err), hosts.ForPerson(err), pbs.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, auth.ErrAlreadySetUp), errors.Is(err, auth.ErrTwoFactorOn), errors.Is(err, auth.ErrTwoFactorOff),
 		errors.Is(err, auth.ErrNoSetup):
