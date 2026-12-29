@@ -1,4 +1,5 @@
 import { PageLink } from "./PageLink";
+import { useCan } from "./Role";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   actOnGuest,
@@ -51,6 +52,7 @@ interface InventoryProps {
 
 /** Shows what one Proxmox server holds, and keeps it up to date. */
 export function InventoryView({ id, canAct = false, canCreate = false }: InventoryProps) {
+  const can = useCan();
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -266,7 +268,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
                     <span role="status">Working…</span>
                   ) : (
                     <span className="actions">
-                      {possible(guest).map((action) => (
+                      {(can.operate ? possible(guest) : []).map((action) => (
                         <button
                           key={action}
                           type="button"

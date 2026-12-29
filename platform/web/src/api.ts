@@ -1,3 +1,5 @@
+import type { Role } from "./Role";
+
 /** The account that everyone signs in with when this IBRAMENU is a demo. */
 export interface DemoAccount {
   name: string;
@@ -7,7 +9,7 @@ export interface DemoAccount {
 export type Session = (
   | { state: "setup" }
   | { state: "signed-out" }
-  | { state: "signed-in"; name: string; version: string }
+  | { state: "signed-in"; name: string; version: string; role: Role }
 ) & {
   /** Set when this IBRAMENU runs as a demo: its servers are made up. */
   demo?: DemoAccount;
@@ -84,6 +86,32 @@ export const turnOffTwoFactor = (password: string, code: string) =>
 /** Replaces all recovery codes. */
 export const newRecoveryCodes = async (password: string, code: string) =>
   (await send<{ recoveryCodes: string[] }>("POST", "/account/recovery-codes", { password, code })).recoveryCodes;
+
+/** An account, as an administrator sees it. */
+export interface Person {
+  id: number;
+  name: string;
+  role: Role;
+  twoFactor: boolean;
+  /** When the account was added, in seconds. */
+  createdAt: number;
+}
+
+export const listPeople = async (signal?: AbortSignal) =>
+  (await send<{ people: Person[] }>("GET", "/people", undefined, signal)).people;
+
+/** Each change to the accounts needs the administrator's own password again. */
+export const addPerson = (name: string, role: Role, newPassword: string, password: string) =>
+  send<Person>("POST", "/people", { name, role, newPassword, password });
+
+export const setPersonRole = (id: number, role: Role, password: string) =>
+  send<Person>("PUT", `/people/${id}/role`, { role, password });
+
+/** Sets a new password for someone else, turns their two-factor codes off and signs them out. */
+export const resetPerson = (id: number, newPassword: string, password: string) =>
+  send<object>("POST", `/people/${id}/password`, { newPassword, password });
+
+export const removePerson = (id: number, password: string) => send<object>("POST", `/people/${id}/remove`, { password });
 
 /** A Proxmox server that IBRAMENU can read. */
 export interface Connection {

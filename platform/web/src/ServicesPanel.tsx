@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useCan } from "./Role";
 import { getServiceLog, getServices, restartService, type Service, type ServiceLog } from "./api";
 import { HostJobList, useHostJobs } from "./HostJobs";
 
@@ -13,7 +14,10 @@ function stateWords(service: Service): string {
 }
 
 /** The services of one Linux server, and the log of one of them. */
-export function ServicesPanel({ id, name, canManage }: { id: number; name: string; canManage: boolean }) {
+export function ServicesPanel({ id, name, canManage: allowed }: { id: number; name: string; canManage: boolean }) {
+  // What the server allows, and what the person may do.
+  const can = useCan();
+  const canManage = allowed && can.operate;
   const [services, setServices] = useState<Service[]>();
   const [problem, setProblem] = useState("");
   const [all, setAll] = useState(false);

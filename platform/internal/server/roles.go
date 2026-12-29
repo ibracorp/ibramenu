@@ -1,0 +1,177 @@
+package server
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/ibracorp/ibramenu/platform/internal/auth"
+)
+
+// route is one address of the API and the least role that may use it.
+type route struct {
+	pattern string
+	role    auth.Role
+}
+
+// route adds an address to the API. Every address says who may use it, so a
+// new one can't be forgotten: a viewer looks, an operator also runs what is
+// connected, and an administrator may do everything. The role is checked
+// here, on the server, for every request. What the web interface hides is
+// only there to be helpful.
+func (s *server) route(mux *http.ServeMux, role auth.Role, pattern string, handler http.HandlerFunc) {
+	s.routes = append(s.routes, route{pattern, role})
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if !signedInUser(r).Role.Allows(role) {
+			s.forbid(w, r, "")
+			return
+		}
+		handler(w, r)
+	})
+}
+
+// adminOnly is for the few addresses where the request itself decides who
+// may ask: an operator may take a snapshot but not delete one, and update an
+// app but not install one. what names the refused part, such as "delete
+// snapshots". It answers the request itself when the person may not.
+func (s *server) adminOnly(w http.ResponseWriter, r *http.Request, what string) bool {
+	if signedInUser(r).Role.Allows(auth.Admin) {
+		return true
+	}
+	s.forbid(w, r, what)
+	return false
+}
+
+// forbid answers someone whose role is not enough. A refused change leaves a trace: the
+// web interface doesn't offer what a person may not do, so whoever gets here
+// asked the server directly.
+func (s *server) forbid(w http.ResponseWriter, r *http.Request, what string) {
+	user := signedInUser(r)
+	if r.Method != http.MethodGet {
+		s.record(r, user.Name, "use "+r.Method+" "+r.URL.Path, "IBRAMENU", "refused: the account is "+user.Role.Word())
+	}
+	message := "Your account is " + user.Role.Word() + ", so it can't do that. Ask an administrator."
+	if what != "" {
+		message = "Your account is " + user.Role.Word() + ", so it can't " + what + ". Ask an administrator."
+	}
+	writeJSON(w, http.StatusForbidden, problem{message})
+}
+
+func (s *server) listPeople(w http.ResponseWriter, r *http.Request) {
+	people, err := s.auth.People(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"people": people})
+}
+
+// confirmedFor checks the administrator's own password again before a
+// change to the accounts, so that an open browser can't hand out access. It
+// answers the request itself if the check fails.
+func (s *server) confirmedFor(w http.ResponseWriter, r *http.Request, action, password string) bool {
+	user := signedInUser(r)
+	err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, password)
+	if err == nil {
+		return true
+	}
+	s.refused(r, user, action, err)
+	writeError(w, r, err)
+	return false
+}
+
+// addPerson creates an account for someone else.
+func (s *server) addPerson(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name        string    `json:"name"`
+		Role        auth.Role `json:"role"`
+		NewPassword string    `json:"newPassword"`
+		Password    string    `json:"password"`
+	}
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "add an account", in.Password) {
+		return
+	}
+	person, err := s.auth.AddPerson(r.Context(), in.Name, in.Role, in.NewPassword)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.record(r, signedInUser(r).Name, "add an account", person.Name+" ("+string(person.Role)+")", "ok")
+	writeJSON(w, http.StatusOK, person)
+}
+
+func personID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return 0, auth.ErrNoUser
+	}
+	return id, nil
+}
+
+// setPersonRole changes what someone else may do.
+func (s *server) setPersonRole(w http.ResponseWriter, r *http.Request) {
+	id, err := personID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var in struct {
+		Role     auth.Role `json:"role"`
+		Password string    `json:"password"`
+	}
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "change a role", in.Password) {
+		return
+	}
+	person, err := s.auth.SetRole(r.Context(), signedInUser(r), id, in.Role)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.record(r, signedInUser(r).Name, "change a role", person.Name+" ("+string(person.Role)+")", "ok")
+	writeJSON(w, http.StatusOK, person)
+}
+
+// resetPerson gives someone else a new password, turns their two-factor
+// codes off and signs them out.
+func (s *server) resetPerson(w http.ResponseWriter, r *http.Request) {
+	id, err := personID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var in struct {
+		NewPassword string `json:"newPassword"`
+		Password    string `json:"password"`
+	}
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "reset a password", in.Password) {
+		return
+	}
+	name, err := s.auth.ResetPerson(r.Context(), signedInUser(r), id, in.NewPassword)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.record(r, signedInUser(r).Name, "reset a password", name, "ok")
+	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+// removePerson deletes someone else's account.
+func (s *server) removePerson(w http.ResponseWriter, r *http.Request) {
+	id, err := personID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "remove an account", in.Password) {
+		return
+	}
+	name, err := s.auth.RemovePerson(r.Context(), signedInUser(r), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.record(r, signedInUser(r).Name, "remove an account", name, "ok")
+	writeJSON(w, http.StatusOK, struct{}{})
+}

@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
+import { useCan } from "./Role";
 import { DemoContext, NotInDemo } from "./Demo";
 import {
   addProxmox,
@@ -18,6 +19,7 @@ import { LevelProblems, SetupCommand } from "./ProxmoxSetup";
 
 export function ProxmoxPage() {
   const demo = useContext(DemoContext);
+  const can = useCan();
   const [connections, setConnections] = useState<Connection[]>();
   const [problem, setProblem] = useState("");
 
@@ -47,7 +49,11 @@ export function ProxmoxPage() {
         </p>
       )}
       {!connections && !problem && <p role="status">Loading…</p>}
-      {connections?.length === 0 && <p className="empty">No Proxmox servers connected yet.</p>}
+      {connections?.length === 0 && (
+        <p className="empty">
+          No Proxmox servers connected yet.{!can.admin && " An administrator can connect one."}
+        </p>
+      )}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (
@@ -55,7 +61,7 @@ export function ProxmoxPage() {
           ))}
         </ul>
       )}
-      {demo ? (
+      {!can.admin ? null : demo ? (
         <NotInDemo id="add-heading" heading="Connect a Proxmox server">
           The demo's Proxmox server is made up, so you can't connect your own here. In your own IBRAMENU, one command on the Proxmox server sets up the connection.
         </NotInDemo>
@@ -71,6 +77,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
   const [addingToken, setAddingToken] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const [problem, setProblem] = useState("");
+  const can = useCan();
   const name = connection.address.replace("https://", "");
 
   async function turnOff() {
@@ -95,7 +102,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
     <li>
       <div className="row">
         <strong>{name}</strong>
-        {!asking && (
+        {!asking && can.admin && (
           <button type="button" aria-label={`Remove ${name}`} onClick={() => setAsking(true)}>
             Remove
           </button>
@@ -114,7 +121,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
               ? `Actions are on, with token ${connection.actionTokenId}.`
               : "Actions are off: IBRAMENU has read-only access to this server."}
           </p>
-          {connection.actionTokenId ? (
+          {!can.admin ? null : connection.actionTokenId ? (
             <button type="button" aria-label={`Turn off actions for ${name}`} onClick={() => void turnOff()}>
               Turn off actions
             </button>
@@ -144,14 +151,16 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
               ? `Creating guests is on, with token ${connection.createTokenId}.`
               : "Creating guests is off."}
           </p>
-          <button
-            type="button"
-            aria-expanded={settingUp}
-            aria-label={`Change permissions for ${name}`}
-            onClick={() => setSettingUp(!settingUp)}
-          >
-            Change permissions
-          </button>
+          {can.admin && (
+            <button
+              type="button"
+              aria-expanded={settingUp}
+              aria-label={`Change permissions for ${name}`}
+              onClick={() => setSettingUp(!settingUp)}
+            >
+              Change permissions
+            </button>
+          )}
         </div>
       )}
       {settingUp && <Permissions connection={connection} onClose={() => setSettingUp(false)} onSaved={onRemoved} />}

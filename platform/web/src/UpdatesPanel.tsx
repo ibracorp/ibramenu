@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useCan } from "./Role";
 import { fetchPackageLists, getUpdates, installUpdates, type UpdateList } from "./api";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
@@ -6,7 +7,10 @@ import { formatTime } from "./format";
 const staleAfter = 24 * 3600; // seconds after which the package lists count as old
 
 /** The package updates that wait on one Linux server, to approve and install. */
-export function UpdatesPanel({ id, name, canManage }: { id: number; name: string; canManage: boolean }) {
+export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; name: string; canManage: boolean }) {
+  // What the server allows, and what the person may do.
+  const can = useCan();
+  const canManage = allowed && can.operate;
   const [list, setList] = useState<UpdateList>();
   const [problem, setProblem] = useState("");
   /** The names that are left out. Everything else is installed. */
@@ -128,7 +132,7 @@ export function UpdatesPanel({ id, name, canManage }: { id: number; name: string
               </table>
             </div>
           )}
-          {!canManage && (
+          {!allowed && can.operate && (
             <p className="muted">
               System access is read-only on this server. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
             </p>

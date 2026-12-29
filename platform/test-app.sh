@@ -94,7 +94,27 @@ expect "the reset says that two-factor codes are off" 'Two-factor codes are now 
 expect "session after a new password" '"signed-out"' "$(session)"
 expect "old password" '"error"' "$(post session "{\"name\":\"ada\",\"password\":\"$password\"}")"
 expect "new password" '"signed-in"' "$(post session "{\"name\":\"ada\",\"password\":\"$new_password\"}")"
-! grep -qF -e "$password" -e "$new_password" -e "$secret" "$work/log" || { echo "FAIL  the log has a password or the two-factor secret"; exit 1; }
+
+# Roles: a viewer reads and changes nothing, and reset-password takes a name.
+as() { # as JAR METHOD PATH [JSON]: asks with that person's cookies and prints the answer
+    curl -s --noproxy 127.0.0.1 -b "$work/$1" -c "$work/$1" -X "$2" ${4:+-H 'Content-Type: application/json' -d "$4"} "http://$address/api/v1/$3"
+}
+expect "the first account is an administrator" '"role":"admin"' "$(session)"
+expect "add a viewer" '"role":"viewer"' \
+    "$(as cookies POST people "{\"name\":\"vik\",\"role\":\"viewer\",\"newPassword\":\"a password for vik\",\"password\":\"$new_password\"}")"
+expect "the viewer signs in" '"role":"viewer"' "$(as viewer POST session '{"name":"vik","password":"a password for vik"}')"
+expect "the viewer reads" '"connections"' "$(as viewer GET proxmox)"
+expect "the viewer changes nothing" "Your account is a viewer" "$(as viewer POST hosts/codes '{}')"
+expect "the viewer sees no accounts" "Your account is a viewer" "$(as viewer GET people)"
+expect "the viewer cannot make themselves an administrator" "Your account is a viewer" \
+    "$(as viewer PUT people/2/role '{"role":"admin","password":"a password for vik"}')"
+viewer_password="$(IBRAMENU_DATA_DIR="$work/data" ./bin/ibramenu reset-password vik | sed -n 's/^New password: //p')"
+expect "the viewer's session after a reset by name" '"signed-out"' "$(as viewer GET session)"
+expect "the viewer's new password" '"role":"viewer"' "$(as viewer POST session "{\"name\":\"vik\",\"password\":\"$viewer_password\"}")"
+expect "the administrator is not reset with them" '"signed-in"' "$(session)"
+expect "remove the viewer" '{}' "$(as cookies POST people/2/remove "{\"password\":\"$new_password\"}")"
+expect "the removed viewer's session" '"signed-out"' "$(as viewer GET session)"
+! grep -qF -e "$password" -e "$new_password" -e "$secret" -e "$viewer_password" -e "a password for vik" "$work/log" || { echo "FAIL  the log has a password or the two-factor secret"; exit 1; }
 
 # A fake Proxmox server, whose tasks take two seconds.
 go build -o "$work/fakeproxmox" ./internal/proxmox/proxmoxtest/fakeproxmox

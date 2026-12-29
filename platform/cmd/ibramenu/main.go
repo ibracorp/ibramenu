@@ -69,8 +69,13 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(version)
 		return nil
 	}
+	// "reset-password NAME" resets the account of that name.
+	var resetName string
+	if len(args) == 2 && args[0] == "reset-password" {
+		resetName, args = args[1], args[:1]
+	}
 	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" && args[0] != "demo" {
-		return errors.New("usage: ibramenu [demo | reset-password | certificate | healthcheck | version]")
+		return errors.New("usage: ibramenu [demo | reset-password [NAME] | certificate | healthcheck | version]")
 	}
 	// A demo has made-up servers and keeps nothing: see the package demo.
 	demoMode := len(args) == 1 && args[0] == "demo"
@@ -148,7 +153,7 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	if len(args) == 1 && args[0] == "reset-password" {
-		name, password, twoFactorOff, err := auth.ResetPassword(ctx, db)
+		name, password, twoFactorOff, err := auth.ResetPassword(ctx, db, resetName)
 		if err != nil {
 			return err
 		}

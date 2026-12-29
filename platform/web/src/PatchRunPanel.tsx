@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useCan } from "./Role";
 import {
   actOnGuest,
   getBackups,
@@ -87,7 +88,9 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
   const [progress, setProgress] = useState("");
   const taken = useRef(new Set<number>());
 
-  const able = hosts.filter((host) => host.connected && host.limits?.system === "manage");
+  const can = useCan();
+  // Only an operator or an administrator starts and stops patch runs.
+  const able = can.operate ? hosts.filter((host) => host.connected && host.limits?.system === "manage") : [];
   const busy = patchUnderWay(run);
   if (able.length === 0 && !run) return null;
 
@@ -208,7 +211,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
               </li>
             ))}
           </ol>
-          {run.state === "running" && (
+          {run.state === "running" && can.operate && (
             <div className="row">
               <button type="button" onClick={() => void stop(run.id)}>
                 Stop after this server

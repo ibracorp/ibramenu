@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCan } from "./Role";
 import { applyApp, planApp, type AppMode, type AppPlan, type CatalogueApp, type CatalogueInput, type HostApp, type HostJob } from "./api";
 
 /** What each kind of special access means for the server, in plain words. */
@@ -64,6 +65,8 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
   const skipData = newer && !copyData;
   const words = modeWords[mode];
   const inputs = [...app.inputs, ...builtIns];
+  // An operator updates an app as it is. Its settings are for administrators.
+  const can = useCan();
   // The list of the server's apps is read again now and then. That must not
   // empty a form that someone is filling in.
   const settings = useRef(current?.values);
@@ -110,6 +113,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
   /** Only what differs from what the server would use anyway is sent. */
   function chosen(): Record<string, string> {
     const out: Record<string, string> = {};
+    if (!can.admin) return out;
     for (const input of inputs) {
       const value = (values[input.name] ?? "").trim();
       if (value !== "" && value !== usual?.[input.name]) out[input.name] = value;
@@ -273,12 +277,18 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
 
       <form onSubmit={(event) => void check(event)}>
         <h4>Settings</h4>
-        {!usual && <p role="status">Loading defaults from {hostName}…</p>}
-        {basic.map(field)}
-        <details>
-          <summary>Advanced settings</summary>
-          {advanced.map(field)}
-        </details>
+        {can.admin ? (
+          <>
+            {!usual && <p role="status">Loading defaults from {hostName}…</p>}
+            {basic.map(field)}
+            <details>
+              <summary>Advanced settings</summary>
+              {advanced.map(field)}
+            </details>
+          </>
+        ) : (
+          <p className="muted">The app keeps the settings it has now. Changing them is for administrators.</p>
+        )}
         {newer && (
           <>
             <p>

@@ -28,6 +28,7 @@
     .usage               a panel of graphs; figure.chart is one graph
     ul.findings.panel    the same lines in a frame of their own, as on the home page
     .overview            the home page: tiles, then a table for each kind of server
+    section.people       the accounts on the Account page: a wide table, narrow forms
     ol.chain             the steps of a workflow in a row, each leading to the next
 */
 
@@ -1247,6 +1248,8 @@ progress.use.full::-moz-progress-bar {
 
 .backup-server ul.findings {
   padding-left: 0;
+}
+
 /* The home page: everything at a glance. */
 
 .overview > .row h1 {
@@ -1479,4 +1482,33 @@ ol.chain li:last-child {
   fill: var(--accent);
   stroke: var(--panel);
   stroke-width: 2;
+}
+
+/* The role of someone who is not an administrator, beside their name in the bar. */
+header .name .note {
+  margin-left: 0.5rem;
+}
+
+/* The people on the Account page are a table, which gets more room than a form. The forms under it stay narrow. */
+main.wide section.people {
+  max-width: 64rem;
+}
+
+section.people form {
+  max-width: 40rem;
+}
+
+section.people fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+section.people legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+section.people label.choice {
+  margin-top: 0.5rem;
 }

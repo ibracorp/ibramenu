@@ -1,4 +1,5 @@
 import { PageLink } from "./PageLink";
+import { useCan } from "./Role";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { DemoContext, NotInDemo } from "./Demo";
@@ -16,6 +17,7 @@ const refreshEvery = 10_000; // milliseconds
 
 export function LinuxPage() {
   const demo = useContext(DemoContext);
+  const can = useCan();
   const [servers, setServers] = useState<LinuxServers>();
   const [problem, setProblem] = useState("");
 
@@ -57,7 +59,9 @@ export function LinuxPage() {
         </p>
       )}
       {!servers && !problem && <p role="status">Loading…</p>}
-      {servers?.hosts.length === 0 && <p className="empty">No Linux servers added yet.</p>}
+      {servers?.hosts.length === 0 && (
+        <p className="empty">No Linux servers added yet.{!can.admin && " An administrator can add one."}</p>
+      )}
       {servers && servers.hosts.length > 0 && (
         <ul className="cards">
           {servers.hosts.map((host) => (
@@ -66,7 +70,7 @@ export function LinuxPage() {
         </ul>
       )}
       {servers && <PatchRunPanel hosts={servers.hosts} run={servers.patchRun} onChanged={load} />}
-      {demo ? (
+      {!can.admin ? null : demo ? (
         <NotInDemo id="add-host-heading" heading="Add a Linux server">
           The demo's servers are made up, so you can't add your own here. In your own IBRAMENU, this is where you get the one command that adds a server.
         </NotInDemo>
@@ -105,6 +109,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [docker, setDocker] = useState(false);
   const [usage, setUsage] = useState(false);
   const [problem, setProblem] = useState("");
+  const can = useCan();
   const { facts, limits } = host;
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
   const release = facts ? port?.releases?.[facts.arch] : undefined;
@@ -152,7 +157,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             Usage
           </button>
         )}
-        {!asking && (
+        {!asking && can.admin && (
           <button type="button" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
             Remove
           </button>
@@ -171,7 +176,9 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
       {newer && (
         <p>
           Agent version {newer} is available.{" "}
-          {limits?.system === "manage" ? (
+          {!can.admin ? (
+            <span className="muted">An administrator can update it.</span>
+          ) : limits?.system === "manage" ? (
             <button type="button" aria-label={`Update agent on ${host.name}`} aria-disabled={agentJobs.busy} onClick={() => !agentJobs.busy && void update()}>
               Update agent
             </button>

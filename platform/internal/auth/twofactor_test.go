@@ -291,7 +291,7 @@ func TestTurnOffTwoFactor(t *testing.T) {
 // phone and the recovery codes.
 func TestResetPasswordTurnsOffTwoFactor(t *testing.T) {
 	f := newTwoFactor(t)
-	name, password, off, err := ResetPassword(t.Context(), f.s.db)
+	name, password, off, err := ResetPassword(t.Context(), f.s.db, "")
 	if err != nil || !off {
 		t.Fatalf("reset: off = %v, error %v", off, err)
 	}
@@ -301,7 +301,7 @@ func TestResetPasswordTurnsOffTwoFactor(t *testing.T) {
 	if account, _ := f.s.Account(t.Context(), f.user); account.TwoFactor || account.RecoveryCodesLeft != 0 {
 		t.Errorf("account after the reset: %+v", account)
 	}
-	if _, _, off, err := ResetPassword(t.Context(), f.s.db); err != nil || off {
+	if _, _, off, err := ResetPassword(t.Context(), f.s.db, ""); err != nil || off {
 		t.Errorf("second reset: off = %v, error %v", off, err)
 	}
 }

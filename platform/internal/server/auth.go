@@ -30,6 +30,9 @@ type session struct {
 	// Name and Version are only filled in for someone who is signed in.
 	Name    string `json:"name,omitempty"`
 	Version string `json:"version,omitempty"`
+	// Role is "admin", "operator" or "viewer". The web interface uses it to
+	// leave out what the person may not do; the server decides on its own.
+	Role auth.Role `json:"role,omitempty"`
 }
 
 func (s *server) getSession(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +41,7 @@ func (s *server) getSession(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, r, err)
 	case ok:
-		writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version})
+		writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version, Role: user.Role})
 	case s.auth.SetupCode() != "":
 		writeJSON(w, http.StatusOK, session{State: "setup"})
 	default:
@@ -80,7 +83,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request, user auth.User
 	}
 	s.record(r, user.Name, "sign in", "IBRAMENU", "ok")
 	http.SetCookie(w, cookie(r, token, int(auth.SessionLength.Seconds())))
-	writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version})
+	writeJSON(w, http.StatusOK, session{State: "signed-in", Name: user.Name, Version: s.version, Role: user.Role})
 }
 
 func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +183,12 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, auth.ErrWrongTwoFactor):
 		slog.Warn("someone gave a wrong password or code", "address", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, problem{err.Error()})
-	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSamePassword):
+	case errors.Is(err, auth.ErrNoUser):
+		writeJSON(w, http.StatusNotFound, problem{err.Error()})
+	case errors.Is(err, auth.ErrNameTaken), errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrOwnRole),
+		errors.Is(err, auth.ErrOwnRemove), errors.Is(err, auth.ErrOwnReset):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case errors.Is(err, auth.ErrName), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSamePassword), errors.Is(err, auth.ErrRole):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot),
 		errors.Is(err, pbs.ErrNotFound), errors.Is(err, pbs.ErrNoStore):

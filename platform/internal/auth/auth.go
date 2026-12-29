@@ -51,6 +51,8 @@ func (e TooManyAttempts) Error() string {
 type User struct {
 	ID   int64
 	Name string
+	// Role is what they may do. It is read again for every request.
+	Role Role
 }
 
 // Sealer encrypts what must not be readable in the database. secrets.Box is one.
@@ -139,8 +141,8 @@ func (s *Service) SetUp(ctx context.Context, address, code, name, password strin
 		return User{}, "", err
 	}
 	result, err := s.db.ExecContext(ctx,
-		"INSERT INTO users (name, password_hash, created_at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)",
-		name, hashPassword(password), s.now().Unix())
+		"INSERT INTO users (name, password_hash, created_at, role) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)",
+		name, hashPassword(password), s.now().Unix(), string(Admin))
 	if err != nil {
 		return User{}, "", err
 	}
@@ -155,7 +157,7 @@ func (s *Service) SetUp(ctx context.Context, address, code, name, password strin
 	if err != nil {
 		return User{}, "", err
 	}
-	user := User{ID: id, Name: name}
+	user := User{ID: id, Name: name, Role: Admin}
 	token, err := s.startSession(ctx, user)
 	return user, token, err
 }
@@ -175,8 +177,8 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 	var user User
 	var hash string
 	var sealed []byte
-	err := s.db.QueryRowContext(ctx, "SELECT id, name, password_hash, totp_secret FROM users WHERE name = ?", strings.TrimSpace(name)).
-		Scan(&user.ID, &user.Name, &hash, &sealed)
+	err := s.db.QueryRowContext(ctx, "SELECT id, name, role, password_hash, totp_secret FROM users WHERE name = ?", strings.TrimSpace(name)).
+		Scan(&user.ID, &user.Name, &user.Role, &hash, &sealed)
 	exists := err == nil
 	if errors.Is(err, sql.ErrNoRows) {
 		hash = unknownUser()
@@ -265,8 +267,8 @@ func endOtherSessions(ctx context.Context, tx *sql.Tx, user User, token string) 
 func (s *Service) Session(ctx context.Context, token string) (User, bool, error) {
 	var user User
 	err := s.db.QueryRowContext(ctx,
-		"SELECT users.id, users.name FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?",
-		tokenHash(token), s.now().Unix()).Scan(&user.ID, &user.Name)
+		"SELECT users.id, users.name, users.role FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?",
+		tokenHash(token), s.now().Unix()).Scan(&user.ID, &user.Name, &user.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, false, nil
 	}
@@ -277,38 +279,6 @@ func (s *Service) Session(ctx context.Context, token string) (User, bool, error)
 func (s *Service) SignOut(ctx context.Context, token string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash(token))
 	return err
-}
-
-// ResetPassword gives a user a new random password, turns their two-factor
-// codes off and signs them out everywhere. It is for someone with access to the
-// server who cannot sign in any more, because they forgot the password or lost
-// the phone and the recovery codes. Whoever can run it can read the database
-// and the key file, so two-factor codes would not keep them out anyway.
-// twoFactorOff says whether two-factor codes were on.
-func ResetPassword(ctx context.Context, db *sql.DB) (name, password string, twoFactorOff bool, err error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", "", false, err
-	}
-	defer tx.Rollback()
-	var id int64
-	err = tx.QueryRowContext(ctx, "SELECT id, name, totp_secret IS NOT NULL FROM users ORDER BY id LIMIT 1").Scan(&id, &name, &twoFactorOff)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, errors.New("there is no administrator yet: start IBRAMENU and use the setup code")
-	} else if err != nil {
-		return "", "", false, err
-	}
-	password = rand.Text()
-	if _, err := tx.ExecContext(ctx, "UPDATE users SET password_hash = ?, totp_secret = NULL, totp_last_step = 0 WHERE id = ?", hashPassword(password), id); err != nil {
-		return "", "", false, err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM recovery_codes WHERE user_id = ?", id); err != nil {
-		return "", "", false, err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", id); err != nil {
-		return "", "", false, err
-	}
-	return name, password, twoFactorOff, tx.Commit()
 }
 
 func (s *Service) startSession(ctx context.Context, user User) (string, error) {
