@@ -43,6 +43,26 @@ func (l *limiter) startAccount(id int64, now time.Time) time.Duration {
 
 func accountKey(id int64) string { return "account " + strconv.FormatInt(id, 10) }
 
+// startFor counts a guess at the password of one account from one address.
+// It is counted beside the guesses of the address as a whole, and a right
+// answer only clears it for the same account. Otherwise someone with an
+// account of their own could clear the count with their own password after
+// every few guesses at an administrator's, and never have to wait.
+func (l *limiter) startFor(address string, id int64, now time.Time) time.Duration {
+	return l.startKey(passwordKey(address, id), now)
+}
+
+// succeededFor clears the counts of an address after the right password of
+// an account: the one of the address as a whole and the one for that account.
+func (l *limiter) succeededFor(address string, id int64) {
+	l.succeeded(address)
+	l.succeededKey(passwordKey(address, id))
+}
+
+func passwordKey(address string, id int64) string {
+	return network(address).String() + " " + accountKey(id)
+}
+
 func (l *limiter) startKey(key string, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()

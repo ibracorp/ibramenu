@@ -185,6 +185,12 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 	} else if err != nil {
 		return User{}, "", err
 	}
+	if exists {
+		// Guesses at this account are also counted on their own: see startFor.
+		if wait := s.limiter.startFor(address, user.ID, s.now()); wait > 0 {
+			return User{}, "", TooManyAttempts{wait}
+		}
+	}
 	if utf8.RuneCountInString(password) > maxPassword {
 		return User{}, "", ErrWrongPassword
 	}
@@ -203,7 +209,7 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 			return User{}, "", err
 		}
 	}
-	s.limiter.succeeded(address)
+	s.limiter.succeededFor(address, user.ID)
 	token, err := s.startSession(ctx, user)
 	return user, token, err
 }
@@ -212,6 +218,9 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 // that cannot be undone. Wrong attempts are slowed down like wrong sign-ins.
 func (s *Service) Confirm(ctx context.Context, address string, user User, password string) error {
 	if wait := s.limiter.start(address, s.now()); wait > 0 {
+		return TooManyAttempts{wait}
+	}
+	if wait := s.limiter.startFor(address, user.ID, s.now()); wait > 0 {
 		return TooManyAttempts{wait}
 	}
 	var hash string
@@ -226,7 +235,7 @@ func (s *Service) Confirm(ctx context.Context, address string, user User, passwo
 	} else if !matches {
 		return ErrNotConfirmed
 	}
-	s.limiter.succeeded(address)
+	s.limiter.succeededFor(address, user.ID)
 	return nil
 }
 

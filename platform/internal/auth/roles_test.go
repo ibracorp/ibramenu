@@ -149,3 +149,42 @@ func TestResetPasswordByName(t *testing.T) {
 		t.Error("a name that doesn't exist was reset")
 	}
 }
+
+// Someone with an account of their own must not be able to guess another
+// account's password without waiting, by giving their own right password
+// after every few guesses.
+func TestOwnPasswordDoesNotClearGuessesAtAnother(t *testing.T) {
+	s, _ := newService(t)
+	token := setUp(t, s)
+	ada, _, err := s.Session(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := s.AddPerson(t.Context(), "Bob", Viewer, goodPassword+" of Bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const address = "192.0.2.7:1"
+	var wait TooManyAttempts
+	for guess := 1; guess <= 3*freeAttempts; guess++ {
+		_, _, err := s.SignIn(t.Context(), address, ada.Name, "a wrong password", "")
+		if errors.As(err, &wait) {
+			// Bob's own password still works from here once the wait of the
+			// address is over, but it never gave Ada's guesses back.
+			return
+		}
+		if !errors.Is(err, ErrWrongPassword) {
+			t.Fatalf("guess %d: %v", guess, err)
+		}
+		// Bob clears the count of the address with his own password, at
+		// sign-in and when a page asks for it again.
+		if guess%2 == 0 {
+			if _, _, err := s.SignIn(t.Context(), address, "bob", goodPassword+" of Bob", ""); err != nil {
+				t.Fatalf("Bob signs in after guess %d: %v", guess, err)
+			}
+		} else if err := s.Confirm(t.Context(), address, User{ID: bob.ID, Name: bob.Name, Role: Viewer}, goodPassword+" of Bob"); err != nil {
+			t.Fatalf("Bob confirms after guess %d: %v", guess, err)
+		}
+	}
+	t.Fatalf("%d wrong guesses at Ada's password from one address never had to wait", 3*freeAttempts)
+}

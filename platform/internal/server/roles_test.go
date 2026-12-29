@@ -167,6 +167,13 @@ func TestOperatorLimits(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT count(*) FROM audit_log WHERE user = 'Olga' AND result = 'refused: the account is an operator'`).Scan(&traces); err != nil || traces != 6 {
 		t.Errorf("%d refusals in the audit log, %v; want 6", traces, err)
 	}
+
+	// A very long address doesn't fill the log: only its start is kept.
+	s.expect(s.send("DELETE", "/api/v1/hosts/"+strings.Repeat("9", 5000), "", with(operator)), 403, refused("do that"))
+	var longest int
+	if err := s.db.QueryRow(`SELECT max(length(action)) FROM audit_log WHERE user = 'Olga'`).Scan(&longest); err != nil || longest > 250 {
+		t.Errorf("the longest refused address in the audit log has %d characters, %v; want at most 250", longest, err)
+	}
 }
 
 func TestPeople(t *testing.T) {
