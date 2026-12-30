@@ -22,7 +22,7 @@ const alwaysFor = 30 * 24 * time.Hour
 const httpsSeenCookie = "ibramenu_https"
 
 // guideHTTPS is where the guide explains HTTPS.
-const guideHTTPS = "https://github.com/ibracorp/ibramenu/blob/v3/platform/README.md#https"
+const guideHTTPS = "https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/https.md#https"
 
 // RequireHTTPS sends people who open IBRAMENU over plain HTTP on to HTTPS,
 // on the same address and port. The first time, a page explains the warning

@@ -20,7 +20,7 @@ test("warns on plain HTTP, with a way out", () => {
   vi.stubGlobal("location", { protocol: "http:", hostname: "192.168.1.20" });
   render(<Unencrypted />);
   expect(screen.getByRole("note").textContent).toContain("This connection isn't encrypted.");
-  expect(screen.getByRole("link", { name: "How to use HTTPS" }).getAttribute("href")).toContain("README.md#https");
+  expect(screen.getByRole("link", { name: "How to use HTTPS" }).getAttribute("href")).toContain("docs/https.md#https");
 });
 
 test("says nothing over HTTPS", () => {

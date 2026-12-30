@@ -23,6 +23,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
+	"github.com/ibracorp/ibramenu/platform/internal/updates"
 	"github.com/ibracorp/ibramenu/platform/internal/usage"
 )
 
@@ -52,6 +53,9 @@ type server struct {
 	// starts IBRAMENU again after a restore. Without restart there are no backups.
 	backupPaths backup.Paths
 	restart     func()
+	// updates knows whether a newer IBRAMENU has been released. Nil: the
+	// owner turned the check off, or this is a demo.
+	updates *updates.Checker
 	// routes is every address of the API that needs a signed-in user, with
 	// the least role that may use it.
 	routes []route

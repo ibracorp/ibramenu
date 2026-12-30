@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /**
  * The address of what is on the screen. A page, a server on it and what is
@@ -19,15 +19,18 @@ export function parts(path: string): string[] {
   return path.split("/").filter(Boolean);
 }
 
-/** The address as it is now. The part of the app that uses it is drawn again when it changes. */
+/** Tells the app when the address changes: Back, Forward, or a move inside the app. */
+function onMove(moved: () => void) {
+  window.addEventListener("popstate", moved);
+  return () => window.removeEventListener("popstate", moved);
+}
+
+/**
+ * The address as it is now. The part of the app that uses it is drawn again when it changes.
+ * It listens from the moment the page is drawn, so a click that follows at once is not missed.
+ */
 export function usePath(): string {
-  const [path, setPath] = useState(window.location.pathname);
-  useEffect(() => {
-    const moved = () => setPath(window.location.pathname);
-    window.addEventListener("popstate", moved);
-    return () => window.removeEventListener("popstate", moved);
-  }, []);
-  return path;
+  return useSyncExternalStore(onMove, () => window.location.pathname);
 }
 
 /** Goes to another address without loading the site again. Back returns to where the person was. */

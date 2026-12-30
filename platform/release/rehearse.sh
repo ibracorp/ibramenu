@@ -17,6 +17,8 @@ fail() { echo "FAIL  $1"; exit 1; }
 
 # A copy, so that the made-up key and signatures never land in the real folder.
 mkdir "$work/platform"
+# The licence, which is in the folder above, goes into the packages.
+cp ../LICENSE "$work/"
 tar -c --exclude=./bin --exclude=./data --exclude=./web/node_modules --exclude='./web/dist/assets' . | tar -x -C "$work/platform"
 cd "$work/platform"
 rm -rf release/public-key "release/signatures/$version"
@@ -46,6 +48,16 @@ echo "ok    the image builds exactly the agents that were signed outside it"
 release/check-image.sh ibramenu:rehearsal "$version"
 ./test-image.sh ibramenu:rehearsal
 
+# The packages for installing without Docker hold the same signed agents.
+RELEASE=yes release/build-programs.sh "$version" "$work/programs" >"$work/log" 2>&1 ||
+    { cat "$work/log"; fail "the packages do not build with the agents that were signed"; }
+for arch in amd64 arm64; do
+    tar -tzf "$work/programs/ibramenu-$version-linux-$arch.tar.gz" | grep -c "/agents/ibramenu-agent-linux-a[rm][md]64\.sig\$" | grep -qx 2 ||
+        fail "the package for $arch does not hold the signatures of both agents"
+done
+(cd "$work/programs" && sha256sum -c SHA256SUMS >/dev/null) || fail "the checksums do not fit the packages"
+echo "ok    the packages for installing without Docker hold the signed agents"
+
 # A signature for a program that then changed must stop the build.
 sed -i 's/use: ibramenu-agent enrol/use: ibramenu-agent changed enrol/' cmd/ibramenu-agent/main.go
 grep -q "ibramenu-agent changed enrol" cmd/ibramenu-agent/main.go || fail "this rehearsal no longer changes the agent's code"
@@ -53,4 +65,8 @@ if docker build --progress plain --build-arg VERSION="$version" --build-arg RELE
     fail "a release was built from code that changed after it was signed"
 fi
 grep -q "not the one that was signed" "$work/log" || { cat "$work/log"; fail "the build of changed code stopped for another reason"; }
+if RELEASE=yes release/build-programs.sh "$version" "$work/changed" >"$work/log" 2>&1; then
+    fail "packages were built from code that changed after it was signed"
+fi
+grep -q "not the one that was signed" "$work/log" || { cat "$work/log"; fail "the packages of changed code stopped for another reason"; }
 echo "ok    code that changed after signing is not released"

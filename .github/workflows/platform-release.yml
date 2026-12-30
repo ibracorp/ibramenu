@@ -1,6 +1,7 @@
 name: Platform release
 
-# Publishes the container image of an IBRAMENU 3.0 preview. It runs only
+# Publishes an IBRAMENU 3.0 preview: the container image, and the packages
+# for installing without Docker, which are attached to the release. It runs only
 # when someone makes a tag such as v3.0.0-preview.1, never when a pull
 # request is merged, and it has nothing to do with IBRAMENU 2.x.
 #
@@ -96,3 +97,75 @@ jobs:
           subject-digest: ${{ steps.published.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
+
+  # The packages for installing without Docker (platform/packaging/install.sh
+  # downloads them). They are attached to the release that made the tag. This
+  # job stands by itself, so it can be run again without the image job.
+  programs:
+    if: github.repository == 'ibracorp/ibramenu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # attaches files to the release, and nothing else
+      id-token: write # signs the statement of where the packages came from
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^3\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]; then
+            echo "::error::The tag must look like v3.0.0-preview.1. Only previews are published so far."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/v3; then
+            echo "::error::The tag is not on the v3 branch."
+            exit 1
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
+      - name: Build the packages, with the agents that were signed
+        working-directory: platform
+        run: RELEASE=yes release/build-programs.sh "$VERSION" /tmp/programs
+      - name: Install a package on this machine, and remove it again
+        run: |
+          mkdir /tmp/unpacked
+          tar -xzf "/tmp/programs/ibramenu-$VERSION-linux-amd64.tar.gz" -C /tmp/unpacked
+          package="/tmp/unpacked/ibramenu-$VERSION-linux-amd64"
+          test "$("$package/ibramenu" version)" = "$VERSION"
+          sudo sh "$package/install.sh" --from "$package"
+          curl -skf https://127.0.0.1:8090/api/v1/health
+          sudo sh /usr/local/lib/ibramenu/install.sh --uninstall --delete-data
+      - name: Attach the packages to the release
+        run: |
+          if ! names="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"; then
+            echo "::error::There is no release for the tag $GITHUB_REF_NAME yet. Publish it on GitHub, then run this job again."
+            exit 1
+          fi
+          # A version that was published is never replaced.
+          if grep -q '^ibramenu-.*\.tar\.gz$\|^SHA256SUMS$' <<<"$names"; then
+            echo "::error::The release $GITHUB_REF_NAME has its packages already. Choose the next number."
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" /tmp/programs/ibramenu-*.tar.gz /tmp/programs/SHA256SUMS
+      # A signed statement that these packages were built by this workflow
+      # from this commit. Anyone can check a download:
+      #   gh attestation verify ibramenu-VERSION-linux-amd64.tar.gz --owner ibracorp
+      # The packages are attached by now, so a problem here must not fail the release.
+      - name: Sign a statement of where the packages came from
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: /tmp/programs/ibramenu-*.tar.gz

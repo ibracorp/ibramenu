@@ -14,6 +14,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 [ -d /run/systemd/system ] || { echo "this machine does not use systemd"; exit 1; }
 [ -x bin/ibramenu ] || { echo "run 'make build' first"; exit 1; }
 export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+# A test asks nobody outside this machine for anything.
+export IBRAMENU_UPDATE_CHECK=off
 
 work="$(mktemp -d)"
 pid=""

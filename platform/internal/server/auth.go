@@ -17,6 +17,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
+	"github.com/ibracorp/ibramenu/platform/internal/updates"
 )
 
 const sessionCookie = "ibramenu_session"
@@ -37,6 +38,10 @@ type session struct {
 	// and "guide" while the home page lists what is left to set up. It is
 	// left out once they are done with both, which is the usual case.
 	Tour string `json:"tour,omitempty"`
+	// Update is a newer version of IBRAMENU that has been released, for
+	// administrators: they are the ones who can install it. It is left out
+	// when there is none, or when the check is turned off.
+	Update *updates.Release `json:"update,omitempty"`
 }
 
 // sessionOf is the answer for someone who is signed in.
@@ -47,6 +52,9 @@ func (s *server) sessionOf(r *http.Request, user auth.User) session {
 		slog.Warn("could not read how far someone is with the tour", "error", err)
 	} else if state != auth.TourDone {
 		answer.Tour = state
+	}
+	if newer, ok := s.updates.Newer(); ok && user.Role.Allows(auth.Admin) {
+		answer.Update = &newer
 	}
 	return answer
 }

@@ -23,15 +23,15 @@ beside 3.0.
 - **Turn on two-factor codes** on the Account page once you are in. A sign-in lasts seven days,
   and only actions that cannot be undone ask for the password again, so sign out on a computer
   that others use.
-- **Back up its data** before every update: [how](README.md#look-after-it). The data folder
+- **Back up its data** before every update: [how](docs/backup.md). The data folder
   holds the database and the key that protects the saved Proxmox tokens, so a copy of it, or a
   backup, is worth as much as those tokens. Keep it as safe as a password.
 
 ## Install
 
-You need a machine with Docker that can reach your Proxmox servers, such as a small VM or
-container. It needs about 35 MB of memory. It runs on Intel/AMD and ARM, without root and with a
-read-only system.
+You need a machine that can reach your Proxmox servers, such as a small VM or container. It
+needs about 35 MB of memory, and runs on Intel/AMD and ARM. With Docker, it runs without root and
+with a read-only system:
 
 ```bash
 mkdir ibramenu && cd ibramenu
@@ -40,13 +40,17 @@ docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
 
+No Docker? From the second preview on, one script installs IBRAMENU as a service on Debian or
+Ubuntu: see [Install](docs/install.md#without-docker). Coming from the Bash menu? See
+[Moving from IBRAMENU 2](docs/moving-from-2.md).
+
 Open `https://<address of the machine>:8090`. The first time, your browser warns about the
 certificate that IBRAMENU made for itself: choose **Advanced** and continue
-([why, and how to check it](README.md#https)). With 3.0.0-preview.1, open `http://` instead.
+([why, and how to check it](docs/https.md#https)). With 3.0.0-preview.1, open `http://` instead.
 Enter the setup code, and choose a name and a
 password. To connect a Proxmox server, tick what IBRAMENU may do, paste the command that the
 page shows into the shell of your Proxmox node, and paste the code it prints back into the page.
-The [guide](README.md#first-setup) has the details.
+The [guide](docs/first-setup.md) has the details.
 
 The foot of every page shows the version, such as `IBRAMENU 3.0.0-preview.1`.
 
@@ -64,7 +68,7 @@ refuses to open a database from a newer one, so the backup is your way back.
 **From 3.0.0-preview.2, IBRAMENU uses HTTPS.** Your old `http://` address still works: it shows
 a short page about the warning your browser gives once, and then takes you to `https://` on the
 same port. You stay signed in, connected servers are not affected, and a reverse proxy in front
-keeps working. [HTTPS in the guide](README.md#https) covers your own certificate and turning it
+keeps working. [HTTPS in the guide](docs/https.md#https) covers your own certificate and turning it
 off, for which you download `compose.yaml` again.
 
 After an update, the card of a Linux server says when a newer agent is ready for it. **Update the
@@ -73,6 +77,11 @@ the project signed, and undoes the update by itself if the new one cannot reach 
 
 To stay on one version, put `IBRAMENU_VERSION=3.0.0-preview.1` in a file named `.env` beside
 `compose.yaml`.
+
+Installed without Docker? `sudo sh /usr/local/lib/ibramenu/install.sh` updates it. From the
+preview after 3.0.0-preview.1, administrators see a notice on the page when a newer version is
+out. [Update](docs/update.md) has the details, and says what the daily check sends (nothing about
+your installation) and how to turn it off.
 
 ## Move from a build of the code to the image
 
@@ -108,8 +117,9 @@ that does, remove each server once and add it again: run
 `/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` on it as root, then use **Show the
 command** on the Linux servers page. Apps and Docker on that server are not touched by this.
 
-Installed without Docker, with the service file? Keep building from the code for now. The preview
-is published as an image only.
+Installed without Docker, with the service file? From the second preview on, the
+[install script](docs/install.md#without-docker) takes that installation over and keeps its data,
+and updates it from then on.
 
 ## What works
 
@@ -149,7 +159,7 @@ Tried on a real server with Proxmox VE 9:
 - **Things can change between previews.** Read the release notes before you update.
 
 Everything that is not built yet is listed under
-[What it does not do yet](README.md#what-it-does-not-do-yet).
+[What it does not do yet](docs/limits.md).
 
 ## Report a problem
 

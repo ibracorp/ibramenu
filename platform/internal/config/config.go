@@ -34,6 +34,9 @@ type Config struct {
 	// HTTPSAlways tells browsers to use HTTPS for this name from then on
 	// (HSTS). It needs the owner's own certificate.
 	HTTPSAlways bool
+	// UpdateCheck is false when the owner turned off the daily look at
+	// GitHub for a newer version of IBRAMENU.
+	UpdateCheck bool
 	// KeepHistory is how long finished jobs and runs are kept, and
 	// KeepAudit how long the audit log is. Zero keeps them forever.
 	KeepHistory, KeepAudit time.Duration
@@ -54,6 +57,14 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPSCert:   getenv("IBRAMENU_HTTPS_CERT"),
 		HTTPSKey:    getenv("IBRAMENU_HTTPS_KEY"),
 		HTTPSNames:  getenv("IBRAMENU_HTTPS_NAMES"),
+		UpdateCheck: true,
+	}
+	switch v := getenv("IBRAMENU_UPDATE_CHECK"); v {
+	case "", "on":
+	case "off":
+		cfg.UpdateCheck = false
+	default:
+		return Config{}, fmt.Errorf("IBRAMENU_UPDATE_CHECK must be on or off, not %q", v)
 	}
 	switch v := getenv("IBRAMENU_HTTPS"); v {
 	case "", "on":

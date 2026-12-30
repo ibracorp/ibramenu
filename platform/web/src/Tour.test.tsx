@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 
@@ -92,6 +92,8 @@ test("the tour can be skipped, with a button or with Escape", async () => {
   const fetch = server({ ...ada, tour: "new" }, steps("server"));
   render(<App />);
   await screen.findByRole("dialog");
+  // The tour starts listening for keys and clicks just after it is drawn. A test is faster than a person.
+  await act(async () => {});
   press("Skip the tour");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(saved(fetch)).toEqual([{ state: "guide" }]);
@@ -100,6 +102,8 @@ test("the tour can be skipped, with a button or with Escape", async () => {
   const again = server({ ...ada, tour: "new" }, steps("server"));
   render(<App />);
   await screen.findByRole("dialog");
+  // The tour starts listening for keys and clicks just after it is drawn. A test is faster than a person.
+  await act(async () => {});
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(saved(again)).toEqual([{ state: "guide" }]);

@@ -29,8 +29,10 @@ IBRAMENU itself. What they cannot do is push a program to the servers that agent
 | `release/build-agents.sh` | The one place that says how an agent is built |
 | `release/sign.sh` | Signs a version on your computer |
 | `release/rehearse.sh` | Goes through a whole release with a throwaway key. Runs with every pull request |
+| `release/build-programs.sh` | Builds the packages for installing without Docker, with the signed agents inside |
+| `packaging/install.sh` | What people without Docker run. It downloads a package from the release and installs it |
 | `release/compose.yaml` | What testers download to run the image |
-| `.github/workflows/platform-release.yml` | Builds, checks and publishes the image when a tag is made |
+| `.github/workflows/platform-release.yml` | Builds, checks and publishes the image when a tag is made, and attaches the packages to the release |
 
 ## Once: make the release key
 
@@ -129,10 +131,19 @@ with a higher number, and later `3.0.0` itself, and never goes back.
    - Publish. The tag starts the workflow **Platform release**, which checks the signatures,
      builds and tests the image, and publishes `ghcr.io/ibracorp/ibramenu:3.0.0-preview.1` and
      `:preview`. Watch it under **Actions**.
+   - A second job, **programs**, builds the packages for installing without Docker and attaches
+     them to the release you just published: `ibramenu-VERSION-linux-amd64.tar.gz`, the same
+     for `arm64`, and `SHA256SUMS`. If it says there is no release for the tag yet, the tag was
+     made without a release: publish the release, then run that job again. It never replaces
+     packages that are already there.
+   - Move the lines under "Not released yet" in [CHANGELOG.md](../CHANGELOG.md) under the new
+     version, in a pull request, and use them as the release notes.
 4. **The first time only,** make the image public: on the organisation's **Packages** page open
    `ibramenu`, **Package settings**, **Change visibility**, **Public**.
 5. **Try it** on a machine that has never built IBRAMENU, with the steps in
-   [the preview notes](../PREVIEW.md). The foot of every page must show the new version.
+   [the preview notes](../PREVIEW.md). The foot of every page must show the new version. Try the
+   [install script](../docs/install.md#without-docker) once on a machine without Docker too.
+   From the next day on, installations of the previous version show a notice about the new one.
 
 IBRAMENU 2.x is not touched by any of this. It reads the file `version` on `main`, and a tag or a
 release does not change that.

@@ -1,0 +1,141 @@
+# Maintenance: scheduled checks, patch windows and workflows
+
+## Scheduled checks
+
+The **Maintenance** page runs checks at the times you choose, and lists what needs attention. It
+also runs [patch windows](#patch-windows), which install updates, and [workflows](#workflows), which chain a snapshot, updates and a check. A check only looks. It asks your servers nothing that they would not answer at their read-only level,
+and it cannot change one.
+
+To add one, give it a name and choose:
+
+- **What to check**
+  - Health: the agent is connected, the disk is under 90% full, no service has failed, no restart
+    is waiting.
+  - Updates: how many package updates are waiting, and how many of them are security updates. It
+    does not fetch the package lists, so it says when a server's lists are more than a week old.
+  - Docker: containers that are unhealthy or keep restarting, and images with a newer version. This
+    asks the registries and downloads nothing.
+  - Proxmox: nodes that are offline, storage that is unavailable or 90% full, and guests that no
+    backup job covers.
+- **Which Linux servers**: every one, also the ones you add later, or only the ones you tick.
+- **Days, time of day and time zone.** The time is meant in the zone you name, whatever the clock of
+  the computer that runs IBRAMENU shows. The page shows the next run in your own time.
+
+**Run now** runs a check at once, whether it is on or off. **Turn off** keeps the schedule and
+stops it from running by itself.
+
+Each run is listed under **Latest results** with its report. A report starts with four numbers:
+how many servers were checked, how many need attention, how many have something to note and how
+many are fine. Below them you choose a view:
+
+- **Needs attention** lists only the servers with a problem, and only their problems.
+- **By server** lists every server on one line, the ones with the most to look at first. Press a
+  server to see everything that was found on it.
+- **By check** groups the findings by health, updates, Docker and Proxmox.
+
+The box beside the views finds a server or a word in the report. **Export** saves the
+report as a file on your own computer: a spreadsheet (CSV), text (Markdown) or a PDF.
+
+A server that keeps an area to itself in its policy file is not asked about that area, and the
+report says so. The latest 500 results are kept.
+
+What happens in the awkward cases:
+
+- IBRAMENU was not running at the planned time: the check runs once when it is back, however many
+  times were missed, and its result says that it ran late.
+- The run before is still under way: the new one is listed as "Skipped".
+- IBRAMENU restarts during a check: the check starts again from the beginning.
+- The clocks go forward and the time of day does not exist that night: it runs that much later. The
+  clocks go back and it comes twice: it runs once.
+- A check that is not done after 15 minutes is given up, with what it had found.
+
+You read the report on the page, or save it as a file. To be told when a check finds a problem,
+add a place on the [Alerts](alerts.md#alerts) page.
+
+## Patch windows
+
+A patch window installs waiting updates by itself, at a time you choose. Nothing is installed
+until you have turned a window on:
+
+- A new window is saved **turned off**, and so is one that you change.
+- **Turn on** asks for your password again, so an open browser is not enough.
+- It only touches servers whose own policy file says `"system": "manage"`. Only root on a server
+  can change that. With "every Linux server", the others are left out and the result says so.
+
+Choose the servers, or every server that allows changes. Servers you tick are patched in the order
+you ticked them, so put the one that matters least first. Choose whether it installs **security
+updates only** (the default) or everything that waits, the days, the time, the time zone, and how
+long the **window** is.
+
+When the window opens, IBRAMENU asks each server to fetch its package lists and reads which
+updates wait. Then it starts one [patch run](linux-servers.md#patch-several-servers-in-a-row) for the servers that
+have some, with exactly those versions. So everything a patch run does applies: one server at a
+time, a check before the updates, a health check after them, and a stop at the first server that
+fails, with the servers after it not touched.
+
+- **When the window ends**, no further server is begun. The server that is being patched finishes,
+  because stopping a package manager halfway does more harm.
+- **IBRAMENU was not running** when the window opened: if it is back inside the window, it starts
+  with the time that is left. If the whole window passed, the result is "Missed" and nothing is
+  installed until the next window. Updates are never installed outside a window.
+- **IBRAMENU restarts** during the window: before the updates have started it asks the servers
+  again, and after that it follows the same patch run. It never starts a second one for the same
+  window.
+- **Another patch run is under way**, yours or another window's: the window waits for it. If it has
+  not ended when the window does, the result is "Missed".
+- **You turn the window off or remove it** while it runs: it stops after the server that is being
+  patched.
+- A server that is not connected, is busy with another change, or whose package manager is in use
+  is left out, and the result names it under "Needs attention".
+
+A patch window **never restarts a server**, and takes no snapshot in Proxmox first: for that, use
+a [workflow](#workflows). Its result lists the servers that need a restart to finish their updates.
+A window cannot be run by hand: to patch now, use the patch run on the Linux servers page.
+
+## Workflows
+
+A workflow chains steps on each of its Linux servers and ends with one report. Add one on the
+**Maintenance** page with **Add a workflow**, and choose at least two of these steps. They always
+run in this order:
+
+1. **Snapshot**: a snapshot in Proxmox of each server that is a guest there, taken before anything
+   is changed. It is a snapshot like the ones on the Proxmox page: without the memory of a running
+   virtual machine. Its name starts with `ibramenu-wf`.
+2. **Install updates**: the pending updates of the servers, security updates only or all of them,
+   as one [patch run](linux-servers.md#patch-several-servers-in-a-row): one server at a time, each checked
+   afterwards, and a stop at the first server that fails.
+3. **Check**: health, updates and Docker, as a [scheduled check](#scheduled-checks) does, for every
+   server of the workflow.
+
+The chain holds for each server by itself:
+
+- A server whose **snapshot could not be taken gets no updates**. The other servers carry on, and
+  the report says why: the server is not a guest of a connected Proxmox server, the action token
+  lacks `VM.Snapshot`, the storage cannot take snapshots, or the task failed in Proxmox.
+- A workflow **never rolls a server back** and never restarts one. The report names each snapshot.
+  If the updates broke something, roll back on the Proxmox page, where it asks for your password.
+- **Snapshots to keep**: snapshots take up space as a server changes, so a workflow deletes its own
+  older ones on each guest and keeps the latest ones, two unless you choose otherwise. It never
+  deletes a snapshot that it did not take. You can also have it keep them all.
+
+Like a patch window, a workflow changes servers, so:
+
+- It is saved **turned off**, and so is one that you change. **Turn on** asks for your password.
+- **Run now** works whether it is on or off, and asks for your password too.
+- It only installs updates on servers whose own policy file says `"system": "manage"`.
+- **IBRAMENU was not running** at the planned time: the workflow still starts up to an hour late.
+  Later than that, the result is "Missed" and it waits for the next day you chose.
+- **IBRAMENU restarts** during a run: it goes on where it was. It takes no snapshot twice and
+  starts no second patch run.
+- **You remove it, or turn it off** while a run that started by itself is under way: it stops
+  after the server that is being patched, and skips the check.
+- **Another patch run is under way**: it waits up to two hours, then reports that its updates were
+  not installed.
+
+While it runs, the page says which step it is at. The report lists each server with its snapshot,
+its updates and what the check found. Alerts for "a patch window or workflow has a problem" tell
+you when one failed, was missed or left something to look at.
+
+Which guest a Linux server is, IBRAMENU works out from the hardware address of its network card,
+which the server's agent reports. So a managed server that lies about its address can have the
+snapshot taken of another guest instead of itself. It cannot make a workflow do anything else.
