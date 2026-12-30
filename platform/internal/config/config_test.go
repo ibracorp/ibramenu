@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLoad(t *testing.T) {
 	tests := []struct {
@@ -29,6 +32,10 @@ func TestLoad(t *testing.T) {
 		{"a certificate without its key is refused", map[string]string{"IBRAMENU_HTTPS_CERT": "/c/fullchain.pem"}, Config{}, true},
 		{"a misspelt HTTPS setting is refused", map[string]string{"IBRAMENU_HTTPS": "no"}, Config{}, true},
 		{"an agent port without a port is refused", map[string]string{"IBRAMENU_AGENT_LISTEN": "on"}, Config{}, true},
+		{"history can be kept for another time, or forever", map[string]string{"IBRAMENU_KEEP_HISTORY_DAYS": "30", "IBRAMENU_KEEP_AUDIT_DAYS": "0"},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", HTTPS: true, KeepHistory: 30 * day}, false},
+		{"a time to keep history that is no number is refused", map[string]string{"IBRAMENU_KEEP_HISTORY_DAYS": "a month"}, Config{}, true},
+		{"a negative time to keep the audit log is refused", map[string]string{"IBRAMENU_KEEP_AUDIT_DAYS": "-1"}, Config{}, true},
 		{"an address without a port is refused", map[string]string{"IBRAMENU_LISTEN": "localhost"}, Config{}, true},
 	}
 	for _, tt := range tests {
@@ -37,9 +44,15 @@ func TestLoad(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("error = %v, want error: %v", err, tt.wantErr)
 			}
+			// Unless a test sets them: 90 days of history, a year of audit log.
+			if _, set := tt.env["IBRAMENU_KEEP_HISTORY_DAYS"]; !set && !tt.wantErr {
+				tt.want.KeepHistory, tt.want.KeepAudit = 90*day, 365*day
+			}
 			if got != tt.want {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
 	}
 }
+
+const day = 24 * time.Hour
