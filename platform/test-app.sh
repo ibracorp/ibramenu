@@ -6,6 +6,8 @@
 # Build it first with: make build
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+# A test asks nobody outside this machine for anything.
+export IBRAMENU_UPDATE_CHECK=off
 
 work="$(mktemp -d)"
 pid=""

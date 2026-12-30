@@ -1,5 +1,5 @@
 /** Where the guide explains HTTPS. */
-const guide = "https://github.com/ibracorp/ibramenu/blob/v3/platform/README.md#https";
+const guide = "https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/https.md#https";
 
 /** Whether what this page sends can be read on the way. A browser's own machine counts as safe. */
 export function isUnencrypted(location: Pick<Location, "protocol" | "hostname">) {

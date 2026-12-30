@@ -27,6 +27,9 @@ func TestLoad(t *testing.T) {
 		{"always HTTPS with HTTPS turned off is refused", map[string]string{"IBRAMENU_HTTPS": "off", "IBRAMENU_HTTPS_CERT": "/c/fullchain.pem", "IBRAMENU_HTTPS_KEY": "/c/privkey.pem", "IBRAMENU_HTTPS_ALWAYS": "on"}, Config{}, true},
 		{"a misspelt always HTTPS setting is refused", map[string]string{"IBRAMENU_HTTPS_ALWAYS": "yes"}, Config{}, true},
 		{"a certificate without its key is refused", map[string]string{"IBRAMENU_HTTPS_CERT": "/c/fullchain.pem"}, Config{}, true},
+		{"the daily check for a new version can be turned off", map[string]string{"IBRAMENU_UPDATE_CHECK": "off"},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", HTTPS: true}, false},
+		{"a misspelt check for a new version is refused", map[string]string{"IBRAMENU_UPDATE_CHECK": "no"}, Config{}, true},
 		{"a misspelt HTTPS setting is refused", map[string]string{"IBRAMENU_HTTPS": "no"}, Config{}, true},
 		{"an agent port without a port is refused", map[string]string{"IBRAMENU_AGENT_LISTEN": "on"}, Config{}, true},
 		{"an address without a port is refused", map[string]string{"IBRAMENU_LISTEN": "localhost"}, Config{}, true},
@@ -37,6 +40,8 @@ func TestLoad(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("error = %v, want error: %v", err, tt.wantErr)
 			}
+			// The check for a new version is on unless it is turned off.
+			tt.want.UpdateCheck = !tt.wantErr && tt.env["IBRAMENU_UPDATE_CHECK"] != "off"
 			if got != tt.want {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}

@@ -32,6 +32,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/server"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
+	"github.com/ibracorp/ibramenu/platform/internal/updates"
 	"github.com/ibracorp/ibramenu/platform/internal/usage"
 	"github.com/ibracorp/ibramenu/platform/internal/webtls"
 	"github.com/ibracorp/ibramenu/platform/web"
@@ -281,6 +282,13 @@ func run(ctx context.Context, args []string) error {
 			default: // already asked
 			}
 		}))
+	}
+	// Looks once a day whether a newer IBRAMENU has been released, and
+	// only tells the administrators. A demo never asks anyone anything.
+	if cfg.UpdateCheck && !demoMode {
+		checker := updates.New(version)
+		options = append(options, server.WithUpdates(checker))
+		go checker.Run(ctx)
 	}
 	handler := server.New(version, db, authService, proxmoxService, hostService, createService, schedules, alertService, agentPort, web.Files(), options...)
 	if demoMode {

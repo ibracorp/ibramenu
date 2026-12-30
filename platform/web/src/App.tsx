@@ -17,6 +17,7 @@ import { roleWords, RoleContext, type Role } from "./Role";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
 import { TourContext, useTour, Walkthrough } from "./Tour";
+import { UpdateNotice, type NewerVersion } from "./UpdateNotice";
 
 export function App() {
   const [session, setSession] = useState<Session>();
@@ -75,6 +76,7 @@ export function App() {
         version={session.version}
         demo={!!session.demo}
         tour={session.tour ?? "done"}
+        update={session.update}
         onSignOut={setSession}
       />
     </RoleContext>
@@ -90,10 +92,12 @@ interface HomeProps {
   demo: boolean;
   /** Whether the first look around still opens for this person. */
   tour: "new" | "guide" | "done";
+  /** A newer version that has been released. The server only tells administrators. */
+  update?: NewerVersion;
   onSignOut: (session: Session) => void;
 }
 
-function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: HomeProps) {
+function HomePage({ name, role, version, demo, tour: tourAtFirst, update, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   const { state: tourState, set: setTourState } = useTour(tourAtFirst, demo);
   const tour = useMemo(() => ({ state: tourState, set: setTourState }), [tourState, setTourState]);
@@ -192,6 +196,7 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
             it all resets when the demo restarts.
           </p>
         )}
+        {update && <UpdateNotice update={update} />}
         <main className="wide">
           {problem && (
             <p role="alert" className="bad">

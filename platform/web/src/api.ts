@@ -16,6 +16,8 @@ export type Session = (
       role: Role;
       /** Left out once the person is done with the tour and the list on the home page. */
       tour?: "new" | "guide";
+      /** A newer version of IBRAMENU that has been released. Only administrators are told. */
+      update?: { version: string; url: string };
     }
 ) & {
   /** Set when this IBRAMENU runs as a demo: its servers are made up. */

@@ -24,6 +24,10 @@ services:
       # "HTTPS" in the guide.
       IBRAMENU_HTTPS: "${IBRAMENU_HTTPS:-on}"
       IBRAMENU_HTTPS_NAMES: "${IBRAMENU_HTTPS_NAMES:-}"
+      # Once a day IBRAMENU reads the list of its releases from GitHub, and
+      # tells administrators when there is a newer version. It sends nothing
+      # about your installation, and installs nothing. "off" turns it off.
+      IBRAMENU_UPDATE_CHECK: "${IBRAMENU_UPDATE_CHECK:-on}"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

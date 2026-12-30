@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
+	"github.com/ibracorp/ibramenu/platform/internal/updates"
 )
 
 // Option adds something to the site that not every caller has.
@@ -23,6 +24,11 @@ func WithBackup(paths backup.Paths, restart func()) Option {
 		s.backupPaths = paths
 		s.restart = restart
 	}
+}
+
+// WithUpdates tells administrators when a newer IBRAMENU has been released.
+func WithUpdates(checker *updates.Checker) Option {
+	return func(s *server) { s.updates = checker }
 }
 
 // How long a backup may take to make and send, or to arrive. The usual

@@ -5,6 +5,7 @@
 
     button.main          the one main action of a form
     .demo                the strip under the bar of a demo
+    .demo.update         the same strip, for a newer version that has been released
     .cards > li          a panel for one server or one thing
     .tiles               a row of large numbers
     .good .bad .muted    status words; in a table they get a coloured dot
@@ -202,6 +203,24 @@ header::after {
   color: #fff;
   background: var(--brand);
   border-radius: 1rem;
+}
+
+/* The same strip tells an administrator about a newer version. */
+.demo.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.demo.update strong {
+  margin-right: 0;
+}
+
+.demo.update button {
+  margin-left: auto;
+  padding: 0.125rem 0.5rem;
+  font-size: inherit;
 }
 
 .brand {
