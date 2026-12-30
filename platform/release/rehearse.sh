@@ -17,6 +17,8 @@ fail() { echo "FAIL  $1"; exit 1; }
 
 # A copy, so that the made-up key and signatures never land in the real folder.
 mkdir "$work/platform"
+# The licence, which is in the folder above, goes into the packages.
+cp ../LICENSE "$work/"
 tar -c --exclude=./bin --exclude=./data --exclude=./web/node_modules --exclude='./web/dist/assets' . | tar -x -C "$work/platform"
 cd "$work/platform"
 rm -rf release/public-key "release/signatures/$version"
