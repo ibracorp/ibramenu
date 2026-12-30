@@ -1,8 +1,9 @@
-# Runs IBRAMENU 3.0 without Docker. The guide in platform/README.md has the steps.
+# Runs IBRAMENU 3.0 without Docker. packaging/install.sh puts it in place, and
+# platform/docs/install.md has the steps.
 
 [Unit]
 Description=IBRAMENU
-Documentation=https://github.com/ibracorp/ibramenu/tree/v3/platform
+Documentation=https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/install.md
 After=network-online.target
 Wants=network-online.target
 

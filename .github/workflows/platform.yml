@@ -52,6 +52,8 @@ jobs:
         run: ./test-agent.sh
       - name: Install the agent on this machine with the real systemd
         run: IBRAMENU_THROWAWAY_MACHINE=yes ./test-agent-machine.sh
+      - name: Install IBRAMENU on this machine with the installer and the real systemd
+        run: IBRAMENU_THROWAWAY_MACHINE=yes ./test-installer.sh
       - name: Look for known security problems
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@latest ./...
