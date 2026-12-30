@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { goTo } from "./address";
 
 /**
  * A link to another page of IBRAMENU that does not load the site again. The
@@ -12,8 +13,7 @@ export function PageLink({ to, children }: { to: string; children: ReactNode }) 
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
         event.preventDefault();
-        window.history.pushState(null, "", to);
-        window.dispatchEvent(new PopStateEvent("popstate"));
+        goTo(to);
       }}
     >
       {children}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { goTo, parts, usePath } from "./address";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { AlertsPage } from "./AlertsPage";
@@ -12,6 +13,7 @@ import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
 import { OverviewPage } from "./OverviewPage";
+import { useLabelledTables } from "./phoneTables";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { roleWords, RoleContext, type Role } from "./Role";
 import { SetupPage } from "./SetupPage";
@@ -93,62 +95,117 @@ interface HomeProps {
   onSignOut: (session: Session) => void;
 }
 
+/** A page of a section, as a tab under the bar. */
+interface Tab {
+  to: string;
+  name: string;
+  /** Only an administrator sees it. */
+  admin?: boolean;
+}
+
+/** An entry of the menu. A section with several pages shows them as tabs under the bar. */
+interface Section {
+  to: string;
+  name: string;
+  icon: Parameters<typeof Icon>[0]["name"];
+  /** On a phone, the entry is behind "More". */
+  more?: boolean;
+  tabs?: Tab[];
+}
+
+/**
+ * The menu. Pages that belong together share one entry, so that the bar fits
+ * a laptop and the bar at the bottom of a phone has room for a thumb.
+ */
+export const sections: Section[] = [
+  { to: "/", name: "Home", icon: "home" },
+  {
+    to: "/proxmox",
+    name: "Proxmox",
+    icon: "proxmox",
+    tabs: [
+      { to: "/proxmox", name: "Servers" },
+      { to: "/create", name: "Create", admin: true },
+      { to: "/backup-server", name: "Backup Server" },
+    ],
+  },
+  { to: "/linux", name: "Linux servers", icon: "linux" },
+  { to: "/apps", name: "Apps", icon: "apps" },
+  { to: "/maintenance", name: "Maintenance", icon: "schedule", more: true },
+  { to: "/activity", name: "Activity", icon: "activity", more: true },
+  {
+    to: "/account",
+    name: "Settings",
+    icon: "settings",
+    more: true,
+    tabs: [
+      { to: "/account", name: "Account" },
+      { to: "/alerts", name: "Alerts" },
+      { to: "/backup", name: "Backup" },
+    ],
+  },
+];
+
+const pagesOf = (section: Section) => section.tabs?.map((tab) => tab.to) ?? [section.to];
+
 function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   const { state: tourState, set: setTourState } = useTour(tourAtFirst, demo);
   const tour = useMemo(() => ({ state: tourState, set: setTourState }), [tourState, setTourState]);
-  // The entries of the menu that the tour is talking about.
+  // The pages that the tour is talking about.
   const [pointed, setPointed] = useState<string[]>([]);
-  // The pages have addresses of their own, so that Back and a reload work.
-  const [path, setPath] = useState(window.location.pathname);
-  const page =
-    path === "/proxmox" ||
-    path === "/activity" ||
-    path === "/linux" ||
-    path === "/apps" ||
-    path === "/maintenance" ||
-    path === "/alerts" ||
-    path === "/account" ||
-    path === "/backup" ||
-    path === "/create" ||
-    path === "/backup-server"
-      ? path
-      : "/";
+  // On a phone, the entries that don't fit the bar open from "More".
+  const [more, setMore] = useState(false);
+  const menu = useRef<HTMLElement>(null);
+  // The pages have addresses of their own, so that Back and a reload work. What follows the
+  // page's name in the address is for the page itself: a server, and what is open for it.
+  const path = usePath();
+  const first = `/${parts(path)[0] ?? ""}`;
+  const section = sections.find((entry) => pagesOf(entry).includes(first)) ?? sections[0]!;
+  const page = section === sections[0] ? "/" : first;
+  const tabs = (section.tabs ?? []).filter((tab) => !tab.admin || role === "admin");
 
-  useEffect(() => {
-    const moved = () => setPath(window.location.pathname);
-    window.addEventListener("popstate", moved);
-    return () => window.removeEventListener("popstate", moved);
-  }, []);
-
-  const show = useCallback((to: string) => {
-    if (window.location.pathname !== to) window.history.pushState(null, "", to);
-    setPath(to);
-  }, []);
+  useLabelledTables();
 
   function go(event: MouseEvent, to: string) {
+    setMore(false);
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
-    show(to);
+    goTo(to);
+    document.documentElement.scrollTop = 0;
   }
 
-  // On a phone the menu scrolls sideways, so what the tour talks about is brought into view.
+  // "More" closes like any menu: with Escape, or with a tap beside it.
   useEffect(() => {
-    if (pointed.length > 0) document.querySelector("nav a.pointed")?.scrollIntoView?.({ block: "nearest", inline: "center" });
-  }, [pointed]);
+    if (!more) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMore(false);
+    };
+    const tap = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setMore(false);
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("pointerdown", tap);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("pointerdown", tap);
+    };
+  }, [more]);
 
-  // The Backup page is reached from the Account page, so that one stays marked.
-  const marked = page === "/backup" ? "/account" : page;
-  const link = (to: string, name: string, icon: Parameters<typeof Icon>[0]["name"]) => (
+  const isPointed = (entry: Section) => pagesOf(entry).some((to) => pointed.includes(to));
+  const link = (entry: Section) => (
     <a
-      href={to}
-      aria-current={marked === to ? "page" : undefined}
-      className={pointed.includes(to) ? "pointed" : undefined}
-      onClick={(event) => go(event, to)}
+      key={entry.to}
+      href={entry.to}
+      aria-current={entry === section ? "page" : undefined}
+      className={isPointed(entry) ? "pointed" : undefined}
+      onClick={(event) => go(event, entry.to)}
     >
-      <Icon name={icon} />
-      {name}
+      <Icon name={entry.icon} />
+      {entry.name}
     </a>
   );
+  const behindMore = sections.filter((entry) => entry.more);
 
   async function leave() {
     try {
@@ -166,17 +223,25 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
             <Mark />
             IBRAMENU
           </a>
-          <nav aria-label="Pages">
-            {link("/", "Home", "home")}
-            {link("/proxmox", "Proxmox", "proxmox")}
-            {link("/backup-server", "Backup Server", "backups")}
-            {role === "admin" && link("/create", "Create", "add")}
-            {link("/linux", "Linux servers", "linux")}
-            {link("/apps", "Apps", "apps")}
-            {link("/maintenance", "Maintenance", "schedule")}
-            {link("/alerts", "Alerts", "alerts")}
-            {link("/activity", "Activity", "activity")}
-            {link("/account", "Account", "account")}
+          <nav aria-label="Pages" className={more ? "pages open" : "pages"} ref={menu}>
+            {sections.filter((entry) => !entry.more).map(link)}
+            <div className="more" id="more-pages">
+              {behindMore.map(link)}
+            </div>
+            <button
+              type="button"
+              className={
+                "more-button" +
+                (behindMore.includes(section) ? " current" : "") +
+                (behindMore.some(isPointed) ? " pointed" : "")
+              }
+              aria-expanded={more}
+              aria-controls="more-pages"
+              onClick={() => setMore(!more)}
+            >
+              <Icon name="more" />
+              More
+            </button>
           </nav>
           <span className="name">
             {name}
@@ -191,6 +256,21 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
             <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
             it all resets when the demo restarts.
           </p>
+        )}
+        {tabs.length > 1 && (
+          <nav aria-label={section.name} className="tabs">
+            {tabs.map((tab) => (
+              <a
+                key={tab.to}
+                href={tab.to}
+                aria-current={page === tab.to ? "page" : undefined}
+                className={pointed.includes(tab.to) ? "pointed" : undefined}
+                onClick={(event) => go(event, tab.to)}
+              >
+                {tab.name}
+              </a>
+            ))}
+          </nav>
         )}
         <main className="wide">
           {problem && (
@@ -222,7 +302,7 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
             <OverviewPage />
           )}
         </main>
-        {tourState === "new" && <Walkthrough name={name} role={role} onShow={show} onMark={setPointed} />}
+        {tourState === "new" && <Walkthrough name={name} role={role} onShow={goTo} onMark={setPointed} />}
         <Footer version={version} />
       </TourContext>
     </DemoContext>

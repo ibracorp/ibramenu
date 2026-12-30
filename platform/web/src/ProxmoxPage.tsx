@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
+import { numberAt, useArrival } from "./address";
 import { useCan } from "./Role";
 import { DemoContext, NotInDemo } from "./Demo";
 import {
@@ -79,6 +80,10 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
   const [problem, setProblem] = useState("");
   const can = useCan();
   const name = connection.address.replace("https://", "");
+  // The address can name this server, such as /proxmox/1. A guest that it names is brought into view instead.
+  const { arrived, card } = useArrival<HTMLLIElement>(
+    numberAt(window.location.pathname, 1) === connection.id && numberAt(window.location.pathname, 2) === undefined,
+  );
 
   async function turnOff() {
     try {
@@ -99,7 +104,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
   }
 
   return (
-    <li>
+    <li ref={card} className={arrived ? "target" : undefined}>
       <div className="row">
         <strong>{name}</strong>
         {!asking && can.admin && (

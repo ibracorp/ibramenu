@@ -1,3 +1,4 @@
+import { noteAddress, numberAt, parts } from "./address";
 import { PageLink } from "./PageLink";
 import { useCan } from "./Role";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -58,7 +59,31 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   const [jobs, setJobs] = useState<Job[]>([]);
   const [asking, setAsking] = useState<{ guest: Guest; action: Action }>();
   // The guest whose snapshots or backups are shown.
-  const [panel, setPanel] = useState<{ guest: number; kind: "snapshots" | "backups" }>();
+  const [panel, setPanel] = useState<{ guest: number; kind: "snapshots" | "backups" } | undefined>(() => {
+    // The address can name a guest and what is open for it, such as /proxmox/1/105/snapshots.
+    const path = window.location.pathname;
+    const guest = numberAt(path, 1) === id ? numberAt(path, 2) : undefined;
+    const kind = parts(path)[3];
+    return guest !== undefined && (kind === "snapshots" || kind === "backups") ? { guest, kind } : undefined;
+  });
+  // The guest that the address named when the page opened. It is marked and brought into view.
+  const [named] = useState(() => (numberAt(window.location.pathname, 1) === id ? numberAt(window.location.pathname, 2) : undefined));
+  const namedRow = useRef<HTMLTableRowElement>(null);
+  const loaded = inventory !== undefined;
+  useEffect(() => {
+    if (loaded && named !== undefined) void namedRow.current?.scrollIntoView?.({ block: "center" });
+  }, [loaded, named]);
+  // A question or a panel opens above the table, which can be a screen away from the button on a phone.
+  const opened = useRef<HTMLDivElement>(null);
+  const openedWhat = asking ? `ask ${asking.guest.id} ${asking.action}` : panel ? `${panel.kind} ${panel.guest}` : "";
+  useEffect(() => {
+    if (loaded && openedWhat) void opened.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [loaded, openedWhat]);
+  /** Opens or closes the snapshots or backups of a guest, and keeps the address in step. */
+  const showPanel = (next?: { guest: number; kind: "snapshots" | "backups" }) => {
+    setPanel(next);
+    noteAddress(next ? `/proxmox/${id}/${next.guest}/${next.kind}` : `/proxmox/${id}`);
+  };
   const [actionProblem, setActionProblem] = useState("");
   // Counts up to read the inventory again, after an action has finished.
   const [round, setRound] = useState(0);
@@ -183,6 +208,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
 
       <ProxmoxUsage id={id} guests={guests} />
 
+      <div className="opened" ref={opened}>
       {asking && (
         <div className="confirm ask" role="group" aria-label="Confirm the action">
           <p>
@@ -213,7 +239,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           guest={shown}
           busy={busy(shown)}
           onOrder={(action, details) => order(shown, action, details)}
-          onClose={() => setPanel(undefined)}
+          onClose={() => showPanel(undefined)}
         />
       )}
       {shown && panel?.kind === "backups" && (
@@ -229,9 +255,10 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           onOrder={(action, details) => order(shown, action, details)}
           canRestore={canCreate}
           onRestore={(volume, newId, place) => restore(shown, volume, newId, place)}
-          onClose={() => setPanel(undefined)}
+          onClose={() => showPanel(undefined)}
         />
       )}
+      </div>
 
       <Table
         title="Virtual machines and containers"
@@ -241,7 +268,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
         {guests.map((guest) => {
           const running = guest.status === "running";
           return (
-            <tr key={guest.id}>
+            <tr key={guest.id} ref={guest.id === named ? namedRow : undefined} className={guest.id === named ? "target" : undefined}>
               <td>{guest.id}</td>
               <th scope="row">{guest.name}</th>
               <td>
@@ -249,7 +276,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
                 {guest.hostId !== undefined && (
                   <>
                     {", "}
-                    <PageLink to="/linux">{guest.hostName === guest.name ? "Linux server" : `Linux server ${guest.hostName}`}</PageLink>
+                    <PageLink to={`/linux/${guest.hostId}`}>{guest.hostName === guest.name ? "Linux server" : `Linux server ${guest.hostName}`}</PageLink>
                   </>
                 )}
               </td>
@@ -291,7 +318,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
                               className="quiet"
                               aria-label={`${capital(kind)} of ${guest.name || guest.id}`}
                               aria-expanded={open}
-                              onClick={() => setPanel(open ? undefined : { guest: guest.id, kind })}
+                              onClick={() => showPanel(open ? undefined : { guest: guest.id, kind })}
                             >
                               {capital(kind)}
                             </button>
