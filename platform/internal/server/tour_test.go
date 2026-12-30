@@ -14,6 +14,9 @@ func TestTour(t *testing.T) {
 	// A new installation: the tour opens, and nothing is set up yet.
 	s.expect(s.send("GET", "/api/v1/tour", "", with(admin)), 200, `{"state":"new","steps":`+nothing+`}`)
 
+	// Added now: once Ada has two-factor codes, adding someone asks for one.
+	viewer := s.person(admin, "Vik", auth.Viewer)
+
 	// Each step is ticked by what is really there, not by the tour.
 	s.addHost("docker", "pin-1", `{"hostname":"docker"}`)
 	for _, change := range []string{
@@ -31,7 +34,6 @@ func TestTour(t *testing.T) {
 
 	// Someone who can't set anything up gets the tour without the list, and
 	// their tour is their own.
-	viewer := s.person(admin, "Vik", auth.Viewer)
 	s.expect(s.send("GET", "/api/v1/tour", "", with(viewer)), 200, `{"state":"new","steps":[]}`)
 	s.expect(s.send("PUT", "/api/v1/tour", `{"state":"done"}`, with(viewer)), 200, `{"state":"done","steps":[]}`)
 	s.expect(s.send("GET", "/api/v1/tour", "", with(admin)), 200, `{"state":"guide","steps":`+some+`}`)

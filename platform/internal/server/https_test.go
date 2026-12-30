@@ -31,7 +31,7 @@ func TestRequireHTTPS(t *testing.T) {
 			r.Header.Set(in.header, "x")
 		}
 		w := httptest.NewRecorder()
-		RequireHTTPS(app, proxies, own).ServeHTTP(w, r)
+		RequireHTTPS(app, proxies, own, false).ServeHTTP(w, r)
 		return w
 	}
 	const lan = "192.168.1.50:40000"
@@ -76,7 +76,7 @@ func TestRequireHTTPS(t *testing.T) {
 		r.Host = `x"><script>alert(1)</script>`
 		r.RemoteAddr = lan
 		w := httptest.NewRecorder()
-		RequireHTTPS(app, nil, false).ServeHTTP(w, r)
+		RequireHTTPS(app, nil, false, false).ServeHTTP(w, r)
 		if strings.Contains(w.Body.String(), "<script>") {
 			t.Error(w.Body.String())
 		}
@@ -142,5 +142,33 @@ func TestSessionCookieIsMarkedSecureOverHTTPS(t *testing.T) {
 	// Someone who is not signed in gets no cookie.
 	if cookies := s.send("GET", "/api/v1/session", "", func(r *http.Request) { r.TLS = &tls.ConnectionState{} }).Result().Cookies(); len(cookies) != 0 {
 		t.Errorf("signed out: got %d cookies, want none", len(cookies))
+	}
+}
+
+// Only an HTTPS answer tells the browser to keep to HTTPS, and only when the
+// owner asked for it.
+func TestAlwaysHTTPS(t *testing.T) {
+	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("the app")) })
+	ask := func(always, encrypted bool, from string) string {
+		r := httptest.NewRequest("GET", "http://ibramenu.example.net:8090/", nil)
+		r.RemoteAddr = from
+		if encrypted {
+			r.TLS = &tls.ConnectionState{}
+		}
+		w := httptest.NewRecorder()
+		RequireHTTPS(app, nil, true, always).ServeHTTP(w, r)
+		return w.Header().Get("Strict-Transport-Security")
+	}
+	if got := ask(true, true, "192.168.1.50:40000"); got != "max-age=2592000" {
+		t.Errorf("over HTTPS: %q, want 30 days and no other names", got)
+	}
+	for name, got := range map[string]string{
+		"turned off":                  ask(false, true, "192.168.1.50:40000"),
+		"a plain request sent on":     ask(true, false, "192.168.1.50:40000"),
+		"plain HTTP from the machine": ask(true, false, "127.0.0.1:40000"),
+	} {
+		if got != "" {
+			t.Errorf("%s: got the header %q, want none", name, got)
+		}
 	}
 }

@@ -829,8 +829,9 @@ decides what exists and who has access.
 - **Reset password** is for someone who forgot theirs or lost their phone. It sets a new password,
   turns their two-factor codes off and signs them out everywhere.
 - **Remove** signs the person out for good. What they did stays in the audit log.
-- Each of these asks for your own password again, so an open browser is not enough to hand out
-  access. You cannot change your own role or remove your own account, so there is always at least
+- Each of these asks for your own password again, and for your two-factor code if you use them,
+  so neither an open browser nor a stolen password is enough to hand out access. A code works
+  once, so wait for the next one before another change. You cannot change your own role or remove your own account, so there is always at least
   one administrator.
 
 The role is checked by the server for every request. The pages leave out the buttons a person may
@@ -931,6 +932,27 @@ When the files change, for example after a renewal, IBRAMENU uses the new ones w
 without a restart. If the new files can't be read, it keeps the previous certificate and says so
 in its log.
 
+#### Make browsers always use HTTPS
+
+With your own certificate, you can add the setting `IBRAMENU_HTTPS_ALWAYS=on`, next to the two
+above. IBRAMENU then tells every browser that opens it to use HTTPS for its name from then on
+(this is called HSTS). After that, typing the address without `https://` never sends anything
+unencrypted, even on a network where someone is trying to get in between.
+
+It is off by default, because a browser applies it more widely than you might expect:
+
+- It counts for the **name**, on **every port**. If other apps on the same name are opened over
+  plain HTTP, such as `http://server.example.net:8989`, browsers that have opened IBRAMENU will
+  insist on HTTPS for them too, and they stop opening. Turn it on only if IBRAMENU has a name of
+  its own, or everything on that name uses HTTPS.
+- Each browser remembers it for 30 days after its last visit. Turning the setting off, or turning
+  HTTPS off, doesn't make browsers forget sooner.
+- It has no effect when IBRAMENU is opened by an IP address, and IBRAMENU refuses to start with
+  it when it uses the certificate it made itself: browsers ignore it for a certificate they warn
+  about.
+
+Behind your own reverse proxy with HTTPS, set this in the proxy instead.
+
 If you'd rather tell your devices to trust the certificate that IBRAMENU made, add the names and
 addresses that you open IBRAMENU by to the setting `IBRAMENU_HTTPS_NAMES`, such as
 `ibramenu.lan,192.168.1.20`, restart, and import `https/certificate.pem` from the data folder
@@ -982,6 +1004,7 @@ changes it or the servers that are connected.
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
 | `IBRAMENU_HTTPS` | `on` | `off` turns IBRAMENU's own HTTPS off. See [HTTPS](#https) |
 | `IBRAMENU_HTTPS_CERT`, `IBRAMENU_HTTPS_KEY` | none | Your own certificate (with its chain) and its key, as PEM files. Without them IBRAMENU makes a certificate for itself |
+| `IBRAMENU_HTTPS_ALWAYS` | `off` | `on` tells browsers to always use HTTPS for IBRAMENU's name, on every port, for 30 days. Needs your own certificate. See [Make browsers always use HTTPS](#make-browsers-always-use-https) |
 | `IBRAMENU_HTTPS_NAMES` | none | More names and addresses for the certificate that IBRAMENU makes, separated by commas, such as `ibramenu.lan,192.168.1.20` |
 | `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 

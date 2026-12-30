@@ -72,11 +72,12 @@ func (s *server) listPeople(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirmedFor checks the administrator's own password again before a
-// change to the accounts, so that an open browser can't hand out access. It
-// answers the request itself if the check fails.
-func (s *server) confirmedFor(w http.ResponseWriter, r *http.Request, action, password string) bool {
+// change to the accounts, and their two-factor code if they use them, so
+// that neither an open browser nor a stolen password alone can hand out
+// access. It answers the request itself if the check fails.
+func (s *server) confirmedFor(w http.ResponseWriter, r *http.Request, action, password, code string) bool {
 	user := signedInUser(r)
-	err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, password)
+	err := s.auth.ConfirmFully(r.Context(), r.RemoteAddr, user, password, code)
 	if err == nil {
 		return true
 	}
@@ -92,8 +93,9 @@ func (s *server) addPerson(w http.ResponseWriter, r *http.Request) {
 		Role        auth.Role `json:"role"`
 		NewPassword string    `json:"newPassword"`
 		Password    string    `json:"password"`
+		Code        string    `json:"code"`
 	}
-	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "add an account", in.Password) {
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "add an account", in.Password, in.Code) {
 		return
 	}
 	person, err := s.auth.AddPerson(r.Context(), in.Name, in.Role, in.NewPassword)
@@ -123,8 +125,9 @@ func (s *server) setPersonRole(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Role     auth.Role `json:"role"`
 		Password string    `json:"password"`
+		Code     string    `json:"code"`
 	}
-	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "change a role", in.Password) {
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "change a role", in.Password, in.Code) {
 		return
 	}
 	person, err := s.auth.SetRole(r.Context(), signedInUser(r), id, in.Role)
@@ -147,8 +150,9 @@ func (s *server) resetPerson(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		NewPassword string `json:"newPassword"`
 		Password    string `json:"password"`
+		Code        string `json:"code"`
 	}
-	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "reset a password", in.Password) {
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "reset a password", in.Password, in.Code) {
 		return
 	}
 	name, err := s.auth.ResetPerson(r.Context(), signedInUser(r), id, in.NewPassword)
@@ -169,8 +173,9 @@ func (s *server) removePerson(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
-	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "remove an account", in.Password) {
+	if !readJSON(w, r, &in) || !s.confirmedFor(w, r, "remove an account", in.Password, in.Code) {
 		return
 	}
 	name, err := s.auth.RemovePerson(r.Context(), signedInUser(r), id)

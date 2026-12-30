@@ -6,8 +6,14 @@ import (
 	"html/template"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
+	"time"
 )
+
+// alwaysFor is how long a browser keeps to HTTPS once it was told to. Other
+// names below this one are left alone: they may be other people's apps.
+const alwaysFor = 30 * 24 * time.Hour
 
 // httpsSeenCookie remembers that this browser has opened IBRAMENU over HTTPS
 // before. It carries nothing secret. It is not marked Secure on purpose, so
@@ -30,9 +36,17 @@ const guideHTTPS = "https://github.com/ibracorp/ibramenu/blob/v3/platform/README
 //   - through a reverse proxy, which is known by its address (proxies) or
 //     by the headers that proxies add. Anyone can add such a header, and
 //     gains nothing by it: they only keep their own connection unencrypted.
-func RequireHTTPS(next http.Handler, proxies []netip.Prefix, ownCertificate bool) http.Handler {
+//
+// With always, every HTTPS answer also tells the browser to use HTTPS for
+// this name from then on (HSTS), so that typing the address without https
+// never sends anything unencrypted. A browser remembers that for the name
+// and every port on it, for alwaysFor, whatever IBRAMENU is set to later.
+func RequireHTTPS(next http.Handler, proxies []netip.Prefix, ownCertificate, always bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS != nil {
+			if always {
+				w.Header().Set("Strict-Transport-Security", "max-age="+strconv.Itoa(int(alwaysFor.Seconds())))
+			}
 			if _, err := r.Cookie(httpsSeenCookie); err != nil {
 				http.SetCookie(w, &http.Cookie{Name: httpsSeenCookie, Value: "1", Path: "/", MaxAge: 365 * 24 * 3600,
 					HttpOnly: true, SameSite: http.SameSiteLaxMode})

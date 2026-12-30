@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"slices"
@@ -235,5 +236,42 @@ func TestPeople(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT count(*) FROM audit_log WHERE user = 'Ada' AND result = 'ok' AND action IN
 		('add an account', 'change a role', 'reset a password', 'remove an account')`).Scan(&done); err != nil || done != 4 {
 		t.Errorf("%d account changes in the audit log, %v; want 4", done, err)
+	}
+}
+
+// An administrator who uses two-factor codes gives one for every change to
+// the accounts, so a stolen password alone can't hand out access.
+func TestPeopleChangesNeedTheTwoFactorCode(t *testing.T) {
+	s := newSite(t, site)
+	admin := s.setUp()
+	vik := s.person(admin, "Vik", auth.Viewer)
+	var setup auth.TwoFactorSetup
+	json.Unmarshal(s.send("POST", "/api/v1/account/two-factor/setup", `{`+adasPassword+`}`, with(admin)).Body.Bytes(), &setup)
+	var on struct{ RecoveryCodes []string }
+	json.Unmarshal(s.send("POST", "/api/v1/account/two-factor", `{"code":"`+appCode(t, setup.Secret, 0)+`"}`, with(admin)).Body.Bytes(), &on)
+	if len(on.RecoveryCodes) < 4 {
+		t.Fatal("two-factor codes are not on")
+	}
+	wrong := `{"error":"` + auth.ErrWrongTwoFactor.Error() + `"}`
+	changes := []struct{ method, path, body string }{
+		{"POST", "/api/v1/people", `"name":"Eve","role":"admin","newPassword":"a password for them",`},
+		{"PUT", "/api/v1/people/2/role", `"role":"admin",`},
+		{"POST", "/api/v1/people/2/password", `"newPassword":"another password",`},
+		{"POST", "/api/v1/people/2/remove", ``},
+	}
+	// The right password without a code changes nothing.
+	for _, change := range changes {
+		s.expect(s.send(change.method, change.path, `{`+change.body+adasPassword+`}`, with(admin)), 403, wrong)
+	}
+	s.expect(s.send("GET", "/api/v1/session", "", with(vik)), 200, `{"state":"signed-in","name":"Vik","version":"9.9.9","role":"viewer","tour":"new"}`)
+	var people int
+	if err := s.db.QueryRow("SELECT count(*) FROM users").Scan(&people); err != nil || people != 2 {
+		t.Errorf("%d accounts, %v; want 2", people, err)
+	}
+	// With a code each of them works. A code only works once, so each gets its own.
+	for i, change := range changes {
+		if w := s.send(change.method, change.path, `{`+change.body+adasPassword+`,"code":"`+on.RecoveryCodes[i]+`"}`, with(admin)); w.Code != 200 {
+			t.Errorf("%s %s with a code: %d %s", change.method, change.path, w.Code, w.Body)
+		}
 	}
 }
