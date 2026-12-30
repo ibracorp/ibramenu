@@ -109,7 +109,7 @@ test("shows a backup server: datastores, jobs, failed tasks and its backups on r
 
   // The backups are only read when a person asks for them.
   expect(fetch).toHaveBeenCalledTimes(3);
-  press("Show the backups in tank");
+  press("Show backups in tank");
   expect(await tank.findByText(/133 backups of 2 guests and computers/)).toBeTruthy();
   expect(sent(fetch, 3)).toEqual(["GET", "/api/v1/backup-servers/1/datastores/tank/backups", undefined]);
   expect(tank.getByText(/the namespaces closed/)).toBeTruthy();

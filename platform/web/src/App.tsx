@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { AlertsPage } from "./AlertsPage";
@@ -7,11 +7,12 @@ import { DemoContext } from "./Demo";
 import { AppsPage } from "./AppsPage";
 import { BackupPage } from "./BackupPage";
 import { BackupServerPage } from "./BackupServerPage";
-import { getSession, signOut, type Session } from "./api";
+import { getSession, signedOutEvent, signOut, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
 import { OverviewPage } from "./OverviewPage";
+import { PageError } from "./PageError";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { roleWords, RoleContext, type Role } from "./Role";
 import { SetupPage } from "./SetupPage";
@@ -21,6 +22,8 @@ import { TourContext, useTour, Walkthrough } from "./Tour";
 export function App() {
   const [session, setSession] = useState<Session>();
   const [problem, setProblem] = useState("");
+  // True when the session ended while the person was using a page.
+  const [ended, setEnded] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -36,6 +39,24 @@ export function App() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  // A session runs out, or is ended from another device. The next answer of
+  // the server says so, and the person signs in again and lands on the same page.
+  useEffect(() => {
+    const signedOut = () => {
+      setEnded(true);
+      setSession((now) => (now?.state === "signed-in" ? { state: "signed-out", demo: now.demo } : now));
+    };
+    window.addEventListener(signedOutEvent, signedOut);
+    return () => window.removeEventListener(signedOutEvent, signedOut);
+  }, []);
+
+  const signedIn = session?.state === "signed-in";
+  useEffect(() => {
+    if (signedIn) setEnded(false);
+    // The pages name themselves in the browser's tab. Outside them it is just the product.
+    else document.title = "IBRAMENU";
+  }, [signedIn]);
 
   if (!session) {
     return (
@@ -63,7 +84,7 @@ export function App() {
     );
   }
   if (session.state === "setup") return <SetupPage onDone={setSession} />;
-  if (session.state === "signed-out") return <SignInPage onDone={setSession} demo={session.demo} />;
+  if (session.state === "signed-out") return <SignInPage onDone={setSession} demo={session.demo} ended={ended} />;
   // An answer without a role comes from an older server, where everyone could do everything.
   // What a person may really do is decided by the server for every request.
   const role = session.role ?? "admin";
@@ -115,6 +136,26 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
       ? path
       : "/";
 
+  // The browser's tab and history name the page.
+  useEffect(() => {
+    document.title = `${pageNames[page]} · IBRAMENU`;
+  }, [page]);
+
+  // Someone who can't see the page hears that it changed: the keyboard moves
+  // to the new page's heading. Not on the first page, and not while the tour speaks.
+  const content = useRef<HTMLElement>(null);
+  const shown = useRef(page);
+  useEffect(() => {
+    if (shown.current === page) return;
+    shown.current = page;
+    if (document.activeElement?.closest('[role="dialog"]')) return;
+    const heading = content.current?.querySelector("h1") ?? content.current;
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    window.scrollTo?.(0, 0);
+  }, [page]);
+
   useEffect(() => {
     const moved = () => setPath(window.location.pathname);
     window.addEventListener("popstate", moved);
@@ -161,6 +202,16 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
   return (
     <DemoContext value={demo}>
       <TourContext value={tour}>
+        <a
+          className="skip"
+          href="#content"
+          onClick={(event) => {
+            event.preventDefault();
+            content.current?.focus();
+          }}
+        >
+          Skip to content
+        </a>
         <header>
           <a className="brand" href="/" onClick={(event) => go(event, "/")}>
             <Mark />
@@ -192,35 +243,37 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
             it all resets when the demo restarts.
           </p>
         )}
-        <main className="wide">
+        <main className="wide" id="content" tabIndex={-1} ref={content}>
           {problem && (
             <p role="alert" className="bad">
               {problem}
             </p>
           )}
-          {page === "/activity" ? (
-            <ActivityPage />
-          ) : page === "/linux" ? (
-            <LinuxPage />
-          ) : page === "/create" ? (
-            <CreatePage />
-          ) : page === "/apps" ? (
-            <AppsPage />
-          ) : page === "/maintenance" ? (
-            <MaintenancePage />
-          ) : page === "/backup" ? (
-            <BackupPage />
-          ) : page === "/alerts" ? (
-            <AlertsPage />
-          ) : page === "/account" ? (
-            <AccountPage name={name} />
-          ) : page === "/backup-server" ? (
-            <BackupServerPage />
-          ) : page === "/proxmox" ? (
-            <ProxmoxPage />
-          ) : (
-            <OverviewPage />
-          )}
+          <PageError key={page}>
+            {page === "/activity" ? (
+              <ActivityPage />
+            ) : page === "/linux" ? (
+              <LinuxPage />
+            ) : page === "/create" ? (
+              <CreatePage />
+            ) : page === "/apps" ? (
+              <AppsPage />
+            ) : page === "/maintenance" ? (
+              <MaintenancePage />
+            ) : page === "/backup" ? (
+              <BackupPage />
+            ) : page === "/alerts" ? (
+              <AlertsPage />
+            ) : page === "/account" ? (
+              <AccountPage name={name} />
+            ) : page === "/backup-server" ? (
+              <BackupServerPage />
+            ) : page === "/proxmox" ? (
+              <ProxmoxPage />
+            ) : (
+              <OverviewPage />
+            )}
+          </PageError>
         </main>
         {tourState === "new" && <Walkthrough name={name} role={role} onShow={show} onMark={setPointed} />}
         <Footer version={version} />
@@ -228,3 +281,18 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
     </DemoContext>
   );
 }
+
+/** What the browser's tab calls each page. */
+const pageNames: Record<string, string> = {
+  "/": "Home",
+  "/proxmox": "Proxmox",
+  "/backup-server": "Backup Server",
+  "/create": "Create",
+  "/linux": "Linux servers",
+  "/apps": "Apps",
+  "/maintenance": "Maintenance",
+  "/alerts": "Alerts",
+  "/activity": "Activity",
+  "/account": "Account",
+  "/backup": "Backup",
+};
