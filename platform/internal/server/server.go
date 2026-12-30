@@ -2,13 +2,17 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"database/sql"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
@@ -208,6 +212,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 // because the pages of the interface have addresses of their own.
 func webInterface(files fs.FS) http.Handler {
 	fileServer := http.FileServerFS(files)
+	packed := pack(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -222,6 +227,14 @@ func webInterface(files fs.FS) http.Handler {
 			}
 			// The names of these files change with their contents.
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			// Either answer may be kept for a browser that asks the other way.
+			w.Header().Set("Vary", "Accept-Encoding")
+			if small, ok := packed[name]; ok && acceptsGzip(r) {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(small))
+				return
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
@@ -234,6 +247,43 @@ func webInterface(files fs.FS) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(page)
 	})
+}
+
+// pack compresses the scripts and styles of the web interface once, when
+// IBRAMENU starts. They are about a third of their size that way, which
+// someone on a slow connection to their homelab notices.
+func pack(files fs.FS) map[string][]byte {
+	packed := map[string][]byte{}
+	names, _ := fs.Glob(files, "assets/*")
+	for _, name := range names {
+		switch path.Ext(name) {
+		case ".js", ".css", ".svg":
+		default:
+			continue // pictures and fonts are compressed already
+		}
+		raw, err := fs.ReadFile(files, name)
+		if err != nil {
+			continue
+		}
+		var small bytes.Buffer
+		writer, _ := gzip.NewWriterLevel(&small, gzip.BestCompression)
+		if _, err := writer.Write(raw); err != nil || writer.Close() != nil || small.Len() >= len(raw) {
+			continue
+		}
+		packed[name] = small.Bytes()
+	}
+	return packed
+}
+
+// acceptsGzip reports whether the browser said it can read gzip.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		coding, quality, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if strings.EqualFold(strings.TrimSpace(coding), "gzip") && strings.TrimSpace(quality) != "q=0" {
+			return true
+		}
+	}
+	return false
 }
 
 // secure adds headers that limit what a page in the browser may do.

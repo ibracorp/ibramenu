@@ -82,6 +82,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
   which system, and the result, including what was refused. Under "Linux servers and Docker" it
   lists every change on a Linux server: updates, services, the agent, and Docker containers.
+  Finished actions and runs are kept for 90 days and the audit log for a year, then cleared. The
+  [settings](settings.md) change how long, or keep everything.
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.

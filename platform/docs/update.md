@@ -23,9 +23,13 @@ you, with the steps below.
 
 ## Before you update
 
-**Make a backup first:** [Back up and restore IBRAMENU](backup.md). Your data stays, and the
-database is updated at the next start. An older version refuses to open a database from a newer
-one, so the backup is your way back.
+Your data stays, and the database is updated at the next start. An older version refuses to open
+a database from a newer one. So before an update changes the database, IBRAMENU keeps a copy of
+it as it was, in the folder `before-update` of the data folder. It holds one copy: the next
+update that changes the database replaces it.
+
+**A backup of your own is still worth making:** [Back up and restore IBRAMENU](backup.md). That
+copy sits on the same disk.
 
 While IBRAMENU is a preview, things can change between versions: read the release notes.
 
@@ -72,6 +76,23 @@ command** on the Linux servers page. Apps and Docker on that server are not touc
 
 ## Go back to the version before
 
-Put the older program back (Docker: `IBRAMENU_VERSION=...` in `.env`; without Docker:
-`--version`), and restore the backup you made before the update, because the older version can't
-open the newer database. [Back up and restore IBRAMENU](backup.md) says how.
+If an update went wrong: stop IBRAMENU, put the copy from `before-update` in place of the
+database, and start the older version. What you changed since the update is lost.
+
+```bash
+# Docker: stop it, put the copy back, then start the older version by its number
+docker compose down
+docker run --rm -v ibramenu-data:/data alpine sh -c \
+  'cd /data && cp before-update/ibramenu.db ibramenu.db && rm -f ibramenu.db-wal ibramenu.db-shm && chown 65532:65532 ibramenu.db'
+IBRAMENU_VERSION=3.0.0-preview.1 docker compose up -d
+
+# Without Docker: stop it, put the copy back, then install the older program, which starts it
+sudo systemctl stop ibramenu
+cd /var/lib/ibramenu
+sudo -u ibramenu cp before-update/ibramenu.db ibramenu.db
+sudo rm -f ibramenu.db-wal ibramenu.db-shm
+sudo sh /usr/local/lib/ibramenu/install.sh --version 3.0.0-preview.2
+```
+
+A [backup](backup.md) that you made before the update works as well: restore it into the older
+version.

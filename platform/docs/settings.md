@@ -11,6 +11,8 @@
 | `IBRAMENU_HTTPS_CERT`, `IBRAMENU_HTTPS_KEY` | none | Your own certificate (with its chain) and its key, as PEM files. Without them IBRAMENU makes a certificate for itself |
 | `IBRAMENU_HTTPS_ALWAYS` | `off` | `on` tells browsers to always use HTTPS for IBRAMENU's name, on every port, for 30 days. Needs your own certificate. See [Make browsers always use HTTPS](https.md#make-browsers-always-use-https) |
 | `IBRAMENU_HTTPS_NAMES` | none | More names and addresses for the certificate that IBRAMENU makes, separated by commas, such as `ibramenu.lan,192.168.1.20` |
+| `IBRAMENU_KEEP_HISTORY_DAYS` | `90` | How many days finished jobs, patch runs and create runs stay on the Activity page, with what the servers printed. `0` keeps them forever |
+| `IBRAMENU_KEEP_AUDIT_DAYS` | `365` | How many days the audit log goes back. `0` keeps it forever |
 | `IBRAMENU_UPDATE_CHECK` | `on` | `off` stops the daily look at GitHub for a newer version of IBRAMENU. See [Update](update.md#when-there-is-a-new-version) |
 | `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 

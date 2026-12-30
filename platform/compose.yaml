@@ -28,6 +28,10 @@ services:
       # tells administrators when there is a newer version. It sends nothing
       # about your installation, and installs nothing. "off" turns it off.
       IBRAMENU_UPDATE_CHECK: "${IBRAMENU_UPDATE_CHECK:-on}"
+      # How many days finished actions and the audit log are kept. 0 keeps
+      # them forever.
+      IBRAMENU_KEEP_HISTORY_DAYS: "${IBRAMENU_KEEP_HISTORY_DAYS:-90}"
+      IBRAMENU_KEEP_AUDIT_DAYS: "${IBRAMENU_KEEP_AUDIT_DAYS:-365}"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

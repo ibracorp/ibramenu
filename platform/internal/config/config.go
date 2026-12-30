@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"strconv"
+	"time"
 )
 
 // Config holds the start-up settings.
@@ -35,6 +37,9 @@ type Config struct {
 	// UpdateCheck is false when the owner turned off the daily look at
 	// GitHub for a newer version of IBRAMENU.
 	UpdateCheck bool
+	// KeepHistory is how long finished jobs and runs are kept, and
+	// KeepAudit how long the audit log is. Zero keeps them forever.
+	KeepHistory, KeepAudit time.Duration
 }
 
 // Load reads the settings with getenv, normally os.Getenv.
@@ -80,6 +85,13 @@ func Load(getenv func(string) string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("IBRAMENU_HTTPS_ALWAYS must be on or off, not %q", v)
 	}
+	var err error
+	if cfg.KeepHistory, err = days(getenv, "IBRAMENU_KEEP_HISTORY_DAYS", 90); err != nil {
+		return Config{}, err
+	}
+	if cfg.KeepAudit, err = days(getenv, "IBRAMENU_KEEP_AUDIT_DAYS", 365); err != nil {
+		return Config{}, err
+	}
 	if (cfg.HTTPSCert == "") != (cfg.HTTPSKey == "") {
 		return Config{}, fmt.Errorf("IBRAMENU_HTTPS_CERT and IBRAMENU_HTTPS_KEY belong together: set both, or neither")
 	}
@@ -106,4 +118,16 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.AgentListen = v
 	}
 	return cfg, nil
+}
+
+// days reads a setting that is a number of days. 0 means forever.
+func days(getenv func(string) string, name string, usual int) (time.Duration, error) {
+	n := usual
+	if v := getenv(name); v != "" {
+		var err error
+		if n, err = strconv.Atoi(v); err != nil || n < 0 || n > 36500 {
+			return 0, fmt.Errorf("%s must be a number of days, or 0 to keep everything, not %q", name, v)
+		}
+	}
+	return time.Duration(n) * 24 * time.Hour, nil
 }

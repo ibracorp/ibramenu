@@ -35,8 +35,7 @@
 - No single sign-on, no passkeys or security keys. The three [roles](people.md#people-and-roles) are fixed:
   there are no roles of your own, and a role counts for every server, not for some of them.
 - The usage graphs go back seven days, not further. They show no network or disk activity, no
-  disk of a guest, and for a Linux server the load, not the processor use. The audit log is not
-  cleared automatically yet.
+  disk of a guest, and for a Linux server the load, not the processor use.
 - IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
