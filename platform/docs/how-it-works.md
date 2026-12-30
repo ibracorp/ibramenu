@@ -83,6 +83,25 @@ Each program in `bin/agents` gets a `.sig` file beside it, which IBRAMENU hands 
 program. Several public halves, separated by commas, are accepted, so a key can be replaced over
 two releases.
 
+The container image gets a statement of its own, signed by GitHub, that says which run of the
+release workflow built it and from which commit. It starts with the preview after
+`3.0.0-preview.1`, and has not run for a real release yet. With the GitHub command line you can
+check an image before you run it:
+
+```sh
+gh attestation verify oci://ghcr.io/ibracorp/ibramenu:3.0.0-preview.2 --owner ibracorp
+```
+
+The packages for installing without Docker get the same kind of statement:
+
+```sh
+gh attestation verify ibramenu-3.0.0-preview.2-linux-amd64.tar.gz --owner ibracorp
+```
+
+The build steps on GitHub and the images the build starts from are named by their exact
+contents, not by a tag that can be moved. To move to a newer one, change the version in the
+comment and the long number together.
+
 ## How the agent for Linux servers works
 
 - The agent is one program, `ibramenu-agent`, that runs as two processes. The half that talks to the

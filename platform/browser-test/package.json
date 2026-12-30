@@ -1,0 +1,11 @@
+{
+  "name": "ibramenu-browser-test",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "description": "Opens every page of the demo in a real browser. Run it with ../test-browser.sh",
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.63.0"
+  }
+}

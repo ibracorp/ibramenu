@@ -306,10 +306,10 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, update, onSign
           </button>
         </header>
         {demo && (
-          <p className="demo">
+          <aside className="demo" aria-label="About this demo">
             <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
             it all resets when the demo restarts.
-          </p>
+          </aside>
         )}
         {tabs.length > 1 && (
           <nav aria-label={section.name} className="tabs">

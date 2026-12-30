@@ -73,7 +73,9 @@ in. It can write to its data folder and nowhere else.
 - **How the download is protected:** it comes from GitHub over HTTPS, and the script refuses a
   package that doesn't match the published checksum. That guards against a damaged or swapped
   file on the way. Like the container image, it does not protect against someone who has taken
-  over the project's GitHub account. The agents inside are a different matter: they carry
+  over the project's GitHub account. From the preview after `3.0.0-preview.1`, each package
+  also has a statement signed by GitHub that says which build made it:
+  [How it works](how-it-works.md#release-key) shows how to check one. The agents inside are a different matter: they carry
   signatures made with a key that is never on GitHub, and Linux servers only accept those. See
   [Release key](how-it-works.md#release-key).
 
