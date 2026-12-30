@@ -1,0 +1,50 @@
+# First setup
+
+1. Open `https://<address of the machine>:8090` in your browser. The first time, the browser warns
+   about the certificate that IBRAMENU made for itself: choose **Advanced** and continue. [HTTPS](https.md#https)
+   has the details.
+2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
+   nobody else on your network can claim your new installation. A new one is made at every start until there is an
+   account.
+3. Open **Proxmox** in the menu. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
+   command". Paste the command into the shell of your Proxmox node, as root. It sets up the
+   accounts and prints a setup code.
+4. Enter the address of the server and paste the setup code. IBRAMENU connects, and the code also
+   tells it which certificate the server has, so there is nothing to compare by eye.
+
+## The tour
+
+The first time you sign in, a small panel in the corner offers a tour. It goes from page to page
+and says in a sentence or two what each one is for, with the entries of the menu it is talking
+about marked. It takes about a minute, the page behind it stays usable, and "Skip the tour" or the
+Escape key closes it. On a new installation it ends with the two ways to connect your first
+server.
+
+After the tour, **Home** shows an administrator a list called "Getting started": connect a
+server, turn on two-factor codes, schedule a regular check, set up alerts and download a backup of
+IBRAMENU. Each line is ticked once it is really done, and "Hide this list" removes the list for good.
+
+Everyone gets the tour once, also the people you add later. For a viewer or an operator it
+leaves out what only an administrator can do, and it has no list afterwards. Accounts that
+existed before an update that brought the tour don't get it by themselves. Anyone can take it
+again under **Account**, "Take the tour".
+
+## The home page
+
+After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, and changes nothing:
+
+- **The numbers at the top:** how many servers need attention, how many are online, pending
+  updates and how many of them are security updates, guests that no backup job covers, and failed
+  backups.
+- **Needs attention:** one line for each problem, with the server it is about. A full disk, a
+  server that needs a reboot, a failed service, an unhealthy container, an offline node, storage
+  that is full, a guest without a backup job and a backup that failed are all listed here.
+- **Proxmox and backups:** one line for each Proxmox server, with its nodes, guests, backup jobs,
+  the next backup and the last backup that worked. A failed backup stays listed until a later
+  backup of the same guest works, or Proxmox drops it from its list of recent tasks.
+- **Linux servers:** one line for each server, with the ones that need attention first. Show only
+  those, or find a server by name.
+
+The page reads everything again every minute while it is open, and "Refresh" does it now. It only
+asks a Linux server what that server allows: with "services" or "docker" off, those columns show a
+dash.

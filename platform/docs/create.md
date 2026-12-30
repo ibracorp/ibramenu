@@ -1,0 +1,103 @@
+# Create a container or a virtual machine
+
+The Create page makes a new guest on a connected Proxmox server, one step at a time.
+
+Creating needs more rights in Proxmox than starting and stopping, so it has a third token of its
+own. It is optional: leave it out, and everything else works as before. Press "Turn on creating"
+and enter the token. The setup command above does this for you. By hand, these commands, run on the Proxmox server as root, make one:
+
+```bash
+pveum role add IbramenuCreate --privs "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Options VM.Config.Cloudinit VM.PowerMgmt VM.Backup VM.Audit Datastore.AllocateSpace Datastore.Audit SDN.Use"
+pveum user add ibramenu-create@pve
+pveum acl modify /vms --users ibramenu-create@pve --roles IbramenuCreate
+pveum acl modify /storage --users ibramenu-create@pve --roles IbramenuCreate
+pveum acl modify /sdn/zones --users ibramenu-create@pve --roles IbramenuCreate
+pveum user token add ibramenu-create@pve create --privsep 0
+```
+
+Know what you hand over: Proxmox has one right, `VM.Allocate`, for both creating and deleting a
+guest, so a token that can create can also delete on the paths you give it. IBRAMENU itself only
+deletes a guest that one of its own runs created, and only when you ask and confirm with your
+password. To limit the token, give the role on narrower paths, such as `/storage/local-lvm` for
+one storage and `/sdn/zones/localnetwork/vmbr0` for one network. If a right is missing, the step
+that needs it fails and names the right and the path.
+
+`VM.Backup` is there for restoring: Proxmox only lets a token read a guest's backup with that
+right on the guest and `Datastore.AllocateSpace` on the storage that holds the backup. In Proxmox
+the same two rights also allow making and deleting backups of that guest. IBRAMENU never deletes a
+backup. If you made the role for an earlier version, restoring is refused until you add the right.
+Either run the setup command again from "Change permissions", or add it by hand:
+
+```bash
+pveum role modify IbramenuCreate --append 1 --privs VM.Backup
+```
+
+If you limited the token to certain storage, it also needs the storage that holds your backups.
+
+- A **container** is made from a container template that you downloaded in Proxmox (a storage, CT
+  Templates, Templates). It is never a privileged container. Give it your public SSH key to sign in
+  as root. No password is set, so without a key the only way in is `pct enter ID` in the node's shell.
+- A **virtual machine** is a full copy of a template that has a Cloud-Init drive, which is how
+  Proxmox gives the copy its name, address, sign-in name and SSH key. IBRAMENU does not make the
+  template. The form shows these commands with your storage and network filled in, under "How do
+  I make a template?". One way to make one from a Debian cloud image, on the Proxmox node:
+
+  ```bash
+  wget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+  qm create 9000 --name debian-13-template --memory 2048 --cores 2 --net0 virtio,bridge=vmbr0 --scsihw virtio-scsi-single
+  qm set 9000 --scsi0 local-lvm:0,import-from=$PWD/debian-13-genericcloud-amd64.qcow2
+  qm set 9000 --ide2 local-lvm:cloudinit --boot order=scsi0 --serial0 socket --vga serial0
+  qm template 9000
+  ```
+
+- **A console password** is optional, for virtual machines only. It is a way in through the
+  machine's console in Proxmox when the network or your key does not work. IBRAMENU passes it to
+  Proxmox once, keeps it encrypted only until then, and never shows or logs it. Use one that you
+  use nowhere else, keep SSH on keys only, and change it with `passwd` if it was ever shared.
+- **The public SSH key** is the key of the computer you will sign in from: your own computer, or
+  the Proxmox server if you work in its shell. Show it with `cat ~/.ssh/id_*.pub` (on Windows:
+  `type $env:USERPROFILE\.ssh\id_*.pub`), which finds the key whichever kind it is: a Proxmox
+  server usually has `id_rsa.pub` and no `id_ed25519.pub`. If there is none, `ssh-keygen -t ed25519`
+  makes one. Paste one whole line. Unless you set a console password, the console in Proxmox does
+  not let you sign in to a new virtual machine; use `ssh name@address` from that
+  computer. The form explains this under "Where do I get this key?".
+- You review everything before anything is sent. Then each step is shown as it happens: create or
+  copy, set size and network, grow the disk, start.
+- **If a step fails, the run stops there.** The steps before it stay done, and nothing is removed.
+  You can try the failed step again (it first looks at what is there, so nothing is made twice),
+  keep the guest and finish it in Proxmox, or have IBRAMENU remove it. Removing asks for the name
+  of the guest and your password, and only ever deletes the guest that this run created: the run
+  writes a mark into the notes of its guest and checks for it first. A guest that someone else
+  made with the same ID is left alone.
+- A restart of IBRAMENU in the middle loses nothing: a step that Proxmox had accepted is followed
+  again.
+
+Use a virtual machine for Docker. Docker inside a container is possible, but an update of
+Proxmox or of Docker can break it.
+
+## Set up the new server
+
+Under "After it's created" the form offers to go on once the guest runs, so that you end with a
+server you can manage here. It is a choice: "Just create it" leaves the guest untouched.
+
+- IBRAMENU makes a key pair for this run alone and gives the public half to the new guest together
+  with your own key. It signs in once over SSH (port 22) from the machine IBRAMENU runs on, as root
+  in a container and as your sign-in name with `sudo` in a virtual machine. It runs three fixed
+  scripts and nothing else: install the agent, install Docker if you asked for it, remove the key.
+  There is no way to type a command of your own.
+- The agent is installed with the limit you chose, "read-only" or "manage", exactly as the command
+  on the Linux servers page would. The address you enter is how the new server reaches IBRAMENU.
+- Docker with Compose comes from Docker's own package source, on Debian and Ubuntu.
+- At the end the key's line is removed from the server and the private half is destroyed, also
+  when a step failed and you choose "Keep it as is". The run shows the fingerprint of the key
+  that the new server presented, and stops if another machine answers at that address later.
+- A container may get its address from your network (DHCP): Proxmox tells IBRAMENU which one. For
+  a virtual machine with DHCP, Proxmox only knows the address when the template has the QEMU guest
+  agent installed and turned on. Without it, the run pauses after the start and asks you for the
+  address, which your router lists and the machine prints on its console while it starts. A wrong
+  address can be corrected after the agent step fails. A fixed address avoids the question.
+- **Docker in a container** needs the setting `keyctl`, which Proxmox lets only root on the node
+  change, not a token. The run pauses before the container starts and shows the one command to run
+  in the node's shell (`pct set ID --features nesting=1,keyctl=1`), then goes on when you say so.
+- The last step looks whether a backup job in Proxmox covers the new guest, and says so if none
+  does. It only reads. IBRAMENU does not change your backup jobs.

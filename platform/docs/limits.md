@@ -1,0 +1,47 @@
+# What it does not do yet
+
+- It cannot restore a backup over a guest that exists, restore a backup of a guest that is no
+  longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
+  backups, change backup jobs, or change guests that exist. That comes in later milestones.
+- Restoring a backup as a new guest has only run in the tests so far, not on a real server.
+- Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
+  That is one server, so try a new kind of action on a guest or a server that does not matter
+  first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
+- When it creates a guest, it does not download container templates or make templates for virtual
+  machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
+  container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
+  page. Create runs are not on the Activity page yet, but they are in the audit log.
+- On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
+  services. It cannot yet start or stop a service or restart a server, also not on a schedule.
+  A patch window takes no snapshot in Proxmox before it starts, but a [workflow](maintenance.md#workflows) does.
+  A workflow's steps are fixed (snapshot, updates, check): it cannot yet back up a guest, update
+  apps or restart a server, and it never rolls back by itself. A patch run always follows the order of the list.
+- An agent that was installed from a build of the code made before 28 December 2026 has no
+  release key built in and never updates itself. Run `uninstall` on that server and add it again.
+- Going back after a failed update of an app has only run against a stand-in for Docker.
+  Traefik, SWAG and Cloudflare Tunnel have not run with a real domain.
+  An app whose record on the server was lost cannot be attached again from the web interface, and
+  an app's storage folders cannot be moved from there.
+- Updates work with `apt`, so on Debian, Ubuntu and their relatives.
+- Alerts go to Discord and email. ntfy, Telegram and other places come later. Sending to a real
+  Discord channel and through a real mail provider has not been tried yet: both have only run
+  against stand-ins in the tests. An alert has no link back to IBRAMENU, and there is no alert
+  yet for a guest that stops or for a certificate that runs out.
+- It does not back itself up on a schedule or to another place: a backup is a file you download.
+- The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
+  published API, not against a real backup server yet. It shows nothing about tape, sync jobs
+  (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
+  alerts yet.
+- No single sign-on, no passkeys or security keys. The three [roles](people.md#people-and-roles) are fixed:
+  there are no roles of your own, and a role counts for every server, not for some of them.
+- The usage graphs go back seven days, not further. They show no network or disk activity, no
+  disk of a guest, and for a Linux server the load, not the processor use. The audit log is not
+  cleared automatically yet.
+- IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
+  browsers warn once about the one it made.
+- Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
+  others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
+
+Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
+problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
+instead.

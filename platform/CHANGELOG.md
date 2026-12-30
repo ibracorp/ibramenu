@@ -1,0 +1,75 @@
+# What changed in IBRAMENU 3
+
+The newest version is at the top. Versions are numbered `3.0.0-preview.1`, `3.0.0-preview.2` and
+so on until `3.0.0`. Each published version also has a page under
+[Releases](https://github.com/ibracorp/ibramenu/releases). IBRAMENU 2 has its own list in the
+[CHANGELOG at the top of the repository](https://github.com/ibracorp/ibramenu/blob/main/CHANGELOG.md).
+
+A pull request that changes what people see or do adds a line under **Not released yet**, in
+words a user would understand. See [Work on IBRAMENU](docs/develop.md).
+
+## Not released yet
+
+Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md).
+
+### New
+
+- **Install without Docker.** One script installs IBRAMENU as a service on Debian or Ubuntu from
+  a ready-made package, updates it and removes it. Nothing to build.
+  [Install](docs/install.md#without-docker)
+- **A notice when a new version is out,** for administrators, with a link to the release notes.
+  IBRAMENU reads the public list of releases from GitHub once a day and sends nothing about your
+  installation. `IBRAMENU_UPDATE_CHECK=off` turns it off. [Update](docs/update.md)
+- **A guide for moving from IBRAMENU 2,** one app at a time. [Moving from IBRAMENU 2](docs/moving-from-2.md)
+- **HTTPS built in.** The web interface encrypts itself with a certificate it makes, or with your
+  own. An old `http://` address is sent on to `https://` on the same port.
+  [Who can open it, and HTTPS](docs/https.md)
+- **Home page** with the health of every server, pending updates and backups at a glance.
+- **Demo mode** with made-up servers: `docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo`.
+- **Alerts** on Discord or by email when a server stops responding, a backup fails or a
+  scheduled run finds a problem.
+- **Restore a Proxmox backup** as a new guest.
+- **Undo an app update.** Before an update, IBRAMENU saves a restore point with the app's
+  version, settings and data.
+- **Back up and restore IBRAMENU itself** from the web page, as one encrypted file, also when
+  setting up a new machine.
+- **Usage graphs:** a week of CPU, memory and disk history for Proxmox and Linux servers.
+- **Proxmox Backup Server page:** datastores, verification, jobs and failed tasks. Read-only.
+- **Workflows:** a snapshot, updates and a check on each server in a row, with one report.
+- **People and roles:** viewers, operators and administrators.
+- **A first-run tour** and a "Getting started" list on the home page.
+
+### Changed
+
+- The guide is now a set of short pages in [docs](README.md#the-guide) instead of one long page.
+- Adding or changing a person asks for the administrator's two-factor code as well as the password.
+- The key help on the Create page covers every kind of SSH key.
+
+### Security
+
+- Browsers can be told to always use HTTPS (`IBRAMENU_HTTPS_ALWAYS`), with your own certificate.
+- Three small fixes from a security check of the new features.
+
+### Update notes
+
+- IBRAMENU now answers over HTTPS. Your old address keeps working, and the browser warns once
+  about the certificate. A reverse proxy in front keeps working.
+- Download `compose.yaml` again to get the settings for HTTPS and the version check.
+- Installed without Docker with the earlier by-hand steps? The install script takes that
+  installation over and keeps its data.
+
+## 3.0.0-preview.1
+
+28 December 2026. The first early preview, published as a container image.
+
+- **Proxmox:** connect a server with one command. Nodes, guests, storage and backup jobs, and
+  what needs attention. Start, shut down, restart and stop guests. Snapshots and backups.
+- **Create** a container or a virtual machine from a template, set up as a server that IBRAMENU
+  manages, with Docker if you want.
+- **Linux servers** (Debian and Ubuntu) through a small signed agent: system facts, services and
+  logs, package updates that you approve, and patch runs over several servers.
+- **Docker:** Compose projects, containers and their logs, images, networks and volumes.
+- **Apps:** install, change and remove 33 apps from the catalogue, and take over apps that
+  IBRAMENU 2 installed.
+- **Maintenance:** scheduled checks with a report, and patch windows.
+- **Sign-in:** one administrator, with optional two-factor codes and recovery codes.
