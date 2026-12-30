@@ -221,6 +221,12 @@ func run(ctx context.Context, args []string) error {
 
 	usageService := usage.New(db)
 
+	// Clears the finished jobs, runs and audit log lines that are older
+	// than the settings keep. A demo is gone before any of it is old.
+	if !demoMode {
+		go store.KeepTrimmed(ctx, db, store.Keep{History: cfg.KeepHistory, Audit: cfg.KeepAudit})
+	}
+
 	failed := make(chan error, 2)
 	// The port for the agents of Linux servers. It encrypts by itself, and
 	// each side recognises the other by its key.

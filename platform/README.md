@@ -230,6 +230,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
   which system, and the result, including what was refused. Under "Linux servers and Docker" it
   lists every change on a Linux server: updates, services, the agent, and Docker containers.
+  Finished actions and runs are kept for 90 days and the audit log for a year, then cleared. The
+  [settings](#settings) change how long, or keep everything.
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
@@ -1006,6 +1008,8 @@ changes it or the servers that are connected.
 | `IBRAMENU_HTTPS_CERT`, `IBRAMENU_HTTPS_KEY` | none | Your own certificate (with its chain) and its key, as PEM files. Without them IBRAMENU makes a certificate for itself |
 | `IBRAMENU_HTTPS_ALWAYS` | `off` | `on` tells browsers to always use HTTPS for IBRAMENU's name, on every port, for 30 days. Needs your own certificate. See [Make browsers always use HTTPS](#make-browsers-always-use-https) |
 | `IBRAMENU_HTTPS_NAMES` | none | More names and addresses for the certificate that IBRAMENU makes, separated by commas, such as `ibramenu.lan,192.168.1.20` |
+| `IBRAMENU_KEEP_HISTORY_DAYS` | `90` | How many days finished jobs, patch runs and create runs stay on the Activity page, with what the servers printed. `0` keeps them forever |
+| `IBRAMENU_KEEP_AUDIT_DAYS` | `365` | How many days the audit log goes back. `0` keeps it forever |
 | `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 
 The container image and the service file set the first two for you. Started by hand, as with
@@ -1105,7 +1109,12 @@ else.
 
 **Update** the image with `docker compose pull` and `docker compose up -d`. A build from the
 code is updated by getting the new code and building again. The database is updated at the next start.
-Make a backup first: an older version refuses to open a database from a newer one.
+
+An older version refuses to open a database from a newer one. So before an update changes the
+database, IBRAMENU keeps a copy of it as it was, in the folder `before-update` of the data folder.
+It holds one copy: the next update that changes the database replaces it. A
+[backup](#back-up-and-restore-from-the-web-page) of your own is still worth making, because that
+copy sits on the same disk.
 
 ```bash
 # Docker, from the image
@@ -1121,6 +1130,25 @@ git pull
 make build
 sudo install -m 755 bin/ibramenu /usr/local/bin/ibramenu
 sudo systemctl restart ibramenu
+```
+
+**Go back to the version before** if an update went wrong. Stop IBRAMENU, put the copy from
+`before-update` in place of the database, and start the older version. What you changed since the
+update is lost.
+
+```bash
+# Docker: stop it, put the copy back, then start the older version by its number
+docker compose down
+docker run --rm -v ibramenu-data:/data alpine sh -c \
+  'cd /data && cp before-update/ibramenu.db ibramenu.db && rm -f ibramenu.db-wal ibramenu.db-shm && chown 65532:65532 ibramenu.db'
+IBRAMENU_VERSION=3.0.0-preview.1 docker compose up -d
+
+# Without Docker: install the older program first, then
+sudo systemctl stop ibramenu
+cd /var/lib/ibramenu
+sudo -u ibramenu cp before-update/ibramenu.db ibramenu.db
+sudo rm -f ibramenu.db-wal ibramenu.db-shm
+sudo systemctl start ibramenu
 ```
 
 **Change your password** on the **Account** page. It asks for the current password, and signs you
@@ -1192,8 +1220,7 @@ sudo -u ibramenu IBRAMENU_DATA_DIR=/var/lib/ibramenu ibramenu reset-password
 - No single sign-on, no passkeys or security keys. The three [roles](#people-and-roles) are fixed:
   there are no roles of your own, and a role counts for every server, not for some of them.
 - The usage graphs go back seven days, not further. They show no network or disk activity, no
-  disk of a guest, and for a Linux server the load, not the processor use. The audit log is not
-  cleared automatically yet.
+  disk of a guest, and for a Linux server the load, not the processor use.
 - IBRAMENU does not fetch a certificate from Let's Encrypt by itself. Without your own certificate,
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make

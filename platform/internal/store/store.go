@@ -62,7 +62,7 @@ func open(ctx context.Context, dir string, migrations fs.FS) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, db, migrations); err != nil {
+	if err := migrate(ctx, db, dir, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -70,8 +70,9 @@ func open(ctx context.Context, dir string, migrations fs.FS) (*sql.DB, error) {
 }
 
 // migrate runs the numbered SQL files that this database has not had yet.
-// SQLite's user_version records how many have run.
-func migrate(ctx context.Context, db *sql.DB, migrations fs.FS) error {
+// SQLite's user_version records how many have run, and the table
+// schema_updates records which.
+func migrate(ctx context.Context, db *sql.DB, dir string, migrations fs.FS) error {
 	names, err := fs.Glob(migrations, "*.sql") // sorted by name
 	if err != nil {
 		return err
@@ -83,12 +84,93 @@ func migrate(ctx context.Context, db *sql.DB, migrations fs.FS) error {
 	if done > len(names) {
 		return fmt.Errorf("the database was made by a newer version of IBRAMENU (database %d, this version %d)", done, len(names))
 	}
+	if err := checkNames(ctx, db, names[:done]); err != nil {
+		return err
+	}
+	if done > 0 && done < len(names) {
+		// What an update changes can't be changed back, and an older
+		// IBRAMENU refuses a newer database. So going back to the version
+		// before needs the database as it was.
+		if err := copyBeforeUpdate(ctx, db, dir); err != nil {
+			return fmt.Errorf("keep a copy of the database before updating it: %w", err)
+		}
+	}
 	for i := done; i < len(names); i++ {
 		if err := runMigration(ctx, db, migrations, names[i], i+1); err != nil {
 			return fmt.Errorf("update the database with %s: %w", names[i], err)
 		}
 	}
 	return nil
+}
+
+// checkNames makes sure that the updates this database has had are the
+// first ones of this version, by name. The count alone can't tell: a build
+// that numbered its files differently would skip one update and repeat
+// another without a word. A database from before the names were recorded
+// is taken at its word, once.
+//
+// So a file in migrations is never renamed, and never gets a number below
+// one that a released version has.
+func checkNames(ctx context.Context, db *sql.DB, had []string) error {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_updates (
+		number INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL) STRICT`); err != nil {
+		return err
+	}
+	recorded := map[int]string{}
+	rows, err := db.QueryContext(ctx, "SELECT number, name FROM schema_updates")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var number int
+		var name string
+		if err := rows.Scan(&number, &name); err != nil {
+			return err
+		}
+		recorded[number] = name
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i, name := range had {
+		switch was, ok := recorded[i+1]; {
+		case !ok:
+			if _, err := db.ExecContext(ctx, "INSERT INTO schema_updates (number, name, at) VALUES (?, ?, 0)", i+1, name); err != nil {
+				return err
+			}
+		case was != name:
+			return fmt.Errorf("the database had %s as its update %d, and this version of IBRAMENU has %s there: it was made by a different build, so it is left as it is", was, i+1, name)
+		}
+	}
+	return nil
+}
+
+// BeforeUpdate is the folder in the data folder that holds the database
+// as it was before the last update of IBRAMENU changed it.
+const BeforeUpdate = "before-update"
+
+// copyBeforeUpdate keeps the database as it is now, in place of the copy
+// from the update before.
+func copyBeforeUpdate(ctx context.Context, db *sql.DB, dir string) error {
+	folder := filepath.Join(dir, BeforeUpdate)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	// Written under another name first, so that a copy that stopped
+	// halfway never stands where a whole one is expected.
+	partial := filepath.Join(folder, "ibramenu.db.partial")
+	if err := os.Remove(partial); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", partial); err != nil {
+		os.Remove(partial)
+		return err
+	}
+	if err := os.Chmod(partial, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(partial, filepath.Join(folder, "ibramenu.db"))
 }
 
 // runMigration runs one file completely or not at all.
@@ -106,6 +188,9 @@ func runMigration(ctx context.Context, db *sql.DB, migrations fs.FS, name string
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", number)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO schema_updates (number, name, at) VALUES (?, ?, ?)", number, name, time.Now().Unix()); err != nil {
 		return err
 	}
 	return tx.Commit()
