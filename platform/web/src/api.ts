@@ -25,6 +25,12 @@ export type Session = (
 /** A problem that the server explains in words meant for the person. */
 export class Problem extends Error {}
 
+/**
+ * The window hears this when the server says that nobody is signed in any
+ * more: the session ran out, or it was ended from somewhere else.
+ */
+export const signedOutEvent = "ibramenu:signed-out";
+
 async function send<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   let response: Response;
   let answer: unknown;
@@ -40,6 +46,8 @@ async function send<T>(method: string, path: string, body?: object, signal?: Abo
     throw new Problem("Can't reach the IBRAMENU server. Check that it's running, then try again.");
   }
   if (!response.ok) {
+    // Signing in itself answers 401 for a wrong password: that is not a session that ended.
+    if (response.status === 401 && path !== "/session") window.dispatchEvent(new Event(signedOutEvent));
     const { error } = answer as { error?: string };
     throw new Problem(error ?? `The server returned an error (HTTP ${response.status}).`);
   }

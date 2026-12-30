@@ -106,7 +106,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
   return (
     <li ref={card} className={arrived ? "target" : undefined}>
       <div className="row">
-        <strong>{name}</strong>
+        <h2 className="plain">{name}</h2>
         {!asking && can.admin && (
           <button type="button" aria-label={`Remove ${name}`} onClick={() => setAsking(true)}>
             Remove
