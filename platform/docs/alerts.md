@@ -1,6 +1,6 @@
 # Alerts
 
-The **Alerts** page sends a message to Discord or by email when something needs attention. Nothing
+The **Alerts** page, under **Settings**, sends a message to Discord or by email when something needs attention. Nothing
 is sent until you add a place there. For each place you choose what it is told about:
 
 - **A backup fails**: any backup on a connected Proxmox server, whether a backup job, IBRAMENU or

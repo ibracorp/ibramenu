@@ -44,7 +44,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **A copy of the database is kept before an update changes it,** as a way back.
   [Update](docs/update.md#go-back-to-the-version-before)
 
+- **Made for phones too:** a menu at the bottom of the screen and tables as cards. Servers and
+  reports have addresses of their own.
+
 ### Changed
+
+- The menu has seven entries. Create and Backup Server are tabs under Proxmox, and Alerts and
+  Backup are tabs under Settings.
 
 - The guide is now a set of short pages in [docs](README.md#the-guide) instead of one long page.
 - Adding or changing a person asks for the administrator's two-factor code as well as the password.

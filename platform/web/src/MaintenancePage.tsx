@@ -1,3 +1,4 @@
+import { noteAddress, numberAt, parts } from "./address";
 import { useCallback, useEffect, useState } from "react";
 import { useCan } from "./Role";
 import {
@@ -146,7 +147,15 @@ export function MaintenancePage() {
   const can = useCan();
   const [data, setData] = useState<Maintenance>();
   const [problem, setProblem] = useState("");
-  const [report, setReport] = useState<number>();
+  // A report has an address of its own, such as /maintenance/report/12.
+  const [report, setReportShown] = useState<number | undefined>(() => {
+    const path = window.location.pathname;
+    return parts(path)[1] === "report" ? numberAt(path, 2) : undefined;
+  });
+  const setReport = (run?: number) => {
+    setReportShown(run);
+    noteAddress(run === undefined ? "/maintenance" : `/maintenance/report/${run}`);
+  };
   const [adding, setAdding] = useState<Kind>();
 
   const load = useCallback(async (signal?: AbortSignal) => {

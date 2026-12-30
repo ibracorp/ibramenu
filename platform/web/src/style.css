@@ -32,6 +32,9 @@
     section.people       the accounts on the Account page: a wide table, narrow forms
     ol.chain             the steps of a workflow in a row, each leading to the next
     .tour                the tour's panel in the corner; nav a.pointed is what it talks about
+    nav.pages            the menu: in the bar on a wide screen, at the bottom on a phone
+    nav.tabs             the pages of a section, under the bar
+    table (on a phone)   every table with headings turns into cards by itself, up to 64rem; see phoneTables.ts
     section.start        the list of what is left to set up, on the home page
 */
 
@@ -292,12 +295,165 @@ nav a[aria-current] .icon {
   stroke-linejoin: round;
 }
 
+/* The entries that a phone keeps behind "More" are ordinary entries on a wide screen. */
+nav.pages .more {
+  display: contents;
+}
+
+nav.pages .more-button {
+  display: none;
+}
+
+/* The pages of a section, as tabs under the bar. */
+nav.tabs {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 120rem;
+  margin: 0 auto;
+  padding: 0.5rem 1.25rem 0;
+  gap: 0.25rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+
+nav.tabs a {
+  padding: 0.5rem 0.875rem;
+  border-radius: var(--round-small) var(--round-small) 0 0;
+}
+
+nav.tabs a[aria-current] {
+  background: none;
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+nav.tabs a.pointed {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/*
+  A phone, a tablet or a narrow window: the menu becomes a bar at the bottom
+  of the screen, where a thumb reaches it, and the bar at the top keeps the
+  name and Sign out.
+*/
+@media (max-width: 64rem) {
+  header {
+    /* A blurred bar would keep the menu inside itself instead of at the bottom of the screen. */
+    background: var(--panel);
+    backdrop-filter: none;
+  }
+
+  nav.pages {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 3;
+    gap: 0.125rem;
+    justify-content: center;
+    padding: 0.25rem max(0.5rem, env(safe-area-inset-left)) calc(0.25rem + env(safe-area-inset-bottom))
+      max(0.5rem, env(safe-area-inset-right));
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 16px rgb(0 0 0 / 0.12);
+  }
+
+  nav.pages > a,
+  nav.pages .more > a,
+  nav.pages .more-button {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.125rem;
+    min-width: 0;
+    max-width: 8rem;
+    min-height: 3.25rem;
+    padding: 0.25rem;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    border-radius: var(--round);
+  }
+
+  nav.pages .icon {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+
+  /* The end of every page stays clear of the bar. */
+  #root {
+    padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* A phone has room for five entries, so the rest open from "More". */
+@media (max-width: 36rem) {
+  nav.pages .more-button {
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+    font-weight: 400;
+    background: none;
+    border: 0;
+    white-space: nowrap;
+  }
+
+  nav.pages .more-button.current,
+  nav.pages .more-button[aria-expanded="true"] {
+    color: var(--text);
+    font-weight: 600;
+    background: var(--accent-soft);
+  }
+
+  nav.pages .more-button.current .icon {
+    stroke: var(--accent);
+  }
+
+  nav.pages .more-button.pointed {
+    color: var(--text);
+    box-shadow: 0 0 0 2px var(--accent);
+    animation: point 1.6s ease-in-out infinite;
+  }
+
+  nav.pages .more {
+    display: none;
+    position: absolute;
+    right: 0.5rem;
+    bottom: calc(100% + 0.5rem);
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 14rem;
+    padding: 0.375rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--round);
+    box-shadow: 0 12px 40px rgb(20 5 20 / 0.35);
+  }
+
+  nav.pages.open .more {
+    display: flex;
+    animation: arrive 160ms ease-out backwards;
+  }
+
+  nav.pages .more > a {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    max-width: none;
+    min-height: 3rem;
+    padding: 0.25rem 1rem;
+    font-size: 1rem;
+  }
+}
+
 @media (max-width: 40rem) {
-  /* On a phone the pages get a line of their own, which scrolls sideways if it must. */
-  nav {
-    order: 1;
-    flex-basis: 100%;
-    overflow-x: auto;
+  header {
+    padding: 0.5rem 1rem;
+  }
+
+  nav.tabs {
+    padding: 0.25rem 0.5rem 0;
+  }
+
+  main {
+    padding: 1.25rem 1rem 2.5rem;
   }
 
   .cards > li,
@@ -855,6 +1011,163 @@ td.wrap {
 }
 
 
+/*
+  A phone or a tablet has no room for a table's columns. Each row becomes a
+  small card: the row's name on top, then the cells beside each other, as
+  many as fit, each with its column's heading above it, and the buttons at
+  the bottom at a size for a finger. The headings come from data-label, which phoneTables.ts writes on
+  every cell, so a new table needs nothing for this.
+*/
+@media (max-width: 64rem) {
+  .scroll:has(thead) {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  table:has(thead),
+  table:has(thead) > tbody {
+    display: block;
+  }
+
+  /* Each cell carries its heading now, which screen readers read with it. */
+  table:has(thead) > thead {
+    display: none;
+  }
+
+  table:has(thead) > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--line);
+    border-radius: var(--round-small);
+  }
+
+  table:has(thead) > tbody > tr + tr {
+    margin-top: 0.5rem;
+  }
+
+  table:has(thead) > tbody > tr > :nth-child(n) {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+  }
+
+  /* The row's name is the card's title. */
+  table:has(thead) > tbody > tr > th {
+    grid-column: 1 / -1;
+    order: -1;
+    font-size: 1rem;
+  }
+
+  table:has(thead) > tbody > tr > td:empty {
+    display: none;
+  }
+
+  /* The column's heading stands above its value. */
+  table:has(thead) > tbody > tr > td[data-label] {
+    position: relative;
+    padding-top: 1.125rem;
+  }
+
+  table:has(thead) > tbody > tr > td[data-label]::after {
+    content: attr(data-label);
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    overflow: hidden;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Long text and buttons get the whole width of the card, and buttons need no heading. */
+  table:has(thead) > tbody > tr > td.wrap,
+  table:has(thead) > tbody > tr > td[colspan],
+  table:has(thead) > tbody > tr > td:has(button) {
+    grid-column: 1 / -1;
+  }
+
+  table:has(thead) > tbody > tr > td:has(button) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    padding-top: 0.125rem;
+  }
+
+  table:has(thead) > tbody > tr > td[data-label]:has(button) {
+    padding-top: 0.125rem;
+  }
+
+  td button + button {
+    margin-left: 0;
+  }
+
+  .confirm {
+    padding: 0.25rem 0.75rem 0.75rem;
+  }
+
+  table:has(thead) > tbody > tr > td[data-label]:has(button)::after {
+    display: none;
+  }
+
+  td .actions,
+  td.wrap {
+    min-width: 0;
+  }
+
+  td button {
+    min-height: 2.75rem;
+    padding: 0.375rem 0.875rem;
+    font-size: 0.9375rem;
+  }
+
+  /* A table of names and values keeps its two columns, and long values wrap. */
+  table:not(:has(thead)) td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* A laptop screen: a little less air between columns, so that the widest table fits. */
+@media (min-width: 64.0625rem) and (max-width: 85rem) {
+  th,
+  td {
+    padding-inline: 0.3125rem;
+  }
+}
+
+/* The server or guest that the address names: it is marked, and it stops below the bar when brought into view. */
+.target,
+.opened {
+  scroll-margin-top: 5rem;
+}
+
+/* What a button opened, which is brought into view: the button can be a screen away from it on a phone. */
+.opened {
+  min-width: 0;
+}
+
+.opened:empty {
+  display: none;
+}
+
+.cards > li.target {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+tbody tr.target {
+  background: var(--accent-soft);
+}
+
 /* Boxes inside a card */
 
 .attention {
@@ -1351,6 +1664,12 @@ main.wide .overview section {
   min-width: 11rem;
 }
 
+@media (max-width: 85rem) {
+  .overview tbody th {
+    min-width: 9rem;
+  }
+}
+
 @media (max-width: 40rem) {
   .overview tbody th {
     min-width: 7rem;
@@ -1602,6 +1921,14 @@ section.people label.choice {
   margin-top: 1rem;
 }
 
+/* Where the menu is at the bottom of the screen, the tour stands above it, so that what it points at shows. */
+@media (max-width: 64rem) {
+  .tour {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 10rem);
+  }
+}
+
 /* The page's last lines stay reachable under the panel. */
 #root:has(.tour) footer {
   padding-bottom: 16rem;
@@ -1624,13 +1951,7 @@ nav a.pointed {
 @media (max-width: 40rem) {
   .tour {
     right: 0.75rem;
-    bottom: 0.75rem;
     width: calc(100vw - 1.5rem);
-  }
-
-  /* The ring of a marked entry must not be cut off where the menu scrolls. */
-  nav {
-    padding: 0.25rem;
   }
 }
 

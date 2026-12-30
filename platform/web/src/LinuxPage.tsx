@@ -1,3 +1,4 @@
+import { noteAddress, numberAt, parts, useArrival } from "./address";
 import { PageLink } from "./PageLink";
 import { useCan } from "./Role";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -104,10 +105,36 @@ export function newerVersion(a: string, b: string): boolean {
 
 function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
-  const [services, setServices] = useState(false);
-  const [updates, setUpdates] = useState(false);
-  const [docker, setDocker] = useState(false);
-  const [usage, setUsage] = useState(false);
+  // The address can name this server and what is open for it, such as /linux/3/docker.
+  const [opened] = useState(() => {
+    const path = window.location.pathname;
+    if (numberAt(path, 1) !== host.id) return undefined;
+    const panel = parts(path)[2] ?? "";
+    // A panel that this server doesn't offer stays closed.
+    const offered =
+      (panel === "services" && host.limits?.services !== "off") ||
+      (panel === "docker" && host.limits?.docker !== "off") ||
+      ((panel === "updates" || panel === "usage") && host.limits?.system !== "off");
+    return offered && host.limits ? panel : "";
+  });
+  const { arrived, card } = useArrival<HTMLLIElement>(opened !== undefined);
+  const [services, setServices] = useState(opened === "services");
+  const [updates, setUpdates] = useState(opened === "updates");
+  const [docker, setDocker] = useState(opened === "docker");
+  const [usage, setUsage] = useState(opened === "usage");
+  /** Opens or closes a panel, and keeps the address in step, so that a reload or a shared link shows the same. */
+  const toggle = (panel: string, open: boolean, set: (open: boolean) => void) => {
+    set(open);
+    setLatest(open ? panel : "");
+    noteAddress(open ? `/linux/${host.id}/${panel}` : `/linux/${host.id}`);
+  };
+  // What was opened last is brought into view: on a phone it is a screen below its button.
+  const [latest, setLatest] = useState(opened ?? "");
+  const shown = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (latest) void shown.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [latest]);
+  const open = (panel: string) => ({ className: "opened", ref: latest === panel ? shown : undefined });
   const [problem, setProblem] = useState("");
   const can = useCan();
   const { facts, limits } = host;
@@ -134,26 +161,26 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   }
 
   return (
-    <li>
+    <li ref={card} className={arrived ? "target" : undefined}>
       <div className="row">
         <strong>{host.name}</strong>
         {host.connected && limits && limits.services !== "off" && (
-          <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => setServices(!services)}>
+          <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => toggle("services", !services, setServices)}>
             Services
           </button>
         )}
         {host.connected && limits && limits.system !== "off" && (
-          <button type="button" aria-label={`Updates for ${host.name}`} aria-expanded={updates} onClick={() => setUpdates(!updates)}>
+          <button type="button" aria-label={`Updates for ${host.name}`} aria-expanded={updates} onClick={() => toggle("updates", !updates, setUpdates)}>
             Updates
           </button>
         )}
         {host.connected && limits && limits.docker !== "off" && (
-          <button type="button" aria-label={`Docker on ${host.name}`} aria-expanded={docker} onClick={() => setDocker(!docker)}>
+          <button type="button" aria-label={`Docker on ${host.name}`} aria-expanded={docker} onClick={() => toggle("docker", !docker, setDocker)}>
             Docker
           </button>
         )}
         {limits && limits.system !== "off" && (
-          <button type="button" aria-label={`Usage of ${host.name}`} aria-expanded={usage} onClick={() => setUsage(!usage)}>
+          <button type="button" aria-label={`Usage of ${host.name}`} aria-expanded={usage} onClick={() => toggle("usage", !usage, setUsage)}>
             Usage
           </button>
         )}
@@ -199,7 +226,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             <p>
               This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
               {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
-              <PageLink to="/proxmox">View in Proxmox</PageLink>
+              <PageLink to={`/proxmox/${host.guest.connectionId}/${host.guest.id}`}>View in Proxmox</PageLink>
             </p>
           )}
           <dl className="tiles">
@@ -226,12 +253,26 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
           <code>/etc/ibramenu-agent/policy.json</code>.
         </p>
       )}
-      {usage && <HostUsage id={host.id} name={host.name} onClose={() => setUsage(false)} />}
-      {services && host.connected && (
-        <ServicesPanel id={host.id} name={host.name} canManage={limits?.services === "manage"} />
+      {usage && (
+        <div {...open("usage")}>
+          <HostUsage id={host.id} name={host.name} onClose={() => toggle("usage", false, setUsage)} />
+        </div>
       )}
-      {updates && host.connected && <UpdatesPanel id={host.id} name={host.name} canManage={limits?.system === "manage"} />}
-      {docker && host.connected && <DockerPanel id={host.id} name={host.name} canManage={limits?.docker === "manage"} />}
+      {services && host.connected && (
+        <div {...open("services")}>
+          <ServicesPanel id={host.id} name={host.name} canManage={limits?.services === "manage"} />
+        </div>
+      )}
+      {updates && host.connected && (
+        <div {...open("updates")}>
+          <UpdatesPanel id={host.id} name={host.name} canManage={limits?.system === "manage"} />
+        </div>
+      )}
+      {docker && host.connected && (
+        <div {...open("docker")}>
+          <DockerPanel id={host.id} name={host.name} canManage={limits?.docker === "manage"} />
+        </div>
+      )}
       {asking && (
         <>
           <p>

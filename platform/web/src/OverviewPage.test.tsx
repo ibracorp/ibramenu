@@ -117,7 +117,7 @@ test("shows health, pending updates and backups at a glance", async () => {
 
   // A server's name leads to its page.
   fireEvent.click(proxmox.getByRole("link", { name: "pve.example.com:8006" }));
-  expect(window.location.pathname).toBe("/proxmox");
+  expect(window.location.pathname).toBe("/proxmox/1");
   expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
 });
 

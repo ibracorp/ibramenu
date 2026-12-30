@@ -38,7 +38,9 @@ const saved = (fetch: ReturnType<typeof server>) =>
   fetch.mock.calls.filter(([path, options]) => path === "/api/v1/tour" && options?.method === "PUT").map(([, options]) => JSON.parse(String(options?.body)));
 const asked = (fetch: ReturnType<typeof server>, path: string) => fetch.mock.calls.filter(([to]) => to === path).length;
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+// The entries of the menu and the tabs under it that the tour points at. On a phone, "More" stands for what is behind it.
 const marked = () => [...document.querySelectorAll("nav a.pointed")].map((link) => link.textContent);
+const moreMarked = () => document.querySelector("nav .more-button")?.classList.contains("pointed") ?? false;
 const ada = { state: "signed-in", name: "Ada", version: "1.2.3", role: "admin" };
 
 test("a new administrator is shown around and then helped to connect a first server", async () => {
@@ -55,7 +57,8 @@ test("a new administrator is shown around and then helped to connect a first ser
   expect(marked()).toEqual(["Home"]);
   press("Next");
   expect(screen.getByRole("dialog", { name: "Proxmox" })).toBeTruthy();
-  expect(marked()).toEqual(["Proxmox", "Backup Server", "Create"]);
+  expect(marked()).toEqual(["Proxmox", "Servers", "Create", "Backup Server"]);
+  expect(moreMarked()).toBe(false);
   expect(window.location.pathname).toBe("/proxmox");
   expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
   press("Back");
@@ -65,13 +68,13 @@ test("a new administrator is shown around and then helped to connect a first ser
     ["Linux servers", "/linux"],
     ["Apps", "/apps"],
     ["Maintenance and Alerts", "/maintenance"],
-    ["Activity and Account", "/activity"],
+    ["Activity and Settings", "/activity"],
   ]) {
     press("Next");
     expect(screen.getByRole("dialog", { name: title })).toBeTruthy();
     expect(window.location.pathname).toBe(page);
   }
-  expect(document.activeElement?.textContent).toBe("Activity and Account");
+  expect(document.activeElement?.textContent).toBe("Activity and Settings");
 
   press("Next");
   const end = screen.getByRole("dialog", { name: "Connect your first server" });
@@ -118,7 +121,7 @@ test("a viewer gets the tour without the parts only an administrator can do", as
   await screen.findByRole("dialog", { name: "Welcome to IBRAMENU, Vik" });
   press("Start the tour");
   press("Next");
-  expect(marked()).toEqual(["Proxmox", "Backup Server"]);
+  expect(marked()).toEqual(["Proxmox", "Servers", "Backup Server"]);
   expect(screen.getByRole("dialog").textContent).not.toContain("Create builds");
   for (let stop = 0; stop < 5; stop++) press("Next");
   const end = screen.getByRole("dialog", { name: "That's the tour" });

@@ -79,8 +79,8 @@ function stops(name: string, role: Role, demo: boolean): Stop[] {
       marks: admin ? ["/proxmox", "/backup-server", "/create"] : ["/proxmox", "/backup-server"],
       title: "Proxmox",
       text:
-        "Your nodes, containers and virtual machines: start and stop guests, take snapshots, run and restore backups. Backup Server shows what's on a Proxmox Backup Server" +
-        (admin ? ", and Create builds new containers and virtual machines." : "."),
+        "Your nodes, containers and virtual machines: start and stop guests, take snapshots, run and restore backups. The tabs at the top lead to Backup Server, which shows what's on a Proxmox Backup Server" +
+        (admin ? ", and to Create, which builds new containers and virtual machines." : "."),
     },
     {
       page: "/linux",
@@ -98,14 +98,14 @@ function stops(name: string, role: Role, demo: boolean): Stop[] {
       page: "/maintenance",
       marks: ["/maintenance", "/alerts"],
       title: "Maintenance and Alerts",
-      text: "Maintenance runs things on a schedule: health checks, update windows and workflows, each with a report. Alerts tells you on Discord or by email when something needs attention.",
+      text: "Maintenance runs things on a schedule: health checks, update windows and workflows, each with a report. Alerts, under Settings, tells you on Discord or by email when something needs attention.",
     },
     {
       page: "/activity",
       marks: ["/activity", "/account"],
-      title: "Activity and Account",
+      title: "Activity and Settings",
       text:
-        "Activity records what ran and who did what. Account has your password and two-factor codes" +
+        "Activity records what ran and who did what. Settings has your account, with your password and two-factor codes" +
         (admin ? ", the people who can sign in, and IBRAMENU's own backup." : "."),
     },
   ];

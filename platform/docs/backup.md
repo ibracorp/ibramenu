@@ -2,7 +2,7 @@
 
 ## Back up and restore from the web page
 
-Open **Account**, then **Back up or restore IBRAMENU**.
+Open **Settings**, then the **Backup** tab.
 
 **Download a backup** gives you one file, `ibramenu-backup-DATE.ibramenu`, with everything
 IBRAMENU keeps: the account, the connections to Proxmox and Linux servers with their saved tokens,

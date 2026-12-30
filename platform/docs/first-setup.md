@@ -27,7 +27,22 @@ IBRAMENU. Each line is ticked once it is really done, and "Hide this list" remov
 Everyone gets the tour once, also the people you add later. For a viewer or an operator it
 leaves out what only an administrator can do, and it has no list afterwards. Accounts that
 existed before an update that brought the tour don't get it by themselves. Anyone can take it
-again under **Account**, "Take the tour".
+again under **Settings**, **Account**, "Take the tour".
+
+## The menu, and IBRAMENU on a phone
+
+The menu has seven entries: Home, Proxmox, Linux servers, Apps, Maintenance, Activity and
+Settings. Pages that belong together share an entry and are tabs under the bar: **Proxmox** has
+Servers, Create and Backup Server, and **Settings** has Account, Alerts and Backup.
+
+On a phone or a tablet the menu is a bar at the bottom of the screen, within reach of a thumb. A
+phone shows Home, Proxmox, Linux servers and Apps there, and **More** opens the rest. Tables turn
+into cards, one for each row, with the buttons at a size for a finger, so nothing has to be
+scrolled sideways. Nothing needs to be switched on for this: the page follows the width of the screen.
+
+A server, what is open for it, and a report each have an address of their own, such as
+`/linux/3/docker` or `/maintenance/report/12`. A reload comes back to the same place, and the
+address can be bookmarked or sent to someone else who can sign in.
 
 ## The home page
 

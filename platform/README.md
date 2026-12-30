@@ -24,7 +24,7 @@ and how to report a problem. Coming from the Bash menu? See
 |---|---|
 | [Look around first: the demo](docs/demo.md) | IBRAMENU with made-up servers, to try without risk |
 | [Install](docs/install.md) | With Docker, without Docker, from the code, and how to remove it |
-| [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour and the home page |
+| [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour, the menu, phones, and the home page |
 | [Update](docs/update.md) | The notice about a new version, updating IBRAMENU and the agents, going back |
 | [Moving from IBRAMENU 2](docs/moving-from-2.md) | Taking over the apps that the Bash menu installed, one at a time |
 | [Proxmox servers and guests](docs/proxmox.md) | What the setup command does, and start, stop, snapshot, back up and restore guests |

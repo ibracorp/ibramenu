@@ -518,6 +518,9 @@ test("restores a backup as a new guest", async () => {
   expect(await screen.findByText(/it needs permission to create guests on this server/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Restore the backup/ })).toBeNull();
   view.unmount();
+  // The address remembers the open backups, as it would after a reload. This part starts from the page itself.
+  expect(window.location.pathname).toBe("/proxmox/3/100/backups");
+  window.history.replaceState(null, "", "/proxmox");
 
   connections = [{ ...connection, createTokenId: "new@pve!create" } as typeof connection];
   render(<App />);
