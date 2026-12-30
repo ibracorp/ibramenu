@@ -102,7 +102,7 @@ function ServerCard({ connection, onRemoved }: { connection: BackupServer; onRem
   return (
     <li>
       <div className="row">
-        <strong>{name}</strong>
+        <h2 className="plain">{name}</h2>
         {!asking && !demo && can.admin && (
           <button type="button" aria-label={`Remove ${name}`} onClick={() => setAsking(true)}>
             Remove
@@ -368,7 +368,7 @@ function DatastorePanel({ id, store, jobsRead }: { id: number; store: Datastore;
       )}
 
       <div className="row">
-        <button type="button" aria-expanded={open} aria-label={`Show the backups in ${store.name}`} onClick={() => setOpen(!open)}>
+        <button type="button" aria-expanded={open} aria-label={`Show backups in ${store.name}`} onClick={() => setOpen(!open)}>
           {open ? "Hide backups" : "Show backups"}
         </button>
       </div>

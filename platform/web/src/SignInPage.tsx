@@ -7,9 +7,11 @@ interface Props {
   onDone: (session: Session) => void;
   /** The account to sign in with, when this IBRAMENU is a demo. */
   demo?: DemoAccount;
+  /** True when the person was using a page and their session ended. */
+  ended?: boolean;
 }
 
-export function SignInPage({ onDone, demo }: Props) {
+export function SignInPage({ onDone, demo, ended }: Props) {
   // Filled in when the password was right and a two-factor code is asked next.
   // It is only kept until the code is sent with it.
   const [checked, setChecked] = useState<{ name: string; password: string }>();
@@ -52,6 +54,7 @@ export function SignInPage({ onDone, demo }: Props) {
   return (
     <Entrance>
       <h1>Sign in to IBRAMENU</h1>
+      {ended && <p role="status">You've been signed out. Sign in again to pick up where you left off.</p>}
       <Form button="Sign in" onSend={(values) => send(String(values.get("name")), String(values.get("password")))}>
         <Field
           name="name"

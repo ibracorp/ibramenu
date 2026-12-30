@@ -1002,3 +1002,33 @@ test("offers a newer signed agent and says when an update was undone", async () 
   expect(screen.getByText("Update agent", { selector: "strong" })).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
+
+test("goes back to signing in when the session has ended, and names the page in the tab", async () => {
+  // The session is fine when the page opens, and gone when the page asks for its servers.
+  serverAnswers([200, signedIn], [401, { error: "Sign in first." }], [200, signedIn], [200, { connections: [] }]);
+  render(<App />);
+  await screen.findByRole("heading", { name: "Sign in to IBRAMENU" });
+  expect(screen.getByRole("status").textContent).toBe("You've been signed out. Sign in again to pick up where you left off.");
+  expect(document.title).toBe("IBRAMENU");
+
+  type("Name", "Ada");
+  type("Password", "correct horse battery");
+  press("Sign in");
+  // The same page as before, not the home page.
+  await screen.findByRole("heading", { name: "Proxmox servers" });
+  expect(document.title).toBe("Proxmox · IBRAMENU");
+  expect(window.location.pathname).toBe("/proxmox");
+});
+
+test("moves the keyboard to the new page's heading, and offers a way past the menu", async () => {
+  serverAnswers([200, signedIn], [200, { connections: [] }], [200, { entries: [] }], [200, { jobs: [] }], [200, { jobs: [] }]);
+  render(<App />);
+  await screen.findByRole("heading", { name: "Proxmox servers" });
+  fireEvent.click(screen.getByRole("link", { name: "Activity" }));
+  const heading = await screen.findByRole("heading", { name: "Activity", level: 1 });
+  expect(document.activeElement).toBe(heading);
+  expect(document.title).toBe("Activity · IBRAMENU");
+
+  fireEvent.click(screen.getByRole("link", { name: "Skip to content" }));
+  expect(document.activeElement).toBe(screen.getByRole("main"));
+});

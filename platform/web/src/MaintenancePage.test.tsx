@@ -181,7 +181,7 @@ test("adds a patch window, which stays off until the password turns it on", asyn
   ]);
   expect(screen.getByText("Off. Nothing is installed until you turn it on.")).toBeTruthy();
   // Updates are only installed in the window, so there is nothing to run now.
-  expect(screen.queryByRole("button", { name: "Run Sunday patch now" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Run now: Sunday patch" })).toBeNull();
 
   press("Turn on Sunday patch");
   expect(screen.getByText(/installs updates automatically, with nobody watching/)).toBeTruthy();
@@ -273,7 +273,7 @@ test("adds a workflow, which needs the password to run and to be turned on", asy
   expect(chain()).toEqual(["Snapshot", "Install updates", "Check", "Report"]);
 
   // Running it changes servers, so it asks first, and for the password.
-  press("Run Safe updates now");
+  press("Run now: Safe updates");
   expect(screen.getByText(/Run Safe updates now\? It starts right away and changes your servers/)).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(4);
   type("Confirm with your password", "wrong");
@@ -342,14 +342,14 @@ test("runs a check now and shows its report", async () => {
     ],
   );
   render(<App />);
-  await screen.findByRole("button", { name: "Run Nightly now" });
-  press("Run Nightly now");
+  await screen.findByRole("button", { name: "Run now: Nightly" });
+  press("Run now: Nightly");
   await screen.findByText(/Last run, .*: 2 things need attention\./);
   expect(sent(fetch, 2)).toEqual(["POST", "/api/v1/schedules/7/run", {}]);
 
   const table = within(screen.getByRole("region", { name: "Latest results" }));
   expect(table.getByText("Automatic")).toBeTruthy();
-  press("Last report of Nightly");
+  press("View report: last run of Nightly");
   const report = within(await screen.findByRole("group", { name: "Report" }));
   await report.findByText("Servers checked");
   expect(sent(fetch, 4)).toEqual(["GET", "/api/v1/schedule-runs/3", undefined]);
@@ -396,7 +396,7 @@ test("turns a schedule off, changes it and removes it", async () => {
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 
   // A problem is shown on the schedule's own card.
-  press("Run Every night now");
+  press("Run now: Every night");
   expect((await screen.findByRole("alert")).textContent).toBe("This schedule is running right now. Wait until it has finished.");
 
   press("Remove Every night");
