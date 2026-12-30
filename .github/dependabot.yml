@@ -17,7 +17,9 @@ updates:
     commit-message:
       prefix: "Checks:"
 
-  # The same for the checks and the release build of IBRAMENU 3.
+  # The same for the checks and the release build of IBRAMENU 3. They name
+  # each action by its exact contents, with the version in a comment, and
+  # these pull requests move both together.
   - package-ecosystem: github-actions
     directory: /
     target-branch: v3
@@ -54,6 +56,18 @@ updates:
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "3.0 web:"
+
+  # What the browser tests of the demo run with.
+  - package-ecosystem: npm
+    directory: /platform/browser-test
+    target-branch: v3
+    schedule:
+      interval: weekly
+    groups:
+      browser-test:
+        patterns: ["*"]
+    commit-message:
+      prefix: "3.0 tests:"
 
   # The images that the container image is built from. The Go image is left
   # out: it has to be the exact version that platform/go.mod names, because
