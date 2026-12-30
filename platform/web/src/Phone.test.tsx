@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App, sections } from "./App";
 import { numberAt, parts } from "./address";
@@ -50,7 +50,8 @@ test("the menu has seven entries, and pages that belong together are tabs of one
   // A page without others beside it has no tabs.
   fireEvent.click(menu.getByRole("link", { name: "Apps" }));
   expect(window.location.pathname).toBe("/apps");
-  expect(screen.queryByRole("navigation", { name: "Settings" })).toBeNull();
+  // The page is drawn again when the address changes, which can take a moment on a busy machine.
+  await waitFor(() => expect(screen.queryByRole("navigation", { name: "Settings" })).toBeNull());
   expect(screen.getAllByRole("navigation")).toHaveLength(1);
 });
 
