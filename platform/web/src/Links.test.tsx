@@ -53,7 +53,8 @@ test("a guest names its Linux server, and the server names its guest", async () 
   expect(await screen.findByRole("link", { name: "Linux server" })).toBeTruthy();
   expect(screen.getAllByRole("link", { name: /^Linux server( |$)/ })).toHaveLength(2);
   fireEvent.click(screen.getByRole("link", { name: "Linux server nas" }));
-  expect(window.location.pathname).toBe("/linux");
+  // The link leads to that server, not only to the page.
+  expect(window.location.pathname).toBe("/linux/5");
 
   // On the Linux page, the same two say which guest they are.
   expect(await screen.findByText(/This is VM 100 on Proxmox node pve1\./)).toBeTruthy();
@@ -61,7 +62,7 @@ test("a guest names its Linux server, and the server names its guest", async () 
   const back = screen.getAllByRole("link", { name: "View in Proxmox" });
   expect(back).toHaveLength(2);
   fireEvent.click(back[0]!);
-  expect(window.location.pathname).toBe("/proxmox");
+  expect(window.location.pathname).toMatch(/^\/proxmox\/1\/10[01]$/);
   expect(await screen.findByRole("rowheader", { name: "docker" })).toBeTruthy();
 });
 

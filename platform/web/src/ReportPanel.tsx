@@ -1,3 +1,4 @@
+import { noteAddress, parts } from "./address";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getScheduleRun, type Finding, type Report, type ScheduleRun } from "./api";
 import { formatTime } from "./format";
@@ -240,7 +241,15 @@ interface Props {
 export function ReportPanel({ run, result, resultClass, onClose }: Props) {
   const [full, setFull] = useState<ScheduleRun>();
   const [problem, setProblem] = useState("");
-  const [chosen, setChosen] = useState<View>();
+  // The view is part of the report's address, such as /maintenance/report/12/servers.
+  const [chosen, setChosenView] = useState<View | undefined>(() => {
+    const [, , number, view] = parts(window.location.pathname);
+    return number === String(run.id) && (view === "attention" || view === "servers" || view === "checks") ? view : undefined;
+  });
+  const setChosen = (view: View) => {
+    setChosenView(view);
+    noteAddress(`/maintenance/report/${run.id}/${view}`);
+  };
   const [words, setWords] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const panel = useRef<HTMLDivElement>(null);

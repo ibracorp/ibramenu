@@ -209,7 +209,7 @@ export function OverviewPage() {
               attention(server.issues).map((issue) => (
                 <li key={`${"connected" in server ? "linux" : "proxmox"} ${server.id} ${issue.text}`} className="bad">
                   <strong>
-                    <PageLink to={"connected" in server ? "/linux" : "/proxmox"}>{server.name}</PageLink>:
+                    <PageLink to={`${"connected" in server ? "/linux" : "/proxmox"}/${server.id}`}>{server.name}</PageLink>:
                   </strong>{" "}
                   {issue.text}
                 </li>
@@ -221,7 +221,7 @@ export function OverviewPage() {
           <p className="muted">
             Last scheduled check: {check.name}, {formatTime(check.finishedAt)}.{" "}
             {check.attention > 0 ? `It found ${plural(check.attention, "thing", "things")} that need attention.` : "It found nothing that needs attention."}{" "}
-            <PageLink to="/maintenance">Open Maintenance</PageLink>
+            <PageLink to={`/maintenance/report/${check.runId}`}>View report</PageLink>
           </p>
         )}
       </section>
@@ -248,7 +248,7 @@ export function OverviewPage() {
                 {proxmox.map((server) => (
                   <tr key={server.id}>
                     <th scope="row">
-                      <PageLink to="/proxmox">{server.name}</PageLink>
+                      <PageLink to={`/proxmox/${server.id}`}>{server.name}</PageLink>
                     </th>
                     <td>
                       <Mark server={server} />
@@ -331,7 +331,7 @@ export function OverviewPage() {
                   {shownLinux.map((server) => (
                     <tr key={server.id}>
                       <th scope="row">
-                        <PageLink to="/linux">{server.name}</PageLink>
+                        <PageLink to={`/linux/${server.id}`}>{server.name}</PageLink>
                         {server.os && <div className="muted os">{server.os}</div>}
                       </th>
                       <td>
