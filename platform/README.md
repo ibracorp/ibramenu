@@ -1326,6 +1326,19 @@ Each program in `bin/agents` gets a `.sig` file beside it, which IBRAMENU hands 
 program. Several public halves, separated by commas, are accepted, so a key can be replaced over
 two releases.
 
+The container image gets a statement of its own, signed by GitHub, that says which run of the
+release workflow built it and from which commit. It starts with the preview after
+`3.0.0-preview.1`, and has not run for a real release yet. With the GitHub command line you can
+check an image before you run it:
+
+```sh
+gh attestation verify oci://ghcr.io/ibracorp/ibramenu:3.0.0-preview.2 --owner ibracorp
+```
+
+The build steps on GitHub and the images the build starts from are named by their exact
+contents, not by a tag that can be moved. To move to a newer one, change the version in the
+comment and the long number together.
+
 ## How the agent for Linux servers works
 
 - The agent is one program, `ibramenu-agent`, that runs as two processes. The half that talks to the
@@ -1393,6 +1406,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `make build` | Builds one program, `bin/ibramenu`, with the web interface inside, and the agents in `bin/agents` |
 | `./test-app.sh` | Tests the program that `make build` made, including a restart in the middle of an action |
 | `go run ./internal/proxmox/proxmoxtest/fakeproxmox` | Runs a fake Proxmox server to try IBRAMENU with, and prints what to enter |
+| `./test-browser.sh` | Starts the demo and opens every page in a real browser, on a desktop in dark and light and on a phone: browser errors, the layout, the accessibility scan, and moving between pages. The first time, run `npm ci && npx playwright install chromium` in `browser-test` |
 | `./test-agent.sh` | Tests the agent and the program in disposable Debian and Ubuntu containers. Needs Docker |
 | `sudo ./test-agent-machine.sh` | Runs the real install command with systemd on this machine. Only for a throwaway machine |
 | `./test-image.sh` | Builds the container image and tests it |

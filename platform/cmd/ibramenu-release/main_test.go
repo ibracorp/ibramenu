@@ -127,8 +127,10 @@ func TestTheImageUsesTheSameGoAsTheSigningComputer(t *testing.T) {
 	if version == nil {
 		t.Fatal("go.mod names no exact version of Go, such as 1.27.5")
 	}
-	if want := "golang:" + string(version[1]) + "-alpine AS build"; !strings.Contains(string(dockerfile), want) {
-		t.Errorf("the Dockerfile does not build with %q", want)
+	// The image is named by its version and by its exact contents.
+	want := regexp.MustCompile(`golang:` + regexp.QuoteMeta(string(version[1])) + `-alpine@sha256:[0-9a-f]{64} AS build`)
+	if !want.Match(dockerfile) {
+		t.Errorf("the Dockerfile does not build with golang:%s-alpine@sha256:..., named by its contents", version[1])
 	}
 }
 

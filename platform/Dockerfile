@@ -2,7 +2,7 @@
 # Builds an image that holds nothing but IBRAMENU: no shell, no package
 # manager, and no root user.
 
-FROM --platform=$BUILDPLATFORM node:24-alpine AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -11,7 +11,7 @@ RUN npm run build
 
 # The same version of Go as go.mod names, so that the agents come out exactly
 # as they do on the computer where a release is signed.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 ARG TARGETOS TARGETARCH
 ARG VERSION=3.0.0-dev
 # "yes" for an image that is published: the build then stops unless the

@@ -4,3 +4,4 @@
 /web/dist/*
 !/web/dist/.gitkeep
 /.env
+/browser-test/node_modules/
