@@ -27,10 +27,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # For the statement that says which run of this workflow built the image.
+      id-token: write
+      attestations: write
     env:
       IMAGE: ghcr.io/ibracorp/ibramenu
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Check the tag
@@ -45,7 +48,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >>"$GITHUB_ENV"
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: platform/go.mod
           cache-dependency-path: platform/go.sum
@@ -74,3 +77,22 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg RELEASE=yes \
             --tag "$IMAGE:$VERSION" --tag "$IMAGE:preview" --push platform
           docker buildx imagetools inspect "$IMAGE:$VERSION"
+      - name: Find the image that was published
+        id: published
+        run: |
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          [[ "$digest" == sha256:* ]] || { echo "::warning::Couldn't read the digest of the published image, so it gets no statement."; exit 0; }
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      # A signed statement that this image was built by this workflow from
+      # this commit. Anyone can check it:
+      #   gh attestation verify oci://ghcr.io/ibracorp/ibramenu:VERSION --owner ibracorp
+      # The image is published by now, so a problem here must not fail the release.
+      - name: Sign a statement of where the image came from
+        if: steps.published.outputs.digest != ''
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.published.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false

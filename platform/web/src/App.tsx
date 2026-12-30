@@ -238,10 +238,10 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, onSignOut }: H
           </button>
         </header>
         {demo && (
-          <p className="demo">
+          <aside className="demo" aria-label="About this demo">
             <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
             it all resets when the demo restarts.
-          </p>
+          </aside>
         )}
         <main className="wide" id="content" tabIndex={-1} ref={content}>
           {problem && (
