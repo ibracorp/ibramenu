@@ -29,6 +29,9 @@ type Config struct {
 	// HTTPSNames are more names and addresses for the certificate that
 	// IBRAMENU makes, separated by commas.
 	HTTPSNames string
+	// HTTPSAlways tells browsers to use HTTPS for this name from then on
+	// (HSTS). It needs the owner's own certificate.
+	HTTPSAlways bool
 }
 
 // Load reads the settings with getenv, normally os.Getenv.
@@ -53,6 +56,18 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.HTTPS = false
 	default:
 		return Config{}, fmt.Errorf("IBRAMENU_HTTPS must be on or off, not %q", v)
+	}
+	switch v := getenv("IBRAMENU_HTTPS_ALWAYS"); v {
+	case "", "off":
+	case "on":
+		// A browser doesn't remember this for a certificate it warned about,
+		// so it would promise something that doesn't happen.
+		if !cfg.HTTPS || cfg.HTTPSCert == "" {
+			return Config{}, fmt.Errorf("IBRAMENU_HTTPS_ALWAYS=on needs your own certificate: set IBRAMENU_HTTPS_CERT and IBRAMENU_HTTPS_KEY, and leave IBRAMENU_HTTPS on")
+		}
+		cfg.HTTPSAlways = true
+	default:
+		return Config{}, fmt.Errorf("IBRAMENU_HTTPS_ALWAYS must be on or off, not %q", v)
 	}
 	if (cfg.HTTPSCert == "") != (cfg.HTTPSKey == "") {
 		return Config{}, fmt.Errorf("IBRAMENU_HTTPS_CERT and IBRAMENU_HTTPS_KEY belong together: set both, or neither")

@@ -32,15 +32,28 @@ function RoleChoice({ name, role }: { name: string; role?: Role }) {
   );
 }
 
-const yourPassword = (
-  <Field
-    name="people-your-password"
-    label="Confirm with your password"
-    hint="Your own password, so that an open browser isn't enough to change who has access."
-    type="password"
-    autoComplete="current-password"
-  />
-);
+/** The fields that prove once more who is changing the accounts. */
+function Proof({ twoFactor }: { twoFactor: boolean }) {
+  return (
+    <>
+      <Field
+        name="people-your-password"
+        label="Confirm with your password"
+        hint="Your own password, so that an open browser isn't enough to change who has access."
+        type="password"
+        autoComplete="current-password"
+      />
+      {twoFactor && (
+        <Field
+          name="people-your-code"
+          label="Your two-factor code"
+          hint="From your authenticator app, or a recovery code. Each code works once, so wait for the next one before another change."
+          autoComplete="one-time-code"
+        />
+      )}
+    </>
+  );
+}
 
 function newPassword(values: FormData): string {
   const next = String(values.get("people-new-password"));
@@ -104,7 +117,10 @@ export function PeopleSection({ me }: { me: string }) {
     </button>
   );
   const password = (values: FormData) => String(values.get("people-your-password"));
+  const code = (values: FormData) => String(values.get("people-your-code") ?? "");
   const isMe = (person: Person) => person.name.toLowerCase() === me.toLowerCase();
+  // The server asks for a code if the administrator uses them.
+  const yourPassword = <Proof twoFactor={people?.find(isMe)?.twoFactor ?? false} />;
 
   return (
     <section className="people" aria-labelledby="people-heading">
@@ -176,7 +192,7 @@ export function PeopleSection({ me }: { me: string }) {
           extra={cancel}
           onSend={async (values) => {
             const name = String(values.get("people-name")).trim();
-            await addPerson(name, String(values.get("people-role")) as Role, newPassword(values), password(values));
+            await addPerson(name, String(values.get("people-role")) as Role, newPassword(values), password(values), code(values));
             await finish(`${name} can sign in now.`);
           }}
         >
@@ -194,7 +210,7 @@ export function PeopleSection({ me }: { me: string }) {
           extra={cancel}
           onSend={async (values) => {
             const role = String(values.get("people-role")) as Role;
-            await setPersonRole(asking.person.id, role, password(values));
+            await setPersonRole(asking.person.id, role, password(values), code(values));
             await finish(`${asking.person.name} is now ${role === "viewer" ? "a viewer" : role === "operator" ? "an operator" : "an administrator"}.`);
           }}
         >
@@ -210,7 +226,7 @@ export function PeopleSection({ me }: { me: string }) {
           button="Reset password"
           extra={cancel}
           onSend={async (values) => {
-            await resetPerson(asking.person.id, newPassword(values), password(values));
+            await resetPerson(asking.person.id, newPassword(values), password(values), code(values));
             await finish(`${asking.person.name} has a new password and has been signed out everywhere.`);
           }}
         >
@@ -229,7 +245,7 @@ export function PeopleSection({ me }: { me: string }) {
           button={`Yes, remove ${asking.person.name}`}
           extra={cancel}
           onSend={async (values) => {
-            await removePerson(asking.person.id, password(values));
+            await removePerson(asking.person.id, password(values), code(values));
             await finish(`${asking.person.name} has been removed.`);
           }}
         >

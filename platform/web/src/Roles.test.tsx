@@ -207,6 +207,8 @@ test("an administrator adds a person, changes their role and removes them", asyn
   type("Password for them", "a password for bob");
   type("Confirm their password", "a password for bobb");
   type("Confirm with your password", "correct horse battery");
+  // Ada uses two-factor codes, so each change asks for one.
+  type("Your two-factor code", "123456");
   press("Add person");
   expect((await screen.findByRole("alert")).textContent).toBe("The two passwords don't match.");
   type("Confirm their password", "a password for bob");
@@ -217,19 +219,30 @@ test("an administrator adds a person, changes their role and removes them", asyn
     role: "viewer",
     newPassword: "a password for bob",
     password: "correct horse battery",
+    code: "123456",
   });
   await screen.findByRole("rowheader", { name: "Bob" });
 
   press("Change the role of Bob");
   fireEvent.click(screen.getByRole("radio", { name: /^Operator/ }));
   type("Confirm with your password", "correct horse battery");
+  type("Your two-factor code", "234567");
   press("Save role");
   expect(await screen.findByText("Bob is now an operator.")).toBeTruthy();
-  expect(asked.find((request) => request.route === "PUT /people/2/role")?.body).toEqual({ role: "operator", password: "correct horse battery" });
+  expect(asked.find((request) => request.route === "PUT /people/2/role")?.body).toEqual({
+    role: "operator",
+    password: "correct horse battery",
+    code: "234567",
+  });
 
   press("Remove Bob");
   type("Confirm with your password", "correct horse battery");
+  type("Your two-factor code", "345678");
   press("Yes, remove Bob");
   expect(await screen.findByText("Bob has been removed.")).toBeTruthy();
+  expect(asked.find((request) => request.route === "POST /people/2/remove")?.body).toEqual({
+    password: "correct horse battery",
+    code: "345678",
+  });
   expect(screen.queryByRole("rowheader", { name: "Bob" })).toBeNull();
 });

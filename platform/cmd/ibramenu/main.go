@@ -305,7 +305,7 @@ func run(ctx context.Context, args []string) error {
 		// that comes over plain HTTP is sent on to HTTPS.
 		scheme = "https"
 		listener = webtls.Listen(listener, certificates.Config())
-		handler = server.RequireHTTPS(handler, proxies, certificates.Info().Own)
+		handler = server.RequireHTTPS(handler, proxies, certificates.Info().Own, cfg.HTTPSAlways)
 	}
 	srv := &http.Server{
 		Handler:           handler,
@@ -321,6 +321,9 @@ func run(ctx context.Context, args []string) error {
 		info := certificates.Info()
 		if info.Own {
 			slog.Info("HTTPS uses your own certificate", "valid until", info.NotAfter.Format(time.DateOnly), "fingerprint (SHA-256)", info.Fingerprint)
+			if cfg.HTTPSAlways {
+				slog.Info("browsers are told to always use HTTPS for this name, on every port, for the next 30 days (IBRAMENU_HTTPS_ALWAYS)")
+			}
 		} else {
 			slog.Info("HTTPS uses a certificate that IBRAMENU made, so a browser warns the first time: check that it shows this fingerprint",
 				"fingerprint (SHA-256)", info.Fingerprint)

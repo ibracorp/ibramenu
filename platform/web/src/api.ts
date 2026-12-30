@@ -108,17 +108,22 @@ export const listPeople = async (signal?: AbortSignal) =>
   (await send<{ people: Person[] }>("GET", "/people", undefined, signal)).people;
 
 /** Each change to the accounts needs the administrator's own password again. */
-export const addPerson = (name: string, role: Role, newPassword: string, password: string) =>
-  send<Person>("POST", "/people", { name, role, newPassword, password });
+// Each change to the accounts takes the administrator's own password, and
+// their two-factor code if they use them. A code is only sent when there is one.
+const proof = (password: string, code: string) => (code ? { password, code } : { password });
 
-export const setPersonRole = (id: number, role: Role, password: string) =>
-  send<Person>("PUT", `/people/${id}/role`, { role, password });
+export const addPerson = (name: string, role: Role, newPassword: string, password: string, code = "") =>
+  send<Person>("POST", "/people", { name, role, newPassword, ...proof(password, code) });
+
+export const setPersonRole = (id: number, role: Role, password: string, code = "") =>
+  send<Person>("PUT", `/people/${id}/role`, { role, ...proof(password, code) });
 
 /** Sets a new password for someone else, turns their two-factor codes off and signs them out. */
-export const resetPerson = (id: number, newPassword: string, password: string) =>
-  send<object>("POST", `/people/${id}/password`, { newPassword, password });
+export const resetPerson = (id: number, newPassword: string, password: string, code = "") =>
+  send<object>("POST", `/people/${id}/password`, { newPassword, ...proof(password, code) });
 
-export const removePerson = (id: number, password: string) => send<object>("POST", `/people/${id}/remove`, { password });
+export const removePerson = (id: number, password: string, code = "") =>
+  send<object>("POST", `/people/${id}/remove`, proof(password, code));
 
 /** A Proxmox server that IBRAMENU can read. */
 export interface Connection {
