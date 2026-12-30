@@ -339,7 +339,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
         {!changes && can.operate && (
           <button
             type="button"
-            aria-label={`Run ${schedule.name} now`}
+            aria-label={`Run now: ${schedule.name}`}
             aria-disabled={running || busy}
             onClick={() => !running && void act(() => runSchedule(schedule.id))}
           >
@@ -349,7 +349,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
         {flow && can.operate && (
           <button
             type="button"
-            aria-label={`Run ${schedule.name} now`}
+            aria-label={`Run now: ${schedule.name}`}
             aria-disabled={running}
             aria-expanded={starting}
             onClick={() => !running && setStarting(!starting)}
@@ -436,7 +436,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
         <p className={stateClass(last)}>
           Last run, {formatTime(last.startedAt)}: {resultText(last)}{" "}
           {hasReport(last) && (
-            <button type="button" className="quiet" aria-label={`Last report of ${schedule.name}`} onClick={() => onReport(last.id)}>
+            <button type="button" className="quiet" aria-label={`View report: last run of ${schedule.name}`} onClick={() => onReport(last.id)}>
               View report
             </button>
           )}

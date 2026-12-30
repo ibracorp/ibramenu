@@ -1705,3 +1705,33 @@ section.start li.done::after {
   border-width: 0 0 2px 2px;
   transform: rotate(-45deg);
 }
+
+/* The first stop of the keyboard: jumps over the menu. Seen only while it has the focus. */
+.skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  z-index: 20;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* The page and its heading take the focus when the page changes, for screen readers. They show no ring for it. */
+main:focus,
+h1:focus {
+  outline: none;
+}
+
+/* A heading that reads as part of its row: the name of a server on its card. */
+h2.plain {
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+}
