@@ -53,6 +53,8 @@ type server struct {
 	// starts IBRAMENU again after a restore. Without restart there are no backups.
 	backupPaths backup.Paths
 	restart     func()
+	// scheduled makes backups to a folder on chosen days. Nil: not here.
+	scheduled *backup.Scheduler
 	// updates knows whether a newer IBRAMENU has been released. Nil: the
 	// owner turned the check off, or this is a demo.
 	updates *updates.Checker
@@ -104,6 +106,9 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "POST /api/v1/people/{id}/remove", s.removePerson)
 	s.route(private, auth.Admin, "GET /api/v1/backup", s.backupInfo)
 	s.route(private, auth.Admin, "POST /api/v1/backup", s.downloadBackup)
+	s.route(private, auth.Admin, "PUT /api/v1/backup/schedule", s.saveBackupPlan)
+	s.route(private, auth.Admin, "POST /api/v1/backup/schedule/run", s.backUpNow)
+	s.route(private, auth.Admin, "GET /api/v1/backup/saved/{name}", s.savedBackup)
 	s.route(private, auth.Admin, "POST /api/v1/restore", s.restore)
 	s.route(private, auth.Viewer, "GET /api/v1/proxmox", s.listProxmox)
 	s.route(private, auth.Admin, "POST /api/v1/proxmox", s.addProxmox)

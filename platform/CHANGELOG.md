@@ -14,6 +14,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
+  keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
+  tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
+  `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
+  [Scheduled backups](docs/backup.md#scheduled-backups)
 - **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
   or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)

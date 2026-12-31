@@ -42,7 +42,63 @@ server's log, the file and its backup password. Things to know:
 - If the key file is kept outside the data folder (`IBRAMENU_KEY_FILE`), a restore replaces it
   there, and the backup contains it.
 
-IBRAMENU does not make backups on a schedule yet, so download one after changes that matter.
+## Scheduled backups
+
+At the top of the **Backup** tab, IBRAMENU can back itself up on the days you choose, at one
+time of day, and keep the newest few. Each one is the same kind of file as a downloaded backup,
+and is restored the same way.
+
+1. Choose the days, the time, its time zone and how many backups to keep (7 unless you change it).
+2. Choose a **password for scheduled backups** of at least 12 characters, and keep it in a
+   password manager. Every scheduled backup is encrypted with it, and you need it to restore one.
+3. Enter your account password, and a two-factor code if you use them, and save.
+
+Good to know:
+
+- **Back up now** makes one straight away. **Download** beside a saved backup gives you that file.
+- After each new backup the oldest ones are deleted, down to the number you chose. Only files
+  named `ibramenu-backup-DATE-TIME.ibramenu` are ever deleted. Anything else in the folder is left alone.
+- If IBRAMENU was stopped at the planned time, it makes that backup once when it starts again.
+- If a backup can't be saved, the page says why, and an alert goes to every channel that
+  hears about **failed backups**: see [Alerts](alerts.md). The next try is at the next planned time.
+- IBRAMENU keeps the password for scheduled backups itself, encrypted with the key file like
+  the tokens of your servers. It is never shown again. Changing it only affects new backups.
+- Every change of the plan, every backup and every download is in the audit log.
+
+### Keep a copy somewhere else
+
+Unless you change it, scheduled backups are saved in the folder `backups` of the data folder,
+**on the same disk as IBRAMENU**. That protects you from a bad update or a mistake. It does
+not help if the machine or its disk is lost, and the page says so until the folder is on another disk.
+
+Two ways to get a copy off the machine:
+
+- **Download** a saved backup from the page now and then, and keep it on another computer.
+- Save them to another disk or a network share. Mount it on the machine that runs IBRAMENU, then
+  point `IBRAMENU_BACKUP_DIR` at it:
+
+```bash
+# Docker: in compose.yaml, add the folder under "volumes" and set the folder's name
+#   volumes:
+#     - ibramenu-data:/data
+#     - /mnt/nas/ibramenu:/backups
+#   environment:
+#     IBRAMENU_BACKUP_DIR: /backups
+sudo chown 65532:65532 /mnt/nas/ibramenu
+docker compose up -d
+
+# Without Docker: allow the service to write there
+sudo chown ibramenu:ibramenu /mnt/nas/ibramenu
+sudo systemctl edit ibramenu
+#   [Service]
+#   Environment=IBRAMENU_BACKUP_DIR=/mnt/nas/ibramenu
+#   ReadWritePaths=/mnt/nas/ibramenu
+sudo systemctl restart ibramenu
+```
+
+The page then says the backups are on a different disk or share. IBRAMENU can't tell whether
+that disk is inside the same machine, so make sure it isn't. The files are encrypted, so a share
+that others can read is fine as long as the password stays private.
 
 ## Back up the data folder by hand
 
