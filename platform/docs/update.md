@@ -44,6 +44,9 @@ docker compose up -d
 # Without Docker, installed with the script
 sudo sh /usr/local/lib/ibramenu/install.sh
 
+# On Proxmox, installed with one command: in the node's shell, with the container's ID
+bash proxmox-install.sh --update ID
+
 # Docker, from the code
 git pull
 docker compose up -d --build
@@ -60,6 +63,11 @@ sudo sh packaging/install.sh --from .
   settings stay. `--version` installs a certain version. If you installed by hand with an
   earlier guide (`sudo install ... bin/ibramenu`), the script takes that installation over as
   it is: download it as in [Install](install.md#without-docker) and run it.
+- **On Proxmox:** the script asks first, downloads the newest release on the node, checks it,
+  copies it into the container and runs the installer there. It never creates, stops or removes
+  a container when updating. If the script is no longer on the node, download it again as in
+  [Install](install.md#on-proxmox-with-one-command). A Proxmox snapshot of the container before
+  an update is a quick way back: `pct snapshot ID before-update`.
 - The foot of every page shows the version that runs.
 
 ## Then update the agents

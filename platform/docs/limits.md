@@ -45,6 +45,10 @@
   [Reach IBRAMENU away from home](away-from-home.md). Every page is checked automatically in the
   engines of Chrome, Firefox and Safari, on computers that stand in for them. The installed app
   does not work without a connection, and it has no button to reload a page.
+- [Installing on Proxmox with one command](install.md#on-proxmox-with-one-command) has not been
+  tried on a real Proxmox node yet, only against stand-ins for Proxmox's commands. It needs a
+  release with a package, so it works from `3.0.0-preview.2` on. It is made for Proxmox VE 9
+  and one node's own storage and network: no VLAN, no IPv6 address, no arm64.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 
