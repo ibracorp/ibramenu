@@ -103,6 +103,8 @@ const (
 	UpdatesRefresh = "updates.refresh"
 	UpdatesInstall = "updates.install"
 	ServiceRestart = "service.restart"
+	// SystemPower reboots the host or shuts it down.
+	SystemPower = "system.power"
 )
 
 // Changes reports whether an operation changes the host. IBRAMENU saves such
@@ -128,6 +130,7 @@ var Catalogue = map[string]Spec{
 	UpdatesRefresh: {Area: System, Min: Manage},
 	UpdatesInstall: {Area: System, Min: Manage},
 	ServiceRestart: {Area: Services, Min: Manage},
+	SystemPower:    {Area: System, Min: Manage},
 }
 
 // AgentFacts is the answer to agent.info.
@@ -290,6 +293,24 @@ type RestartRequest struct {
 func (p RestartRequest) Validate() error {
 	if !ValidUnit(p.Unit) {
 		return fmt.Errorf("%q is not the name of a service", p.Unit)
+	}
+	return nil
+}
+
+// What system.power can do to a host.
+const (
+	PowerReboot   = "reboot"
+	PowerShutdown = "shutdown"
+)
+
+// PowerRequest says whether to reboot the host or to shut it down.
+type PowerRequest struct {
+	Action string `json:"action"`
+}
+
+func (p PowerRequest) Validate() error {
+	if p.Action != PowerReboot && p.Action != PowerShutdown {
+		return fmt.Errorf("%q is neither %q nor %q", p.Action, PowerReboot, PowerShutdown)
 	}
 	return nil
 }

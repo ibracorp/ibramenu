@@ -166,6 +166,16 @@ func (m *machine) Do(req ops.Request) ops.Result {
 	}
 
 	switch req.Op {
+	case ops.SystemPower:
+		var p ops.PowerRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		if p.Action != ops.PowerReboot {
+			return refused("the demo's servers are started and shut down through its Proxmox server")
+		}
+		m.rebooted()
+		return done(ops.Outcome{Output: "The server reboots in a few seconds.\n"})
 	case ops.UpdatesRefresh:
 		if err := ops.NoParams(req.Params); err != nil {
 			return invalid(err)

@@ -187,6 +187,19 @@ func (s *server) restartHostService(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// powerHost reboots a Linux server or shuts it down, through its agent. A
+// server that is a Proxmox guest is rebooted through Proxmox instead, with
+// the guest's actions.
+func (s *server) powerHost(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Action string `json:"action"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	s.changeHost(w, r, func(id int64, user string) (any, error) { return s.hosts.Power(r.Context(), id, user, in.Action) })
+}
+
 // patchRuns lists the latest patch runs with their servers.
 func (s *server) patchRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := s.hosts.PatchRuns(r.Context())

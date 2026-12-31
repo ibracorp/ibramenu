@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
@@ -244,6 +245,8 @@ func TestChangesNeedManage(t *testing.T) {
 		{"", ops.UpdatesRefresh, ""},
 		{"", ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`},
 		{"", ops.ServiceRestart, `{"unit":"nginx.service"}`},
+		{"", ops.SystemPower, `{"action":"reboot"}`},
+		{`{"system":"read-only","services":"manage"}`, ops.SystemPower, `{"action":"shutdown"}`},
 		// One area's limit does not open another.
 		{`{"system":"manage","services":"read-only"}`, ops.ServiceRestart, `{"unit":"nginx.service"}`},
 		{`{"system":"read-only","services":"manage"}`, ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`},
@@ -495,4 +498,52 @@ func TestSystemInfoReportsHardwareAddresses(t *testing.T) {
 	if want := []string{"bc:24:11:2e:c5:4a", "bc:24:11:2e:c5:4b"}; !slices.Equal(facts.MACs, want) {
 		t.Errorf("got %v, want %v", facts.MACs, want)
 	}
+}
+
+func TestRebootAndShutDown(t *testing.T) {
+	for _, test := range []struct{ action, runs, says string }{
+		{"reboot", "systemctl reboot", "reboots"},
+		{"shutdown", "systemctl poweroff", "shuts down"},
+	} {
+		e, ran := executor(t, manage)
+		withApt(e, ran, "")
+		os.MkdirAll(filepath.Join(e.Root, "run/systemd/system"), 0o755)
+		var later func()
+		e.Later = func(wait time.Duration, f func()) {
+			if wait < time.Second {
+				t.Errorf("%s: it waits %v, which leaves no time for the answer", test.action, wait)
+			}
+			later = f
+		}
+		res := do(t, e, ops.SystemPower, `{"action":"`+test.action+`"}`)
+		var outcome ops.Outcome
+		if !res.OK || json.Unmarshal(res.Data, &outcome) != nil || !strings.Contains(outcome.Output, test.says) {
+			t.Fatalf("%s: got %+v", test.action, res)
+		}
+		// The answer comes first, and the host goes down afterwards.
+		if len(*ran) != 0 || later == nil {
+			t.Fatalf("%s: before the answer it ran %v", test.action, *ran)
+		}
+		later()
+		if got := strings.Join(*ran, "; "); got != test.runs {
+			t.Errorf("%s: it ran %q, want %q", test.action, got, test.runs)
+		}
+	}
+
+	// Nothing else can be asked for, and a host without systemd is left alone.
+	for _, test := range []struct{ name, params, code string }{
+		{"another action", `{"action":"halt"}`, ops.CodeInvalid},
+		{"an option", `{"action":"reboot --force"}`, ops.CodeInvalid},
+		{"more than an action", `{"action":"reboot","force":true}`, ops.CodeInvalid},
+		{"no action", ``, ops.CodeInvalid},
+		{"no systemd", `{"action":"reboot"}`, ops.CodeRefused},
+	} {
+		e, ran := executor(t, manage)
+		withApt(e, ran, "")
+		e.Later = func(time.Duration, func()) { t.Errorf("%s: it planned a reboot", test.name) }
+		if res := do(t, e, ops.SystemPower, test.params); res.OK || res.Code != test.code || len(*ran) != 0 {
+			t.Errorf("%s: got %+v, ran %v", test.name, res, *ran)
+		}
+	}
+
 }

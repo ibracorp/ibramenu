@@ -248,11 +248,47 @@ func TestAReadOnlyServerIsNotAsked(t *testing.T) {
 	if !ForPerson(no) || !strings.Contains(no.Error(), `"services" to "manage"`) {
 		t.Errorf("for the person: %q", no.Error())
 	}
+	if _, err := st.s.Power(ctx, host.ID, "ada", "reboot"); !errors.As(err, new(NotAllowed)) {
+		t.Errorf("reboot: %v", err)
+	}
 	if jobs, _ := st.s.Jobs(ctx, host.ID); len(jobs) != 0 || len(ran.changes()) != 0 {
 		t.Errorf("jobs %+v, ran %q", jobs, ran.changes())
 	}
 	if got := strings.Join(st.auditLines(), "\n"); !strings.Contains(got, "ada | restart service | media: nginx.service | refused") {
 		t.Errorf("audit log:\n%s", got)
+	}
+}
+
+// A reboot is a saved job like any other change. The test's server has no
+// systemd, so its agent refuses, which shows the whole way there and back.
+func TestRebootAndShutDownAreAskedOfTheAgent(t *testing.T) {
+	st := newSite(t)
+	ctx := t.Context()
+	host, ran := managedHost(t, st, managed, nil)
+	for _, action := range []string{"halt", "reboot --force", ""} {
+		if _, err := st.s.Power(ctx, host.ID, "ada", action); err != errPower {
+			t.Errorf("%q: %v", action, err)
+		}
+	}
+	job, err := st.s.Power(ctx, host.ID, "ada", "reboot")
+	if err != nil || job.Action != Reboot {
+		t.Fatalf("got %+v, %v", job, err)
+	}
+	if got := st.finished(host.ID); got.State != "failed" || !strings.Contains(got.Detail, "The server refused: this host doesn't run systemd") {
+		t.Errorf("reboot: %+v", got)
+	}
+	if job, err := st.s.Power(ctx, host.ID, "ada", "shutdown"); err != nil || job.Action != ShutDown {
+		t.Fatalf("got %+v, %v", job, err)
+	}
+	st.finished(host.ID)
+	if len(ran.changes()) != 0 {
+		t.Errorf("it ran %q", ran.changes())
+	}
+	got := strings.Join(st.auditLines(), "\n")
+	for _, want := range []string{"ada | reboot Linux server | media | asked", "ada | shut down Linux server | media | failed: The server refused"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the audit log lacks %q:\n%s", want, got)
+		}
 	}
 }
 

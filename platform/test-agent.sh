@@ -277,6 +277,17 @@ if [ "$(jq -r .state <<<"$out")" = ok ] && docker exec "$debian" grep -qx "syste
     pass "a service is restarted, by one command with the name as its own argument"; else fail "restarting a service" "$out"; fi
 out="$(api POST "hosts/$id/services/ibramenu-agent.service/restart" '{}' >/dev/null; job_ends)"
 if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "won't restart itself" <<<"$out"; then pass "the agent does not restart itself"; else fail "restarting the agent" "$out"; fi
+out="$(api POST "hosts/$id/power" '{"action":"reboot"}' >/dev/null; job_ends)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "doesn't run systemd" <<<"$out"; then
+    pass "a server without systemd is not rebooted"; else fail "rebooting without systemd" "$out"; fi
+# The stand-in for systemctl only notes that it was called.
+docker exec "$debian" mkdir -p /run/systemd/system
+out="$(api POST "hosts/$id/power" '{"action":"reboot"}' >/dev/null; job_ends)"
+check "a reboot is answered before it happens" sh -c "[ \"$(jq -r .state <<<"$out")\" = ok ] && ! docker exec $debian grep -qx 'systemctl reboot' /var/log/called.log"
+sleep 5
+check "the server is rebooted a few seconds later, by one command" docker exec "$debian" grep -qx "systemctl reboot" /var/log/called.log
+docker exec "$debian" rmdir /run/systemd/system
+refuse "anything but a reboot or a shutdown is refused by IBRAMENU" sh -c "curl -sf --noproxy 127.0.0.1 -b '$work/cookies' -X POST -H 'Content-Type: application/json' -d '{\"action\":\"halt\"}' http://127.0.0.1:$web_port/api/v1/hosts/$id/power"
 check "every change is in the audit log with who asked and how it ended" \
     sh -c "docker logs $server 2>&1 | grep audit | grep 'user=ada' | grep 'install updates' | grep -q 'result=ok' &&
         docker logs $server 2>&1 | grep audit | grep 'restart service' | grep -q 'cron.service'"

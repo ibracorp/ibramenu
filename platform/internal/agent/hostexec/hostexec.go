@@ -52,6 +52,9 @@ type Executor struct {
 	Apps     *apps.Manager
 	appsOnce sync.Once
 
+	// Later runs f after a while. Nil means time.AfterFunc. Tests replace it.
+	Later func(wait time.Duration, f func())
+
 	// Update lets the agent replace itself. Nil means that it cannot.
 	Update *Updater
 	// Note returns how the last update went, if it went wrong. It may be nil.
@@ -189,6 +192,12 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.serviceRestart(ctx, p)
+	case ops.SystemPower:
+		var p ops.PowerRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		return e.systemPower(p)
 	}
 	if strings.HasPrefix(req.Op, "apps.") {
 		return e.appOps(ctx, req, pol)
@@ -502,6 +511,36 @@ func (e *Executor) updatesInstall(ctx context.Context, p ops.InstallRequest) ops
 
 // ownUnit is the agent's service. Restarting it would cut off the answer.
 const ownUnit = "ibramenu-agent.service"
+
+// How long the host waits before it reboots or shuts down, so that the
+// answer reaches IBRAMENU before the network goes away.
+const powerWait = 3 * time.Second
+
+// systemPower reboots the host or shuts it down, a few seconds from now.
+// It asks systemd, which stops the services in order first.
+func (e *Executor) systemPower(p ops.PowerRequest) ops.Result {
+	if _, err := os.Stat(filepath.Join(e.Root, "/run/systemd/system")); err != nil {
+		return refused("this host doesn't run systemd, so the agent can't %s it", p.Action)
+	}
+	// A package that is half installed can leave a host that doesn't start.
+	if e.packagesBusy() {
+		return refused("the package manager is in use on this host. Wait for it to finish, then try again")
+	}
+	verb, said := "reboot", "The server reboots in a few seconds.\n"
+	if p.Action == ops.PowerShutdown {
+		verb, said = "poweroff", "The server shuts down in a few seconds.\n"
+	}
+	later := e.Later
+	if later == nil {
+		later = func(wait time.Duration, f func()) { time.AfterFunc(wait, f) }
+	}
+	later(powerWait, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		e.Run(ctx, "systemctl", verb)
+	})
+	return done(ops.Outcome{Output: said})
+}
 
 func (e *Executor) serviceRestart(ctx context.Context, p ops.RestartRequest) ops.Result {
 	if p.Unit == ownUnit {
