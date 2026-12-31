@@ -13,6 +13,8 @@ Discord or by email when something needs attention.
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs.
 
+**Works with Proxmox VE 9.** Proxmox VE 8 has reached its end of life and is not tested.
+
 **Early preview:** there is a ready-made image and an installer, so you install and update without
 building anything. Read [the preview notes](PREVIEW.md) first: they say what to be careful with,
 and how to report a problem. Coming from the Bash menu? See
@@ -41,6 +43,7 @@ and how to report a problem. Coming from the Bash menu? See
 | [Who can open it, and HTTPS](docs/https.md) | Your own certificate, reverse proxies, turning HTTPS off |
 | [Settings](docs/settings.md) | Every setting, in one table |
 | [Back up and restore IBRAMENU](docs/backup.md) | From the web page or by hand, and moving to a new machine |
+| [When something goes wrong](docs/troubleshooting.md) | Common problems, how to fix them, and how to report one with a diagnostics file |
 | [What it does not do yet](docs/limits.md) | The honest list |
 | [How it works](docs/how-it-works.md) | Sign-in, Proxmox connections, the release key and the agent |
 | [Work on IBRAMENU](docs/develop.md) | Build, test and change the code |
@@ -102,4 +105,5 @@ them all.
 ## What it does not do yet
 
 IBRAMENU 3.0 is not finished. [What it does not do yet](docs/limits.md) lists what is missing, so
-that you don't have to find out the hard way.
+that you don't have to find out the hard way. Stuck?
+[When something goes wrong](docs/troubleshooting.md) lists the common problems, and how to report one.

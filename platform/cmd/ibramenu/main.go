@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/demo"
 	"github.com/ibracorp/ibramenu/platform/internal/demosite"
+	"github.com/ibracorp/ibramenu/platform/internal/diagnostics"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
@@ -302,6 +304,20 @@ func run(ctx context.Context, args []string) error {
 		options = append(options, server.WithUpdates(checker))
 		go checker.Run(ctx)
 	}
+	// What the diagnostics file says about the settings: switches, never values.
+	about := diagnostics.Setup{HTTPS: "off", HTTPSAlways: cfg.HTTPSAlways, TrustedProxies: len(proxies) > 0,
+		UpdateCheck: cfg.UpdateCheck, KeepHistoryDays: int(cfg.KeepHistory.Hours() / 24), KeepAuditDays: int(cfg.KeepAudit.Hours() / 24),
+		Demo: demoMode, Started: time.Now()}
+	if cfg.HTTPS && cfg.HTTPSCert != "" {
+		about.HTTPS = "own-certificate"
+	} else if cfg.HTTPS {
+		about.HTTPS = "made-by-ibramenu"
+	}
+	if host, _, err := net.SplitHostPort(cfg.Listen); err == nil {
+		address, err := netip.ParseAddr(host)
+		about.Open = host != "localhost" && (err != nil || !address.IsLoopback())
+	}
+	options = append(options, server.WithDiagnostics(about))
 	handler := server.New(version, db, authService, proxmoxService, hostService, createService, schedules, alertService, agentPort, web.Files(), options...)
 	if demoMode {
 		slog.Info("preparing the demo: made-up servers, and nothing is kept")

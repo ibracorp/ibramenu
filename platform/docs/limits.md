@@ -4,18 +4,23 @@
   longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
   backups, change backup jobs, or change guests that exist. That comes in later milestones.
 - Restoring a backup as a new guest has only run in the tests so far, not on a real server.
+- **IBRAMENU supports Proxmox VE 9.** Proxmox VE 8 reached its end of life in August 2026 and is
+  not tested: it may work, but problems that only show on VE 8 will not be fixed.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter
-  first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
+  first. Clusters, a node that is off and ARM servers have only run in the tests.
 - When it creates a guest, it does not download container templates or make templates for virtual
   machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
   container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
   page. Create runs are not on the Activity page yet, but they are in the audit log.
-- On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
-  services. It cannot yet start or stop a service or restart a server, also not on a schedule.
+- On Linux servers it installs updates, alone or as a patch run over several servers, restarts
+  services, and [reboots or shuts down a server](linux-servers.md#reboot-shut-down-and-start-a-server).
+  It cannot yet start or stop a service, and it never reboots a server by itself, also not on a
+  schedule or after updates. Rebooting, shutting down and starting a server from its tile have
+  only run in the tests and the demo, not on a real server.
   A patch window takes no snapshot in Proxmox before it starts, but a [workflow](maintenance.md#workflows) does.
   A workflow's steps are fixed (snapshot or backup, updates, check): it cannot yet update
-  apps or restart a server, it never deletes a backup, and it never rolls back by itself. A patch run always follows the order of the list.
+  apps or reboot a server, it never deletes a backup, and it never rolls back by itself. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - Going back after a failed update of an app has only run against a stand-in for Docker.
@@ -43,6 +48,11 @@
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 
-Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
-problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
+- The [diagnostics file](troubleshooting.md#the-diagnostics-file) holds versions, counts and
+  states. It has no log lines and no error messages, so for some problems we will still ask
+  for those.
+
+Found a problem? [When something goes wrong](troubleshooting.md#when-something-goes-wrong) lists
+the common ones, and says how to [report a problem](troubleshooting.md#report-a-problem). For a
+security problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
 instead.

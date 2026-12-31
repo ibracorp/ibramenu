@@ -17,6 +17,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
+	"github.com/ibracorp/ibramenu/platform/internal/diagnostics"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
@@ -56,6 +57,8 @@ type server struct {
 	// updates knows whether a newer IBRAMENU has been released. Nil: the
 	// owner turned the check off, or this is a demo.
 	updates *updates.Checker
+	// setup is how IBRAMENU was started, for the diagnostics file.
+	setup diagnostics.Setup
 	// routes is every address of the API that needs a signed-in user, with
 	// the least role that may use it.
 	routes []route
@@ -182,6 +185,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "PUT /api/v1/alerts/channels/{id}", s.saveAlertChannel)
 	s.route(private, auth.Admin, "DELETE /api/v1/alerts/channels/{id}", s.removeAlertChannel)
 	s.route(private, auth.Admin, "POST /api/v1/alerts/channels/{id}/test", s.testAlertChannel)
+	s.route(private, auth.Admin, "GET /api/v1/diagnostics", s.getDiagnostics)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"Not found."})
 	})

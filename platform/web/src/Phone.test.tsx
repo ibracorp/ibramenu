@@ -45,7 +45,7 @@ test("the menu has seven entries, and pages that belong together are tabs of one
   // Alerts belongs to Settings, which is marked, and its tabs lead to the other pages of it.
   expect(menu.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   const tabs = within(screen.getByRole("navigation", { name: "Settings" }));
-  expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["Account", "Alerts", "Backup"]);
+  expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["Account", "Alerts", "Backup", "Help"]);
   expect(tabs.getByRole("link", { name: "Alerts" }).getAttribute("aria-current")).toBe("page");
   // A page without others beside it has no tabs. The page starts listening for a change of
   // address just after it is drawn, so let that happen before the click: a test is faster than a person.
@@ -61,7 +61,7 @@ test("every page is in the menu once, and a phone's bar keeps four entries besid
   const pages = sections.flatMap((entry) => entry.tabs?.map((tab) => tab.to) ?? [entry.to]);
   expect(new Set(pages).size).toBe(pages.length);
   expect(pages.toSorted()).toEqual(
-    ["/", "/account", "/activity", "/alerts", "/apps", "/backup", "/backup-server", "/create", "/linux", "/maintenance", "/proxmox"].toSorted(),
+    ["/", "/account", "/activity", "/alerts", "/apps", "/backup", "/backup-server", "/create", "/help", "/linux", "/maintenance", "/proxmox"].toSorted(),
   );
   expect(sections.filter((entry) => !entry.more)).toHaveLength(4);
 });

@@ -38,6 +38,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `internal/pbs` | Reads a Proxmox Backup Server. `pbstest` is a stand-in for tests |
 | `internal/usage` | The week of CPU, memory and disk history behind the graphs |
 | `internal/overview` | What the home page shows |
+| `internal/diagnostics` | The diagnostics file for problem reports. Built from an allowed list: read its first comment before adding a field |
 | `internal/webtls` | HTTPS for the web interface, and the certificate it makes for itself |
 | `internal/demo` | The demo: made-up servers, and the guard that keeps it away from real ones |
 | `internal/demosite` | The public demo: starts a demo for each visitor, limits them and ends them |

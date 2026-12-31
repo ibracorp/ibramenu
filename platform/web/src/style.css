@@ -41,6 +41,7 @@
     .cards.servers       servers as tiles beside each other; a tile with an open panel takes the full width
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
+    .sections            short sections beside each other, as on Account and Help
 */
 
 :root {
@@ -1231,6 +1232,7 @@ tbody tr.target {
 }
 
 .scroll + .row,
+pre + .row,
 .scroll + .actions {
   margin-top: 0.75rem;
 }

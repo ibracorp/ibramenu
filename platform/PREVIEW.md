@@ -154,7 +154,9 @@ Tried on a real server with Proxmox VE 9:
   are kept in `/var/lib/ibramenu-apps/<app>/version-2/`.
 - **Traefik, SWAG and Cloudflare Tunnel.** The Apps page marks them "not tested yet", because
   nobody has run them with a real domain.
-- **Not tried on real machines yet:** Proxmox VE 8, clusters, a node that is off, and ARM servers.
+- **Proxmox VE 9 is the supported version.** Proxmox VE 8 has reached its end of life and is not
+  tested: it may work, but update the node first.
+- **Not tried on real machines yet:** clusters, a node that is off, and ARM servers.
   They work in the tests. Reports from these are especially welcome.
 - **Things can change between previews.** Read the release notes before you update.
 
@@ -163,30 +165,17 @@ Everything that is not built yet is listed under
 
 ## Report a problem
 
-Open an [issue](https://github.com/ibracorp/ibramenu/issues) and say:
+[When something goes wrong](docs/troubleshooting.md) lists the common problems and how to fix
+them. If yours isn't there, open an [issue](https://github.com/ibracorp/ibramenu/issues) and say:
 
 - the version at the foot of the page, and your Proxmox VE version if it is about Proxmox,
 - what you did, what you expected and what happened,
 - the lines around the problem from `docker compose logs ibramenu`, and for a Linux server from
   `sudo journalctl -u ibramenu-agent --since "10 minutes ago"`.
 
-Look through logs before you post them, and take out anything private, such as addresses, names
-and the setup code.
+From the second preview on, the **Help** page (under **Settings**) has the links, and a
+[diagnostics file](docs/troubleshooting.md#the-diagnostics-file) to attach. It holds versions,
+counts and states, and no names, addresses, tokens or passwords, so it is safe to post.
 
-**Found a security problem?** Please do not open an issue. Use
-[private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new), so that it can
-be fixed before others read about it.
-
-Questions and ideas are welcome on [Discord](https://discord.gg/VWAG7rZ).
-
-## Remove it
-
-```bash
-cd ibramenu
-docker compose down
-docker volume rm ibramenu-data     # deletes your account, connections and history
-```
-
-Then delete IBRAMENU's accounts in Proxmox (`ibramenu@pve`, `ibramenu-actions@pve` and
-`ibramenu-create@pve`, under Datacenter, Permissions, Users), and run
-`/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` as root on each Linux server.
+Logs are different. Look through them before you post them, and take out anything private, such
+as addresses, names and the setup code.
