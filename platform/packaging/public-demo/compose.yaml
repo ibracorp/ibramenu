@@ -1,0 +1,53 @@
+# Runs a public IBRAMENU demo: every visitor gets a demo of their own, with
+# made-up servers, that resets after 30 minutes. Read the guide first:
+# https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/public-demo.md
+#
+#   Start, and update later:   docker compose pull && docker compose up -d
+#
+# The demo answers on http://172.31.250.2:8090, for programs on this machine
+# only. Put a tunnel or a reverse proxy with HTTPS in front of it.
+
+services:
+  demo:
+    image: ghcr.io/ibracorp/ibramenu:${IBRAMENU_VERSION:-preview}
+    command: public-demo
+    restart: unless-stopped
+    environment:
+      # How many demos run at once, and after how many minutes one resets.
+      IBRAMENU_DEMO_PLACES: "${IBRAMENU_DEMO_PLACES:-10}"
+      IBRAMENU_DEMO_MINUTES: "${IBRAMENU_DEMO_MINUTES:-30}"
+      # A tunnel or reverse proxy on this machine calls from this address.
+      # Only from there is the visitor's address believed.
+      IBRAMENU_TRUSTED_PROXIES: "${IBRAMENU_TRUSTED_PROXIES:-172.31.250.1}"
+    networks:
+      inside:
+        ipv4_address: 172.31.250.2
+    # The program needs no rights. It writes only to /tmp, which is memory.
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp:size=384m,mode=1777,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # 10 demos take about 600 MB. Allow 100 MB more for each one you add.
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    cpus: 1.5
+    pids_limit: 600
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  # Internal: the demo can't open a connection to the internet or to your
+  # network, and nothing outside this machine can reach it.
+  inside:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+          gateway: 172.31.250.1

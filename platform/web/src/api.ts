@@ -4,6 +4,8 @@ import type { Role } from "./Role";
 export interface DemoAccount {
   name: string;
   password: string;
+  /** Set in a visitor's own demo of a public demo: when it resets, in milliseconds since 1970. */
+  ends?: number;
 }
 
 export type Session = (

@@ -14,6 +14,9 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
+  own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
+  when it is busy. [Host a public demo](docs/public-demo.md)
 - **Install without Docker.** One script installs IBRAMENU as a service on Debian or Ubuntu from
   a ready-made package, updates it and removes it. Nothing to build.
   [Install](docs/install.md#without-docker)

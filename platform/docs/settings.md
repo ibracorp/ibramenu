@@ -16,6 +16,8 @@
 | `IBRAMENU_UPDATE_CHECK` | `on` | `off` stops the daily look at GitHub for a newer version of IBRAMENU. See [Update](update.md#when-there-is-a-new-version) |
 | `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 
+A [public demo](public-demo.md#settings) has two settings of its own.
+
 The container image and the service file set the first two for you. Started by hand, as with
 `make run`, only the machine itself can open it.
 

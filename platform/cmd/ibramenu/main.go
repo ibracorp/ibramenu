@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/config"
 	"github.com/ibracorp/ibramenu/platform/internal/demo"
+	"github.com/ibracorp/ibramenu/platform/internal/demosite"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
@@ -75,8 +77,8 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 2 && args[0] == "reset-password" {
 		resetName, args = args[1], args[:1]
 	}
-	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" && args[0] != "demo" {
-		return errors.New("usage: ibramenu [demo | reset-password [NAME] | certificate | healthcheck | version]")
+	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" && args[0] != "demo" && args[0] != "public-demo" {
+		return errors.New("usage: ibramenu [demo | public-demo | reset-password [NAME] | certificate | healthcheck | version]")
 	}
 	// A demo has made-up servers and keeps nothing: see the package demo.
 	demoMode := len(args) == 1 && args[0] == "demo"
@@ -91,6 +93,10 @@ func run(ctx context.Context, args []string) error {
 
 	if len(args) == 1 && args[0] == "healthcheck" {
 		return healthcheck(ctx, cfg.Listen)
+	}
+	// A demo for strangers: every visitor gets a demo of their own.
+	if len(args) == 1 && args[0] == "public-demo" {
+		return publicDemo(ctx, cfg)
 	}
 
 	// A backup that was restored from the web interface moves into place
@@ -306,6 +312,8 @@ func run(ctx context.Context, args []string) error {
 			listener.Close()
 			return fmt.Errorf("start the demo: %w", err)
 		}
+		// A demo that a public demo started tells its visitor when it ends.
+		running.Public = os.Getenv(demosite.PlaceEnv) != ""
 		handler = running.Guard(handler)
 	}
 	// Writes down every five minutes how busy the servers are, for the
@@ -380,6 +388,82 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	return result
+}
+
+// publicDemo runs the site that gives every visitor a demo of their own.
+// It keeps nothing, and opens no data folder.
+func publicDemo(ctx context.Context, cfg config.Config) error {
+	number := func(name string, standard, least, most int) (int, error) {
+		v := os.Getenv(name)
+		if v == "" {
+			return standard, nil
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < least || n > most {
+			return 0, fmt.Errorf("%s must be a number from %d to %d, not %q", name, least, most, v)
+		}
+		return n, nil
+	}
+	places, err := number("IBRAMENU_DEMO_PLACES", 10, 1, 200)
+	if err != nil {
+		return err
+	}
+	minutes, err := number("IBRAMENU_DEMO_MINUTES", 30, 5, 240)
+	if err != nil {
+		return err
+	}
+	proxies, err := server.ParseProxies(os.Getenv("IBRAMENU_TRUSTED_PROXIES"))
+	if err != nil {
+		return fmt.Errorf("IBRAMENU_TRUSTED_PROXIES: %w", err)
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	site, err := demosite.New(demosite.Options{
+		Command: []string{program, "demo"}, Places: places, PerAddress: 2,
+		Lifetime: time.Duration(minutes) * time.Minute, Idle: 10 * time.Minute,
+		InstallURL:   "https://github.com/ibracorp/ibramenu#readme",
+		CommunityURL: "https://discord.gg/VWAG7rZ",
+	})
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Handler:           server.BehindProxies(site, proxies),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second, // starting a demo answers once it runs
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
+	}
+	done := make(chan struct{})
+	go func() {
+		site.Run(ctx)
+		close(done)
+	}()
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(listener) }()
+	slog.Info("the public demo is running: put HTTPS in front of it, and see the guide before it goes on the internet",
+		"address", "http://"+listener.Addr().String(), "demos at once", places, "minutes each", minutes)
+	if len(proxies) == 0 {
+		slog.Warn("IBRAMENU_TRUSTED_PROXIES is not set, so everyone behind a reverse proxy or tunnel counts as one visitor")
+	}
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv.Shutdown(stopCtx)
+	<-done
+	return nil
 }
 
 // describeCertificate prints what a person compares with their browser.

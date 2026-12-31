@@ -40,6 +40,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `internal/overview` | What the home page shows |
 | `internal/webtls` | HTTPS for the web interface, and the certificate it makes for itself |
 | `internal/demo` | The demo: made-up servers, and the guard that keeps it away from real ones |
+| `internal/demosite` | The public demo: starts a demo for each visitor, limits them and ends them |
 | `internal/server` | The API and the web interface |
 | `web` | The web interface, in React and TypeScript |
 | `catalogue` | The app recipes, their format and their checks. It has [a guide of its own](../catalogue/README.md) |
