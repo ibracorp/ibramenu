@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import { addresses, deliveryText, eventsText } from "./AlertsPage";
+import { addresses, deliveryText, eventsText, newTopic, placeText } from "./AlertsPage";
 import type { AlertChannel, Alerts } from "./api";
 
 afterEach(() => {
@@ -54,7 +54,8 @@ test("adds a Discord channel, with the steps to get a webhook", async () => {
   expect(await screen.findByText(/Nowhere yet, so no alerts are sent/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Alerts" }).getAttribute("aria-current")).toBe("page");
 
-  press("Add a Discord channel");
+  press("Add a place");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Discord channel" }));
   expect(screen.getByText(/Open Integrations, then Webhooks, and select New Webhook/)).toBeTruthy();
   type("Name", "Homelab");
   type("Webhook URL", " https://example.com/hook ");
@@ -83,7 +84,8 @@ test("adds email, and the port follows the encryption", async () => {
   const fetch = serverAnswers([200, signedIn], [200, empty], [200, mail], [200, { channels: [mail], alerts: [] }]);
   render(<App />);
   await screen.findByText(/Nowhere yet/);
-  press("Add an email address");
+  press("Add a place");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Email" }));
   expect((screen.getByLabelText("Port") as HTMLInputElement).value).toBe("587");
   // No password is asked for until there is a user name.
   expect(screen.queryByLabelText("Password")).toBeNull();
@@ -208,4 +210,106 @@ test("says things in words", () => {
   expect(deliveryText({ channel: "x", state: "pending" })).toBe("Sending…");
   expect(deliveryText({ channel: "x", state: "failed" })).toBe("Not sent");
   expect(addresses(" a@b.c,d@e.f ;\n g@h.i ")).toEqual(["a@b.c", "d@e.f", "g@h.i"]);
+});
+
+const choose = (name: string) => {
+  press("Add a place");
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+
+test("adds a phone through ntfy, with a topic that nobody guesses", async () => {
+  window.history.pushState(null, "", "/alerts");
+  const phone: AlertChannel = { id: 3, name: "My phone", kind: "ntfy", enabled: true, events: ["backup"], ntfy: { server: "https://ntfy.sh" } };
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, phone], [200, { channels: [phone], alerts: [] }], [200, {}], [200, { channels: [phone], alerts: [] }]);
+  render(<App />);
+  await screen.findByText(/Nowhere yet, so no alerts are sent/);
+  await act(async () => {});
+  choose("Phone notification (ntfy)");
+  expect(screen.getByText(/Install the ntfy app on your phone/)).toBeTruthy();
+  const topic = (screen.getByLabelText("Topic") as HTMLInputElement).value;
+  expect(topic).toMatch(/^ibramenu-[a-z2-9]{12}$/);
+  expect(newTopic()).not.toBe(topic);
+  type("Name", "My phone");
+  for (const other of ["A Linux server stops responding", "A Proxmox server or node stops responding", "A scheduled check finds a problem", "A patch window or workflow has a problem"]) {
+    fireEvent.click(screen.getByLabelText(new RegExp(`^${other}`)));
+  }
+  press("Add ntfy");
+  expect(await screen.findByText("Sends notifications through ntfy.sh about failed backups.")).toBeTruthy();
+  expect(sent(fetch, 2)).toEqual(["POST", "/api/v1/alerts/channels", { name: "My phone", kind: "ntfy", enabled: true, events: ["backup"], ntfy: { server: "https://ntfy.sh" }, topic }]);
+  // The form is gone, and the topic with it.
+  expect(screen.queryByLabelText("Topic")).toBeNull();
+  press("Send a test to My phone");
+  expect(await screen.findByText("Test sent. Check your phone.")).toBeTruthy();
+});
+
+test("adds a Telegram bot and finds the chat for it", async () => {
+  window.history.pushState(null, "", "/alerts");
+  const bot: AlertChannel = { id: 4, name: "Telegram", kind: "telegram", enabled: true, events: ["backup", "linux", "proxmox", "check", "patch"], telegram: { chat: "4242" } };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, empty],
+    [502, { error: "Telegram doesn't know this bot token. Copy it again from @BotFather." }],
+    [200, { chats: [] }],
+    [200, { chats: [{ id: "4242", name: "Ada L" }] }],
+    [200, bot],
+    [200, { channels: [bot], alerts: [] }],
+  );
+  render(<App />);
+  await screen.findByText(/Nowhere yet, so no alerts are sent/);
+  await act(async () => {});
+  choose("Telegram");
+  expect(screen.getByText(/open a chat with @BotFather, send \/newbot/)).toBeTruthy();
+  // Nothing to look up before there is a token.
+  expect(screen.queryByRole("button", { name: "Find my chat" })).toBeNull();
+  type("Name", "Telegram");
+  type("Bot token", " 123:abc ");
+  press("Find my chat");
+  expect((await screen.findByRole("alert")).textContent).toContain("Telegram doesn't know this bot token");
+  expect(sent(fetch, 2)).toEqual(["POST", "/api/v1/alerts/telegram-chats", { token: "123:abc" }]);
+  press("Find my chat");
+  expect(await screen.findByText(/No chat has written to this bot yet/)).toBeTruthy();
+  press("Find my chat");
+  expect(await screen.findByText("Found: Ada L.")).toBeTruthy();
+  expect((screen.getByLabelText("Chat ID") as HTMLInputElement).value).toBe("4242");
+  press("Add Telegram");
+  expect(await screen.findByText(/^Messages Telegram chat 4242 about failed backups/)).toBeTruthy();
+  expect(sent(fetch, 5)[2]).toMatchObject({ kind: "telegram", telegram: { chat: "4242" }, token: "123:abc" });
+});
+
+test("adds a webhook and says what is sent to it", async () => {
+  window.history.pushState(null, "", "/alerts");
+  const hook: AlertChannel = { id: 5, name: "Home Assistant", kind: "webhook", enabled: true, events: ["linux"], webhook: { host: "ha.example.com:8123" } };
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, hook], [200, { channels: [hook], alerts: [] }], [200, hook], [200, { channels: [{ ...hook, enabled: false }], alerts: [] }]);
+  render(<App />);
+  await screen.findByText(/Nowhere yet, so no alerts are sent/);
+  await act(async () => {});
+  choose("Webhook (Home Assistant, Gotify, Slack)");
+  expect(screen.getByText("What is sent")).toBeTruthy();
+  type("Name", "Home Assistant");
+  type("Address", "http://ha.example.com:8123/api/webhook/secret-id");
+  press("Add webhook");
+  expect(await screen.findByText(/^Posts to a webhook at ha.example.com:8123 about/)).toBeTruthy();
+  expect(sent(fetch, 2)[2]).toMatchObject({ kind: "webhook", webhook: "http://ha.example.com:8123/api/webhook/secret-id" });
+  // Turning it off sends nothing secret, because the page never had it.
+  press("Turn off Home Assistant");
+  await screen.findByText("Off. Nothing is sent here until you turn it on.");
+  expect(sent(fetch, 4)).toEqual(["PUT", "/api/v1/alerts/channels/5", { name: "Home Assistant", kind: "webhook", enabled: false, events: ["linux"] }]);
+});
+
+test("the form of a new place can be closed again", async () => {
+  window.history.pushState(null, "", "/alerts");
+  serverAnswers([200, signedIn], [200, empty]);
+  render(<App />);
+  await screen.findByText(/Nowhere yet, so no alerts are sent/);
+  await act(async () => {});
+  choose("Telegram");
+  press("Cancel");
+  expect(screen.queryByLabelText("Bot token")).toBeNull();
+});
+
+test("says where each kind of place sends to", () => {
+  const base = { id: 1, name: "x", enabled: true, events: [] as AlertChannel["events"] };
+  expect(placeText({ ...base, kind: "ntfy", ntfy: { server: "http://192.168.1.20:8080" } })).toBe("Sends notifications through 192.168.1.20:8080");
+  expect(placeText({ ...base, kind: "webhook" })).toBe("Posts to a webhook");
+  expect(placeText({ ...base, kind: "discord" })).toBe("Posts to a Discord channel");
 });

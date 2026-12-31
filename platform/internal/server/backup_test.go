@@ -13,6 +13,7 @@ import (
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
+	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 )
 
 // backupSite is a site that can back up and restore. restarts counts how
@@ -192,4 +193,80 @@ func TestNoBackupsWithoutARestart(t *testing.T) {
 	s.expect(s.send("GET", "/api/v1/backup", "", with), 200, `{"available":false}`)
 	s.expect(s.send("POST", "/api/v1/backup", `{"password":"correct horse battery","passphrase":"a backup password"}`, with), 404,
 		`{"error":"Backups aren't available here."}`)
+}
+
+func TestScheduledBackups(t *testing.T) {
+	s, _ := backupSite(t)
+	cookie := s.setUp()
+	with := func(r *http.Request) { r.AddCookie(cookie) }
+	const plan = `"enabled":true,"days":[1,4],"time":"02:30","zone":"Australia/Sydney","keep":3`
+
+	// Without the scheduler there is nothing to plan.
+	s.expect(s.send("PUT", "/api/v1/backup/schedule", `{`+plan+`,"password":"correct horse battery","passphrase":"a backup password"}`, with), 404,
+		`{"error":"Backups aren't available here."}`)
+	s.expect(s.send("GET", "/api/v1/backup", "", with), 200, `{"available":true}`)
+
+	box, err := secrets.Load(s.server.backupPaths.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(s.dir, "elsewhere")
+	s.server.scheduled = backup.NewScheduler(s.db, box, s.server.backupPaths, folder, "9.9.9")
+
+	s.expect(s.send("PUT", "/api/v1/backup/schedule", `{`+plan+`,"password":"correct horse battery","passphrase":"a backup password"}`), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("PUT", "/api/v1/backup/schedule", `{`+plan+`,"password":"wrong","passphrase":"a backup password"}`, with), 403, `{"error":"Incorrect password."}`)
+	s.expect(s.send("PUT", "/api/v1/backup/schedule", `{`+plan+`,"password":"correct horse battery","passphrase":""}`, with), 422,
+		`{"error":"Choose a backup password first."}`)
+	s.expect(s.send("POST", "/api/v1/backup/schedule/run", "", with), 422, `{"error":"Choose a backup password first."}`)
+
+	type answer struct {
+		Available bool
+		Scheduled backup.Status
+	}
+	read := func(w *httptest.ResponseRecorder) answer {
+		t.Helper()
+		var a answer
+		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return a
+	}
+	a := read(s.send("PUT", "/api/v1/backup/schedule", `{`+plan+`,"password":"correct horse battery","passphrase":"a backup password"}`, with))
+	if !a.Scheduled.Enabled || !a.Scheduled.HasPassword || a.Scheduled.Keep != 3 || a.Scheduled.NextDue == 0 || a.Scheduled.Folder != folder || !a.Scheduled.SameDisk {
+		t.Fatalf("saved plan: %+v", a.Scheduled)
+	}
+	if strings.Contains(s.send("GET", "/api/v1/backup", "", with).Body.String(), "a backup password") {
+		t.Fatal("the backup password is sent back")
+	}
+	// Scheduled backups count as the backup step of the getting started list.
+	if body := s.send("GET", "/api/v1/tour", "", with).Body.String(); !strings.Contains(body, `{"id":"backup","done":true}`) {
+		t.Fatalf("the getting started list: %s", body)
+	}
+	// A change keeps the saved backup password.
+	a = read(s.send("PUT", "/api/v1/backup/schedule", `{"enabled":false,"days":[1],"time":"03:00","zone":"UTC","keep":5,"password":"correct horse battery"}`, with))
+	if a.Scheduled.Enabled || !a.Scheduled.HasPassword || a.Scheduled.NextDue != 0 {
+		t.Fatalf("changed plan: %+v", a.Scheduled)
+	}
+
+	a = read(s.send("POST", "/api/v1/backup/schedule/run", "", with))
+	if a.Scheduled.Last == nil || !a.Scheduled.Last.OK || len(a.Scheduled.Copies) != 1 {
+		t.Fatalf("back up now: %+v", a.Scheduled)
+	}
+	name := a.Scheduled.Copies[0].Name
+	s.expect(s.send("GET", "/api/v1/backup/saved/"+name, ""), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/backup/saved/secret.key", "", with), 404, `{"error":"That backup is no longer in the folder."}`)
+	w := s.send("GET", "/api/v1/backup/saved/"+name, "", with)
+	if w.Code != 200 || w.Header().Get("Content-Disposition") != `attachment; filename="`+name+`"` || !bytes.HasPrefix(w.Body.Bytes(), []byte("IBRAMENU-BACKUP\n")) {
+		t.Fatalf("download a saved backup: %d %v", w.Code, w.Header())
+	}
+	// The saved backup restores with the saved password.
+	if w := s.form("/api/v1/restore", cookie, w.Body.Bytes(), "password", "correct horse battery", "code", "", "passphrase", "a backup password"); w.Code != 200 {
+		t.Fatalf("restore a saved backup: %d %s", w.Code, w.Body)
+	}
+	for _, action := range []string{"change scheduled backups", "back up to the folder", "download a saved backup"} {
+		var lines int
+		if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE action = ? AND user = 'Ada'", action).Scan(&lines); err != nil || lines == 0 {
+			t.Errorf("no audit line for %q (%v)", action, err)
+		}
+	}
 }

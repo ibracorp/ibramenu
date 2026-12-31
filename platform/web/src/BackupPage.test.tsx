@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 
@@ -147,4 +147,155 @@ test("says so when backups are not available", async () => {
   serverAnswers([200, signedIn], [200, { available: false }], [200, { twoFactor: false, recoveryCodesLeft: 0 }]);
   render(<App />);
   expect(await screen.findByText("Backups aren't available here.")).toBeTruthy();
+});
+
+const scheduled = {
+  enabled: true,
+  days: [0, 1, 2, 3, 4, 5, 6],
+  time: "02:30",
+  zone: "Australia/Sydney",
+  keep: 7,
+  hasPassword: true,
+  folder: "/var/lib/ibramenu/backups",
+  sameDisk: true,
+  nextDue: 1798731000,
+  last: {
+    at: 1798644600,
+    ok: true,
+    name: "ibramenu-backup-2026-12-30-0230.ibramenu",
+  },
+  copies: [
+    {
+      name: "ibramenu-backup-2026-12-30-0230.ibramenu",
+      size: 20480,
+      at: 1798644600,
+    },
+  ],
+};
+
+test("shows the scheduled backups, warns that they are on the same disk, and backs up now", async () => {
+  window.history.pushState(null, "", "/backup");
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { available: true, scheduled }],
+    [200, { twoFactor: false, recoveryCodesLeft: 0 }],
+    [
+      200,
+      {
+        available: true,
+        scheduled: {
+          ...scheduled,
+          last: { at: 1798700000, ok: false, detail: "The disk is full." },
+        },
+      },
+    ],
+  );
+  render(<App />);
+  await screen.findByRole("heading", { name: "Scheduled backups" });
+  expect(
+    screen.getByText("Every day at 02:30 (Australia/Sydney)"),
+  ).toBeTruthy();
+  expect(screen.getByText("Keeps 7")).toBeTruthy();
+  expect(
+    screen.getByText("These backups are on the same disk as IBRAMENU."),
+  ).toBeTruthy();
+  expect(screen.getByText("/var/lib/ibramenu/backups")).toBeTruthy();
+  const download = screen.getByRole("link", {
+    name: "Download ibramenu-backup-2026-12-30-0230.ibramenu",
+  });
+  expect(download.getAttribute("href")).toBe(
+    "/api/v1/backup/saved/ibramenu-backup-2026-12-30-0230.ibramenu",
+  );
+  // The form stays closed while a plan is saved.
+  expect(screen.queryByLabelText("Backups to keep")).toBeNull();
+
+  await act(async () => {});
+  press("Back up now");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The last backup wasn't saved. The disk is full.",
+  );
+  const [path, options] = fetch.mock.calls[3] ?? [];
+  expect(path).toBe("/api/v1/backup/schedule/run");
+  expect(options?.method).toBe("POST");
+});
+
+test("sets up scheduled backups", async () => {
+  window.history.pushState(null, "", "/backup");
+  const fresh = {
+    ...scheduled,
+    enabled: false,
+    hasPassword: false,
+    nextDue: undefined,
+    last: undefined,
+    copies: [],
+    sameDisk: false,
+    zone: "",
+  };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { available: true, scheduled: fresh }],
+    [200, { twoFactor: false, recoveryCodesLeft: 0 }],
+    [403, { error: "Incorrect password." }],
+    [
+      200,
+      {
+        available: true,
+        scheduled: {
+          ...scheduled,
+          days: [1, 2, 3, 4, 5, 6],
+          keep: 3,
+          copies: [],
+        },
+      },
+    ],
+  );
+  render(<App />);
+  // The form is open until a plan has been saved, and there is nothing to back up with yet.
+  await screen.findByLabelText("Backups to keep");
+  expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+  expect(
+    screen.getByText(/They only help if that disk isn't in the same machine\./),
+  ).toBeTruthy();
+  await act(async () => {});
+  fireEvent.click(screen.getByLabelText("Sunday"));
+  type("Backups to keep", "3");
+  type("Time zone", "Australia/Sydney");
+  type("Password for scheduled backups", "a backup password");
+  type("Confirm that password", "another password");
+  fireEvent.change(screen.getAllByLabelText("Your IBRAMENU password")[0]!, {
+    target: { value: "correct horse battery" },
+  });
+  const save = () =>
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Save and turn on" }).closest("form")!,
+    );
+  save();
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The two backup passwords don't match.",
+  );
+  type("Confirm that password", "a backup password");
+  save();
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Incorrect password.",
+  );
+  save();
+  expect(
+    await screen.findByText(
+      "Monday, Tuesday, Wednesday, Thursday, Friday and Saturday at 02:30 (Australia/Sydney)",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Backups to keep")).toBeNull();
+  const [path, options] = fetch.mock.calls[4] ?? [];
+  expect(path).toBe("/api/v1/backup/schedule");
+  expect(options?.method).toBe("PUT");
+  expect(JSON.parse(String(options?.body))).toEqual({
+    enabled: true,
+    days: [1, 2, 3, 4, 5, 6],
+    time: "02:30",
+    zone: "Australia/Sydney",
+    keep: 3,
+    password: "correct horse battery",
+    code: "",
+    passphrase: "a backup password",
+  });
 });

@@ -1,5 +1,6 @@
 // Package alerts tells people when something needs attention: it keeps the
-// places that alerts go to (a Discord channel, an email address), sends each
+// places that alerts go to (a Discord channel, an email address, an ntfy
+// topic, a Telegram chat, a webhook), sends each
 // alert there, and tries again when a place does not answer.
 package alerts
 
@@ -43,6 +44,7 @@ var AllEvents = []string{Backup, Linux, Proxmox, Check, Patch}
 const (
 	Problem   = "problem"
 	Recovered = "recovered" // the problem is over
+	Notice    = "info"      // worth knowing, and nothing is wrong
 	testLevel = "test"
 )
 
@@ -106,13 +108,17 @@ type EmailSettings struct {
 type Channel struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
-	// Kind is "discord" or "email".
+	// Kind is "discord", "email", "ntfy", "telegram" or "webhook".
 	Kind    string `json:"kind"`
 	Enabled bool   `json:"enabled"`
 	// Events is what it is told about.
 	Events []string `json:"events"`
-	// Email is set for an email channel.
-	Email *EmailSettings `json:"email,omitempty"`
+	// Email is set for an email channel, Ntfy for an ntfy channel, Telegram
+	// for a Telegram chat and Webhook for a webhook.
+	Email    *EmailSettings    `json:"email,omitempty"`
+	Ntfy     *NtfySettings     `json:"ntfy,omitempty"`
+	Telegram *TelegramSettings `json:"telegram,omitempty"`
+	Webhook  *WebhookSettings  `json:"webhook,omitempty"`
 	// Last is how the latest alert to this channel went.
 	Last *Delivery `json:"last,omitempty"`
 }
@@ -123,13 +129,25 @@ type Request struct {
 	Kind    string
 	Enabled bool
 	Events  []string
-	// Webhook is the webhook address of a Discord channel. Empty keeps the
-	// saved one.
+	// Webhook is the webhook address of a Discord channel, or the address
+	// of a webhook. Empty keeps the saved one.
 	Webhook string
 	Email   *EmailSettings
 	// Password is the mail server's password. Empty keeps the saved one, as
 	// long as the mail server and the user name stay the same.
 	Password string
+	// Ntfy names the ntfy server, and Topic the topic on it. An empty topic
+	// keeps the saved topic and access token, as long as the server stays
+	// the same.
+	Ntfy  *NtfySettings
+	Topic string
+	// Token is the access token of an ntfy topic, which is optional, or the
+	// token of a Telegram bot, where empty keeps the saved one.
+	Token string
+	// Telegram names the chat that the bot writes to.
+	Telegram *TelegramSettings
+	// host is the part of a webhook's address that may be shown.
+	host string
 }
 
 // Event is something that people may want to be told about.
@@ -169,8 +187,10 @@ type Service struct {
 	db  *sql.DB
 	box *secrets.Box
 	now func() time.Time
-	// http sends to Discord.
+	// http sends to Discord and Telegram, and open to the addresses that
+	// people enter themselves: an ntfy server or a webhook.
 	http *http.Client
+	open *http.Client
 	// Where the watcher looks. Nil until Watch is given them.
 	linux   LinuxServers
 	proxmox ProxmoxServers
@@ -187,7 +207,7 @@ type Service struct {
 
 // New returns a Service.
 func New(db *sql.DB, box *secrets.Box) *Service {
-	return &Service{db: db, box: box, now: time.Now, http: discordClient(), failing: map[string]time.Time{}, nudge: make(chan struct{}, 1)}
+	return &Service{db: db, box: box, now: time.Now, http: discordClient(), open: openClient(), failing: map[string]time.Time{}, nudge: make(chan struct{}, 1)}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
@@ -215,13 +235,43 @@ func clean(text string, max int) string {
 }
 
 // purpose ties a saved secret to what it is for. A mail password can only
-// be read for the mail server and user name it was saved with, so nobody
-// gets it sent elsewhere by changing the database.
-func purpose(kind string, email *EmailSettings) string {
-	if kind == Email && email != nil {
-		return fmt.Sprintf("alerts:email:%s:%d:%s:%s", email.Host, email.Port, email.Security, email.Username)
+// be read for the mail server and user name it was saved with, and an ntfy
+// topic and token for their server, so nobody gets them sent elsewhere by
+// changing the database.
+func (c Channel) purpose() string {
+	switch {
+	case c.Kind == Email && c.Email != nil:
+		return fmt.Sprintf("alerts:email:%s:%d:%s:%s", c.Email.Host, c.Email.Port, c.Email.Security, c.Email.Username)
+	case c.Kind == Ntfy && c.Ntfy != nil:
+		return "alerts:ntfy:" + c.Ntfy.Server
 	}
-	return "alerts:" + kind
+	return "alerts:" + c.Kind
+}
+
+// asChannel is what a request says about a channel without its secrets.
+func (r Request) asChannel() Channel {
+	c := Channel{Name: r.Name, Kind: r.Kind, Enabled: r.Enabled, Events: r.Events, Email: r.Email, Ntfy: r.Ntfy, Telegram: r.Telegram}
+	if r.Kind == Webhook && r.host != "" {
+		c.Webhook = &WebhookSettings{Host: r.host}
+	}
+	return c
+}
+
+// secret is what a request wants saved encrypted. Empty keeps the saved one.
+func (r Request) secret() string {
+	switch r.Kind {
+	case Email:
+		return r.Password
+	case Ntfy:
+		if r.Topic == "" {
+			return ""
+		}
+		raw, _ := json.Marshal(ntfySecret{Topic: r.Topic, Token: r.Token})
+		return string(raw)
+	case Telegram:
+		return r.Token
+	}
+	return r.Webhook
 }
 
 // check reads a channel that a person entered, and says what is wrong with it.
@@ -240,9 +290,23 @@ func (r *Request) check() error {
 		return Invalid{"Choose at least one thing to be alerted about."}
 	}
 	r.Events = chosen
+	if r.Kind != Email {
+		r.Email, r.Password = nil, ""
+	}
+	if r.Kind != Ntfy {
+		r.Ntfy, r.Topic = nil, ""
+	}
+	if r.Kind != Telegram {
+		r.Telegram = nil
+	}
+	if r.Kind != Ntfy && r.Kind != Telegram {
+		r.Token = ""
+	}
+	if r.Kind != Discord && r.Kind != Webhook {
+		r.Webhook = ""
+	}
 	switch r.Kind {
 	case Discord:
-		r.Email, r.Password = nil, ""
 		if r.Webhook == "" {
 			return nil // keeps the saved one
 		}
@@ -251,8 +315,46 @@ func (r *Request) check() error {
 			return err
 		}
 		r.Webhook = webhook
+	case Webhook:
+		if r.Webhook == "" {
+			return nil // keeps the saved one
+		}
+		address, host, err := cleanWebhookURL(r.Webhook)
+		if err != nil {
+			return err
+		}
+		r.Webhook, r.host = address, host
+	case Ntfy:
+		if r.Ntfy == nil {
+			r.Ntfy = &NtfySettings{}
+		}
+		server, err := cleanNtfyServer(r.Ntfy.Server)
+		if err != nil {
+			return err
+		}
+		r.Ntfy = &NtfySettings{Server: server}
+		r.Topic, r.Token = strings.TrimSpace(r.Topic), strings.TrimSpace(r.Token)
+		if r.Topic != "" && !ntfyTopic.MatchString(r.Topic) {
+			return Invalid{"A topic is up to 64 letters, digits, hyphens and underscores, such as homelab-alerts-x7k2p9."}
+		}
+		if len(r.Token) > 200 || strings.ContainsAny(r.Token, " \t\r\n\x00") {
+			return Invalid{"That access token isn't valid. It starts with tk_ and comes from the ntfy server's account page."}
+		}
+		if r.Topic == "" && r.Token != "" {
+			return Invalid{"Enter the topic together with the access token."}
+		}
+	case Telegram:
+		if r.Telegram == nil {
+			r.Telegram = &TelegramSettings{}
+		}
+		r.Telegram = &TelegramSettings{Chat: strings.TrimSpace(r.Telegram.Chat)}
+		if !telegramChat.MatchString(r.Telegram.Chat) {
+			return Invalid{"Enter the chat ID: a number such as 123456789 (a group's starts with a minus sign), or the @name of a public channel."}
+		}
+		if r.Token = strings.TrimSpace(r.Token); r.Token != "" && !telegramToken.MatchString(r.Token) {
+			return Invalid{"That isn't a bot token. It looks like 123456789:AAE… and comes from @BotFather."}
+		}
 	case Email:
-		r.Webhook = ""
 		if r.Email == nil {
 			return Invalid{"Enter the mail server's details."}
 		}
@@ -286,9 +388,19 @@ func scanChannel(from interface{ Scan(...any) error }) (row, error) {
 		return row{}, err
 	}
 	c.Events = strings.Split(events, ",")
-	if c.Kind == Email {
+	switch c.Kind {
+	case Email:
 		c.Email = &EmailSettings{To: []string{}}
 		json.Unmarshal([]byte(c.settings), c.Email)
+	case Ntfy:
+		c.Ntfy = &NtfySettings{}
+		json.Unmarshal([]byte(c.settings), c.Ntfy)
+	case Telegram:
+		c.Telegram = &TelegramSettings{}
+		json.Unmarshal([]byte(c.settings), c.Telegram)
+	case Webhook:
+		c.Webhook = &WebhookSettings{}
+		json.Unmarshal([]byte(c.settings), c.Webhook)
 	}
 	return c, nil
 }
@@ -344,18 +456,27 @@ func (s *Service) Save(ctx context.Context, user string, id int64, in Request) (
 	if err := in.check(); err != nil {
 		return Channel{}, err
 	}
+	entered := in.asChannel()
+	var shown any
+	switch in.Kind {
+	case Email:
+		shown = in.Email
+	case Ntfy:
+		shown = in.Ntfy
+	case Telegram:
+		shown = in.Telegram
+	case Webhook:
+		shown = entered.Webhook // nil keeps the saved one
+	}
 	settings := "{}"
-	if in.Email != nil {
-		raw, err := json.Marshal(in.Email)
+	if shown != nil && !(in.Kind == Webhook && entered.Webhook == nil) {
+		raw, err := json.Marshal(shown)
 		if err != nil {
 			return Channel{}, err
 		}
 		settings = string(raw)
 	}
-	secret := in.Webhook
-	if in.Kind == Email {
-		secret = in.Password
-	}
+	secret := in.secret()
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -364,7 +485,7 @@ func (s *Service) Save(ctx context.Context, user string, id int64, in Request) (
 	defer tx.Rollback()
 	var sealed []byte
 	if secret != "" {
-		sealed = s.box.Seal(secret, purpose(in.Kind, in.Email))
+		sealed = s.box.Seal(secret, entered.purpose())
 	}
 	action := "change alert channel"
 	if id == 0 {
@@ -374,6 +495,15 @@ func (s *Service) Save(ctx context.Context, user string, id int64, in Request) (
 		}
 		if in.Kind == Email && in.Email.Username != "" && secret == "" {
 			return Channel{}, Invalid{"Enter the password for that user name."}
+		}
+		if in.Kind == Ntfy && secret == "" {
+			return Channel{}, Invalid{"Enter the topic that the alerts are published to."}
+		}
+		if in.Kind == Telegram && secret == "" {
+			return Channel{}, Invalid{"Paste the bot token that @BotFather gave you."}
+		}
+		if in.Kind == Webhook && secret == "" {
+			return Channel{}, Invalid{"Paste the address that the alert is posted to."}
 		}
 		var count int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM alert_channels").Scan(&count); err != nil {
@@ -403,8 +533,16 @@ func (s *Service) Save(ctx context.Context, user string, id int64, in Request) (
 			sealed = old.secret
 			// A saved password is only ever sent to the mail server it was
 			// entered for: someone at an open browser cannot point it elsewhere.
-			if in.Kind == Email && in.Email.Username != "" && (old.secret == nil || purpose(Email, old.Email) != purpose(Email, in.Email)) {
+			if in.Kind == Email && in.Email.Username != "" && (old.secret == nil || old.purpose() != entered.purpose()) {
 				return Channel{}, Invalid{"Enter the password again, because the mail server or the user name changed."}
+			}
+			// The same holds for an ntfy topic and its access token.
+			if in.Kind == Ntfy && old.purpose() != entered.purpose() {
+				return Channel{}, Invalid{"Enter the topic again, because the ntfy server changed."}
+			}
+			// A webhook that stays keeps the name of where it goes.
+			if in.Kind == Webhook {
+				settings, entered.Webhook = old.settings, old.Webhook
 			}
 			if in.Kind == Email && in.Email.Username == "" {
 				sealed = nil
@@ -423,7 +561,8 @@ func (s *Service) Save(ctx context.Context, user string, id int64, in Request) (
 		state = "off"
 	}
 	s.audit(ctx, user, action, in.Name, fmt.Sprintf("ok: %s, %s, for %s", in.Kind, state, strings.Join(in.Events, " ")))
-	return Channel{ID: id, Name: in.Name, Kind: in.Kind, Enabled: in.Enabled, Events: in.Events, Email: in.Email}, nil
+	entered.ID = id
+	return entered, nil
 }
 
 // Remove forgets a channel and its secret. The history of what was sent
@@ -448,7 +587,7 @@ func (s *Service) Test(ctx context.Context, id int64, user string) error {
 	if err != nil {
 		return err
 	}
-	err = s.send(ctx, c, message{Level: testLevel, Title: "Test alert from IBRAMENU",
+	err = s.send(ctx, c, message{Kind: "test", Level: testLevel, Title: "Test alert from IBRAMENU",
 		Lines: []string{fmt.Sprintf("Alerts to “%s” are working.", c.Name)}})
 	result := "ok"
 	if err != nil {
@@ -468,8 +607,11 @@ func personText(err error) string {
 
 // message is what a channel is sent.
 type message struct {
-	Level, Title string
-	Lines        []string
+	Kind, Level, Title string
+	Lines              []string
+	// Link is the address of the page in IBRAMENU that shows more, if
+	// IBRAMENU knows its own address.
+	Link string
 }
 
 // send delivers one message to one channel.
@@ -479,8 +621,8 @@ func (s *Service) send(ctx context.Context, c row, m message) error {
 	secret := ""
 	if c.secret != nil {
 		var err error
-		if secret, err = s.box.Open(c.secret, purpose(c.Kind, c.Email)); err != nil {
-			return NotSent{"Its saved webhook or password can't be read with this key file. Enter it again."}
+		if secret, err = s.box.Open(c.secret, c.purpose()); err != nil {
+			return NotSent{"Its saved webhook, token or password can't be read with this key file. Enter it again."}
 		}
 	}
 	var err error
@@ -489,6 +631,21 @@ func (s *Service) send(ctx context.Context, c row, m message) error {
 		err = sendDiscord(ctx, s.http, secret, m)
 	case Email:
 		err = sendEmail(ctx, *c.Email, secret, m, s.now())
+	case Ntfy:
+		var saved ntfySecret
+		if json.Unmarshal([]byte(secret), &saved) != nil || saved.Topic == "" || c.Ntfy == nil {
+			err = NotSent{"Its saved topic can't be read. Enter it again."}
+		} else {
+			err = sendNtfy(ctx, s.open, c.Ntfy.Server, saved, m)
+		}
+	case Telegram:
+		if c.Telegram == nil || secret == "" {
+			err = NotSent{"Its saved bot token can't be read. Enter it again."}
+		} else {
+			err = sendTelegram(ctx, s.http, secret, c.Telegram.Chat, m)
+		}
+	case Webhook:
+		err = sendWebhook(ctx, s.open, secret, m, s.now())
 	default:
 		err = NotSent{"Unknown channel type."}
 	}
@@ -616,7 +773,7 @@ func (s *Service) SendPending(ctx context.Context) {
 		attempts    int
 		m           message
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT d.id, d.channel_id, d.attempts, a.level, a.title, a.lines FROM alert_deliveries d
+	rows, err := s.db.QueryContext(ctx, `SELECT d.id, d.channel_id, d.attempts, a.kind, a.level, a.title, a.lines FROM alert_deliveries d
 		JOIN alerts a ON a.id = d.alert_id WHERE d.state = 'pending' AND d.next_try <= ? ORDER BY d.id`, s.now().Unix())
 	if err != nil {
 		if ctx.Err() == nil {
@@ -628,7 +785,7 @@ func (s *Service) SendPending(ctx context.Context) {
 	for rows.Next() {
 		var w waiting
 		var lines string
-		if rows.Scan(&w.id, &w.channel, &w.attempts, &w.m.Level, &w.m.Title, &lines) == nil {
+		if rows.Scan(&w.id, &w.channel, &w.attempts, &w.m.Kind, &w.m.Level, &w.m.Title, &lines) == nil {
 			json.Unmarshal([]byte(lines), &w.m.Lines)
 			list = append(list, w)
 		}
