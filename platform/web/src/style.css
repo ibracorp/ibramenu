@@ -2594,6 +2594,8 @@ main.wide section.agent-updates {
 /* On the home page: one line that leads to that panel. */
 .agents-notice {
   margin: 1rem 0 0;
+}
+
 /*
   A column heading that sorts its table. It looks like the other headings; an
   arrow shows which way the table is sorted. On a phone a table has no
