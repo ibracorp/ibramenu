@@ -64,7 +64,9 @@ func (s *server) listSchedules(w http.ResponseWriter, r *http.Request) {
 		}
 		servers = append(servers, choice)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "runs": runs, "servers": servers})
+	// Where a workflow's backups can go.
+	storages := s.proxmox.BackupStorages(asking)
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "runs": runs, "servers": servers, "backupStorages": storages})
 }
 
 // scheduleID reads the schedule's number from the address.
@@ -102,6 +104,8 @@ func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		// Only for a workflow.
 		Steps         []string `json:"steps"`
 		KeepSnapshots int      `json:"keepSnapshots"`
+		Protect       string   `json:"protect"`
+		BackupStorage string   `json:"backupStorage"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -109,7 +113,8 @@ func (s *server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 	// A patch and a workflow are saved turned off, whatever was sent: see switchSchedule.
 	saved, err := s.schedules.Save(r.Context(), signedInUser(r).Name, schedule.Schedule{ID: id, Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
 		Days: in.Days, Time: in.Time, Zone: in.Zone, Checks: in.Checks, AllServers: in.AllServers, Servers: in.Servers,
-		WindowMinutes: in.WindowMinutes, SecurityOnly: in.SecurityOnly, Steps: in.Steps, KeepSnapshots: in.KeepSnapshots})
+		WindowMinutes: in.WindowMinutes, SecurityOnly: in.SecurityOnly, Steps: in.Steps, KeepSnapshots: in.KeepSnapshots,
+		Protect: in.Protect, BackupStorage: in.BackupStorage})
 	if err != nil {
 		writeError(w, r, err)
 		return

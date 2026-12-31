@@ -1080,7 +1080,13 @@ export interface ScheduleRequest {
   steps?: StepName[];
   /** For a workflow: how many of its own snapshots stay on each guest. 0 keeps them all. */
   keepSnapshots?: number;
+  /** For a workflow with the step "snapshot": a snapshot, a backup, or a snapshot where Proxmox can take one and a backup where it can't. */
+  protect?: Protect;
+  /** The storage in Proxmox that a workflow's backups go to. */
+  backupStorage?: string;
 }
+
+export type Protect = "snapshot" | "backup" | "either";
 
 export interface Schedule extends ScheduleRequest {
   id: number;
@@ -1123,6 +1129,8 @@ export interface ScheduleRun {
 export interface Maintenance {
   schedules: Schedule[];
   runs: ScheduleRun[];
+  /** The storage on the connected Proxmox servers that can hold backups. */
+  backupStorages?: string[];
   /** The Linux servers that a schedule can name. */
   servers: {
     id: number;

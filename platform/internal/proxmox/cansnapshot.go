@@ -3,6 +3,7 @@ package proxmox
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,50 @@ func (c *Client) canSnapshot(ctx context.Context, api string) (can, known bool) 
 	return false, false
 }
 
+// BackupStorages names the storage that holds backups and is available on
+// at least one node, over all connected servers. It only reads, and
+// remembers the answer for a couple of minutes.
+func (s *Service) BackupStorages(ctx context.Context) []string {
+	checks := &s.snapshotChecks
+	checks.mu.Lock()
+	defer checks.mu.Unlock()
+	if checks.storages != nil && time.Since(checks.storagesAt) < snapshotChecksLife {
+		return checks.storages
+	}
+	names := []string{}
+	connections, err := s.List(ctx)
+	if err != nil {
+		return names
+	}
+	whole := true
+	for _, connection := range connections {
+		client, err := s.client(ctx, connection.ID)
+		if err != nil {
+			whole = false
+			continue
+		}
+		var resources []resource
+		limited, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = client.get(limited, "/cluster/resources?type=storage", &resources)
+		cancel()
+		client.Close()
+		if err != nil {
+			whole = false
+			continue
+		}
+		for _, r := range resources {
+			if r.Type == "storage" && r.Status == "available" && r.holdsBackups() && !slices.Contains(names, r.Storage) {
+				names = append(names, r.Storage)
+			}
+		}
+	}
+	slices.Sort(names)
+	if whole {
+		checks.storages, checks.storagesAt = names, time.Now()
+	}
+	return names
+}
+
 // snapshotChecksLife is how long an answer of Proxmox about a guest is kept.
 // Moving a disk changes it, which is rare.
 const snapshotChecksLife = 2 * time.Minute
@@ -79,6 +124,9 @@ type snapshotCheck struct {
 type snapshotChecks struct {
 	mu    sync.Mutex
 	known map[[2]int64]snapshotCheck
+	// The storage that holds backups, and when it was read.
+	storages   []string
+	storagesAt time.Time
 }
 
 // SnapshotProblem returns a CantSnapshot if Proxmox says that it cannot take

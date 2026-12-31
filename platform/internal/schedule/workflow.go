@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -37,8 +38,27 @@ const (
 // AllSteps lists the steps a workflow can have, in the order they run.
 var AllSteps = []string{StepSnapshot, StepPatch, StepCheck}
 
-// Snapshotting is what a finding about a workflow's snapshot is about.
+// Snapshotting is what a finding about a workflow's snapshot or backup is
+// about.
 const Snapshotting = "snapshot"
+
+// How the step "snapshot" protects a server before anything is changed.
+const (
+	ProtectSnapshot = "snapshot"
+	ProtectBackup   = "backup"
+	// ProtectEither takes a snapshot where Proxmox can take one, and a
+	// backup where it cannot.
+	ProtectEither = "either"
+)
+
+// storageName is what Proxmox allows as the name of a storage.
+var storageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,99}$`)
+
+// snapshots and backups report whether a workflow may take them.
+func (s *Schedule) snapshots() bool { return s.has(StepSnapshot) && s.Protect != ProtectBackup }
+func (s *Schedule) backups() bool {
+	return s.has(StepSnapshot) && (s.Protect == ProtectBackup || s.Protect == ProtectEither)
+}
 
 const (
 	// MaxKeepSnapshots is the most of its own snapshots that a workflow can
@@ -61,7 +81,7 @@ func (s *Schedule) has(step string) bool { return slices.Contains(s.Steps, step)
 // schedules have none.
 func (s *Schedule) checkSteps() error {
 	if s.Kind != Workflow {
-		s.Steps, s.KeepSnapshots = nil, 0
+		s.Steps, s.KeepSnapshots, s.Protect, s.BackupStorage = nil, 0, "", ""
 		return nil
 	}
 	chosen := []string{}
@@ -77,7 +97,20 @@ func (s *Schedule) checkSteps() error {
 		return Invalid{"Choose at least two steps. For a single step, add a scheduled check or a patch window."}
 	}
 	s.Steps = chosen
-	if !s.has(StepSnapshot) {
+	switch {
+	case !s.has(StepSnapshot):
+		s.Protect = ""
+	case s.Protect == "":
+		s.Protect = ProtectSnapshot
+	case s.Protect != ProtectSnapshot && s.Protect != ProtectBackup && s.Protect != ProtectEither:
+		return Invalid{"Choose a snapshot, a backup, or a snapshot with a backup where Proxmox can't take one."}
+	}
+	if !s.backups() {
+		s.BackupStorage = ""
+	} else if !storageName.MatchString(s.BackupStorage) {
+		return Invalid{"Choose the storage in Proxmox that the backups go to."}
+	}
+	if !s.snapshots() {
 		s.KeepSnapshots = 0
 	} else if s.KeepSnapshots < 0 || s.KeepSnapshots > MaxKeepSnapshots {
 		return Invalid{fmt.Sprintf("Keep between 1 and %d snapshots, or all of them.", MaxKeepSnapshots)}
@@ -129,6 +162,12 @@ type flowServer struct {
 	Job    int64 `json:"job,omitempty"`
 	Taken  bool  `json:"taken,omitempty"`
 	Pruned bool  `json:"pruned,omitempty"`
+	// NoSnapshot is true once Proxmox could not take a snapshot of the
+	// guest and the workflow backs it up instead. BackupJob is the action
+	// in Proxmox that makes the backup, and BackedUp is true once it is made.
+	NoSnapshot bool  `json:"noSnapshot,omitempty"`
+	BackupJob  int64 `json:"backupJob,omitempty"`
+	BackedUp   bool  `json:"backedUp,omitempty"`
 }
 
 // flowRun is a workflow's run while it is worked on.
@@ -309,7 +348,10 @@ func (server flowServer) label() string {
 // flowSnapshots takes a snapshot of every server that is a guest in Proxmox,
 // one after the other. A server without a snapshot leaves the chain.
 func (s *Service) flowSnapshots(ctx context.Context, w *flowRun) error {
-	w.detail = w.stepText(StepSnapshot, "taking snapshots")
+	w.detail = w.stepText(StepSnapshot, map[string]string{ProtectBackup: "backing up", ProtectEither: "taking snapshots or backups"}[w.sch.Protect])
+	if w.sch.snapshots() && !w.sch.backups() {
+		w.detail = w.stepText(StepSnapshot, "taking snapshots")
+	}
 	if err := s.saveFlow(ctx, w); err != nil {
 		return err
 	}
@@ -351,15 +393,27 @@ func (s *Service) flowSnapshots(ctx context.Context, w *flowRun) error {
 					how = Attention
 				}
 				server.Out = true
-				sys.add(how, Snapshotting, "Skipped: IBRAMENU couldn't match this server to a guest on a connected Proxmox server, so there was no snapshot to take first.")
+				what := "snapshot"
+				if w.sch.Protect == ProtectBackup {
+					what = "backup"
+				}
+				sys.add(how, Snapshotting, "Skipped: IBRAMENU couldn't match this server to a guest on a connected Proxmox server, so there was no %s to take first.", what)
 				if err := s.saveFlow(ctx, w); err != nil {
 					return err
 				}
 				continue
 			}
 		}
-		if !server.Taken {
+		if !server.Taken && !server.NoSnapshot && w.sch.Protect != ProtectBackup {
 			if err := s.flowSnapshot(ctx, w, server, sys); err != nil {
+				return err
+			}
+			if err := s.saveFlow(ctx, w); err != nil {
+				return err
+			}
+		}
+		if !server.Taken && !server.Out && (server.NoSnapshot || w.sch.Protect == ProtectBackup) {
+			if err := s.flowBackup(ctx, w, server, sys); err != nil {
 				return err
 			}
 		}
@@ -410,12 +464,12 @@ func (s *Service) guestJob(ctx context.Context, id int64) (proxmox.Job, error) {
 	}
 }
 
-// flowSnapshot takes the snapshot of one server's guest and waits for it.
 // noSnapshotText is the report's line for a server whose guest cannot have
 // a snapshot at all. It takes the guest and Proxmox's explanation.
 const noSnapshotText = "Skipped: nothing was changed on this server, because %s can't be snapshotted first. %s " +
-	"Or, to update this server without a snapshot, use a patch window instead."
+	"Or change this workflow to take a backup where Proxmox can't take a snapshot."
 
+// flowSnapshot takes the snapshot of one server's guest and waits for it.
 func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServer, sys *System) error {
 	name := snapshotName(w.sch.ID, w.run.ID)
 	out := func(format string, args ...any) error {
@@ -449,6 +503,10 @@ func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServ
 			sys.add(Fine, Snapshotting, "Snapshot %s of %s was taken before anything was changed.", name, server.label())
 			return nil
 		case errors.As(err, new(proxmox.CantSnapshot)):
+			if w.sch.Protect == ProtectEither {
+				server.NoSnapshot = true
+				return nil
+			}
 			return out(noSnapshotText, server.label(), err.Error())
 		case err != nil:
 			return out("Skipped: couldn't take a snapshot of %s, so nothing was changed on this server. %s", server.label(), problemText(err))
@@ -475,6 +533,10 @@ func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServ
 			why = "Proxmox didn't say why."
 		}
 		if proxmox.IsCantSnapshot(why) {
+			if w.sch.Protect == ProtectEither {
+				server.NoSnapshot = true
+				return nil
+			}
 			return out(noSnapshotText, server.label(), why)
 		}
 		return out("Skipped: the snapshot of %s failed, so nothing was changed on this server. %s", server.label(), why)
@@ -483,6 +545,68 @@ func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServ
 	text := fmt.Sprintf("Snapshot %s of %s was taken before anything was changed.", name, server.label())
 	if job.Detail != "" {
 		text += " " + job.Detail
+	}
+	sys.add(Fine, Snapshotting, "%s", text)
+	return nil
+}
+
+// flowBackup backs up one server's guest to the workflow's storage and
+// waits for it, however long Proxmox takes. The guest keeps running where
+// Proxmox can do that. No backup is ever deleted.
+func (s *Service) flowBackup(ctx context.Context, w *flowRun, server *flowServer, sys *System) error {
+	storage := w.sch.BackupStorage
+	out := func(format string, args ...any) error {
+		server.Out = true
+		sys.add(Attention, Snapshotting, format, args...)
+		return nil
+	}
+	if server.BackupJob == 0 {
+		// A restart of IBRAMENU may have come between asking Proxmox and
+		// saving that it was asked.
+		jobs, err := s.proxmox.Jobs(ctx, server.Connection)
+		if err != nil {
+			return err
+		}
+		for _, job := range jobs {
+			if job.Action == "backup" && job.Subject == storage && job.GuestID == server.Guest && job.User == w.who && job.StartedAt >= w.run.StartedAt {
+				server.BackupJob = job.ID
+				break
+			}
+		}
+	}
+	if server.BackupJob == 0 {
+		w.detail = w.stepText(StepSnapshot, "backing up "+server.label())
+		job, err := s.guestAct(ctx, w, server, proxmox.Order{Action: "backup", Storage: storage, Mode: "snapshot"})
+		switch {
+		case errors.Is(err, errStop) || err != nil && ctx.Err() != nil:
+			return errStop
+		case err != nil:
+			return out("Skipped: couldn't back up %s to %s, so nothing was changed on this server. %s", server.label(), storage, problemText(err))
+		}
+		server.BackupJob = job.ID
+		if err := s.saveFlow(ctx, w); err != nil {
+			return err
+		}
+	}
+	job, err := s.guestJob(ctx, server.BackupJob)
+	if err != nil {
+		return err
+	}
+	if job.State != "ok" {
+		why := job.Detail
+		if why == "" {
+			why = "Proxmox didn't say why."
+		}
+		return out("Skipped: the backup of %s to %s failed, so nothing was changed on this server. %s", server.label(), storage, why)
+	}
+	server.Taken, server.BackedUp, server.Pruned = true, true, true
+	w.detail = w.stepText(StepSnapshot, "taking snapshots or backups")
+	if w.sch.Protect == ProtectBackup {
+		w.detail = w.stepText(StepSnapshot, "backing up")
+	}
+	text := fmt.Sprintf("%s was backed up to %s before anything was changed.", server.label(), storage)
+	if server.NoSnapshot {
+		text = fmt.Sprintf("Proxmox can't take snapshots of %s, so it was backed up to %s before anything was changed.", server.label(), storage)
 	}
 	sys.add(Fine, Snapshotting, "%s", text)
 	return nil
@@ -746,16 +870,26 @@ func (s *Service) flowCheck(ctx context.Context, w *flowRun) error {
 func (w *flowRun) summary() (state, detail string) {
 	var parts []string
 	if w.sch.has(StepSnapshot) {
-		taken := 0
+		taken, backups := 0, 0
 		for _, server := range w.flow.Servers {
-			if server.Taken {
+			if server.BackedUp {
+				backups++
+			} else if server.Taken {
 				taken++
 			}
 		}
-		if taken == 0 {
-			parts = append(parts, "No snapshot was taken.")
-		} else {
+		switch {
+		case taken > 0:
 			parts = append(parts, count(taken, "snapshot", "snapshots")+" taken.")
+		case backups == 0 && w.sch.Protect == ProtectBackup:
+			parts = append(parts, "No backup was made.")
+		case backups == 0 && w.sch.Protect == ProtectEither:
+			parts = append(parts, "No snapshot or backup was made.")
+		case backups == 0:
+			parts = append(parts, "No snapshot was taken.")
+		}
+		if backups > 0 {
+			parts = append(parts, count(backups, "backup", "backups")+" made.")
 		}
 	}
 	if w.sch.has(StepPatch) && (w.flow.Patched || w.flow.Installed > 0) {
