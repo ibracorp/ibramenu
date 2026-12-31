@@ -708,7 +708,7 @@ func TestAWorkflowNeedsThePasswordToRunAndToBeTurnedOn(t *testing.T) {
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
 	flow := `{"name":"Safe updates","kind":"workflow","enabled":true,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2,"protect":"snapshot"}`
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(flow, `["snapshot","patch","check"]`, `["patch"]`, 1), signedIn), 422,
-		`{"error":"Choose at least two steps. For a single step, add a scheduled check or a patch window."}`)
+		`{"error":"Choose at least two steps, or only app updates. For a check or system updates alone, add a scheduled check or a patch window."}`)
 	// Asking for "on" while saving does not turn it on.
 	saved := `{"id":1,"name":"Safe updates","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2,"protect":"snapshot"}`
 	s.expect(s.send("POST", "/api/v1/schedules", flow, signedIn), 200, saved)

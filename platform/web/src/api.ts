@@ -982,6 +982,8 @@ export interface HostApp {
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
   updateReady?: boolean;
+  // An update exists, and the server's agent must be updated before it can be installed.
+  updateWaits?: boolean;
   /** Its restore points, newest first. */
   points?: AppPoint[];
 }
@@ -1069,7 +1071,7 @@ export const getAppProgress = (id: number) => send<AppProgress>("GET", `/hosts/$
 export type CheckName = "health" | "updates" | "docker" | "proxmox";
 
 /** A step of a workflow. They always run in this order. */
-export type StepName = "snapshot" | "patch" | "check";
+export type StepName = "snapshot" | "patch" | "apps" | "check";
 
 /** What a person enters for a schedule. */
 export interface ScheduleRequest {
@@ -1112,7 +1114,7 @@ export interface Schedule extends ScheduleRequest {
 
 export interface Finding {
   level: "attention" | "info" | "ok";
-  check: CheckName | "patch" | "snapshot";
+  check: CheckName | "patch" | "snapshot" | "apps";
   text: string;
 }
 

@@ -33,6 +33,11 @@ type fakePatcher struct {
 	keep bool
 	// reboot marks the servers that need a restart after their updates.
 	reboot map[int64]bool
+	// What the step "apps" of a workflow sees: see apps_test.go.
+	apps     map[int64][]hosts.HostApp
+	appStop  map[string]string // the app's update doesn't pass the server's check
+	appFail  map[string]string // the app's update fails on the server
+	slowApps bool              // an app's update stays under way
 }
 
 func (f *fakePatcher) done() string {
@@ -57,6 +62,16 @@ func (f *fakePatcher) Job(_ context.Context, id int64) (hosts.Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	job := f.jobs[id]
+	if job.Action == hosts.AppUpdate {
+		if f.slowApps {
+			return job, nil
+		}
+		job.State = "ok"
+		if why, failed := f.appFail[job.Subject]; failed {
+			job.State, job.Detail = "failed", why
+		}
+		return job, nil
+	}
 	if f.slowLists != nil {
 		select {
 		case <-f.slowLists:

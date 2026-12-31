@@ -30,6 +30,10 @@ each step as it runs and says plainly which step succeeded and which failed.
   with, and a copy of its data. The new images are downloaded first, then the app is stopped for
   the copy, so it is down no longer than the copy takes. If the new version does not answer
   afterwards, the old version, settings and data are put back and the app is started as it was.
+- **Update apps on a schedule** with a workflow on the Maintenance page:
+  [App updates on a schedule](maintenance.md#app-updates-on-a-schedule). An app whose update
+  needs a newer agent says "update available once the agent is updated": update the agent on the
+  Linux servers page first.
 - **Undo update** appears on an app that has a restore point. It stops the app, saves what the app
   has now as a restore point of its own, puts the earlier data, version and settings back and
   starts the app. Everything the app saved after the update is replaced, which is why it asks for

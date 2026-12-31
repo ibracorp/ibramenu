@@ -14,6 +14,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Update apps on a schedule.** A workflow has a new step, **Update apps**, which can also run
+  alone: it updates every catalogue app that has an update ready, one at a time, each with a
+  restore point first, and the report names what changed. Undo an update on the Apps page.
+  [App updates on a schedule](docs/maintenance.md#app-updates-on-a-schedule)
+- **An app update that waits for the agent says so.** The app's card used to show nothing when
+  IBRAMENU had a newer version of an app and the server's agent did not. It now says "update
+  available once the agent is updated".
 - **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
   keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
   tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
