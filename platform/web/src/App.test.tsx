@@ -1058,7 +1058,8 @@ test("goes back to signing in when the session has ended, and names the page in 
   render(<App />);
   await screen.findByRole("heading", { name: "Sign in to IBRAMENU" });
   expect(screen.getByRole("status").textContent).toBe("You've been signed out. Sign in again to pick up where you left off.");
-  expect(document.title).toBe("IBRAMENU");
+  // The tab is named a moment after the page is drawn.
+  await vi.waitFor(() => expect(document.title).toBe("IBRAMENU"));
 
   type("Name", "Ada");
   type("Password", "correct horse battery");
