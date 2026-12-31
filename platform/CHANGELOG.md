@@ -24,6 +24,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **HTTPS built in.** The web interface encrypts itself with a certificate it makes, or with your
   own. An old `http://` address is sent on to `https://` on the same port.
   [Who can open it, and HTTPS](docs/https.md)
+- **Search and filters above the long tables.** Show only virtual machines or only containers on
+  a Proxmox server, pick a status, or type part of a name, an ID or a node. The same search is
+  on Docker containers, images, networks and volumes, pending updates, the Activity page and the
+  backups on a Proxmox Backup Server.
 - **Home page** with the health of every server, pending updates and backups at a glance.
 - **Demo mode** with made-up servers: `docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo`.
 - **Alerts** on Discord or by email when a server stops responding, a backup fails or a

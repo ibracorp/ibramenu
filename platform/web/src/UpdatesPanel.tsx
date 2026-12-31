@@ -3,6 +3,7 @@ import { useCan } from "./Role";
 import { fetchPackageLists, getUpdates, installUpdates, type UpdateList } from "./api";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
+import { fewRows, matches, NoMatch, TableTools, useTableTools } from "./TableTools";
 
 const staleAfter = 24 * 3600; // seconds after which the package lists count as old
 
@@ -56,6 +57,12 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
 
   const chosen = list?.updates.filter((update) => !skipped.has(update.name)) ?? [];
   const security = list?.updates.filter((update) => update.security).length ?? 0;
+  // The search and the filter only choose what is listed. What gets installed is what is ticked.
+  const tools = useTableTools<"all" | "security">("all");
+  const listed =
+    list?.updates.filter(
+      (update) => (tools.view === "all" || update.security) && matches(tools.words, update.name, update.current, update.new, update.security ? "Security" : ""),
+    ) ?? [];
   const now = Date.now() / 1000;
 
   function toggle(packageName: string) {
@@ -93,7 +100,35 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
           {list.busy && (
             <p className="bad">Another process is using the package manager on this server right now. Updates will wait for it to finish.</p>
           )}
-          {list.updates.length > 0 && (
+          {list.updates.length > fewRows && (
+            <TableTools
+              label="Search packages"
+              words={tools.words}
+              onWords={tools.setWords}
+              views={
+                security > 0
+                  ? [
+                      { name: "all", label: "All", count: list.updates.length },
+                      { name: "security", label: "Security", count: security },
+                    ]
+                  : undefined
+              }
+              view={tools.view}
+              onView={tools.setView}
+              shown={listed.length}
+              total={list.updates.length}
+            />
+          )}
+          {list.updates.length > 0 && listed.length === 0 && (
+            <NoMatch
+              what="updates"
+              onClear={() => {
+                tools.setWords("");
+                tools.setView("all");
+              }}
+            />
+          )}
+          {listed.length > 0 && (
             <div className="scroll">
               <table>
                 <thead>
@@ -110,7 +145,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
                   </tr>
                 </thead>
                 <tbody>
-                  {list.updates.map((update) => (
+                  {listed.map((update) => (
                     <tr key={update.name}>
                       {canManage && (
                         <td>

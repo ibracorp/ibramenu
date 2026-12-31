@@ -17,6 +17,7 @@ import { BackupsPanel } from "./BackupsPanel";
 import { SnapshotsPanel } from "./SnapshotsPanel";
 import { ProxmoxUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
+import { matches, NoMatch, TableTools, useTableTools } from "./TableTools";
 
 const refreshEvery = 30_000; // milliseconds
 const jobsEvery = 2_000; // while an action runs
@@ -89,6 +90,9 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   const [round, setRound] = useState(0);
   const working = jobs.some((job) => job.state === "running");
   const wasWorking = useRef(false);
+  // The search and the filters above the guests.
+  const tools = useTableTools<"all" | "vm" | "container">("all");
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     if (wasWorking.current && !working) setRound((n) => n + 1);
@@ -168,6 +172,18 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   const shown = canAct ? guests.find((guest) => guest.id === panel?.guest) : undefined;
   const attention = needsAttention(inventory);
   const real = guests.filter((guest) => !guest.template);
+  const statusOf = (guest: Guest) => (guest.template ? "template" : guest.status);
+  const shownGuests = guests.filter(
+    (guest) =>
+      (tools.view === "all" || guest.kind === tools.view) &&
+      (status === "" || statusOf(guest) === status) &&
+      matches(tools.words, guest.id, guest.name, guest.node, guest.kind === "vm" ? "VM virtual machine" : "Container LXC", statusOf(guest), guest.hostName),
+  );
+  const clearTools = () => {
+    tools.setWords("");
+    tools.setView("all");
+    setStatus("");
+  };
   const count = (kind: Guest["kind"]) => {
     const all = real.filter((guest) => guest.kind === kind);
     return `${all.filter((guest) => guest.status === "running").length} of ${all.length}`;
@@ -264,8 +280,33 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
         title="Virtual machines and containers"
         columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory", "Backup", ...(canAct ? ["Actions"] : [])]}
         empty="There are no virtual machines or containers."
+        tools={
+          <TableTools
+            label="Search by name, ID or node"
+            words={tools.words}
+            onWords={tools.setWords}
+            viewsLabel="Type"
+            views={[
+              { name: "all", label: "All", count: guests.length },
+              { name: "vm", label: "VMs", count: guests.filter((guest) => guest.kind === "vm").length },
+              { name: "container", label: "Containers", count: guests.filter((guest) => guest.kind === "container").length },
+            ]}
+            view={tools.view}
+            onView={tools.setView}
+            shown={shownGuests.length}
+            total={guests.length}
+          >
+            <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="">Any status</option>
+              <option value="running">Running</option>
+              <option value="stopped">Stopped</option>
+              {guests.some((guest) => guest.template) && <option value="template">Templates</option>}
+            </select>
+          </TableTools>
+        }
+        noMatch={guests.length > 0 ? <NoMatch what="virtual machines or containers" onClear={clearTools} /> : undefined}
       >
-        {guests.map((guest) => {
+        {shownGuests.map((guest) => {
           const running = guest.status === "running";
           return (
             <tr key={guest.id} ref={guest.id === named ? namedRow : undefined} className={guest.id === named ? "target" : undefined}>
@@ -451,17 +492,28 @@ interface TableProps {
   columns: string[];
   /** Shown in place of the table when it has no rows. */
   empty: string;
+  /** The search box and filters. Shown when the table has rows before filtering. */
+  tools?: ReactNode;
+  /** Shown in place of the table when the search or a filter leaves no rows. */
+  noMatch?: ReactNode;
   children: ReactNode[];
 }
 
-function Table({ title, columns, empty, children }: TableProps) {
+function Table({ title, columns, empty, tools, noMatch, children }: TableProps) {
   return (
     <>
       <h3>{title}</h3>
-      {children.length === 0 ? (
+      {children.length === 0 && !noMatch ? (
         <p className="muted">{empty}</p>
+      ) : children.length === 0 ? (
+        <>
+          {tools}
+          {noMatch}
+        </>
       ) : (
-        // Wide tables scroll sideways on a phone, and the keyboard can reach them.
+        <>
+        {tools}
+        {/* Wide tables scroll sideways on a phone, and the keyboard can reach them. */}
         <div className="scroll" tabIndex={0} role="region" aria-label={title}>
           <table>
             <thead>
@@ -476,6 +528,7 @@ function Table({ title, columns, empty, children }: TableProps) {
             <tbody>{children}</tbody>
           </table>
         </div>
+        </>
       )}
     </>
   );

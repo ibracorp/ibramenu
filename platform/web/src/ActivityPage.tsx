@@ -3,6 +3,7 @@ import { getAuditLog, getHostJobHistory, getJobHistory, type AuditEntry, type Ho
 import { hostActionWords, hostStateWords } from "./HostJobs";
 import { formatTime } from "./format";
 import { actionWords, result } from "./InventoryView";
+import { matches, TableTools, useTableTools } from "./TableTools";
 
 /** Shows every action on every server, and the audit log. */
 export function ActivityPage() {
@@ -62,6 +63,32 @@ export function ActivityPage() {
     }
   }
 
+  // One search for the whole page. It looks through the rows that have been loaded so far.
+  const tools = useTableTools<"all" | "problems">("all");
+  const jobWords = (job: Job) => `${actionWords[job.action]?.done ?? job.action} ${job.subject ?? ""}`;
+  const hostJobWords = (job: HostJob) => `${hostActionWords[job.action] ?? job.action} ${job.subject ?? ""}`;
+  const jobFailed = (job: Job) => job.state !== "ok" && job.state !== "running";
+  const hostJobFailed = (job: HostJob) => job.state === "failed" || job.state === "unknown";
+  const entryFailed = (entry: AuditEntry) => !/^(ok|requested)/.test(entry.result);
+  const onlyProblems = tools.view === "problems";
+  const shownJobs = (jobs ?? []).filter(
+    (job) =>
+      (!onlyProblems || jobFailed(job)) &&
+      matches(tools.words, job.address?.replace("https://", ""), jobWords(job), job.guestName, job.guestId, job.user, result(job)),
+  );
+  const shownHostJobs = hostJobs.filter(
+    (job) =>
+      (!onlyProblems || hostJobFailed(job)) &&
+      matches(tools.words, job.hostName, hostJobWords(job), job.user, hostStateWords[job.state] ?? job.state, job.detail),
+  );
+  const shownEntries = (entries ?? []).filter(
+    (entry) => (!onlyProblems || entryFailed(entry)) && matches(tools.words, entry.user, entry.action, entry.target, entry.result),
+  );
+  const total = (jobs?.length ?? 0) + hostJobs.length + (entries?.length ?? 0);
+  const problems = (jobs ?? []).filter(jobFailed).length + hostJobs.filter(hostJobFailed).length + (entries ?? []).filter(entryFailed).length;
+  const more = moreJobs || moreHostJobs || moreEntries;
+  const nothing = <p className="muted">Nothing here matches.</p>;
+
   return (
     <>
       <h1>Activity</h1>
@@ -72,12 +99,35 @@ export function ActivityPage() {
       )}
       {!jobs && !problem && <p role="status">Loading…</p>}
 
+      {jobs && total > 0 && (
+        <>
+          <TableTools
+            label="Search by server, guest, person or action"
+            words={tools.words}
+            onWords={tools.setWords}
+            views={[
+              { name: "all", label: "All" },
+              { name: "problems", label: "Problems", count: problems },
+            ]}
+            view={tools.view}
+            onView={tools.setView}
+            shown={shownJobs.length + shownHostJobs.length + shownEntries.length}
+            total={total}
+          />
+          {tools.filtered && more && (
+            <p className="muted">Only the rows loaded so far are searched. Use the "Show older" buttons to load more.</p>
+          )}
+        </>
+      )}
+
       {jobs && (
         <>
           <h2>Actions</h2>
           <p className="muted">Everything IBRAMENU asked a server to do, newest first.</p>
           {jobs.length === 0 ? (
             <p>No actions yet.</p>
+          ) : shownJobs.length === 0 ? (
+            nothing
           ) : (
             <div className="scroll" tabIndex={0} role="region" aria-label="Actions">
               <table>
@@ -91,7 +141,7 @@ export function ActivityPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {jobs.map((job) => (
+                  {shownJobs.map((job) => (
                     <tr key={job.id}>
                       <td>{formatTime(job.startedAt)}</td>
                       <td>{job.address?.replace("https://", "")}</td>
@@ -124,7 +174,8 @@ export function ActivityPage() {
           <p className="muted">
             Every change IBRAMENU made on a Linux server: updates, services, the agent, and Docker containers. The command output is on the server's card, under Linux servers.
           </p>
-          <div className="scroll" tabIndex={0} role="region" aria-label="Changes on Linux servers">
+          {shownHostJobs.length === 0 && nothing}
+          <div className="scroll" tabIndex={0} role="region" aria-label="Changes on Linux servers" hidden={shownHostJobs.length === 0}>
             <table>
               <thead>
                 <tr>
@@ -136,7 +187,7 @@ export function ActivityPage() {
                 </tr>
               </thead>
               <tbody>
-                {hostJobs.map((job) => (
+                {shownHostJobs.map((job) => (
                   <tr key={job.id}>
                     <td>{formatTime(job.startedAt)}</td>
                     <th scope="row">{job.hostName}</th>
@@ -171,7 +222,8 @@ export function ActivityPage() {
           <p className="muted">
             Who did what, to which system, and the result. It also records refused requests, sign-ins, and changes to connections.
           </p>
-          <div className="scroll" tabIndex={0} role="region" aria-label="Audit log">
+          {entries.length > 0 && shownEntries.length === 0 && nothing}
+          <div className="scroll" tabIndex={0} role="region" aria-label="Audit log" hidden={entries.length > 0 && shownEntries.length === 0}>
             <table>
               <thead>
                 <tr>
@@ -183,7 +235,7 @@ export function ActivityPage() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry) => (
+                {shownEntries.map((entry) => (
                   <tr key={entry.id}>
                     <td>{formatTime(entry.at)}</td>
                     <td>{entry.user}</td>

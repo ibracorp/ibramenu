@@ -207,3 +207,31 @@ test("updates no images on a server without the Compose plugin", async () => {
   expect(await screen.findByText(/has no Compose plugin, so images can't be updated from here/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Update the images of demo" })).toBeNull();
 });
+
+test("containers can be searched and filtered across Compose projects", async () => {
+  serverAt(base("read"));
+  await openDocker();
+  const rows = () => screen.getAllByRole("rowheader").map((cell) => cell.textContent);
+  expect(rows()).toEqual(["demo-db-1", "demo-web-1", "alone"]);
+
+  // The search also looks at the image and the project.
+  const box = screen.getByRole("searchbox", { name: "Search by name, image or project" });
+  fireEvent.change(box, { target: { value: "NGINX" } });
+  expect(rows()).toEqual(["demo-web-1"]);
+  expect(screen.getByText("Showing 1 of 3")).toBeTruthy();
+  fireEvent.change(box, { target: { value: "demo" } });
+  expect(rows()).toEqual(["demo-db-1", "demo-web-1"]);
+  fireEvent.change(box, { target: { value: "" } });
+
+  press("Stopped (1)");
+  expect(rows()).toEqual(["alone"]);
+  // A project with no container left to show isn't listed.
+  expect(screen.queryByRole("group", { name: "Compose project demo" })).toBeNull();
+  press("Needs attention (2)");
+  expect(rows()).toEqual(["demo-web-1", "alone"]);
+
+  fireEvent.change(box, { target: { value: "nothing like this" } });
+  expect(screen.getByText(/No containers match/)).toBeTruthy();
+  press("Clear the search");
+  expect(rows()).toEqual(["demo-db-1", "demo-web-1", "alone"]);
+});

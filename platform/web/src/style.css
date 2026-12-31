@@ -36,6 +36,7 @@
     nav.tabs             the pages of a section, under the bar
     table (on a phone)   every table with headings turns into cards by itself, up to 64rem; see phoneTables.ts
     section.start        the list of what is left to set up, on the home page
+    .table-tools         the search box and filter buttons above a table; see TableTools.tsx
 */
 
 :root {
@@ -2055,4 +2056,30 @@ h2.plain {
   margin: 0;
   font: inherit;
   font-weight: 700;
+}
+
+/* The search box and filter buttons above a table: see TableTools.tsx. */
+
+.table-tools {
+  margin: 0.75rem 0;
+}
+
+.table-tools input[type="search"] {
+  width: 100%;
+}
+
+.table-tools select {
+  width: auto;
+}
+
+.table-tools .count:empty {
+  display: none;
+}
+
+.table-tools .count {
+  white-space: nowrap;
+}
+
+.scroll[hidden] {
+  display: none;
 }
