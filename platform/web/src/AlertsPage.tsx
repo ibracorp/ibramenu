@@ -4,22 +4,26 @@ import {
   listAlerts,
   removeAlertChannel,
   saveAlertChannel,
+  telegramChats,
   testAlertChannel,
   type Alert,
   type AlertChannel,
   type AlertChannelRequest,
   type AlertDelivery,
   type AlertEvent,
+  type AlertKind,
   type Alerts,
   type EmailSettings,
+  type TelegramChat,
 } from "./api";
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
+import { Menu } from "./Menu";
 
 const refreshEvery = 10_000; // milliseconds
 
 const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]> = {
-  backup: ["A backup fails", "failed backups", "any backup on a connected Proxmox server, whether a backup job, IBRAMENU or someone in Proxmox started it"],
+  backup: ["A backup fails", "failed backups", "any backup on a connected Proxmox server, whether a backup job, IBRAMENU or someone in Proxmox started it, and a scheduled backup of IBRAMENU itself"],
   linux: [
     "A Linux server stops responding",
     "Linux servers that stop responding",
@@ -38,6 +42,32 @@ const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]
   patch: ["A patch window or workflow has a problem", "patch windows and workflows with a problem", "it failed, was missed, or left a server that needs a reboot"],
 };
 const eventNames = Object.keys(eventWords) as AlertEvent[];
+
+/** What each kind of place is called: on its card, in the Add menu, on the form's button, and after a test. */
+const kindWords: Record<AlertKind, { name: string; choice: string; button: string; tested: string }> = {
+  discord: { name: "Discord", choice: "Discord channel", button: "Add Discord channel", tested: "Check the Discord channel." },
+  email: { name: "Email", choice: "Email", button: "Add email", tested: "Check the inbox, and the spam folder if it isn't there." },
+  ntfy: { name: "ntfy", choice: "Phone notification (ntfy)", button: "Add ntfy", tested: "Check your phone." },
+  telegram: { name: "Telegram", choice: "Telegram", button: "Add Telegram", tested: "Check the Telegram chat." },
+  webhook: { name: "Webhook", choice: "Webhook (Home Assistant, Gotify, Slack)", button: "Add webhook", tested: "Check that it arrived." },
+};
+const kindNames = Object.keys(kindWords) as AlertKind[];
+
+/** Says where a channel sends to, without anything secret. */
+export function placeText(channel: AlertChannel): string {
+  if (channel.email) return `Emails ${channel.email.to.join(", ")} through ${channel.email.host}, port ${channel.email.port}`;
+  if (channel.ntfy) return `Sends notifications through ${channel.ntfy.server.replace(/^https?:\/\//, "")}`;
+  if (channel.telegram) return `Messages Telegram chat ${channel.telegram.chat}`;
+  if (channel.kind === "webhook") return `Posts to a webhook${channel.webhook?.host ? ` at ${channel.webhook.host}` : ""}`;
+  return "Posts to a Discord channel";
+}
+
+/** A topic that nobody guesses, such as "ibramenu-k3v9x2m4q7". */
+export function newTopic(): string {
+  const signs = "abcdefghijkmnpqrstuvwxyz23456789";
+  const picked = crypto.getRandomValues(new Uint8Array(12));
+  return "ibramenu-" + Array.from(picked, (n) => signs[n % signs.length]).join("");
+}
 
 const securityWords: [value: EmailSettings["security"], words: string, port: number][] = [
   ["starttls", "STARTTLS (usually port 587)", 587],
@@ -67,7 +97,7 @@ export function AlertsPage() {
   const can = useCan();
   const [data, setData] = useState<Alerts>();
   const [problem, setProblem] = useState("");
-  const [adding, setAdding] = useState<AlertChannel["kind"]>();
+  const [adding, setAdding] = useState<AlertKind>();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -94,7 +124,7 @@ export function AlertsPage() {
     <>
       <h1>Alerts</h1>
       <p className="muted">
-        IBRAMENU can tell you on Discord or by email when something needs attention: a backup that failed, a server that stopped responding, or a scheduled check that found a problem. Each alert is sent once, and you&apos;re told again when a server is back.
+        Hear on your phone, in a chat or by email when something needs attention: a backup that failed, a server that stopped responding, or a scheduled check that found a problem. Each alert is sent once, and you&apos;re told again when a server is back.
       </p>
       {problem && (
         <p role="alert" className="bad">
@@ -107,19 +137,14 @@ export function AlertsPage() {
           <div className="row section-head">
             <h2>Where alerts are sent</h2>
             {can.admin && (
-              <div className="row">
-                {(["discord", "email"] as const).map((kind) => (
-                  <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
-                    {kind === "discord" ? "Add a Discord channel" : "Add an email address"}
-                  </button>
-                ))}
-              </div>
+              <Menu label="Add a place" listLabel="Send alerts to" choices={kindNames.map((kind) => [kindWords[kind].choice, () => setAdding(kind)])} />
             )}
           </div>
           {adding && (
             <ChannelForm
               key={adding}
               kind={adding}
+              onCancel={() => setAdding(undefined)}
               onSaved={async () => {
                 setAdding(undefined);
                 await load();
@@ -128,7 +153,7 @@ export function AlertsPage() {
           )}
           {data.channels.length === 0 ? (
             <p className="empty">
-              Nowhere yet, so no alerts are sent. {can.admin ? "Add a Discord channel or an email address with the buttons above." : "An administrator can add a Discord channel or an email address."}
+              Nowhere yet, so no alerts are sent. {can.admin ? "Use Add a place to send them to your phone, a chat or your inbox." : "An administrator can add a place to send them to."}
             </p>
           ) : (
             <ul className="cards pair">
@@ -213,13 +238,15 @@ function ChannelCard({ channel, onChanged }: CardProps) {
     enabled,
     events: channel.events,
     email,
+    ntfy: channel.ntfy,
+    telegram: channel.telegram,
   });
 
   return (
     <li>
       <div className="row">
         <strong>{channel.name}</strong>
-        <span className="note">{channel.kind === "discord" ? "Discord" : "Email"}</span>
+        <span className="note">{kindWords[channel.kind]?.name ?? channel.kind}</span>
         {can.admin && (
           <>
             <button type="button" aria-label={`Send a test to ${channel.name}`} aria-disabled={busy !== ""} onClick={() => void act("test", () => testAlertChannel(channel.id))}>
@@ -242,7 +269,7 @@ function ChannelCard({ channel, onChanged }: CardProps) {
         )}
       </div>
       <p>
-        {email ? `Emails ${email.to.join(", ")} through ${email.host}, port ${email.port}` : "Posts to a Discord channel"} about {eventsText(channel.events)}.
+        {placeText(channel)} about {eventsText(channel.events)}.
       </p>
       {channel.enabled ? <p className="good">On.</p> : <p className="muted">Off. Nothing is sent here until you turn it on.</p>}
       {channel.last && (
@@ -252,7 +279,7 @@ function ChannelCard({ channel, onChanged }: CardProps) {
       )}
       {tested && (
         <p role="status" className="good">
-          Test sent. {email ? "Check the inbox, and the spam folder if it isn't there." : "Check the Discord channel."}
+          Test sent. {kindWords[channel.kind]?.tested}
         </p>
       )}
       {problem && (
@@ -290,14 +317,62 @@ function ChannelCard({ channel, onChanged }: CardProps) {
 }
 
 interface FormProps {
-  kind: AlertChannel["kind"];
+  kind: AlertKind;
   /** The channel to change. Left out: a new one. */
   channel?: AlertChannel;
   onSaved: () => Promise<void>;
+  /** Closes the form of a new channel without saving. */
+  onCancel?: () => void;
 }
 
-function ChannelForm({ kind, channel, onSaved }: FormProps) {
+const nameHints: Record<AlertKind, string> = {
+  discord: "Such as “Homelab Discord”.",
+  email: "Such as “My email”.",
+  ntfy: "Such as “My phone”.",
+  telegram: "Such as “Telegram”.",
+  webhook: "Such as “Home Assistant”.",
+};
+
+const privacy: Record<AlertKind, string> = {
+  discord: "They pass through Discord, and everyone who can read the channel sees them.",
+  email: "They travel like any other email, so send them to an inbox you trust.",
+  ntfy: "They pass through the ntfy server, and anyone who knows the topic can read them, so keep the topic to yourself.",
+  telegram: "They pass through Telegram, and everyone in the chat sees them.",
+  webhook: "They go to that address as they are, so use one you trust.",
+};
+
+function ChannelForm({ kind, channel, onSaved, onCancel }: FormProps) {
   const discord = kind === "discord";
+  const [server, setServer] = useState(channel?.ntfy?.server ?? "https://ntfy.sh");
+  // A new topic is suggested, because on a public server its name is all that keeps it private.
+  const [topic, setTopic] = useState(() => (channel || kind !== "ntfy" ? "" : newTopic()));
+  const [token, setToken] = useState("");
+  const [chat, setChat] = useState(channel?.telegram?.chat ?? "");
+  const [chats, setChats] = useState<TelegramChat[]>();
+  const [finding, setFinding] = useState(false);
+  const [findProblem, setFindProblem] = useState("");
+  // A saved topic and token only go to the server they were entered for.
+  const serverMoved = channel?.ntfy !== undefined && channel.ntfy.server !== server.trim().replace(/\/+$/, "").toLowerCase();
+
+  const foundOne = chats?.length === 1 ? chats[0] : undefined;
+
+  async function findChats() {
+    if (finding) return;
+    setFinding(true);
+    setFindProblem("");
+    setChats(undefined);
+    try {
+      const found = (await telegramChats(token.trim())).chats;
+      setChats(found);
+      const only = found.length === 1 ? found[0] : undefined;
+      if (only) setChat(only.id);
+    } catch (error) {
+      setFindProblem((error as Error).message);
+    } finally {
+      setFinding(false);
+    }
+  }
+
   const [name, setName] = useState(channel?.name ?? "");
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
   const [events, setEvents] = useState<AlertEvent[]>(channel?.events ?? eventNames);
@@ -320,10 +395,15 @@ function ChannelForm({ kind, channel, onSaved }: FormProps) {
   const savedPassword = Boolean(channel?.email?.username) && !moved;
 
   async function send() {
+    const common = { name, kind, enabled, events };
     await saveAlertChannel(
-      discord
-        ? { name, kind, enabled, events, webhook: webhook.trim() || undefined }
-        : {
+      discord || kind === "webhook"
+        ? { ...common, webhook: webhook.trim() || undefined }
+        : kind === "ntfy"
+          ? { ...common, ntfy: { server: server.trim() }, topic: topic.trim() || undefined, token: token.trim() || undefined }
+          : kind === "telegram"
+            ? { ...common, telegram: { chat: chat.trim() }, token: token.trim() || undefined }
+            : {
             name,
             kind,
             enabled,
@@ -338,7 +418,42 @@ function ChannelForm({ kind, channel, onSaved }: FormProps) {
   }
 
   return (
-    <Form button={channel ? "Save changes" : discord ? "Add Discord channel" : "Add email"} onSend={send}>
+    <Form
+      button={channel ? "Save changes" : kindWords[kind].button}
+      onSend={send}
+      extra={
+        onCancel && (
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        )
+      }
+    >
+      {kind === "ntfy" && !channel && (
+        <>
+          <p>ntfy sends a notification straight to your phone, free and without an account:</p>
+          <ol>
+            <li>Install the ntfy app on your phone, from Google Play, F-Droid or the App Store.</li>
+            <li>In the app, select the plus sign and subscribe to the topic below, typed exactly as shown.</li>
+            <li>Save this, then use Send a test.</li>
+          </ol>
+        </>
+      )}
+      {kind === "telegram" && !channel && (
+        <>
+          <p>Alerts come from a Telegram bot of your own, which takes a minute to create:</p>
+          <ol>
+            <li>In Telegram, open a chat with @BotFather, send /newbot and answer its two questions. Copy the token it gives you.</li>
+            <li>Open your new bot and send it any message. For a group, add the bot to the group and write something there.</li>
+            <li>Paste the token below and select Find my chat.</li>
+          </ol>
+        </>
+      )}
+      {kind === "webhook" && !channel && (
+        <p>
+          Each alert is posted as JSON to an address you choose. That works with a Home Assistant webhook trigger, Gotify (https://your-gotify/message?token=…), a Slack or Mattermost incoming webhook, and anything else that takes a POST.
+        </p>
+      )}
       {discord && !channel && (
         <>
           <p>Alerts are posted to a Discord channel through a webhook, which you create in Discord:</p>
@@ -356,9 +471,134 @@ function ChannelForm({ kind, channel, onSaved }: FormProps) {
         maxLength={60}
         autoComplete="off"
         onChange={(event) => setName(event.target.value)}
-        hint={channel ? undefined : discord ? "Such as “Homelab Discord”." : "Such as “My email”."}
+        hint={channel ? undefined : nameHints[kind]}
       />
-      {discord ? (
+      {kind === "ntfy" && (
+        <>
+          <Field
+            name={field("topic")}
+            label="Topic"
+            value={topic}
+            required={!channel || serverMoved}
+            maxLength={64}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={(event) => setTopic(event.target.value)}
+            hint={
+              serverMoved
+                ? "Enter the topic again, because the server changed."
+                : channel
+                  ? "Leave this empty to keep the saved topic and access token. IBRAMENU never shows them again."
+                  : "Keep this hard to guess: on ntfy.sh, anyone who knows the topic can read your alerts. It's stored encrypted and never shown again, so subscribe to it now."
+            }
+          />
+          <Field
+            name={field("server")}
+            label="ntfy server"
+            type="url"
+            value={server}
+            required={false}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://ntfy.sh"
+            onChange={(event) => setServer(event.target.value)}
+            hint="Change this only if you run your own ntfy server, such as http://192.168.1.20:8080."
+          />
+          <Field
+            name={field("token")}
+            label="Access token"
+            type="password"
+            value={token}
+            required={false}
+            autoComplete="off"
+            onChange={(event) => setToken(event.target.value)}
+            hint="Only if your ntfy server asks for one. It starts with tk_. Enter it together with the topic."
+          />
+        </>
+      )}
+      {kind === "telegram" && (
+        <>
+          <Field
+            name={field("token")}
+            label="Bot token"
+            type="password"
+            value={token}
+            required={!channel}
+            autoComplete="off"
+            onChange={(event) => setToken(event.target.value)}
+            hint={
+              channel
+                ? "Leave this empty to keep the saved token. IBRAMENU never shows it again."
+                : "Treat it like a password: anyone who has it can control the bot. It's stored encrypted and never shown again."
+            }
+          />
+          {token.trim() !== "" && (
+            <div className="row">
+              <button type="button" aria-disabled={finding} onClick={() => void findChats()}>
+                {finding ? "Looking…" : "Find my chat"}
+              </button>
+            </div>
+          )}
+          {findProblem && (
+            <p role="alert" className="bad">
+              {findProblem}
+            </p>
+          )}
+          {chats?.length === 0 && <p className="muted">No chat has written to this bot yet. Send the bot a message in Telegram, then select Find my chat again.</p>}
+          {chats !== undefined && chats.length > 1 && (
+            <div className="field" role="group" aria-label="Chats that wrote to this bot">
+              {chats.map((found) => (
+                <label key={found.id} className="choice">
+                  <input type="radio" name={field("found")} checked={chat === found.id} onChange={() => setChat(found.id)} /> {found.name || "No name"}{" "}
+                  <span className="muted">({found.id})</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <Field
+            name={field("chat")}
+            label="Chat ID"
+            value={chat}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={(event) => setChat(event.target.value)}
+            hint={
+              foundOne && chat === foundOne.id
+                ? `Found: ${foundOne.name || "a chat"}.`
+                : "A number, filled in by Find my chat. A group's starts with a minus sign. A public channel can be written as @name."
+            }
+          />
+        </>
+      )}
+      {kind === "webhook" && (
+        <>
+          <Field
+            name={field("webhook")}
+            label="Address"
+            type="url"
+            value={webhook}
+            required={!channel}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://…"
+            onChange={(event) => setWebhook(event.target.value)}
+            hint={
+              channel
+                ? "Leave this empty to keep the saved address. IBRAMENU never shows it again."
+                : "It can hold a token, so IBRAMENU encrypts it and only ever shows the server's name. An address on your own network works too."
+            }
+          />
+          <details className="more">
+            <summary>What is sent</summary>
+            <p>
+              A POST with a JSON body: <code>title</code>, <code>message</code> (the details, one per line), <code>text</code> (title and details together), <code>lines</code> (the details as a list), <code>level</code> (problem, recovered or info), <code>kind</code> (what it is about, such as backup or linux), <code>priority</code> (8 for a problem, otherwise 4), <code>time</code> and <code>source</code>. Any answer from 200 to 299 counts as delivered. Redirects are not followed.
+            </p>
+          </details>
+        </>
+      )}
+      {kind === "ntfy" || kind === "telegram" || kind === "webhook" ? null : discord ? (
         <Field
           name={field("webhook")}
           label="Webhook URL"
@@ -488,9 +728,7 @@ function ChannelForm({ kind, channel, onSaved }: FormProps) {
       </label>
       <p className="muted">
         Alerts name your servers and say what&apos;s wrong with them.{" "}
-        {discord
-          ? "They pass through Discord, and everyone who can read the channel sees them."
-          : "They travel like any other email, so send them to an inbox you trust."}{" "}
+        {privacy[kind]}{" "}
         After saving, use Send a test to check that it works.
       </p>
     </Form>
