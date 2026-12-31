@@ -1,4 +1,5 @@
 import { noteAddress, numberAt, parts, useArrival } from "./address";
+import { PageHead } from "./PageHead";
 import { PageLink } from "./PageLink";
 import { useCan } from "./Role";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -53,7 +54,15 @@ export function LinuxPage() {
 
   return (
     <>
-      <h1>Linux servers</h1>
+      <PageHead title="Linux servers" add={can.admin && (demo || servers) ? "Add a server" : undefined} startOpen={servers?.hosts.length === 0}>
+        {demo ? (
+          <NotInDemo id="add-host-heading" heading="Add a Linux server">
+            The demo's servers are made up, so you can't add your own here. In your own IBRAMENU, this is where you get the one command that adds a server.
+          </NotInDemo>
+        ) : (
+          servers && <AddHost port={servers.agentPort} />
+        )}
+      </PageHead>
       {problem && (
         <p role="alert" className="bad">
           {servers ? `This may be out of date. ${problem}` : problem}
@@ -64,20 +73,13 @@ export function LinuxPage() {
         <p className="empty">No Linux servers added yet.{!can.admin && " An administrator can add one."}</p>
       )}
       {servers && servers.hosts.length > 0 && (
-        <ul className="cards">
+        <ul className="cards servers">
           {servers.hosts.map((host) => (
             <HostCard key={host.id} host={host} port={servers.agentPort} onRemoved={load} />
           ))}
         </ul>
       )}
       {servers && <PatchRunPanel hosts={servers.hosts} run={servers.patchRun} onChanged={load} />}
-      {!can.admin ? null : demo ? (
-        <NotInDemo id="add-host-heading" heading="Add a Linux server">
-          The demo's servers are made up, so you can't add your own here. In your own IBRAMENU, this is where you get the one command that adds a server.
-        </NotInDemo>
-      ) : (
-        servers && <AddHost port={servers.agentPort} />
-      )}
     </>
   );
 }
@@ -164,28 +166,8 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
     <li ref={card} className={arrived ? "target" : undefined}>
       <div className="row">
         <strong>{host.name}</strong>
-        {host.connected && limits && limits.services !== "off" && (
-          <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => toggle("services", !services, setServices)}>
-            Services
-          </button>
-        )}
-        {host.connected && limits && limits.system !== "off" && (
-          <button type="button" aria-label={`Updates for ${host.name}`} aria-expanded={updates} onClick={() => toggle("updates", !updates, setUpdates)}>
-            Updates
-          </button>
-        )}
-        {host.connected && limits && limits.docker !== "off" && (
-          <button type="button" aria-label={`Docker on ${host.name}`} aria-expanded={docker} onClick={() => toggle("docker", !docker, setDocker)}>
-            Docker
-          </button>
-        )}
-        {limits && limits.system !== "off" && (
-          <button type="button" aria-label={`Usage of ${host.name}`} aria-expanded={usage} onClick={() => toggle("usage", !usage, setUsage)}>
-            Usage
-          </button>
-        )}
         {!asking && can.admin && (
-          <button type="button" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
+          <button type="button" className="quiet" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
             Remove
           </button>
         )}
@@ -219,39 +201,66 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
       <HostJobList jobs={agentJobs.jobs} problem={agentJobs.problem} />
       {facts && (
         <>
-          <p>
+          <p className="muted">
             {[facts.os, facts.virtualization && kindOfMachine(facts.virtualization), facts.arch].filter(Boolean).join(", ")}
           </p>
-          {host.guest && (
-            <p>
-              This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
-              {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
-              <PageLink to={`/proxmox/${host.guest.connectionId}/${host.guest.id}`}>View in Proxmox</PageLink>
-            </p>
-          )}
-          <dl className="tiles">
-            <Tile name="Uptime" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
-            <Tile name="Memory" value={formatUse(facts.memoryUsed, facts.memoryTotal)} />
-            <Tile name="Disk" value={formatUse(facts.diskUsed, facts.diskTotal)} />
+          <dl className="facts">
+            <Tile name="Memory" value={formatUse(facts.memoryUsed, facts.memoryTotal)} part={facts.memoryTotal > 0 ? facts.memoryUsed / facts.memoryTotal : undefined} />
+            <Tile name="Disk" value={formatUse(facts.diskUsed, facts.diskTotal)} part={facts.diskTotal > 0 ? facts.diskUsed / facts.diskTotal : undefined} />
             <Tile name="Load" value={`${facts.load1.toFixed(2)} on ${facts.cpus} ${facts.cpus === 1 ? "CPU" : "CPUs"}`} />
+            <Tile name="Uptime" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
           </dl>
           {facts.rebootRequired && <p className="bad">This server needs a reboot to finish an installed update.</p>}
           {facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9 && (
             <p className="bad">The disk is {formatPart(facts.diskUsed / facts.diskTotal)} full.</p>
           )}
-          <p className="muted">Kernel {facts.kernel}</p>
         </>
       )}
       {!facts && limits?.system === "off" && (
         <p className="muted">This server doesn't give IBRAMENU access to its system.</p>
       )}
       {host.problem && <p className="bad">Couldn't read its system: {host.problem}</p>}
-      {limits && (
+      {host.guest && (
         <p className="muted">
-          Access: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
-          {levelWords[limits.docker]}. Only root on that server can change this, in{" "}
-          <code>/etc/ibramenu-agent/policy.json</code>.
+          This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
+          {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
+          <PageLink to={`/proxmox/${host.guest.connectionId}/${host.guest.id}`}>View in Proxmox</PageLink>
         </p>
+      )}
+      <div className="row open-buttons">
+        {host.connected && limits && limits.services !== "off" && (
+          <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => toggle("services", !services, setServices)}>
+            Services
+          </button>
+        )}
+        {host.connected && limits && limits.system !== "off" && (
+          <button type="button" aria-label={`Updates for ${host.name}`} aria-expanded={updates} onClick={() => toggle("updates", !updates, setUpdates)}>
+            Updates
+          </button>
+        )}
+        {host.connected && limits && limits.docker !== "off" && (
+          <button type="button" aria-label={`Docker on ${host.name}`} aria-expanded={docker} onClick={() => toggle("docker", !docker, setDocker)}>
+            Docker
+          </button>
+        )}
+        {limits && limits.system !== "off" && (
+          <button type="button" aria-label={`Usage of ${host.name}`} aria-expanded={usage} onClick={() => toggle("usage", !usage, setUsage)}>
+            Usage
+          </button>
+        )}
+      </div>
+      {(facts || limits) && (
+        <details className="more">
+          <summary>Details</summary>
+          {facts && <p className="muted">Kernel {facts.kernel}</p>}
+          {limits && (
+            <p className="muted">
+              Access: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
+              {levelWords[limits.docker]}. Only root on that server can change this, in{" "}
+              <code>/etc/ibramenu-agent/policy.json</code>.
+            </p>
+          )}
+        </details>
       )}
       {usage && (
         <div {...open("usage")}>
@@ -274,7 +283,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
         </div>
       )}
       {asking && (
-        <>
+        <div className="opened asking">
           <p>
             Remove this server? IBRAMENU forgets its key, so its agent can no longer connect. Nothing changes on the server itself. To uninstall the agent as well, run this on the server as root:
           </p>
@@ -287,7 +296,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
               Keep
             </button>
           </div>
-        </>
+        </div>
       )}
       {problem && (
         <p role="alert" className="bad">
@@ -298,11 +307,14 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   );
 }
 
-function Tile({ name, value }: { name: string; value: string }) {
+function Tile({ name, value, part }: { name: string; value: string; part?: number }) {
   return (
     <div>
       <dt>{name}</dt>
-      <dd className="small">{value}</dd>
+      <dd>
+        {value}
+        {part !== undefined && <progress className={part >= 0.9 ? "use full" : "use"} max={1} value={Math.min(1, Math.max(0, part))} aria-label={`${name} in use`} />}
+      </dd>
     </div>
   );
 }

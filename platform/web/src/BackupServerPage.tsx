@@ -1,3 +1,4 @@
+import { PageHead } from "./PageHead";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   addBackupServer,
@@ -50,7 +51,15 @@ export function BackupServerPage() {
 
   return (
     <>
-      <h1>Proxmox Backup Server</h1>
+      <PageHead title="Proxmox Backup Server" add={can.admin && (demo || connections) ? "Connect a server" : undefined} startOpen={connections?.length === 0}>
+        {demo ? (
+          <NotInDemo id="add-backup-server-heading" heading="Connect a backup server">
+            The demo's backup server is made up, so you can't connect your own here. In your own IBRAMENU, a read-only token is all it takes.
+          </NotInDemo>
+        ) : (
+          connections && <AddBackupServer onAdded={load} />
+        )}
+      </PageHead>
       <p className="muted">
         How full your datastores are, whether your backups have been verified, and how the jobs that look after them
         went. IBRAMENU only reads here: it never prunes, deletes or changes a backup.
@@ -72,13 +81,6 @@ export function BackupServerPage() {
             <ServerCard key={connection.id} connection={connection} onRemoved={load} />
           ))}
         </ul>
-      )}
-      {!can.admin ? null : demo ? (
-        <NotInDemo id="add-backup-server-heading" heading="Connect a backup server">
-          The demo's backup server is made up, so you can't connect your own here. In your own IBRAMENU, a read-only token is all it takes.
-        </NotInDemo>
-      ) : (
-        connections && <AddBackupServer onAdded={load} />
       )}
     </>
   );

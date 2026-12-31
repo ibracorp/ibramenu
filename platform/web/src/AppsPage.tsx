@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PageHead } from "./PageHead";
 import { useCan } from "./Role";
 import {
   getAppProgress,
@@ -92,7 +93,24 @@ export function AppsPage() {
 
   return (
     <>
-      <h1>Apps</h1>
+      <PageHead
+        title="Apps"
+        extra={
+          catalogue &&
+          usable.length > 0 && (
+            <div className="field beside-label">
+              <label htmlFor="apps-server">Server</label>
+              <select id="apps-server" className="short" value={hostId ?? ""} onChange={(event) => setHostId(Number(event.target.value))}>
+                {usable.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )
+        }
+      />
       {problem && (
         <p role="alert" className="bad">
           {problem}
@@ -104,18 +122,6 @@ export function AppsPage() {
           Apps are installed on a Linux server with Docker. No connected server gives IBRAMENU access to Docker yet: add one under{" "}
           <a href="/linux">Linux servers</a>. You can still browse the catalogue below.
         </p>
-      )}
-      {catalogue && usable.length > 0 && (
-        <div className="field">
-          <label htmlFor="apps-server">Server</label>
-          <select id="apps-server" className="short" value={hostId ?? ""} onChange={(event) => setHostId(Number(event.target.value))}>
-            {usable.map((one) => (
-              <option key={one.id} value={one.id}>
-                {one.name}
-              </option>
-            ))}
-          </select>
-        </div>
       )}
       {catalogue && (
         <ServerApps
@@ -237,13 +243,23 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           <h2>On {host.name}</h2>
           {view.apps.length === 0 && <p className="empty">No catalogue apps are installed on this server yet.</p>}
           {view.apps.length > 0 && (
-            <ul className="cards">
+            <ul className="cards apps">
               {view.apps.map((app) => {
                 const state = appState(app);
                 return (
                   <li key={app.id}>
                     <div className="row">
                       <strong>{app.name}</strong>
+                    </div>
+                    <p className={state.tone}>{state.words}</p>
+                    {app.detail && <p className="wrap">{app.detail}</p>}
+                    <p className="muted">
+                      <code className="wrap">{app.folder}</code>
+                      {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
+                      {app.updateReady ? " · update available" : ""}
+                      {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
+                    </p>
+                    <div className="row foot">
                       {app.address && app.state === "installed" && (
                         <a href={app.address} target="_blank" rel="noreferrer">
                           Open
@@ -275,14 +291,6 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                         </button>
                       )}
                     </div>
-                    <p className={state.tone}>{state.words}</p>
-                    {app.detail && <p className="wrap">{app.detail}</p>}
-                    <p className="muted">
-                      <code className="wrap">{app.folder}</code>
-                      {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
-                      {app.updateReady ? " · update available" : ""}
-                      {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
-                    </p>
                   </li>
                 );
               })}

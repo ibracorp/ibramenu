@@ -6,7 +6,8 @@
 2. Enter the **setup code** from the log, and choose a name and a password. The code makes sure that
    nobody else on your network can claim your new installation. A new one is made at every start until there is an
    account.
-3. Open **Proxmox** in the menu. Under "Connect a Proxmox server", tick what IBRAMENU may do on the server and press "Show the
+3. Open **Proxmox** in the menu. Under "Connect a Proxmox server", which opens from **Connect a
+   server** beside the heading once a server is connected, tick what IBRAMENU may do on the server and press "Show the
    command". Paste the command into the shell of your Proxmox node, as root. It sets up the
    accounts and prints a setup code.
 4. Enter the address of the server and paste the setup code. IBRAMENU connects, and the code also

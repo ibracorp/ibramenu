@@ -649,11 +649,11 @@ test("lists Linux servers and removes one", async () => {
 
   const card = screen.getByText("media").closest("li")!;
   expect(card.textContent).toContain("Debian GNU/Linux 12 (bookworm), container (LXC), amd64");
-  expect(Array.from(card.querySelectorAll(".tiles div")).map((tile) => tile.textContent)).toEqual([
-    "Uptime3 days",
+  expect(Array.from(card.querySelectorAll(".facts div")).map((tile) => tile.textContent)).toEqual([
     "Memory1.0 GiB of 2.0 GiB (50%)",
     "Disk95.0 GiB of 100 GiB (95%)",
     "Load0.40 on 2 CPUs",
+    "Uptime3 days",
   ]);
   expect(card.textContent).toContain("This server needs a reboot to finish an installed update.");
   expect(card.textContent).toContain("The disk is 95% full.");

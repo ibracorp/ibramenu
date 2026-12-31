@@ -23,26 +23,30 @@ export function AccountPage({ name = "" }: { name?: string }) {
   return (
     <>
       <h1>Account</h1>
-      <section>
-        <h2>Your role</h2>
-        <p>
-          <strong>{roleWords[can.role]}.</strong> {roleHints[can.role]}
-          {!can.admin && " To do more, ask an administrator to change your role."}
-        </p>
-      </section>
-      <PasswordSection />
-      <TwoFactorSection />
+      <div className="sections">
+        <PasswordSection />
+        <TwoFactorSection />
+        <div>
+          <section>
+            <h2>Your role</h2>
+            <p>
+              <strong>{roleWords[can.role]}.</strong> {roleHints[can.role]}
+              {!can.admin && " To do more, ask an administrator to change your role."}
+            </p>
+          </section>
+          {can.admin && (
+            <section>
+              <h2>Backup and restore</h2>
+              <p>
+                Save everything IBRAMENU keeps into one encrypted file, or bring this IBRAMENU back from such a file.{" "}
+                <PageLink to="/backup">Back up or restore IBRAMENU</PageLink>
+              </p>
+            </section>
+          )}
+          <TakeTheTour />
+        </div>
+      </div>
       {can.admin && <PeopleSection me={name} />}
-      {can.admin && (
-        <section>
-          <h2>Backup and restore</h2>
-          <p>
-            Save everything IBRAMENU keeps into one encrypted file, or bring this IBRAMENU back from such a file.{" "}
-            <PageLink to="/backup">Back up or restore IBRAMENU</PageLink>
-          </p>
-        </section>
-      )}
-      <TakeTheTour />
     </>
   );
 }

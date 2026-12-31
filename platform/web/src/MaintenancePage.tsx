@@ -203,31 +203,18 @@ export function MaintenancePage() {
       {!data && !problem && <p role="status">Loading…</p>}
       {data && (
         <>
-          <h2>Schedules</h2>
-          {data.schedules.length === 0 ? (
-            <p className="empty">No schedule yet. {can.admin ? "Add one below." : "An administrator can add one."}</p>
-          ) : (
-            <ul className="cards">
-              {data.schedules.map((schedule) => (
-                <ScheduleCard
-                  key={schedule.id}
-                  schedule={schedule}
-                  servers={data.servers}
-                  onChanged={load}
-                  onReport={setReport}
-                />
-              ))}
-            </ul>
-          )}
-          {can.admin && (
-            <div className="row">
-              {(["check", "patch", "workflow"] as const).map((kind) => (
-                <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
-                  {addWords[kind]}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="row section-head">
+            <h2>Schedules</h2>
+            {can.admin && (
+              <div className="row">
+                {(["check", "patch", "workflow"] as const).map((kind) => (
+                  <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
+                    {addWords[kind]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           {adding && (
             <ScheduleForm
               key={adding}
@@ -238,6 +225,21 @@ export function MaintenancePage() {
                 await load();
               }}
             />
+          )}
+          {data.schedules.length === 0 ? (
+            <p className="empty">No schedule yet. {can.admin ? "Add one with the buttons above." : "An administrator can add one."}</p>
+          ) : (
+            <ul className="cards pair">
+              {data.schedules.map((schedule) => (
+                <ScheduleCard
+                  key={schedule.id}
+                  schedule={schedule}
+                  servers={data.servers}
+                  onChanged={load}
+                  onReport={setReport}
+                />
+              ))}
+            </ul>
           )}
           <h2>Latest results</h2>
           {data.runs.length === 0 ? (
