@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ThemeSwitch } from "./ThemeSwitch";
 
 /** The small IBRAMENU mark: the first tile of the logo. */
 export function Mark() {
@@ -33,6 +34,7 @@ export function Logo() {
 export function Entrance({ children }: { children: ReactNode }) {
   return (
     <div className="entrance">
+      <ThemeSwitch />
       <main>
         <Logo />
         {children}
@@ -84,6 +86,9 @@ const icons = {
   more: "M4 7h16M4 12h16M4 17h16",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4.5 4.5",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
+  light: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4",
+  dark: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
+  device: "M4 5h16v11H4zM9 20h6M12 16v4",
 } as const;
 
 /** A small line drawing beside a word. It says nothing by itself, so screen readers skip it. */
