@@ -411,6 +411,11 @@ func (s *Service) guestJob(ctx context.Context, id int64) (proxmox.Job, error) {
 }
 
 // flowSnapshot takes the snapshot of one server's guest and waits for it.
+// noSnapshotText is the report's line for a server whose guest cannot have
+// a snapshot at all. It takes the guest and Proxmox's explanation.
+const noSnapshotText = "Skipped: nothing was changed on this server, because %s can't be snapshotted first. %s " +
+	"Or, to update this server without a snapshot, use a patch window instead."
+
 func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServer, sys *System) error {
 	name := snapshotName(w.sch.ID, w.run.ID)
 	out := func(format string, args ...any) error {
@@ -443,6 +448,8 @@ func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServ
 			server.Taken = true
 			sys.add(Fine, Snapshotting, "Snapshot %s of %s was taken before anything was changed.", name, server.label())
 			return nil
+		case errors.As(err, new(proxmox.CantSnapshot)):
+			return out(noSnapshotText, server.label(), err.Error())
 		case err != nil:
 			return out("Skipped: couldn't take a snapshot of %s, so nothing was changed on this server. %s", server.label(), problemText(err))
 		}
@@ -466,6 +473,9 @@ func (s *Service) flowSnapshot(ctx context.Context, w *flowRun, server *flowServ
 		why := job.Detail
 		if why == "" {
 			why = "Proxmox didn't say why."
+		}
+		if proxmox.IsCantSnapshot(why) {
+			return out(noSnapshotText, server.label(), why)
 		}
 		return out("Skipped: the snapshot of %s failed, so nothing was changed on this server. %s", server.label(), why)
 	}

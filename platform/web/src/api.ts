@@ -326,8 +326,9 @@ export interface Snapshot {
   memory: boolean;
 }
 
-export const getSnapshots = async (id: number, guest: number, signal?: AbortSignal) =>
-  (await send<{ snapshots: Snapshot[] }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal)).snapshots;
+/** A guest's snapshots. `unavailable` says why Proxmox can't take one of this guest, when it can't. */
+export const getSnapshots = (id: number, guest: number, signal?: AbortSignal) =>
+  send<{ snapshots: Snapshot[]; unavailable?: string }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal);
 
 /** An action that IBRAMENU asked a Proxmox server for. */
 export interface Job {
@@ -1130,6 +1131,8 @@ export interface Maintenance {
     canPatch: boolean;
     /** The guest in Proxmox that it is, such as "web (100)". Left out: it matches none, so no snapshot can be taken. */
     guest?: string;
+    /** Why Proxmox can't take a snapshot of that guest, with what to do about it. Left out: it can, or Proxmox didn't say. */
+    noSnapshot?: string;
   }[];
 }
 

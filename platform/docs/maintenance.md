@@ -112,6 +112,13 @@ The chain holds for each server by itself:
 - A server whose **snapshot could not be taken gets no updates**. The other servers carry on, and
   the report says why: the server is not a guest of a connected Proxmox server, the action token
   lacks `VM.Snapshot`, the storage cannot take snapshots, or the task failed in Proxmox.
+- **A guest that Proxmox cannot snapshot** is named before anything runs: the form and the
+  workflow's card say which servers will be skipped, why, and what to do. It is usually a
+  container whose disk is on storage without snapshot support (a directory or plain LVM) or that
+  has a bind mount, or a virtual machine with a raw disk on such storage. Move the disk to ZFS,
+  LVM-thin, Btrfs or Ceph storage, or update that server with a patch window instead. IBRAMENU
+  asks Proxmox whether a snapshot is possible; if Proxmox does not say, the report explains it
+  after the run.
 - A workflow **never rolls a server back** and never restarts one. The report names each snapshot.
   If the updates broke something, roll back on the Proxmox page, where it asks for your password.
 - **Snapshots to keep**: snapshots take up space as a server changes, so a workflow deletes its own

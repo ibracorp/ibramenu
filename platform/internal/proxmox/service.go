@@ -38,7 +38,8 @@ func ForPerson(err error) bool {
 		}
 	}
 	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange)) ||
-		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded)) || errors.As(err, new(MissingRight)) || errors.As(err, new(CreateProblem))
+		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded)) || errors.As(err, new(MissingRight)) || errors.As(err, new(CreateProblem)) ||
+		errors.As(err, new(CantSnapshot))
 }
 
 // Connection is a Proxmox server that IBRAMENU can read. It never includes the
@@ -76,6 +77,8 @@ type Service struct {
 	box *secrets.Box
 	// addresses remembers the hardware addresses of each connection's guests.
 	addresses guestAddresses
+	// snapshotChecks remembers which guests Proxmox cannot take a snapshot of.
+	snapshotChecks snapshotChecks
 }
 
 // NewService returns a Service. box encrypts the secrets of the tokens.

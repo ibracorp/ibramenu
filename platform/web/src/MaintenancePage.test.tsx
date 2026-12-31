@@ -437,3 +437,20 @@ test("says when and what in words", () => {
   expect(windowText(120)).toBe("2 hours");
   expect(windowText(45)).toBe("45 minutes");
 });
+
+test("warns before anything runs about a server that can't be snapshotted", async () => {
+  const why = "Proxmox can't take snapshots of this container. Move its disk, or remove the bind mount.";
+  const data = {
+    ...empty,
+    schedules: [safe],
+    servers: [{ ...servers[0], guest: "alpha-ct (1002)", noSnapshot: why }, servers[1]],
+  };
+  window.history.pushState(null, "", "/maintenance");
+  serverAnswers([200, signedIn], [200, data]);
+  render(<App />);
+  // On the workflow's card, with the reason and the way out.
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toContain("alpha can't be snapshotted, so this workflow will skip it and install nothing there.");
+  expect(note.textContent).toContain(why);
+  expect(note.textContent).toContain("use a patch window instead");
+});

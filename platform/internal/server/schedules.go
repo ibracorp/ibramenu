@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
@@ -23,6 +25,10 @@ type serverChoice struct {
 	// Guest names the guest in Proxmox that this server is, so that a
 	// workflow can take a snapshot of it. Empty: it matches none.
 	Guest string `json:"guest,omitempty"`
+	// NoSnapshot says why Proxmox cannot take a snapshot of that guest, so
+	// that a workflow would skip this server. Empty: it can, or Proxmox
+	// did not say.
+	NoSnapshot string `json:"noSnapshot,omitempty"`
 }
 
 // listSchedules answers with everything the Maintenance page shows: the
@@ -45,10 +51,16 @@ func (s *server) listSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 	s.linkHosts(r.Context(), linux)
 	servers := []serverChoice{}
+	// The page does not wait long for a Proxmox server that is slow to say.
+	asking, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
 	for _, host := range linux {
 		choice := serverChoice{ID: host.ID, Name: host.Name, CanPatch: host.Limits != nil && host.Limits.System == "manage"}
 		if host.Guest != nil {
 			choice.Guest = fmt.Sprintf("%s (%d)", host.Guest.Name, host.Guest.ID)
+			if problem := s.proxmox.SnapshotProblem(asking, host.Guest.ConnectionID, host.Guest.ID); problem != nil {
+				choice.NoSnapshot = problem.Error()
+			}
 		}
 		servers = append(servers, choice)
 	}

@@ -214,7 +214,7 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 	sch.AllServers, sch.Servers = false, []int64{3, 1, 2}
 	st.hosts.list[2].Limits = allLimits("manage")
 	st.hosts.updates[3] = ops.UpdateList{Updates: []ops.Update{{Name: "bash", New: "5.3", Security: true}}}
-	st.pve.broken[100] = "snapshot feature is not available"
+	st.pve.broken[100] = proxmox.CantSnapshot{Kind: "vm"}.Error()
 	st.on(sch)
 	st.clock.set(monday.Add(time.Hour))
 	st.tick()
@@ -230,7 +230,9 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 	report := st.report(runs[0].ID)
 	for _, line := range []string{
 		"gamma: attention: Skipped: IBRAMENU couldn't match this server to a guest on a connected Proxmox server, so there was no snapshot to take first.",
-		"alpha: attention: Skipped: the snapshot of alpha-vm (100) failed, so nothing was changed on this server. snapshot feature is not available",
+		"alpha: attention: Skipped: nothing was changed on this server, because alpha-vm (100) can't be snapshotted first. " +
+			"Proxmox can't take snapshots of this virtual machine. That usually means one of its disks is in raw format",
+		"(in Proxmox: Hardware, Disk Action, Move Storage). Or, to update this server without a snapshot, use a patch window instead.",
 		"beta: ok: Updates installed.",
 		"alpha: ok: No failed services.", // it is still checked
 	} {
@@ -248,6 +250,17 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 	st.s.working.Wait()
 	if report := st.report(st.runs()[0].ID); !strings.Contains(report, "alpha: attention: Skipped: couldn't take a snapshot of alpha-vm (100), so nothing was changed on this server.") ||
 		!strings.Contains(report, "VM.Snapshot") {
+		t.Errorf("report:\n%s", report)
+	}
+
+	// Proxmox says beforehand that it can't, and no task is started.
+	st.pve.refuse[100] = proxmox.CantSnapshot{Kind: "container"}
+	if _, err := st.s.RunNow(t.Context(), 1, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if report := st.report(st.runs()[0].ID); !strings.Contains(report, "alpha: attention: Skipped: nothing was changed on this server, because alpha-vm (100) can't be snapshotted first. "+
+		"Proxmox can't take snapshots of this container.") || !strings.Contains(report, "or remove the bind mount. Or, to update this server without a snapshot, use a patch window instead.") {
 		t.Errorf("report:\n%s", report)
 	}
 }

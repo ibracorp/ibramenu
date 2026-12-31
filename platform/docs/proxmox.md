@@ -66,6 +66,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
   the power cord, so try Shut down first.
 - **Snapshots** on a guest lists its snapshots and takes a new one. The memory of a running virtual
   machine is not included, so a snapshot is like the state after a power cut at that moment.
+  If Proxmox can't take snapshots of a guest (its disk is on storage without snapshot support, or a
+  container has a bind mount), the panel says so, with what to do about it.
 - **Roll back** throws away everything that changed in the guest since the snapshot, and **Delete**
   removes a snapshot for good. Neither can be undone, so both ask you to type the name of the guest
   and your password.

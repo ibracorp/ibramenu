@@ -112,6 +112,32 @@ export function daysText(days: number[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
+/** Joins names as a person would: "web", "web and media", "web, media and dns". */
+const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/**
+ * Warns, before anything runs, about servers that Proxmox can't take a
+ * snapshot of: a workflow that snapshots first leaves them alone.
+ */
+export function NoSnapshot({ servers }: { servers: Maintenance["servers"] }) {
+  const without = servers.filter((server) => server.noSnapshot);
+  if (without.length === 0) return null;
+  // The explanation differs between a container and a virtual machine.
+  const reasons = [...new Set(without.map((server) => server.noSnapshot))];
+  return (
+    <div className="heads-up" role="note">
+      <p>
+        {listed(without.map((server) => server.name))} can&apos;t be snapshotted, so this workflow will skip {without.length === 1 ? "it" : "them"}{" "}
+        and install nothing there.
+      </p>
+      {reasons.map((reason) => (
+        <p key={reason}>{reason}</p>
+      ))}
+      <p>Or, to update {without.length === 1 ? "it" : "them"} without a snapshot, use a patch window instead.</p>
+    </div>
+  );
+}
+
 /** Says what a schedule looks at or installs, and where, in one line. */
 export function scopeText(schedule: ScheduleRequest, servers: Maintenance["servers"]): string {
   if (schedule.kind === "workflow") {
@@ -393,6 +419,9 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
         )}
       </div>
       {flow && <Chain steps={schedule.steps ?? []} />}
+      {flow && schedule.steps?.includes("snapshot") && (
+        <NoSnapshot servers={servers.filter((server) => schedule.allServers || schedule.servers.includes(server.id))} />
+      )}
       <p>
         {scopeText(schedule, servers)}. {daysText(schedule.days)} at {schedule.time} ({schedule.zone})
         {patch && `, for up to ${windowText(schedule.windowMinutes ?? 0)}`}.
@@ -678,12 +707,14 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
                   {has("snapshot") && !server.guest && (
                     <span className="muted"> (not a guest on a connected Proxmox server, so it can&apos;t be snapshotted and is skipped)</span>
                   )}
+                  {has("snapshot") && server.noSnapshot && <span className="muted"> (Proxmox can&apos;t snapshot it, so it&apos;s skipped)</span>}
                 </label>
               ))
             ))}
           {installs && !values.allServers && values.servers.length > 1 && (
             <p className="muted">They're patched in the order you ticked them: {order}. Put the least important one first.</p>
           )}
+          {has("snapshot") && <NoSnapshot servers={servers.filter((server) => values.allServers || values.servers.includes(server.id))} />}
           {has("snapshot") && values.allServers && servers.some((server) => !server.guest) && (
             <p className="muted">
               Not a guest on a connected Proxmox server, so skipped: {servers.filter((server) => !server.guest).map((server) => server.name).join(", ")}.
