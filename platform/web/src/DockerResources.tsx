@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   checkImages,
   getDockerImages,
@@ -12,6 +12,7 @@ import {
   type ImageState,
 } from "./api";
 import { formatBytes, formatTime } from "./format";
+import { fewRows, matches, NoMatch, TableTools } from "./TableTools";
 
 type Shown =
   | { kind: "images"; images: DockerImage[] }
@@ -77,6 +78,29 @@ export function DockerResources({
     }
   }
 
+  // What was typed in the search box above the open list. A new list starts without it.
+  const [words, setWords] = useState("");
+  const shownKind = shown?.kind;
+  useEffect(() => setWords(""), [shownKind]);
+  /** The search box for a list, once the list is long enough to need one. */
+  const search = (label: string, found: number, total: number) =>
+    total > fewRows && <TableTools label={label} words={words} onWords={setWords} shown={found} total={total} />;
+  const imageName = (image: { tags?: string[]; id: string }) =>
+    image.tags && image.tags.length > 0 ? image.tags.join(", ") : `No name (${image.id.replace("sha256:", "").slice(0, 12)})`;
+  const checked =
+    shown?.kind === "updates"
+      ? shown.images.filter((image) =>
+          matches(words, image.image, image.containers.join(" "), image.state === "update" ? "Update available" : image.state === "current" ? "Up to date" : "Unknown"),
+        )
+      : [];
+  const images = shown?.kind === "images" ? shown.images.filter((image) => matches(words, imageName(image), image.usedBy?.join(" "))) : [];
+  const networks =
+    shown?.kind === "networks"
+      ? shown.networks.filter((network) => matches(words, network.name, network.driver, network.subnets?.join(" "), network.usedBy?.join(" ")))
+      : [];
+  const volumes =
+    shown?.kind === "volumes" ? shown.volumes.filter((volume) => matches(words, volume.name, volume.mountpoint, volume.usedBy?.join(" "))) : [];
+  const none = (what: string) => <NoMatch what={what} onClear={() => setWords("")} />;
   const updates = shown?.kind === "updates" ? shown.images.filter((image) => image.state === "update") : [];
   const projects = [...new Set(updates.flatMap((image) => image.projects))].sort();
   const forProject = (project: string) => updates.filter((image) => image.projects.includes(project));
@@ -111,7 +135,9 @@ export function DockerResources({
                 : `${updates.length === 1 ? "One image has" : `${updates.length} images have`} an update.`}{" "}
             Checked against the registries just now. Nothing was downloaded or changed.
           </p>
-          {shown.images.length > 0 && (
+          {search("Search images", checked.length, shown.images.length)}
+          {shown.images.length > 0 && checked.length === 0 && none("images")}
+          {checked.length > 0 && (
             <div className="scroll">
               <table aria-label="Image updates">
                 <thead>
@@ -122,7 +148,7 @@ export function DockerResources({
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.images.map((image) => (
+                  {checked.map((image) => (
                     <tr key={`${image.image} ${image.containers.join(" ")}`}>
                       <th scope="row" className="wrap">
                         {image.image}
@@ -186,7 +212,9 @@ export function DockerResources({
           <p className="muted">
             {shown.images.length} images, {formatBytes(shown.images.reduce((sum, image) => sum + image.size, 0))} in total, before shared layers are counted once. Largest first.
           </p>
-          <div className="scroll">
+          {search("Search images", images.length, shown.images.length)}
+          {shown.images.length > 0 && images.length === 0 && none("images")}
+          <div className="scroll" hidden={images.length === 0}>
             <table aria-label="Images">
               <thead>
                 <tr>
@@ -197,10 +225,10 @@ export function DockerResources({
                 </tr>
               </thead>
               <tbody>
-                {shown.images.map((image) => (
+                {images.map((image) => (
                   <tr key={image.id}>
                     <th scope="row" className="wrap">
-                      {image.tags && image.tags.length > 0 ? image.tags.join(", ") : `No name (${image.id.replace("sha256:", "").slice(0, 12)})`}
+                      {imageName(image)}
                     </th>
                     <td>{formatBytes(image.size)}</td>
                     <td>{image.created > 0 ? formatTime(image.created) : ""}</td>
@@ -215,7 +243,9 @@ export function DockerResources({
       {shown?.kind === "networks" && (
         <>
           <h4>Networks on {name}</h4>
-          <div className="scroll">
+          {search("Search networks", networks.length, shown.networks.length)}
+          {shown.networks.length > 0 && networks.length === 0 && none("networks")}
+          <div className="scroll" hidden={networks.length === 0}>
             <table aria-label="Networks">
               <thead>
                 <tr>
@@ -226,7 +256,7 @@ export function DockerResources({
                 </tr>
               </thead>
               <tbody>
-                {shown.networks.map((network) => (
+                {networks.map((network) => (
                   <tr key={network.id}>
                     <th scope="row">{network.name}</th>
                     <td>
@@ -246,7 +276,9 @@ export function DockerResources({
         <>
           <h4>Volumes on {name}</h4>
           {shown.volumes.length === 0 && <p className="muted">This server has no Docker volumes.</p>}
-          {shown.volumes.length > 0 && (
+          {search("Search volumes", volumes.length, shown.volumes.length)}
+          {shown.volumes.length > 0 && volumes.length === 0 && none("volumes")}
+          {volumes.length > 0 && (
             <div className="scroll">
               <table aria-label="Volumes">
                 <thead>
@@ -257,7 +289,7 @@ export function DockerResources({
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.volumes.map((volume) => (
+                  {volumes.map((volume) => (
                     <tr key={volume.name}>
                       <th scope="row" className="wrap">
                         {volume.name}

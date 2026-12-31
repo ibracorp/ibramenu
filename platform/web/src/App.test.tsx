@@ -126,6 +126,41 @@ const inventory = {
 const cells = (name: string) =>
   Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.children ?? []).map((cell) => cell.textContent);
 
+test("guests can be filtered by type and status, and searched by name, ID or node", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", version: "8.4.1" };
+  serverAnswers([200, signedIn], [200, { connections: [connection] }], [200, inventory]);
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "docker" });
+  const table = () => screen.getByRole("region", { name: "Virtual machines and containers" });
+  const names = () => Array.from(table().querySelectorAll("tbody th")).map((cell) => cell.textContent);
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  expect(names()).toEqual(["docker", "windows-test", "pihole", "debian"]);
+
+  press("Containers (1)");
+  expect(names()).toEqual(["pihole"]);
+  expect(screen.getByText("Showing 1 of 4")).toBeTruthy();
+  press("VMs (3)");
+  expect(names()).toEqual(["docker", "windows-test", "debian"]);
+
+  const status = screen.getByRole("combobox", { name: "Status" });
+  fireEvent.change(status, { target: { value: "stopped" } });
+  expect(names()).toEqual(["windows-test"]); // a template isn't a stopped guest
+  fireEvent.change(status, { target: { value: "template" } });
+  expect(names()).toEqual(["debian"]);
+  fireEvent.change(status, { target: { value: "" } });
+  press("All (4)");
+
+  const box = screen.getByRole("searchbox", { name: "Search by name, ID or node" });
+  fireEvent.change(box, { target: { value: "WIN" } });
+  expect(names()).toEqual(["windows-test"]);
+  fireEvent.change(box, { target: { value: "201" } });
+  expect(names()).toEqual(["pihole"]);
+  fireEvent.change(box, { target: { value: "no such guest" } });
+  expect(screen.getByText(/No virtual machines or containers match/)).toBeTruthy();
+  press("Clear the search");
+  expect(names()).toEqual(["docker", "windows-test", "pihole", "debian"]);
+});
+
 test("shows what a Proxmox server holds", async () => {
   const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", version: "8.4.1" };
   const fetch = serverAnswers([200, signedIn], [200, { connections: [connection] }], [200, inventory]);

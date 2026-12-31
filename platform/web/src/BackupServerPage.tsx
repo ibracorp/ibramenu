@@ -21,6 +21,7 @@ import { DemoContext, NotInDemo } from "./Demo";
 import { useCan } from "./Role";
 import { Field, Form } from "./Form";
 import { formatBytes, formatTime, formatUse } from "./format";
+import { fewRows, matches, NoMatch, TableTools } from "./TableTools";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -430,6 +431,7 @@ function Contents({ id, store }: { id: number; store: string }) {
   const [contents, setContents] = useState<DatastoreContents>();
   const [problem, setProblem] = useState("");
   const [shown, setShown] = useState<string>();
+  const [words, setWords] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -449,6 +451,9 @@ function Contents({ id, store }: { id: number; store: string }) {
 
   const namespaces = contents.groups.some((group) => group.namespace);
   const key = (group: BackupGroup) => `${group.namespace ?? ""}/${group.kind}/${group.id}`;
+  const groups = contents.groups.filter((group) =>
+    matches(words, `${kindOf[group.kind] ?? group.kind} ${group.id}`, group.note, group.namespace, verificationOf(group)[0]),
+  );
   return (
     <>
       <p>
@@ -460,11 +465,16 @@ function Contents({ id, store }: { id: number; store: string }) {
       {contents.skipped && contents.skipped.length > 0 && (
         <p className="muted">Not shown, because the token can't read them: the namespaces {contents.skipped.join(", ")}.</p>
       )}
+      {contents.groups.length > fewRows && (
+        <TableTools label="Search by guest, ID or note" words={words} onWords={setWords} shown={groups.length} total={contents.groups.length} />
+      )}
+      {groups.length === 0 && <NoMatch what="backups" onClear={() => setWords("")} />}
+      {groups.length > 0 && (
       <Table
         label={`Backups in ${store}`}
         columns={["Backup of", ...(namespaces ? ["Namespace"] : []), "Backups", "Latest", "Size", "Verification", ""]}
       >
-        {contents.groups.map((group) => {
+        {groups.map((group) => {
           const [words, look] = verificationOf(group);
           const label = `${kindOf[group.kind] ?? group.kind} ${group.id}`;
           const open = shown === key(group);
@@ -493,6 +503,7 @@ function Contents({ id, store }: { id: number; store: string }) {
           );
         })}
       </Table>
+      )}
     </>
   );
 }

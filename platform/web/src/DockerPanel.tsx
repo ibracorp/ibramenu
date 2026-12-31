@@ -17,6 +17,7 @@ import {
 import { DockerResources } from "./DockerResources";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
+import { matches, NoMatch, TableTools, useTableTools } from "./TableTools";
 
 const logLines = 200;
 
@@ -70,6 +71,8 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
   const [log, setLog] = useState<{ name: string; log: ContainerLog }>();
   const [readProblem, setReadProblem] = useState("");
   const [reading, setReading] = useState("");
+  // The search and the filter above the containers.
+  const tools = useTableTools<"all" | "running" | "stopped" | "worry">("all");
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -132,9 +135,25 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
 
   const facts = view?.facts;
   const containers = view?.containers ?? [];
-  const projects = [...new Set(containers.flatMap((container) => (container.project ? [container.project] : [])))];
-  const alone = containers.filter((container) => !container.project);
+  const isRunning = (container: Container) => container.state === "running" || container.state === "restarting";
   const worries = containers.filter((container) => containerState(container).tone === "bad");
+  const shownContainers = containers.filter(
+    (container) =>
+      (tools.view === "all" ||
+        (tools.view === "running" && isRunning(container)) ||
+        (tools.view === "stopped" && !isRunning(container)) ||
+        (tools.view === "worry" && worries.includes(container))) &&
+      matches(
+        tools.words,
+        container.name,
+        container.image,
+        container.project,
+        containerState(container).words,
+        container.ports?.filter((port) => port.public).map(formatPort).join(" "),
+      ),
+  );
+  const projects = [...new Set(shownContainers.flatMap((container) => (container.project ? [container.project] : [])))];
+  const alone = shownContainers.filter((container) => !container.project);
 
   const table = (list: Container[], label: string) => (
     <div className="scroll">
@@ -234,10 +253,38 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
           )}
           {view?.cut && <p className="bad">This server has more containers than can be listed here.</p>}
           {containers.length === 0 && <p className="muted">This server has no containers.</p>}
+          {containers.length > 0 && (
+            <TableTools
+              label="Search by name, image or project"
+              words={tools.words}
+              onWords={tools.setWords}
+              views={[
+                { name: "all", label: "All", count: containers.length },
+                { name: "running", label: "Running", count: containers.filter(isRunning).length },
+                { name: "stopped", label: "Stopped", count: containers.filter((container) => !isRunning(container)).length },
+                ...(worries.length > 0 ? [{ name: "worry" as const, label: "Needs attention", count: worries.length }] : []),
+              ]}
+              view={tools.view}
+              onView={tools.setView}
+              shown={shownContainers.length}
+              total={containers.length}
+            />
+          )}
+          {containers.length > 0 && shownContainers.length === 0 && (
+            <NoMatch
+              what="containers"
+              onClear={() => {
+                tools.setWords("");
+                tools.setView("all");
+              }}
+            />
+          )}
           {projects.map((project) => {
-            const members = containers.filter((container) => container.project === project);
-            const anyRunning = members.some((container) => container.state === "running" || container.state === "restarting");
-            const where = members.find((container) => container.projectFiles)?.projectFiles;
+            // The buttons act on the whole project, so they look at all of its containers, shown or not.
+            const all = containers.filter((container) => container.project === project);
+            const members = shownContainers.filter((container) => container.project === project);
+            const anyRunning = all.some(isRunning);
+            const where = all.find((container) => container.projectFiles)?.projectFiles;
             const button = (action: ContainerAction) => (
               <button
                 type="button"
