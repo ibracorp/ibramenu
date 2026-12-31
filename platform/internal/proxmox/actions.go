@@ -495,7 +495,7 @@ func (s *Service) Backups(ctx context.Context, id int64, guestID int) ([]Backup,
 	if guest.Node == "" || guest.Status == "unknown" {
 		return nil, ErrNodeOff
 	}
-	backups, err := client.guestBackups(ctx, guest)
+	backups, err := s.guestBackups(ctx, id, client, guest)
 	return backups, saved(err)
 }
 
@@ -504,30 +504,54 @@ var backupVolume = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,98}[A-Za-z0-9]:
 
 // guestBackups lists the backups of a guest on the storage its node can reach,
 // newest first.
-func (c *Client) guestBackups(ctx context.Context, guest Guest) ([]Backup, error) {
+//
+// Proxmox leaves a backup out of the list, without an error, unless the
+// token has VM.Backup on the guest and Datastore.AllocateSpace on the
+// storage. The read-only token has neither, so the action token and the
+// create token are asked as well. Here they only read.
+func (s *Service) guestBackups(ctx context.Context, id int64, reading *Client, guest Guest) ([]Backup, error) {
 	var resources []resource
-	if err := c.get(ctx, "/cluster/resources?type=storage", &resources); err != nil {
+	if err := reading.get(ctx, "/cluster/resources?type=storage", &resources); err != nil {
 		return nil, err
 	}
+	clients := []*Client{reading}
+	for _, open := range []func(context.Context, int64) (*Client, error){s.actionClient, s.createClient} {
+		if client, err := open(ctx, id); err == nil {
+			defer client.Close()
+			clients = append(clients, client)
+		}
+	}
 	backups := []Backup{}
+	seen := map[string]bool{}
 	for _, r := range resources {
 		if r.Type != "storage" || r.Node != guest.Node || r.Status != "available" || !r.holdsBackups() || !storagePattern.MatchString(r.Storage) {
 			continue
 		}
-		var list []struct {
-			VolID, Notes           string
-			CTime, Size, Protected number
-		}
 		path := fmt.Sprintf("/nodes/%s/storage/%s/content?content=backup&vmid=%d", url.PathEscape(guest.Node), r.Storage, guest.ID)
-		if err := c.get(ctx, path, &list); err != nil {
-			return nil, err
-		}
-		for _, entry := range list {
-			// A name of another form is listed, but can't be restored from here.
-			if !backupVolume.MatchString(entry.VolID) || !strings.HasPrefix(entry.VolID, r.Storage+":") || strings.Contains(entry.VolID, "..") {
-				entry.VolID = ""
+		for _, client := range clients {
+			var list []struct {
+				VolID, Notes           string
+				CTime, Size, Protected number
 			}
-			backups = append(backups, Backup{r.Storage, entry.VolID, int64(entry.CTime), int64(entry.Size), clean(entry.Notes), entry.Protected != 0})
+			if err := client.get(ctx, path, &list); err != nil {
+				// A token that may not look at this storage adds nothing.
+				if client != reading || errors.Is(err, ErrForbidden) {
+					continue
+				}
+				return nil, err
+			}
+			for _, entry := range list {
+				if key := r.Storage + " " + entry.VolID; seen[key] {
+					continue
+				} else {
+					seen[key] = true
+				}
+				// A name of another form is listed, but can't be restored from here.
+				if !backupVolume.MatchString(entry.VolID) || !strings.HasPrefix(entry.VolID, r.Storage+":") || strings.Contains(entry.VolID, "..") {
+					entry.VolID = ""
+				}
+				backups = append(backups, Backup{r.Storage, entry.VolID, int64(entry.CTime), int64(entry.Size), clean(entry.Notes), entry.Protected != 0})
+			}
 		}
 	}
 	slices.SortStableFunc(backups, func(a, b Backup) int { return cmp.Compare(b.Time, a.Time) })

@@ -72,6 +72,11 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - **Backups** on a guest lists its backups, newest first, and makes one now on a storage that allows
   backups. You choose whether the guest keeps running or is stopped meanwhile. IBRAMENU never removes
   older backups to make room, whatever the storage is set to keep, so watch the space on the storage.
+  Proxmox only shows a backup to an account with `VM.Backup` on the guest and
+  `Datastore.AllocateSpace` on the storage that holds it, and leaves it out of the list otherwise,
+  without an error. The read-only account has neither, so IBRAMENU also reads the list with the
+  tokens for control and for creating. If the panel sees no backups that Proxmox shows, give one
+  of those accounts its role on the storage with the backups.
 - **Restore** on a backup brings it back as a new guest with an ID of its own, on the same node.
   The guest that was backed up is not changed and nothing is overwritten, so you can look inside
   the copy, or take over from a broken guest once you are sure. You choose the ID and the storage

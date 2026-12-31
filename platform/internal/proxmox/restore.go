@@ -61,7 +61,7 @@ func (s *Service) Restore(ctx context.Context, id int64, guestID int, order Rest
 	defer creating.Close()
 
 	// Which backups the guest has, where it is and what the node offers comes
-	// from Proxmox, with the token that only reads, and never from the request.
+	// from Proxmox, and never from the request.
 	reading, err := s.client(ctx, id)
 	if err != nil {
 		return refuse(err)
@@ -77,7 +77,7 @@ func (s *Service) Restore(ctx context.Context, id int64, guestID int, order Rest
 	if guest.Node == "" || guest.Status == "unknown" {
 		return refuse(ErrNodeOff)
 	}
-	backups, err := reading.guestBackups(ctx, guest)
+	backups, err := s.guestBackups(ctx, id, reading, guest)
 	if err != nil {
 		return refuse(saved(err))
 	}
