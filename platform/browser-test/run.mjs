@@ -138,6 +138,15 @@ for (const engine of chosen) {
         const found = await scan(scanned);
         check(found.length === 0, `${screen}, ${path}: ${found.join(" | ")}`);
       }
+      // The quick search, open over the last page, with results of every kind.
+      await scanned.getByRole("button", { name: "Search", exact: true }).click();
+      await scanned.getByRole("combobox", { name: "Search everything" }).fill("web");
+      await scanned.waitForLoadState("networkidle");
+      await scanned.getByRole("option").first().waitFor();
+      const found = await scan(scanned);
+      check(found.length === 0, `${screen}, the search: ${found.join(" | ")}`);
+      const wider = await scanned.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(wider <= 0, `${screen}, the search: the page is ${wider} px wider than the screen`);
       await scanning.close();
     }
 
@@ -184,6 +193,20 @@ for (const engine of chosen) {
     await page.getByRole("heading", { name: "Apps", level: 1 }).waitFor();
     check(new URL(page.url()).pathname === "/apps", `${engine}: Back returns to the page before`);
 
+    // The quick search opens from the keyboard and leads to a page's question, without changing anything.
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "Search everything" }).fill("reboot media");
+    await page.getByRole("option", { name: /Reboot media/ }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.getByText("Reboot media?").waitFor();
+    check(/^\/linux\/\d+\/reboot$/.test(new URL(page.url()).pathname), `${engine}: the search leads to the question before a reboot`);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("/");
+    await page.getByRole("combobox", { name: "Search everything" }).fill("create");
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Create a server", level: 1 }).waitFor();
+    check((await page.getByRole("dialog").count()) === 0, `${engine}: choosing a result closes the search`);
+
     // The session ends, as it does after a week or when the password changes elsewhere.
     await context.clearCookies();
     // A page that asks the server on a timer notices by itself; otherwise the next page does.
@@ -210,4 +233,4 @@ if (failures.length > 0) {
   console.log(`FAIL  ${failures.length} of ${checks} checks in the browser`);
   process.exit(1);
 }
-console.log(`ok    ${checks} checks in ${chosen.join(", ")}: every page on three screens, the accessibility scan, moving between pages, and the phone install`);
+console.log(`ok    ${checks} checks in ${chosen.join(", ")}: every page on three screens, the accessibility scan, the search, moving between pages, and the phone install`);

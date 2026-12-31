@@ -55,6 +55,9 @@
   and one node's own storage and network: no VLAN, no IPv6 address, no arm64.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
+- The [search](first-setup.md#search-everything) finds things by name, place and state. It does
+  not look inside logs, the Activity page or backups, and the only changes it can ask for are
+  reboot, restart and shut down. The Activity page and the backup lists don't sort by column.
 
 Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
 problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)
