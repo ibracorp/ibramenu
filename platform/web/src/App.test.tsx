@@ -91,6 +91,17 @@ test("a demo fills in its account and says that its servers are made up", async 
   expect(screen.queryByRole("button", { name: "Show the command" })).toBeNull();
 });
 
+test("a visitor's own demo says when it resets and where to get IBRAMENU", async () => {
+  const demo = { name: "demo", password: "ibramenu-demo", ends: Date.now() + 12.5 * 60_000 };
+  serverAnswers([200, { ...signedIn, demo }], [200, { connections: [] }]);
+  render(<App />);
+  const strip = await screen.findByLabelText("About this demo");
+  expect(strip.textContent).toContain("yours alone");
+  expect(strip.textContent).toContain("It resets in 13 minutes.");
+  expect(screen.getByRole("link", { name: "Install IBRAMENU" }).getAttribute("href")).toContain("github.com/ibracorp/ibramenu");
+  expect(screen.getByRole("link", { name: "Discord" })).toBeTruthy();
+});
+
 test("can try again when the server does not answer", async () => {
   serverAnswers();
   render(<App />);

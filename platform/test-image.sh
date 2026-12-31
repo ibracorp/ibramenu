@@ -59,6 +59,23 @@ for _ in $(seq 60); do
 done
 grep -q '"demo":{' <<<"$(curl -sk --noproxy 127.0.0.1 "https://127.0.0.1:$port/api/v1/session")" || fail "the demo does not start with a plain docker run"
 
+# The public demo gives a visitor a demo of their own, with the limits of its Compose file.
+docker rm -f "$name" >/dev/null 2>&1 || true
+docker run -d --name "$name" -p "127.0.0.1:$port:8090" --user 65532:65532 --read-only \
+    --tmpfs /tmp:size=384m,mode=1777,noexec,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges:true \
+    --memory 1536m --pids-limit 600 "$image" public-demo >/dev/null
+for _ in $(seq 30); do
+    curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$port/" | grep -q "Start the demo" && break
+    sleep 1
+done
+curl -s --noproxy 127.0.0.1 "http://127.0.0.1:$port/" | grep -q "Start the demo" || fail "the public demo does not show its start page"
+jar=$(mktemp)
+[ "$(curl -s --noproxy 127.0.0.1 -c "$jar" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/demo/start")" = 303 ] ||
+    fail "the public demo does not start a demo for a visitor"
+grep -q '"ends":' <<<"$(curl -s --noproxy 127.0.0.1 -b "$jar" "http://127.0.0.1:$port/api/v1/session")" ||
+    fail "a visitor does not reach their own demo"
+rm -f "$jar"
+
 # The data must survive a new container.
 docker rm -f "$name" >/dev/null
 docker run -d --name "$name" -v "$name:/data" --user 65532:65532 --read-only --tmpfs /tmp --cap-drop ALL "$image" >/dev/null

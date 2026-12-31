@@ -23,6 +23,7 @@ and how to report a problem. Coming from the Bash menu? See
 | Page | What it covers |
 |---|---|
 | [Look around first: the demo](docs/demo.md) | IBRAMENU with made-up servers, to try without risk |
+| [Host a public demo](docs/public-demo.md) | A demo for a website: every visitor gets their own, and it resets |
 | [Install](docs/install.md) | With Docker, without Docker, from the code, and how to remove it |
 | [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour, the menu, phones, and the home page |
 | [Update](docs/update.md) | The notice about a new version, updating IBRAMENU and the agents, going back |

@@ -40,6 +40,8 @@
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
+- The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
+  the internet behind a tunnel, and its Compose file has not run with a real Docker.
 
 Found a problem? Open an [issue](https://github.com/ibracorp/ibramenu/issues). For a security
 problem, please use [private reporting](https://github.com/ibracorp/ibramenu/security/advisories/new)

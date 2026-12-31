@@ -23,4 +23,6 @@ A demo is kept apart from a real installation:
 
 It listens like an installation does (see [Settings](settings.md#settings)), so it can run beside one on
 another port: `IBRAMENU_LISTEN=127.0.0.1:8091 ./bin/ibramenu demo`. Everyone who can open it
-signs in with the same account, so don't put a demo on the internet as it is.
+signs in with the same account and sees what the others did, so don't put this demo on the
+internet. For that there is [a public demo](public-demo.md), which gives every visitor a demo of
+their own.

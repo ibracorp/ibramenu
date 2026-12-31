@@ -4,7 +4,7 @@ import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { AlertsPage } from "./AlertsPage";
 import { CreatePage } from "./CreatePage";
-import { DemoContext } from "./Demo";
+import { DemoContext, DemoStrip } from "./Demo";
 import { AppsPage } from "./AppsPage";
 import { BackupPage } from "./BackupPage";
 import { BackupServerPage } from "./BackupServerPage";
@@ -98,6 +98,7 @@ export function App() {
         role={role}
         version={session.version}
         demo={!!session.demo}
+        demoEnds={session.demo?.ends}
         tour={session.tour ?? "done"}
         update={session.update}
         onSignOut={setSession}
@@ -113,6 +114,8 @@ interface HomeProps {
   version: string;
   /** True when this IBRAMENU is a demo with made-up servers. */
   demo: boolean;
+  /** When a visitor's own demo resets, in milliseconds since 1970. */
+  demoEnds?: number;
   /** Whether the first look around still opens for this person. */
   tour: "new" | "guide" | "done";
   /** A newer version that has been released. The server only tells administrators. */
@@ -173,7 +176,7 @@ export const sections: Section[] = [
 
 const pagesOf = (section: Section) => section.tabs?.map((tab) => tab.to) ?? [section.to];
 
-function HomePage({ name, role, version, demo, tour: tourAtFirst, update, onSignOut }: HomeProps) {
+function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, update, onSignOut }: HomeProps) {
   const [problem, setProblem] = useState("");
   const { state: tourState, set: setTourState } = useTour(tourAtFirst, demo);
   const tour = useMemo(() => ({ state: tourState, set: setTourState }), [tourState, setTourState]);
@@ -305,12 +308,7 @@ function HomePage({ name, role, version, demo, tour: tourAtFirst, update, onSign
             Sign out
           </button>
         </header>
-        {demo && (
-          <aside className="demo" aria-label="About this demo">
-            <strong>Demo</strong> These servers and apps are made up. Try anything: nothing reaches a real machine, and
-            it all resets when the demo restarts.
-          </aside>
-        )}
+        {demo && <DemoStrip ends={demoEnds} />}
         {tabs.length > 1 && (
           <nav aria-label={section.name} className="tabs">
             {tabs.map((tab) => (

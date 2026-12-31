@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +52,10 @@ const (
 	Name     = "demo"
 	Password = "ibramenu-demo"
 )
+
+// endsHeader is how a public demo tells a demo when it ends
+// (demosite.EndsHeader).
+const endsHeader = "X-Ibramenu-Demo-Ends"
 
 // shownAddress is put in place of the stand-in Proxmox server's real
 // address, which is a port on this computer.
@@ -100,6 +105,9 @@ type Demo struct {
 	fake *proxmoxtest.Server
 	// backups is the stand-in Proxmox Backup Server.
 	backups *pbstest.Server
+	// Public is set for a demo that a public demo started for one visitor.
+	// Only that site calls it, and says with each request when it ends.
+	Public bool
 }
 
 // Start creates the demo account and connects the made-up servers. It
@@ -237,7 +245,7 @@ const (
 	noProxmox = "The demo's Proxmox server is made up, so its connection can't be changed. Install IBRAMENU to connect your own."
 	noServers = "The demo's Linux servers are made up, so you can't add, remove or update one here. Install IBRAMENU to add your own."
 	noBackups = "The demo's backup server is made up, so its connection can't be changed. Install IBRAMENU to connect your own."
-	noAccount = "The demo account is shared by everyone who looks around, so it can't be changed."
+	noAccount = "The demo account can't be changed. Install IBRAMENU to set your own password and add people."
 	noAlerts  = "The demo doesn't send alerts, because they would go to a real Discord channel or mailbox. Install IBRAMENU to set them up."
 	noBackup  = "The demo keeps nothing, so there's nothing to back up or restore here."
 	noSetup   = "The demo can create guests, but it can't set one up as a Linux server, because there's no real machine behind it. Turn off the server setup and try again."
@@ -319,7 +327,14 @@ func (d *Demo) Guard(next http.Handler) http.Handler {
 		if path == "/api/v1/session" {
 			var session map[string]json.RawMessage
 			if json.Unmarshal(body, &session) == nil && session["state"] != nil {
-				session["demo"], _ = json.Marshal(map[string]string{"name": Name, "password": Password})
+				about := map[string]any{"name": Name, "password": Password}
+				if d.Public {
+					// When this visitor's demo ends, in milliseconds since 1970.
+					if ends, err := strconv.ParseInt(r.Header.Get(endsHeader), 10, 64); err == nil {
+						about["ends"] = ends
+					}
+				}
+				session["demo"], _ = json.Marshal(about)
 				body, _ = json.Marshal(session)
 			}
 		}
