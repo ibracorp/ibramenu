@@ -29,6 +29,7 @@ echo "$tool $*" >>"$NODE/calls"
 guest="$NODE/guests/${2:-}"
 case "$tool $1" in
 "id -u") echo 0 ;;
+"sleep "*) ;; # the script's waits take no time here
 "pveversion "*) echo "pve-manager/${PVE:-9.1.4}/0123abcd (running kernel: 6.17.2-1-pve)" ;;
 "ip link") [ "$3" = vmbr0 ] ;;
 "pvesh get") if [ "${3:-}" = --vmid ]; then [ ! -e "$NODE/guests/$4" ]; else echo 105; fi ;;
@@ -67,7 +68,7 @@ case "$tool $1" in
 esac
 TOOL
 chmod +x "$work/bin/tool"
-for tool in id pveversion ip pvesh pvesm pveam pct; do ln -s tool "$work/bin/$tool"; done
+for tool in id sleep pveversion ip pvesh pvesm pveam pct; do ln -s tool "$work/bin/$tool"; done
 
 # Pretend packages. Their installer writes down what it was given, and fails for version 3.0.9.
 package() { # package VERSION
@@ -90,7 +91,7 @@ echo "something else" >"$work/served/v3.0.8/ibramenu-3.0.8-linux-amd64.tar.gz"
 releases() { printf '[' >"$work/served/releases"; for tag in "$@"; do printf '{"tag_name": "%s", "body": "x"},' "$tag" >>"$work/served/releases"; done; echo '{}]' >>"$work/served/releases"; }
 (cd "$work/served" && exec python3 -m http.server 18092 --bind 127.0.0.1 >/dev/null 2>&1) &
 served_pid=$!
-for _ in $(seq 50); do curl -sf http://127.0.0.1:18092/ >/dev/null && break; sleep 0.1; done
+for _ in $(seq 50); do curl -sf http://127.0.0.1:18092/ >/dev/null && break; /bin/sleep 0.1; done
 
 # fresh starts a new pretend node, with a VM 100 and a container 104 that must never be touched.
 fresh() {
