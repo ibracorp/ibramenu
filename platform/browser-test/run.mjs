@@ -3,10 +3,14 @@
 // accessibility scan. The tests in web/ run without a real browser, so they
 // can't see styles, the layout, or what the browser's security policy stops.
 //
+// It does so in the engines of Chrome, Firefox and Safari, because each one
+// reads styles and the security policy a little differently. To use fewer,
+// name them: IBRAMENU_BROWSERS=chromium,firefox
+//
 // Run it with ../test-browser.sh, which starts the demo first.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
 const site = process.env.IBRAMENU_SITE ?? "http://127.0.0.1:8097";
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -32,6 +36,13 @@ const screens = [
   ["desktop, light", { viewport: { width: 1280, height: 900 }, colorScheme: "light" }],
   ["phone", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
 ];
+
+/** The browsers: Chrome and Edge, Firefox, and Safari on a Mac, an iPhone or an iPad. */
+const engines = { chromium, firefox, webkit };
+const chosen = (process.env.IBRAMENU_BROWSERS ?? "chromium,firefox,webkit").split(",").map((name) => name.trim());
+for (const name of chosen) {
+  if (!engines[name]) throw new Error(`"${name}" is not a browser this check knows. Use chromium, firefox or webkit.`);
+}
 
 const failures = [];
 let checks = 0;
@@ -77,100 +88,126 @@ async function scan(page) {
   );
 }
 
-const browser = await chromium.launch();
-try {
-  for (const [screen, options] of screens) {
-    // First as the browser of a person: the site's security policy is on, so
-    // anything it stops shows up as an error.
-    const context = await browser.newContext(options);
-    const page = await context.newPage();
-    const errors = [];
-    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-    page.on("pageerror", (error) => errors.push(String(error)));
-    await page.goto(site + "/");
-    await signIn(page);
-    check(await page.getByRole("dialog").count(), `${screen}: the tour greets a new person`);
-    await closeTour(page);
-    for (const [path, title, heading] of pages) {
-      const where = `${screen}, ${path}`;
-      errors.length = 0;
-      await page.goto(site + path);
-      await settled(page);
+for (const engine of chosen) {
+  // IBRAMENU_CHROMIUM names a Chromium that is already on this machine.
+  const browser = await engines[engine].launch({ executablePath: (engine === "chromium" && process.env.IBRAMENU_CHROMIUM) || undefined });
+  try {
+    for (const [name, options] of screens) {
+      const screen = `${engine}, ${name}`;
+      // First as the browser of a person: the site's security policy is on, so
+      // anything it stops shows up as an error.
+      const context = await browser.newContext(options);
+      const page = await context.newPage();
+      const errors = [];
+      page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.goto(site + "/");
+      await signIn(page);
+      check(await page.getByRole("dialog").count(), `${screen}: the tour greets a new person`);
       await closeTour(page);
-      check((await page.title()) === `${title} · IBRAMENU`, `${where}: the tab says "${await page.title()}"`);
-      check((await page.locator("main h1").first().innerText()) === heading, `${where}: the heading is not "${heading}"`);
-      check((await page.getByRole("alert").count()) === 0, `${where}: the page shows a problem`);
-      const wider = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      check(wider <= 0, `${where}: the page is ${wider} px wider than the screen`);
-      check(errors.length === 0, `${where}: the browser reported ${errors.join(" | ")}`);
-    }
-    await context.close();
+      for (const [path, title, heading] of pages) {
+        const where = `${screen}, ${path}`;
+        errors.length = 0;
+        await page.goto(site + path);
+        await settled(page);
+        await closeTour(page);
+        check((await page.title()) === `${title} · IBRAMENU`, `${where}: the tab says "${await page.title()}"`);
+        check((await page.locator("main h1").first().innerText()) === heading, `${where}: the heading is not "${heading}"`);
+        check((await page.getByRole("alert").count()) === 0, `${where}: the page shows a problem`);
+        const wider = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        check(wider <= 0, `${where}: the page is ${wider} px wider than the screen`);
+        check(errors.length === 0, `${where}: the browser reported ${errors.join(" | ")}`);
+      }
+      await context.close();
 
-    // Then the accessibility scan. It has to put its script into the page,
-    // which the security policy rightly refuses, so this browser ignores it.
-    const scanning = await browser.newContext({ ...options, bypassCSP: true, reducedMotion: "reduce" });
-    const scanned = await scanning.newPage();
-    await scanned.goto(site + "/");
-    if (screen === screens[0][0]) {
-      const found = await scan(scanned);
-      check(found.length === 0, `${screen}, signing in: ${found.join(" | ")}`);
-    }
-    await signIn(scanned);
-    await closeTour(scanned);
-    for (const [path] of pages) {
-      await scanned.goto(site + path);
-      await settled(scanned);
+      // Then the accessibility scan. It has to put its script into the page,
+      // which the security policy rightly refuses, so this browser ignores it.
+      const scanning = await browser.newContext({ ...options, bypassCSP: true, reducedMotion: "reduce" });
+      const scanned = await scanning.newPage();
+      await scanned.goto(site + "/");
+      if (name === screens[0][0]) {
+        const found = await scan(scanned);
+        check(found.length === 0, `${screen}, signing in: ${found.join(" | ")}`);
+      }
+      await signIn(scanned);
       await closeTour(scanned);
-      const found = await scan(scanned);
-      check(found.length === 0, `${screen}, ${path}: ${found.join(" | ")}`);
+      for (const [path] of pages) {
+        await scanned.goto(site + path);
+        await settled(scanned);
+        await closeTour(scanned);
+        const found = await scan(scanned);
+        check(found.length === 0, `${screen}, ${path}: ${found.join(" | ")}`);
+      }
+      await scanning.close();
     }
-    await scanning.close();
+
+    // What a person does between pages.
+    const context = await browser.newContext(screens[0][1]);
+    const page = await context.newPage();
+    await page.goto(site + "/");
+    // What a phone reads to put IBRAMENU on its home screen, before anyone signs in.
+    const link = await page.evaluate(() => document.querySelector('link[rel="manifest"]')?.getAttribute("href"));
+    check(link === "/manifest.webmanifest", `${engine}: the page names its install file`);
+    const manifest = await (await context.request.get(site + "/manifest.webmanifest")).json().catch(() => ({}));
+    check(manifest.display === "standalone" && manifest.start_url === "/", `${engine}: the install file opens IBRAMENU full screen`);
+    const touch = await page.evaluate(() => document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href"));
+    for (const src of [touch, ...(manifest.icons ?? []).map((icon) => icon.src)]) {
+      // The browser draws the picture itself, so a file that is not a picture fails here.
+      const width = await page.evaluate(
+        (address) =>
+          new Promise((done) => {
+            const picture = new Image();
+            picture.onload = () => done(picture.naturalWidth);
+            picture.onerror = () => done(0);
+            picture.src = address;
+          }),
+        src,
+      );
+      check(width >= 180, `${engine}: the app icon ${src} is a picture (${width} px wide)`);
+    }
+    check((manifest.icons ?? []).some((icon) => icon.purpose === "maskable"), `${engine}: one icon suits the shape an Android phone cuts out`);
+    await signIn(page);
+    await closeTour(page);
+    await page.goto(site + "/apps");
+    await settled(page);
+    const menu = page.getByRole("navigation", { name: "Pages" });
+
+    await page.keyboard.press("Tab");
+    check((await page.evaluate(() => document.activeElement?.textContent)) === "Skip to content", `${engine}: the first stop of the Tab key skips the menu`);
+    await page.keyboard.press("Enter");
+    check((await page.evaluate(() => document.activeElement?.tagName)) === "MAIN", `${engine}: skipping the menu lands on the page`);
+
+    await menu.getByRole("link", { name: "Maintenance", exact: true }).click();
+    await page.getByRole("heading", { name: "Maintenance", level: 1 }).waitFor();
+    check((await page.evaluate(() => document.activeElement?.tagName)) === "H1", `${engine}: a new page takes the keyboard to its heading`);
+    await page.goBack();
+    await page.getByRole("heading", { name: "Apps", level: 1 }).waitFor();
+    check(new URL(page.url()).pathname === "/apps", `${engine}: Back returns to the page before`);
+
+    // The session ends, as it does after a week or when the password changes elsewhere.
+    await context.clearCookies();
+    // A page that asks the server on a timer notices by itself; otherwise the next page does.
+    await menu.getByRole("link", { name: "Linux servers", exact: true }).click({ timeout: 3000 }).catch(() => {});
+    await page.getByRole("heading", { name: "Sign in to IBRAMENU" }).waitFor();
+    check(await page.getByText("You've been signed out.").count(), `${engine}: an ended session says so on the sign-in page`);
+    const left = new URL(page.url()).pathname;
+    await signIn(page);
+    await settled(page);
+    check(new URL(page.url()).pathname === left && left !== "/", `${engine}: signing in again returns to the same page (${left})`);
+
+    // The scripts arrive compressed.
+    const script = await page.evaluate(() => document.querySelector("script[src]")?.getAttribute("src"));
+    const answer = await context.request.get(site + script, { headers: { "Accept-Encoding": "gzip" } });
+    check(answer.headers()["content-encoding"] === "gzip", `${engine}: the script is sent compressed`);
+    await context.close();
+  } finally {
+    await browser.close();
   }
 
-  // What a person does between pages.
-  const context = await browser.newContext(screens[0][1]);
-  const page = await context.newPage();
-  await page.goto(site + "/");
-  await signIn(page);
-  await closeTour(page);
-  await page.goto(site + "/apps");
-  await settled(page);
-  const menu = page.getByRole("navigation", { name: "Pages" });
-
-  await page.keyboard.press("Tab");
-  check((await page.evaluate(() => document.activeElement?.textContent)) === "Skip to content", "the first stop of the Tab key skips the menu");
-  await page.keyboard.press("Enter");
-  check((await page.evaluate(() => document.activeElement?.tagName)) === "MAIN", "skipping the menu lands on the page");
-
-  await menu.getByRole("link", { name: "Maintenance", exact: true }).click();
-  await page.getByRole("heading", { name: "Maintenance", level: 1 }).waitFor();
-  check((await page.evaluate(() => document.activeElement?.tagName)) === "H1", "a new page takes the keyboard to its heading");
-  await page.goBack();
-  await page.getByRole("heading", { name: "Apps", level: 1 }).waitFor();
-  check(new URL(page.url()).pathname === "/apps", "Back returns to the page before");
-
-  // The session ends, as it does after a week or when the password changes elsewhere.
-  await context.clearCookies();
-  // A page that asks the server on a timer notices by itself; otherwise the next page does.
-  await menu.getByRole("link", { name: "Linux servers", exact: true }).click({ timeout: 3000 }).catch(() => {});
-  await page.getByRole("heading", { name: "Sign in to IBRAMENU" }).waitFor();
-  check(await page.getByText("You've been signed out.").count(), "an ended session says so on the sign-in page");
-  const left = new URL(page.url()).pathname;
-  await signIn(page);
-  await settled(page);
-  check(new URL(page.url()).pathname === left && left !== "/", `signing in again returns to the same page (${left})`);
-
-  // The scripts arrive compressed.
-  const script = await page.evaluate(() => document.querySelector("script[src]")?.getAttribute("src"));
-  const answer = await context.request.get(site + script, { headers: { "Accept-Encoding": "gzip" } });
-  check(answer.headers()["content-encoding"] === "gzip", "the script is sent compressed");
-  await context.close();
-} finally {
-  await browser.close();
 }
 
 if (failures.length > 0) {
   console.log(`FAIL  ${failures.length} of ${checks} checks in the browser`);
   process.exit(1);
 }
-console.log(`ok    ${checks} checks in the browser: every page on three screens, the accessibility scan, and moving between pages`);
+console.log(`ok    ${checks} checks in ${chosen.join(", ")}: every page on three screens, the accessibility scan, moving between pages, and the phone install`);

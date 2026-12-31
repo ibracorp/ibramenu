@@ -61,7 +61,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: platform
@@ -80,12 +80,12 @@ jobs:
             platform/browser-test/package-lock.json
       - name: Build
         run: make build
-      - name: Get the browser
+      - name: Get the browsers
         working-directory: platform/browser-test
         run: |
           npm ci
-          npx playwright install --with-deps chromium
-      - name: Open every page of the demo in a real browser
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Open every page of the demo in the engines of Chrome, Firefox and Safari
         run: ./test-browser.sh
 
   image:
