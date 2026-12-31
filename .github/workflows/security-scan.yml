@@ -1,0 +1,42 @@
+name: Weekly security scan of IBRAMENU 3
+
+# GitHub's own alerts only look at the main branch, and IBRAMENU 3 is on the
+# v3 branch. Its checks look for known security problems in what it is built
+# from, but only when someone opens a pull request. This looks once a week,
+# so that a problem found in a quiet week does not go unseen.
+#
+# A scheduled check only runs from the main branch, which is why this file is
+# here and not beside the other checks of IBRAMENU 3.
+
+on:
+  schedule:
+    - cron: "0 20 * * 0" # Sunday evening UTC, Monday morning in Sydney
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v3
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: platform/go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Known security problems in the Go packages
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Known security problems in the packages of the web interface
+        if: ${{ !cancelled() }}
+        working-directory: platform/web
+        run: npm audit
