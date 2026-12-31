@@ -34,6 +34,17 @@ func TestAlertChannels(t *testing.T) {
 	s.expect(s.send("PUT", "/api/v1/alerts/channels/9", mail, signedIn), 404, `{"error":"That alert channel no longer exists."}`)
 	s.expect(s.send("PUT", "/api/v1/alerts/channels/x", mail, signedIn), 404, `{"error":"That alert channel no longer exists."}`)
 
+	// A phone, a Telegram chat and a webhook: what is secret never comes back.
+	s.expect(s.send("POST", "/api/v1/alerts/channels", `{"name":"Phone","kind":"ntfy","enabled":true,"events":["linux"],"ntfy":{"server":""},"topic":"SECRET-topic","token":"tk_SECRET"}`, signedIn), 200,
+		`{"id":3,"name":"Phone","kind":"ntfy","enabled":true,"events":["linux"],"ntfy":{"server":"https://ntfy.sh"}}`)
+	s.expect(s.send("POST", "/api/v1/alerts/channels", `{"name":"Bot","kind":"telegram","enabled":true,"events":["linux"],"telegram":{"chat":"42"},"token":"12345678:SECRET-SECRET-SECRET-SECRET-SECRET-0"}`, signedIn), 200,
+		`{"id":4,"name":"Bot","kind":"telegram","enabled":true,"events":["linux"],"telegram":{"chat":"42"}}`)
+	s.expect(s.send("POST", "/api/v1/alerts/channels", `{"name":"Hook","kind":"webhook","enabled":true,"events":["linux"],"webhook":"https://ha.example.com/api/webhook/SECRET-hook"}`, signedIn), 200,
+		`{"id":5,"name":"Hook","kind":"webhook","enabled":true,"events":["linux"],"webhook":{"host":"ha.example.com"}}`)
+	s.expect(s.send("POST", "/api/v1/alerts/telegram-chats", `{"token":"nonsense"}`, signedIn), 422,
+		`{"error":"That isn't a bot token. It looks like 123456789:AAE… and comes from @BotFather."}`)
+	s.expect(s.send("POST", "/api/v1/alerts/telegram-chats", `{"token":"nonsense"}`), 401, `{"error":"Sign in first."}`)
+
 	w := s.send("GET", "/api/v1/alerts", "", signedIn)
 	if got := w.Body.String(); w.Code != 200 || strings.Contains(got, "SECRET") || !strings.Contains(got, `"name":"Homelab"`) || !strings.Contains(got, `"name":"Mail"`) {
 		t.Errorf("got %d %s", w.Code, got)
@@ -46,7 +57,7 @@ func TestAlertChannels(t *testing.T) {
 	if err := s.db.QueryRow("SELECT group_concat(user || ' ' || action || ' ' || target, '; ') FROM audit_log WHERE action LIKE '%alert%'").Scan(&audit); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Ada add alert channel Homelab; Ada add alert channel Mail; Ada change alert channel Mail; Ada remove alert channel Homelab"; audit != want {
+	if want := "Ada add alert channel Homelab; Ada add alert channel Mail; Ada change alert channel Mail; Ada add alert channel Phone; Ada add alert channel Bot; Ada add alert channel Hook; Ada remove alert channel Homelab"; audit != want {
 		t.Errorf("the audit log says %q, want %q", audit, want)
 	}
 }
