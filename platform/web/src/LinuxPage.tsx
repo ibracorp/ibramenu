@@ -9,6 +9,7 @@ import { DockerPanel } from "./DockerPanel";
 import { copyText, selectText } from "./copyText";
 import { Field, Form } from "./Form";
 import { HostJobList, useHostJobs } from "./HostJobs";
+import { usePower } from "./HostPower";
 import { PatchRunPanel, patchUnderWay } from "./PatchRunPanel";
 import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
@@ -146,6 +147,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [problem, setProblem] = useState("");
   const can = useCan();
   const { facts, limits } = host;
+  const power = usePower(host, can.operate, onRemoved);
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
   const release = facts ? port?.releases?.[facts.arch] : undefined;
   const newer = host.connected && release && host.agentVersion && newerVersion(release, host.agentVersion) ? release : "";
@@ -172,6 +174,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
     <li ref={card} className={arrived ? "target" : undefined}>
       <div className="row">
         <strong>{host.name}</strong>
+        {power.buttons}
         {!asking && can.admin && (
           <button type="button" className="quiet" aria-label={`Remove ${host.name}`} onClick={() => setAsking(true)}>
             Remove
@@ -216,7 +219,25 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             <Tile name="Load" value={`${facts.load1.toFixed(2)} on ${facts.cpus} ${facts.cpus === 1 ? "CPU" : "CPUs"}`} />
             <Tile name="Uptime" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
           </dl>
-          {facts.rebootRequired && <p className="bad">This server needs a reboot to finish an installed update.</p>}
+          {facts.rebootRequired && !power.rebooting && (
+            <p className="bad needs-reboot">
+              This server needs a reboot to finish an installed update.
+              {power.actions.includes("reboot") ? (
+                <button type="button" aria-label={`Reboot ${host.name} now`} aria-disabled={power.busy} onClick={() => power.ask("reboot")}>
+                  Reboot now
+                </button>
+              ) : (
+                can.operate &&
+                host.guest &&
+                !host.guest.canAct && (
+                  <span className="muted">
+                    {" "}
+                    To reboot it from here, turn on actions for its Proxmox server.
+                  </span>
+                )
+              )}
+            </p>
+          )}
           {facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9 && (
             <p className="bad">The disk is {formatPart(facts.diskUsed / facts.diskTotal)} full.</p>
           )}
@@ -288,6 +309,8 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
           <DockerPanel id={host.id} name={host.name} canManage={limits?.docker === "manage"} />
         </div>
       )}
+      {power.status}
+      {power.question}
       {asking && (
         <div className="opened asking">
           <p>

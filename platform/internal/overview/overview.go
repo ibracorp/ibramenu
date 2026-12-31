@@ -56,6 +56,9 @@ type Issue struct {
 	// Area is "health", "updates", "docker" or "backups".
 	Area string `json:"area"`
 	Text string `json:"text"`
+	// Fix names what the person can do about it from the server's page.
+	// "reboot" is the only one so far.
+	Fix string `json:"fix,omitempty"`
 }
 
 // LinuxServer is one Linux server at a glance. A number that could not be
@@ -286,7 +289,7 @@ func (s *Service) readLinux(ctx context.Context) ([]LinuxServer, error) {
 func (s *Service) readHost(ctx context.Context, host hosts.Host) LinuxServer {
 	server := LinuxServer{ID: host.ID, Name: host.Name, Connected: host.Connected, LastSeen: host.LastSeen, Issues: []Issue{}}
 	add := func(level, area, format string, args ...any) {
-		server.Issues = append(server.Issues, Issue{level, area, fmt.Sprintf(format, args...)})
+		server.Issues = append(server.Issues, Issue{Level: level, Area: area, Text: fmt.Sprintf(format, args...)})
 	}
 	if host.Facts != nil {
 		server.OS = host.Facts.OS
@@ -370,6 +373,7 @@ func (s *Service) readHost(ctx context.Context, host hosts.Host) LinuxServer {
 	}
 	if server.RebootRequired {
 		add(Attention, Health, "It needs a reboot to finish earlier updates.")
+		server.Issues[len(server.Issues)-1].Fix = "reboot"
 	}
 
 	switch {
@@ -445,7 +449,7 @@ func guestName(guest proxmox.Guest) string {
 func (s *Service) readConnection(ctx context.Context, connection proxmox.Connection) ProxmoxServer {
 	server := ProxmoxServer{ID: connection.ID, Name: strings.TrimPrefix(connection.Address, "https://"), Version: connection.Version, Issues: []Issue{}}
 	add := func(level, area, format string, args ...any) {
-		server.Issues = append(server.Issues, Issue{level, area, fmt.Sprintf(format, args...)})
+		server.Issues = append(server.Issues, Issue{Level: level, Area: area, Text: fmt.Sprintf(format, args...)})
 	}
 	if connection.Problem != "" {
 		add(Attention, Health, "%s", connection.Problem)

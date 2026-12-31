@@ -2487,3 +2487,39 @@ details.more p {
 .cards > li > .row:first-child strong {
   flex: 1 1 9rem;
 }
+
+/* Reboot and power on a server's tile */
+
+/* The Power menu and Remove stand close together beside the name. */
+.cards.servers > li > .row:first-child {
+  gap: 0.25rem;
+}
+
+.cards.servers > li > .row:first-child .menu ul {
+  min-width: 9rem;
+}
+
+/* What needs doing and the button that does it share a line. */
+.needs-reboot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.needs-reboot button {
+  color: var(--text);
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.needs-reboot .muted {
+  flex-basis: 100%;
+}
+
+@media (max-width: 64rem) {
+  .needs-reboot button {
+    min-height: 2.75rem;
+  }
+}

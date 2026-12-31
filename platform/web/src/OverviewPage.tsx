@@ -212,6 +212,14 @@ export function OverviewPage() {
                     <PageLink to={`${"connected" in server ? "/linux" : "/proxmox"}/${server.id}`}>{server.name}</PageLink>:
                   </strong>{" "}
                   {issue.text}
+                  {issue.fix === "reboot" && "connected" in server && (
+                    <>
+                      {" "}
+                      <PageLink to={`/linux/${server.id}/reboot`} label={`Reboot ${server.name}`}>
+                        Reboot
+                      </PageLink>
+                    </>
+                  )}
                 </li>
               )),
             )}
