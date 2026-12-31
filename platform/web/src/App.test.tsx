@@ -87,7 +87,7 @@ test("a demo fills in its account and says that its servers are made up", async 
   expect((await screen.findByText(/These servers and apps are made up/)).textContent).toContain("Demo");
   expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual(demo);
   // No form that would bring in a real server.
-  expect(await screen.findByText(/you can't connect your own here/)).toBeTruthy();
+  expect(await screen.findByText(/one command on the Proxmox server sets up the connection/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show the command" })).toBeNull();
 });
 
@@ -438,7 +438,7 @@ test("takes a snapshot, and asks for the guest's name and the password before ro
 
   // Rolling back explains what is lost, and a wrong password is refused by the server.
   press("Roll back to clean-install");
-  expect(screen.getByText(/will be lost for good/)).toBeTruthy();
+  expect(screen.getByText(/is lost for good/)).toBeTruthy();
   type("Name of the guest", "docker");
   type("Your password", "wrong");
   answer = () => [403, { error: "The password is not right." }];
@@ -550,7 +550,7 @@ test("restores a backup as a new guest", async () => {
   await screen.findByRole("button", { name: "Backups of docker" });
   press("Backups of docker");
   // Without a create token, the page says how to turn restoring on.
-  expect(await screen.findByText(/it needs permission to create guests on this server/)).toBeTruthy();
+  expect(await screen.findByText(/To restore backups, press "Change permissions"/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Restore the backup/ })).toBeNull();
   view.unmount();
   // The address remembers the open backups, as it would after a reload. This part starts from the page itself.
@@ -565,7 +565,7 @@ test("restores a backup as a new guest", async () => {
   // Only a backup that can be named to Proxmox gets the button.
   expect(screen.getAllByRole("button", { name: /^Restore the backup/ })).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /^Restore the backup/ }));
-  expect(await screen.findByText(/docker \(100\) itself isn't changed, and nothing is overwritten/)).toBeTruthy();
+  expect(await screen.findByText(/docker \(100\) isn't changed and nothing is overwritten/)).toBeTruthy();
 
   // Proxmox's next free ID is filled in, and only storage for a virtual machine's disks is offered.
   const newId = (await screen.findByLabelText("ID of the new guest")) as HTMLInputElement;

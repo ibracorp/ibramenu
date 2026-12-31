@@ -118,8 +118,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
           </span>
         </label>
         <p className="muted">
-          Each choice gets its own account in Proxmox, so seeing the server never uses an account that can change it.
-          You can change this later.
+          Each choice gets its own Proxmox account. You can change this later.
         </p>
       </div>
 
@@ -153,8 +152,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
               aria-describedby={field("storages-hint")}
             />
             <p id={field("storages-hint")} className="muted">
-              Storage names as Proxmox shows them, such as local, backups. Leave it empty for every storage. This limits
-              where backups and the disks of new guests can go.
+              Storage names as in Proxmox, such as local, backups. Empty means every storage. Limits where backups and new guests' disks can go.
             </p>
           </div>
         </details>
@@ -175,8 +173,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
       {command && (
         <>
           <p>
-            Paste this into the shell of your Proxmox server and press Enter. In the Proxmox web interface, the shell is
-            under your node, then Shell. It is one command, and you can read every step before you run it.
+            Paste this into your Proxmox server's shell (in the Proxmox web interface: your node, then Shell) and press Enter.
           </p>
           <pre className="script" data-testid={field("setup-command")} ref={commandText} tabIndex={0}>
             {command}
@@ -187,15 +184,12 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
             </button>
             {/* aria-live, not role="status": that role gets a spinner, and nothing is running here. */}
             <span aria-live="polite" className={copied === "no" ? "bad" : "muted"}>
-              {copied === "yes" && "The command is on the clipboard."}
               {copied === "no" &&
-                "Your browser didn't allow copying. The command is selected: press Ctrl+C, or Cmd+C on a Mac."}
+                "Copy blocked by the browser. The command is selected: press Ctrl+C (Cmd+C on a Mac)."}
             </span>
           </div>
           <p className="muted">
-            Accounts that already exist are reused, and tokens you created yourself stay as they are. When it is done,
-            the command shows a setup code that starts with <code>ibramenu-pve-</code>. Copy that whole line into the
-            field below.
+            When it finishes, it prints a setup code starting with <code>ibramenu-pve-</code>. Copy that whole line into the field below. Existing accounts and your own tokens are left as they are.
           </p>
         </>
       )}

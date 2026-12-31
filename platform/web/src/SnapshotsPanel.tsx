@@ -129,7 +129,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
               <strong>
                 Roll back {label} to {risky.snapshot.name}?
               </strong>{" "}
-              Everything that changed since the snapshot was taken will be lost for good. If it's running, it will be stopped, and it stays off unless the snapshot includes its memory.
+              Everything changed since the snapshot is lost for good. A running guest is stopped, and stays off unless the snapshot includes its memory.
             </p>
           ) : (
             <p>
