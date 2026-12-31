@@ -184,7 +184,7 @@ test("adds a patch window, which stays off until the password turns it on", asyn
   expect(screen.queryByRole("button", { name: "Run now: Sunday patch" })).toBeNull();
 
   press("Turn on Sunday patch");
-  expect(screen.getByText(/installs updates automatically, with nobody watching/)).toBeTruthy();
+  expect(screen.getByText(/installs updates unattended/)).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(4);
   type("Confirm with your password", "wrong");
   press("Yes, turn it on");
@@ -289,7 +289,7 @@ test("adds a workflow, which needs the password to run and to be turned on", asy
   expect((await screen.findAllByText(/1 snapshot taken\. Updates installed on 1 server\./, undefined, { timeout: 4000 })).length).toBe(2);
 
   press("Turn on Safe updates");
-  expect(screen.getByText(/runs automatically, with nobody watching/)).toBeTruthy();
+  expect(screen.getByText(/runs unattended/)).toBeTruthy();
   type("Confirm with your password", "correct horse battery");
   press("Yes, turn it on");
   await screen.findByText(/^On\. Next run: /);
