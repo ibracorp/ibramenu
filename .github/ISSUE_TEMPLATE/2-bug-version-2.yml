@@ -1,0 +1,49 @@
+name: Problem with IBRAMENU 2 (the menu)
+description: Something in the menu in your terminal, or an app it installed, does not work as it should.
+title: "[2.x] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Found a security problem?** Please don't post it here: [report it privately](https://github.com/ibracorp/ibramenu/security/advisories/new).
+
+        IBRAMENU 2 gets security and reliability fixes. Before you post logs, take out anything private, such as domains, addresses and tokens.
+  - type: input
+    id: version
+    attributes:
+      label: IBRAMENU version
+      description: The menu shows it at the top. Please update with `ibraupdate` first and see whether the problem is still there.
+      placeholder: "2.5"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      description: The output of `lsb_release -ds`, and whether it is a virtual machine, an LXC or a physical server.
+      placeholder: Ubuntu 22.04.5 LTS, in a virtual machine
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Which menu entry or app?
+      placeholder: Traefik
+    validations:
+      required: false
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: The steps, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: What the terminal showed
+      description: The lines around the problem, and for an app the output of `sudo docker compose logs --tail 50` in its folder under /opt/appdata.
+      render: text
+    validations:
+      required: false

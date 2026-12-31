@@ -1,0 +1,47 @@
+name: App request
+description: An app you would like to install from the IBRAMENU 3 catalogue.
+title: "[App] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An app in IBRAMENU 3 is a recipe: an `app.yaml` and a normal `compose.yaml`, no Go needed. If you would like to write it yourself, the [catalogue guide](https://github.com/ibracorp/ibramenu/blob/v3/platform/catalogue/README.md) explains how, and a pull request is very welcome.
+  - type: input
+    id: name
+    attributes:
+      label: App
+      placeholder: Paperless-ngx
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Its website or repository
+      placeholder: https://github.com/paperless-ngx/paperless-ngx
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What do you use it for?
+    validations:
+      required: false
+  - type: textarea
+    id: compose
+    attributes:
+      label: A Compose file that works for you
+      description: If you already run it. Take out passwords, domains and tokens first.
+      render: yaml
+    validations:
+      required: false
+  - type: checkboxes
+    id: needs
+    attributes:
+      label: Does it need more than a folder and a port?
+      options:
+        - label: The Docker socket
+        - label: The host's network
+        - label: A device, such as a graphics card
+        - label: A database beside it
+        - label: A domain or an account elsewhere
