@@ -104,27 +104,18 @@ export function AlertsPage() {
       {!data && !problem && <p role="status">Loading…</p>}
       {data && (
         <>
-          <h2>Where alerts are sent</h2>
-          {data.channels.length === 0 ? (
-            <p className="empty">
-              Nowhere yet, so no alerts are sent. {can.admin ? "Add a Discord channel or an email address below." : "An administrator can add a Discord channel or an email address."}
-            </p>
-          ) : (
-            <ul className="cards">
-              {data.channels.map((channel) => (
-                <ChannelCard key={channel.id} channel={channel} onChanged={load} />
-              ))}
-            </ul>
-          )}
-          {can.admin && (
-            <div className="row">
-              {(["discord", "email"] as const).map((kind) => (
-                <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
-                  {kind === "discord" ? "Add a Discord channel" : "Add an email address"}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="row section-head">
+            <h2>Where alerts are sent</h2>
+            {can.admin && (
+              <div className="row">
+                {(["discord", "email"] as const).map((kind) => (
+                  <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
+                    {kind === "discord" ? "Add a Discord channel" : "Add an email address"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           {adding && (
             <ChannelForm
               key={adding}
@@ -134,6 +125,17 @@ export function AlertsPage() {
                 await load();
               }}
             />
+          )}
+          {data.channels.length === 0 ? (
+            <p className="empty">
+              Nowhere yet, so no alerts are sent. {can.admin ? "Add a Discord channel or an email address with the buttons above." : "An administrator can add a Discord channel or an email address."}
+            </p>
+          ) : (
+            <ul className="cards pair">
+              {data.channels.map((channel) => (
+                <ChannelCard key={channel.id} channel={channel} onChanged={load} />
+              ))}
+            </ul>
           )}
           <h2>Recent alerts</h2>
           {data.alerts.length === 0 ? (

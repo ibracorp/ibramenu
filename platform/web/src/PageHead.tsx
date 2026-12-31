@@ -8,6 +8,8 @@ interface PageHeadProps {
   startOpen?: boolean;
   /** Other things beside the heading, such as a choice of server. */
   extra?: ReactNode;
+  /** What stands between the heading and the form, such as the line that says nothing is listed yet. */
+  note?: ReactNode;
   /** The form that the button opens, shown right under the heading. */
   children?: ReactNode;
 }
@@ -17,7 +19,7 @@ interface PageHeadProps {
  * button opens sits under the heading and stays closed until it is asked for, so that the list
  * comes first and nobody scrolls past it to add one more.
  */
-export function PageHead({ title, add, startOpen = false, extra, children }: PageHeadProps) {
+export function PageHead({ title, add, startOpen = false, extra, note, children }: PageHeadProps) {
   const [chosen, setChosen] = useState<boolean>();
   // A form that started open stays open once the first one is added: its answer may still be on it.
   useEffect(() => {
@@ -35,6 +37,7 @@ export function PageHead({ title, add, startOpen = false, extra, children }: Pag
           </button>
         )}
       </div>
+      {note}
       {add && open && children && <div className="adding">{children}</div>}
     </>
   );

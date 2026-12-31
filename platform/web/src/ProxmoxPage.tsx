@@ -44,7 +44,18 @@ export function ProxmoxPage() {
 
   return (
     <>
-      <PageHead title="Proxmox servers" add={can.admin && (demo || connections) ? "Connect a server" : undefined} startOpen={connections?.length === 0}>
+      <PageHead
+        title="Proxmox servers"
+        add={can.admin && (demo || connections) ? "Connect a server" : undefined}
+        startOpen={connections?.length === 0}
+        note={
+          connections?.length === 0 && (
+            <p className="empty">
+              No Proxmox servers connected yet.{!can.admin && " An administrator can connect one."}
+            </p>
+          )
+        }
+      >
         {demo ? (
           <NotInDemo id="add-heading" heading="Connect a Proxmox server">
             The demo's Proxmox server is made up, so you can't connect your own here. In your own IBRAMENU, one command on the Proxmox server sets up the connection.
@@ -59,11 +70,6 @@ export function ProxmoxPage() {
         </p>
       )}
       {!connections && !problem && <p role="status">Loading…</p>}
-      {connections?.length === 0 && (
-        <p className="empty">
-          No Proxmox servers connected yet.{!can.admin && " An administrator can connect one."}
-        </p>
-      )}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (
