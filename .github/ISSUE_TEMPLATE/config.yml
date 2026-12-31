@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/ibracorp/ibramenu/security/advisories/new
+    about: Please report security problems privately, not in an issue.
+  - name: Ask a question or talk through an idea
+    url: https://discord.gg/VWAG7rZ
+    about: The Discord is the quickest place for questions and help from other users.

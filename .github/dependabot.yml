@@ -1,0 +1,84 @@
+# Asks GitHub to open pull requests when something IBRAMENU is built from
+# has a newer version. Once a week, one pull request for each group, so that
+# they can be reviewed together. Nothing is merged by itself.
+#
+# This file only counts on the main branch. IBRAMENU 3 is developed on the
+# v3 branch, so its entries name that branch as their target.
+version: 2
+updates:
+  # The actions that the checks of IBRAMENU 2 run with.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Checks:"
+
+  # The same for the checks and the release build of IBRAMENU 3. They name
+  # each action by its exact contents, with the version in a comment, and
+  # these pull requests move both together.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: v3
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "3.0 checks:"
+
+  # The Go packages of the server and the agent.
+  - package-ecosystem: gomod
+    directory: /platform
+    target-branch: v3
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+    commit-message:
+      prefix: "3.0:"
+
+  # The packages of the web interface. Small steps come together. A new
+  # major version comes alone, because it usually needs changes to the code.
+  - package-ecosystem: npm
+    directory: /platform/web
+    target-branch: v3
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "3.0 web:"
+
+  # What the browser tests of the demo run with.
+  - package-ecosystem: npm
+    directory: /platform/browser-test
+    target-branch: v3
+    schedule:
+      interval: weekly
+    groups:
+      browser-test:
+        patterns: ["*"]
+    commit-message:
+      prefix: "3.0 tests:"
+
+  # The images that the container image is built from. The Go image is left
+  # out: it has to be the exact version that platform/go.mod names, because
+  # the agents must build the same everywhere, and a test checks that. It is
+  # changed by hand, together with go.mod.
+  - package-ecosystem: docker
+    directory: /platform
+    target-branch: v3
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: golang
+    commit-message:
+      prefix: "3.0 image:"
