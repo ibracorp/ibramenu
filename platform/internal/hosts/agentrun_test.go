@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ type testAgent struct {
 	// onUpdate is what the agent does when it is asked to update itself.
 	// It returns the answer, and the version that runs afterwards.
 	onUpdate func() (ops.Result, string)
-	asked    int
+	asked    atomic.Int32
 }
 
 type Executor = struct {
@@ -77,14 +78,14 @@ func (a *testAgent) start(version string) {
 				return a.ex.Do(ctx, req)
 			}
 			a.mu.Lock()
-			a.asked++
+			a.asked.Add(1)
 			result, next := a.onUpdate()
 			a.mu.Unlock()
 			if next != "" {
 				// Like the real agent: the answer goes out first, then the
 				// new version takes over.
 				go func() {
-					time.Sleep(30 * time.Millisecond)
+					a.answered()
 					a.stop()
 					a.start(next)
 				}()
@@ -94,6 +95,18 @@ func (a *testAgent) start(version string) {
 		MinWait: 5 * time.Millisecond, MaxWait: 20 * time.Millisecond,
 	}
 	go func() { l.Run(ctx); close(done) }()
+}
+
+// answered waits until IBRAMENU has the agent's answer to its update.
+func (a *testAgent) answered() {
+	for range 2000 {
+		var open int
+		err := a.st.s.db.QueryRow("SELECT count(*) FROM linux_jobs WHERE host_name = ? AND state IN ('queued', 'running')", a.name).Scan(&open)
+		if err != nil || open == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (a *testAgent) stop() {
@@ -150,7 +163,7 @@ func (st *site) host(name string, ready func(Host) bool) Host {
 // ended moves the run along until it has ended.
 func (st *site) ended() AgentRun {
 	st.t.Helper()
-	for range 800 {
+	for range 6000 {
 		st.s.advanceAgentRun(st.t.Context())
 		if run := st.s.AgentRun(); run != nil && !agentRunActive(run) {
 			return *run
@@ -243,15 +256,15 @@ func TestUpdateAllAgentsOneAtATime(t *testing.T) {
 	// Beta is not asked before alpha runs the new version.
 	st.s.advanceAgentRun(t.Context())
 	st.s.advanceAgentRun(t.Context())
-	if beta.asked != 0 {
+	if beta.asked.Load() != 0 {
 		t.Error("beta was asked before alpha was done")
 	}
 	run = st.ended()
 	if run.State != "ok" || run.Steps[0].State != "ok" || run.Steps[1].State != "ok" || run.FinishedAt == 0 {
 		t.Errorf("the run: %+v", run)
 	}
-	if alpha.asked != 1 || beta.asked != 1 {
-		t.Errorf("asked: %d and %d", alpha.asked, beta.asked)
+	if alpha.asked.Load() != 1 || beta.asked.Load() != 1 {
+		t.Errorf("asked: %d and %d", alpha.asked.Load(), beta.asked.Load())
 	}
 	for _, name := range []string{"alpha", "beta"} {
 		if h := st.host(name, func(h Host) bool { return h.Connected }); h.AgentVersion != "3.0.0-preview.2" || h.AgentUpdate != nil {
@@ -289,8 +302,8 @@ func TestAgentUpdatesStopAtTheFirstFailure(t *testing.T) {
 		!strings.Contains(run.Steps[1].Detail, "from a code build") {
 		t.Errorf("steps: %+v", run.Steps)
 	}
-	if alpha.asked != 1 || gamma.asked != 0 {
-		t.Errorf("asked: alpha %d, gamma %d", alpha.asked, gamma.asked)
+	if alpha.asked.Load() != 1 || gamma.asked.Load() != 0 {
+		t.Errorf("asked: alpha %d, gamma %d", alpha.asked.Load(), gamma.asked.Load())
 	}
 }
 
@@ -301,7 +314,7 @@ func TestAnAgentThatDoesNotComeBack(t *testing.T) {
 	st.agent("beta", "3.0.0-preview.1", "manage")
 	// The answer is "trying it", and the old version stays.
 	alpha.onUpdate = func() (ops.Result, string) { return ops.Result{OK: true}, "" }
-	st.s.agentTrial = 2 * time.Second
+	st.s.agentTrial = time.Hour
 	if _, err := st.s.StartAgentRun(t.Context(), "ada"); err != nil {
 		t.Fatal(err)
 	}
@@ -313,8 +326,8 @@ func TestAnAgentThatDoesNotComeBack(t *testing.T) {
 	if run := st.s.AgentRun(); run.State != "running" || run.Steps[0].State != "updating" {
 		t.Fatalf("during the trial: %+v", run)
 	}
-	st.s.now = func() time.Time { return time.Now().Add(time.Hour) }
-	st.s.grace = 2 * time.Hour
+	// The trial is over. Whole seconds are saved, so the job's end may be this very second.
+	st.s.agentTrial = -time.Second
 	run := st.ended()
 	if run.State != "failed" || run.Steps[0].State != "failed" || !strings.Contains(run.Steps[0].Detail, "didn't come back with agent 3.0.0-preview.2") ||
 		run.Steps[1].State != "skipped" {
@@ -338,7 +351,7 @@ func TestStopUpdatingAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := st.ended()
-	if run.State != "stopped" || run.Steps[0].State != "ok" || run.Steps[1].State != "skipped" || beta.asked != 0 {
-		t.Errorf("the run: %+v, beta asked %d times", run, beta.asked)
+	if run.State != "stopped" || run.Steps[0].State != "ok" || run.Steps[1].State != "skipped" || beta.asked.Load() != 0 {
+		t.Errorf("the run: %+v, beta asked %d times", run, beta.asked.Load())
 	}
 }
