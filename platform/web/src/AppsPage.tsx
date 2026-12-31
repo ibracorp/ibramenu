@@ -65,6 +65,16 @@ export function pointWords(point: AppPoint): string {
   return `${version}, ${why} ${formatTime(point.createdAt)}, ${point.data ? "with a copy of the data" : "without the data"} (${point.bytes < 2 ** 20 ? "less than 1 MiB" : formatBytes(point.bytes)})`;
 }
 
+/** The requests people made for new apps, with the most wanted first. */
+export const appRequests =
+  "https://github.com/ibracorp/ibramenu/issues?q=" + encodeURIComponent('is:issue is:open label:"app request" sort:reactions-+1-desc');
+
+/** The form on GitHub that asks for a new app, with what the person searched for as the app's name. */
+export function requestAppAddress(search: string): string {
+  const name = search.trim();
+  return "https://github.com/ibracorp/ibramenu/issues/new?template=4-app-request.yml" + (name ? "&title=" + encodeURIComponent(`[App] ${name}`) : "");
+}
+
 /** The catalogue, and the apps of one Linux server. */
 export function AppsPage() {
   const [catalogue, setCatalogue] = useState<CatalogueApp[]>();
@@ -368,9 +378,26 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
         />
       )}
 
-      <h2>Catalogue</h2>
+      <div className="row section-head">
+        <h2>Catalogue</h2>
+        <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
+          Request an app
+        </a>
+      </div>
       {filter}
-      {shown.length === 0 && <p className="empty">No apps match.</p>}
+      {shown.length === 0 && (
+        <p className="empty">
+          No apps match. Is one missing?{" "}
+          <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
+            Request it on GitHub
+          </a>
+          , or{" "}
+          <a href={appRequests} target="_blank" rel="noreferrer">
+            vote for an app others asked for
+          </a>
+          .
+        </p>
+      )}
       <ul className="cards apps">
         {shown.map((app) => {
           const here = onServer.get(app.id);

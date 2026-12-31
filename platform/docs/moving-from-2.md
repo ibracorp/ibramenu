@@ -89,7 +89,7 @@ see [Apps](apps.md).
 
 ## What is not carried over
 
-- **Apps without a recipe yet.** The catalogue has 42 apps. Not in it yet: AdGuard Home,
+- **Apps without a recipe yet.** The catalogue has 57 apps. Not in it yet: AdGuard Home,
   Organizr, Whisparr, Plex Meta Manager, qBittorrent with VPN and the Minecraft server. They
   keep running exactly as IBRAMENU 2 left them, and you can start, stop and update the ones
   that run in Docker under **Docker**.

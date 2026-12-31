@@ -1,0 +1,39 @@
+recipe: 1
+id: kavita
+name: Kavita
+summary: A reading server for your comics, manga and e-books, with a reader in the browser.
+category: media
+website: https://www.kavitareader.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 5000
+  BOOKS_PATH:
+    type: path
+    label: Books folder
+    help: The folder on the server that holds your comics, manga and books.
+    default: /mnt/media/books
+
+storage:
+  CONFIG_DIR:
+    label: Settings, users and reading progress
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/health
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+  notes: The first account you create in the browser becomes the administrator, so open Kavita straight after installing.

@@ -92,6 +92,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 - **Made for phones too:** a menu at the bottom of the screen and tables as cards. Servers and
   reports have addresses of their own.
+- **24 more apps in the catalogue,** chosen from what people who run a homelab use most. Photos,
+  files and documents: Immich, Nextcloud, Paperless-ngx, Syncthing. Media: Audiobookshelf,
+  Navidrome, Kavita, Calibre-Web, Bazarr, FlareSolverr, Tdarr, MeTube. Home: Home Assistant,
+  Mealie, Actual Budget. Tools: Homepage, Stirling PDF, Gitea, SearXNG, ntfy, Grafana,
+  Changedetection. AI on your own server: Ollama and Open WebUI. [Apps](docs/apps.md)
+- **Request an app.** The catalogue has a link to ask for an app that is missing, also when a
+  search finds nothing, and to vote for apps others asked for. [Apps](docs/apps.md#an-app-is-missing)
 
 ### Changed
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Starts every recipe, or the ones named, with real Docker and waits until the
-# app answers at its health address. Then removes the app and its data again.
+# app answers at its health address. Then removes the app, its data and its
+# images again, so that the disk does not fill up.
 #
 #   ./test-live.sh             every recipe in apps/
 #   ./test-live.sh sonarr      only Sonarr
@@ -91,7 +92,7 @@ for app in "${apps[@]}"; do
         (cd "$work" && docker compose ps -a && docker compose logs --tail 30) || true
         failed=1
     fi
-    (cd "$work" && docker compose down --volumes >/dev/null 2>&1) || true
+    (cd "$work" && docker compose down --volumes --rmi all >/dev/null 2>&1) || true
     sudo rm -rf "$work"
 done
 exit "$failed"

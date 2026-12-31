@@ -59,3 +59,13 @@ each step as it runs and says plainly which step succeeded and which failed.
 
 The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
 has a newer catalogue than a server, the page says so, and that server needs a newer agent first.
+
+## An app is missing
+
+Press **Request an app** beside the catalogue's heading, or search for the app: when nothing
+matches, the page offers the same link with the app's name filled in. It opens a short form on
+GitHub, so you need a GitHub account. Look through
+[what others asked for](https://github.com/ibracorp/ibramenu/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22app%20request%22%20sort%3Areactions-%2B1-desc)
+first and give a thumbs-up to an app you want too: the most wanted apps are added first. An app is
+two small files, so you can also write it yourself:
+[the catalogue guide](../catalogue/README.md) explains how.

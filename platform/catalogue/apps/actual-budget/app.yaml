@@ -1,0 +1,34 @@
+recipe: 1
+id: actual-budget
+name: Actual Budget
+summary: A private budget for your household that syncs between your devices.
+category: productivity
+website: https://actualbudget.org
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 5006
+
+storage:
+  DATA_DIR:
+    label: Your budgets
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /health
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+  notes: Actual only works fully over HTTPS or from the server itself, so put it behind a reverse proxy before you use it from other devices.

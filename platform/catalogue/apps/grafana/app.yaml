@@ -1,0 +1,34 @@
+recipe: 1
+id: grafana
+name: Grafana
+summary: Draws dashboards and graphs from your data, such as Prometheus or InfluxDB.
+category: monitoring
+website: https://grafana.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 3030
+
+storage:
+  DATA_DIR:
+    label: Dashboards, users and settings
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/health
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+  notes: Grafana starts with the account admin and the password admin, and asks for a new password at the first sign-in. Sign in straight after installing.
