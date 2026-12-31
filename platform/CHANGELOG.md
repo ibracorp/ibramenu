@@ -14,6 +14,9 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **More apps in the catalogue,** chosen from what people who run a homelab use most: Immich,
+  Nextcloud, Paperless-ngx, Home Assistant, Syncthing, Audiobookshelf, Navidrome, Bazarr and
+  FlareSolverr. [Apps](docs/apps.md)
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)

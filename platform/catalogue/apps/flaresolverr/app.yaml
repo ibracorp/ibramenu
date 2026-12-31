@@ -1,0 +1,24 @@
+recipe: 1
+id: flaresolverr
+name: FlareSolverr
+summary: Helps Prowlarr reach indexers that sit behind a browser check.
+category: downloads
+website: https://github.com/FlareSolverr/FlareSolverr
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Port that Prowlarr connects to
+    default: 8191
+
+health:
+  port: WEB_PORT
+  path: /health
+  start_seconds: 120
+
+upgrade:
+  backup_first: false

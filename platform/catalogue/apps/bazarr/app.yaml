@@ -1,0 +1,38 @@
+recipe: 1
+id: bazarr
+name: Bazarr
+summary: Finds and downloads subtitles for the films and series in Radarr and Sonarr.
+category: media
+website: https://www.bazarr.media
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 6767
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The same folder that Radarr and Sonarr use, so that Bazarr finds your films and series.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings and database
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
