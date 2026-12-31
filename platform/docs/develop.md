@@ -33,7 +33,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `internal/updates` | The daily look at GitHub for a newer version |
 | `internal/provision` | Creates a guest and sets it up as a server that IBRAMENU manages |
 | `internal/schedule` | Scheduled checks, patch windows and workflows |
-| `internal/alerts` | Alerts to Discord and by email |
+| `internal/alerts` | Alerts to Discord, email, ntfy, Telegram and webhooks |
 | `internal/backup` | The encrypted backup file of IBRAMENU itself, and restoring it |
 | `internal/pbs` | Reads a Proxmox Backup Server. `pbstest` is a stand-in for tests |
 | `internal/usage` | The week of CPU, memory and disk history behind the graphs |

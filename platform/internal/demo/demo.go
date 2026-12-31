@@ -246,7 +246,7 @@ const (
 	noServers = "The demo's Linux servers are made up, so you can't add, remove or update one here. Install IBRAMENU to add your own."
 	noBackups = "The demo's backup server is made up, so its connection can't be changed. Install IBRAMENU to connect your own."
 	noAccount = "The demo account can't be changed. Install IBRAMENU to set your own password and add people."
-	noAlerts  = "The demo doesn't send alerts, because they would go to a real Discord channel or mailbox. Install IBRAMENU to set them up."
+	noAlerts  = "The demo doesn't send alerts, because they would go to a real phone, chat or mailbox. Install IBRAMENU to set them up."
 	noBackup  = "The demo keeps nothing, so there's nothing to back up or restore here."
 	noSetup   = "The demo can create guests, but it can't set one up as a Linux server, because there's no real machine behind it. Turn off the server setup and try again."
 )
@@ -262,10 +262,12 @@ var refusals = []refusal{
 	{"POST", regexp.MustCompile(`^/api/v1/account/`), noAccount},
 	{"", regexp.MustCompile(`^/api/v1/people(/.*)?$`), noAccount},
 	// Without a channel, nothing is ever sent.
-	{"", regexp.MustCompile(`^/api/v1/alerts/channels(/.*)?$`), noAlerts},
+	{"", regexp.MustCompile(`^/api/v1/alerts/(channels(/.*)?|telegram-chats)$`), noAlerts},
 	{"POST", regexp.MustCompile(`^/api/v1/setup(/restore)?$`), noAccount},
 	// The demo's data is made up, and a real backup must never come into it.
 	{"POST", regexp.MustCompile(`^/api/v1/(backup|restore)$`), noBackup},
+	{"PUT", regexp.MustCompile(`^/api/v1/backup/schedule$`), noBackup},
+	{"POST", regexp.MustCompile(`^/api/v1/backup/schedule/run$`), noBackup},
 	{"POST", regexp.MustCompile(`^/api/v1/create-runs/[^/]+/address$`), noSetup},
 }
 

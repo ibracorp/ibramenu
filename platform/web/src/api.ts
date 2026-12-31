@@ -1217,8 +1217,66 @@ export const runSchedule = (id: number, password?: string) => send<ScheduleRun>(
 
 export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);
 
-/** Whether this IBRAMENU can back itself up and restore a backup. */
-export const getBackupInfo = (signal?: AbortSignal) => send<{ available: boolean }>("GET", "/backup", undefined, signal);
+/** When IBRAMENU backs itself up to its backup folder, and how many backups it keeps there. */
+export interface BackupPlan {
+  enabled: boolean;
+  /** Days of the week: 0 is Sunday, 6 Saturday. */
+  days: number[];
+  /** "HH:MM", in the time zone zone. */
+  time: string;
+  zone: string;
+  keep: number;
+}
+
+/** One backup in the backup folder. */
+export interface SavedBackup {
+  name: string;
+  size: number;
+  /** Unix time it was made. */
+  at: number;
+}
+
+/** The plan, with how the last backup went and what is in the folder. */
+export interface ScheduledBackups extends BackupPlan {
+  /** True once a backup password is saved for scheduled backups. */
+  hasPassword: boolean;
+  folder: string;
+  /** True if the folder is on the same disk as IBRAMENU's data. */
+  sameDisk: boolean;
+  /** Unix time of the next backup. Missing while it is off. */
+  nextDue?: number;
+  last?: { at: number; ok: boolean; detail?: string; name?: string };
+  copies: SavedBackup[];
+}
+
+export interface BackupInfo {
+  available: boolean;
+  /** Missing where IBRAMENU can't back itself up on a schedule. */
+  scheduled?: ScheduledBackups;
+}
+
+/** Whether this IBRAMENU can back itself up and restore a backup, and its scheduled backups. */
+export const getBackupInfo = (signal?: AbortSignal) =>
+  send<BackupInfo>("GET", "/backup", undefined, signal);
+
+/** Changes the scheduled backups. An empty passphrase keeps the saved backup password. */
+export const saveBackupPlan = (
+  plan: BackupPlan,
+  proof: { password: string; code: string },
+  passphrase: string,
+) =>
+  send<BackupInfo>("PUT", "/backup/schedule", {
+    ...plan,
+    ...proof,
+    passphrase,
+  });
+
+/** Makes a backup into the backup folder now. */
+export const backUpNow = () => send<BackupInfo>("POST", "/backup/schedule/run");
+
+/** Where a backup in the backup folder is downloaded from. */
+export const savedBackupAddress = (name: string) =>
+  `/api/v1/backup/saved/${encodeURIComponent(name)}`;
 
 /** Reads the problem that the server explains, from an answer that isn't the expected one. */
 async function problemOf(response: Response) {
@@ -1331,27 +1389,42 @@ export interface AlertDelivery {
   at?: number;
 }
 
+/** The kinds of place that alerts can be sent to. */
+export type AlertKind = "discord" | "email" | "ntfy" | "telegram" | "webhook";
+
 /** What a person enters to add or change an alert channel. */
 export interface AlertChannelRequest {
   name: string;
-  kind: "discord" | "email";
+  kind: AlertKind;
   enabled: boolean;
   events: AlertEvent[];
-  /** For Discord. Left out, the saved one is kept. */
+  /** For Discord and for a webhook. Left out, the saved one is kept. */
   webhook?: string;
   email?: EmailSettings;
   /** The mail server's password. Left out, the saved one is kept. */
   password?: string;
+  /** For ntfy: the server. Left out or empty means ntfy.sh. */
+  ntfy?: { server: string };
+  /** For ntfy. Left out, the saved topic and access token are kept. */
+  topic?: string;
+  /** The access token of an ntfy topic, or the token of a Telegram bot. */
+  token?: string;
+  /** For Telegram: the chat that the bot writes to. */
+  telegram?: { chat: string };
 }
 
-/** A place that alerts are sent to: a Discord channel or email addresses. */
+/** A place that alerts are sent to. What is secret about it is never part of an answer. */
 export interface AlertChannel {
   id: number;
   name: string;
-  kind: "discord" | "email";
+  kind: AlertKind;
   enabled: boolean;
   events: AlertEvent[];
   email?: EmailSettings;
+  ntfy?: { server: string };
+  telegram?: { chat: string };
+  /** Where a webhook goes, without the rest of its address. */
+  webhook?: { host: string };
   /** How the latest alert to this channel went. */
   last?: AlertDelivery;
 }
@@ -1381,6 +1454,15 @@ export const saveAlertChannel = (request: AlertChannelRequest, id?: number) =>
   send<AlertChannel>(id ? "PUT" : "POST", id ? `/alerts/channels/${id}` : "/alerts/channels", request);
 
 export const removeAlertChannel = (id: number) => send<object>("DELETE", `/alerts/channels/${id}`);
+
+/** A Telegram chat that a bot could write to. */
+export interface TelegramChat {
+  id: string;
+  name: string;
+}
+
+/** Lists the chats that wrote to a Telegram bot lately. */
+export const telegramChats = (token: string) => send<{ chats: TelegramChat[] }>("POST", "/alerts/telegram-chats", { token });
 
 /** Sends a test message now. A failure says why, in words for the person. */
 export const testAlertChannel = (id: number) => send<object>("POST", `/alerts/channels/${id}/test`, {});

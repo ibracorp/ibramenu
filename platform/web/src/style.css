@@ -42,6 +42,7 @@
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
     section.agent-updates  the panel above the server tiles that says agents are out of date
+    .elsewhere           where IBRAMENU's own backups are kept; .same warns that they share its disk
 */
 
 :root {
@@ -2591,4 +2592,25 @@ main.wide section.agent-updates {
 /* On the home page: one line that leads to that panel. */
 .agents-notice {
   margin: 1rem 0 0;
+/* Where IBRAMENU's scheduled backups are kept. .same warns that they share its disk. */
+.elsewhere {
+  box-sizing: border-box;
+  max-width: 60rem;
+  color: var(--muted);
+}
+
+.elsewhere.same {
+  padding: 0.625rem 0.875rem;
+  color: var(--text);
+  background: var(--bad-soft);
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
+  border-radius: var(--round);
+}
+
+.elsewhere code {
+  overflow-wrap: anywhere;
+}
+
+.scheduled-backups .scroll {
+  margin-top: 1rem;
 }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
 
@@ -1125,7 +1125,8 @@ test("goes back to signing in when the session has ended, and names the page in 
   render(<App />);
   await screen.findByRole("heading", { name: "Sign in to IBRAMENU" });
   expect(screen.getByRole("status").textContent).toBe("You've been signed out. Sign in again to pick up where you left off.");
-  expect(document.title).toBe("IBRAMENU");
+  // The tab title follows the page a moment later.
+  await waitFor(() => expect(document.title).toBe("IBRAMENU"));
 
   type("Name", "Ada");
   type("Password", "correct horse battery");
