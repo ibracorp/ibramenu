@@ -44,8 +44,19 @@ export const actionWords: Record<Action, { button: string; done: string; warning
   restore: { button: "Restore", done: "Restore a backup as new guest" },
 };
 
+/**
+ * Where the Proxmox web interface shows a guest or a node, in the form Proxmox
+ * itself writes into the address bar when one is chosen.
+ */
+export function inProxmox(address: string, what: "vm" | "container" | "node", name: number | string): string {
+  const kind = what === "vm" ? "qemu" : what === "container" ? "lxc" : "node";
+  return `${address}/#v1:0:=${kind}%2F${encodeURIComponent(name)}:4::::::`;
+}
+
 interface InventoryProps {
   id: number;
+  /** The address of the Proxmox server, such as https://pve.example.com:8006. Guests and nodes link to it. */
+  address?: string;
   /** True if the server has an action token, so guests can be started and stopped. */
   canAct?: boolean;
   /** True if the server has a create token, so backups can be restored as new guests. */
@@ -53,7 +64,7 @@ interface InventoryProps {
 }
 
 /** Shows what one Proxmox server holds, and keeps it up to date. */
-export function InventoryView({ id, canAct = false, canCreate = false }: InventoryProps) {
+export function InventoryView({ id, address, canAct = false, canCreate = false }: InventoryProps) {
   const can = useCan();
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
@@ -93,6 +104,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   // The search and the filters above the guests.
   const tools = useTableTools<"all" | "vm" | "container">("all");
   const [status, setStatus] = useState("");
+  const [tag, setTag] = useState("");
 
   useEffect(() => {
     if (wasWorking.current && !working) setRound((n) => n + 1);
@@ -173,16 +185,30 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   const attention = needsAttention(inventory);
   const real = guests.filter((guest) => !guest.template);
   const statusOf = (guest: Guest) => (guest.template ? "template" : guest.status);
+  // Every tag that a guest has. A chosen tag that no guest has any more is not a filter.
+  const allTags = [...new Set(guests.flatMap((guest) => guest.tags ?? []))].sort();
+  const chosenTag = allTags.includes(tag) ? tag : "";
   const shownGuests = guests.filter(
     (guest) =>
       (tools.view === "all" || guest.kind === tools.view) &&
       (status === "" || statusOf(guest) === status) &&
-      matches(tools.words, guest.id, guest.name, guest.node, guest.kind === "vm" ? "VM virtual machine" : "Container LXC", statusOf(guest), guest.hostName),
+      (chosenTag === "" || guest.tags?.includes(chosenTag)) &&
+      matches(
+        tools.words,
+        guest.id,
+        guest.name,
+        guest.node,
+        guest.kind === "vm" ? "VM virtual machine" : "Container LXC",
+        statusOf(guest),
+        guest.hostName,
+        ...(guest.tags ?? []),
+      ),
   );
   const clearTools = () => {
     tools.setWords("");
     tools.setView("all");
     setStatus("");
+    setTag("");
   };
   const count = (kind: Guest["kind"]) => {
     const all = real.filter((guest) => guest.kind === kind);
@@ -216,7 +242,15 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           <Table title="Nodes" columns={["Node", "Status", "CPU", "Memory", "Uptime"]} empty="Proxmox reports no nodes.">
             {nodes.map((node) => (
               <tr key={node.name}>
-                <th scope="row">{node.name}</th>
+                <th scope="row">
+                  {address ? (
+                    <a className="outside" href={inProxmox(address, "node", node.name)} target="_blank" rel="noreferrer" title="Open in Proxmox">
+                      {node.name}
+                    </a>
+                  ) : (
+                    node.name
+                  )}
+                </th>
                 <td className={node.online ? "good" : "bad"}>{node.online ? "Online" : "Offline"}</td>
                 <td>{node.online && `${formatPart(node.cpu)} of ${cpus(node.cpus)}`}</td>
                 <td>{node.online && formatUse(node.memory, node.maxMemory)}</td>
@@ -300,7 +334,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
         empty="There are no virtual machines or containers."
         tools={
           <TableTools
-            label="Search by name, ID or node"
+            label={allTags.length > 0 ? "Search by name, ID, node or tag" : "Search by name, ID or node"}
             words={tools.words}
             onWords={tools.setWords}
             viewsLabel="Type"
@@ -320,6 +354,16 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
               <option value="stopped">Stopped</option>
               {guests.some((guest) => guest.template) && <option value="template">Templates</option>}
             </select>
+            {allTags.length > 0 && (
+              <select aria-label="Tag" value={chosenTag} onChange={(event) => setTag(event.target.value)}>
+                <option value="">Any tag</option>
+                {allTags.map((one) => (
+                  <option key={one} value={one}>
+                    {one}
+                  </option>
+                ))}
+              </select>
+            )}
           </TableTools>
         }
         noMatch={guests.length > 0 ? <NoMatch what="virtual machines or containers" onClear={clearTools} /> : undefined}
@@ -328,8 +372,42 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           const running = guest.status === "running";
           return (
             <tr key={guest.id} ref={guest.id === named ? namedRow : undefined} className={guest.id === named ? "target" : undefined}>
-              <td>{guest.id}</td>
-              <th scope="row">{guest.name}</th>
+              <td>
+                {address ? (
+                  <a
+                    className="outside"
+                    href={inProxmox(address, guest.kind, guest.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open in Proxmox"
+                    aria-label={`Open ${label(guest)} in Proxmox`}
+                  >
+                    {guest.id}
+                  </a>
+                ) : (
+                  guest.id
+                )}
+              </td>
+              <th scope="row">
+                {guest.name}
+                {guest.tags && guest.tags.length > 0 && (
+                  <span className="tags">
+                    {guest.tags.map((one) => (
+                      <button
+                        key={one}
+                        type="button"
+                        className="tag"
+                        aria-pressed={chosenTag === one}
+                        aria-label={`Tag ${one}`}
+                        title={chosenTag === one ? "Show all guests again" : "Show only guests with this tag"}
+                        onClick={() => setTag(chosenTag === one ? "" : one)}
+                      >
+                        {one}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </th>
               <td>
                 {guest.kind === "vm" ? "VM" : "Container"}
                 {guest.hostId !== undefined && (

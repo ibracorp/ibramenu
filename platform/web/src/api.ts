@@ -229,6 +229,8 @@ export interface Guest {
   memory: number;
   maxMemory: number;
   uptime: number;
+  /** The tags the guest has in Proxmox, sorted. Left out when it has none. */
+  tags?: string[];
   /** True if no backup job covers the guest. */
   noBackup: boolean;
   /** The Linux server that this guest is, if its agent was added. */

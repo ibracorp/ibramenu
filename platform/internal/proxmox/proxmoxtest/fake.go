@@ -149,9 +149,9 @@ func Cluster() []map[string]any {
 	const gib = 1 << 30
 	return []map[string]any{
 		{"type": "storage", "id": "storage/pve2/local", "node": "pve2", "storage": "local", "plugintype": "dir", "status": "unknown", "shared": 0},
-		{"type": "lxc", "id": "lxc/201", "vmid": 201, "node": "pve1", "name": "pihole", "status": "running", "template": 0,
+		{"type": "lxc", "id": "lxc/201", "vmid": 201, "node": "pve1", "name": "pihole", "status": "running", "template": 0, "tags": "network",
 			"cpu": 0.004, "maxcpu": 1, "mem": 96 << 20, "maxmem": 512 << 20, "disk": 1 * gib, "maxdisk": 8 * gib, "uptime": 86400 * 12},
-		{"type": "qemu", "id": "qemu/100", "vmid": 100, "node": "pve1", "name": "docker", "status": "running", "template": 0,
+		{"type": "qemu", "id": "qemu/100", "vmid": 100, "node": "pve1", "name": "docker", "status": "running", "template": 0, "tags": "prod;apps",
 			"cpu": 0.125, "maxcpu": 4, "mem": 5 * gib, "maxmem": 8 * gib, "disk": 0, "maxdisk": 64 * gib, "uptime": 3600 * 30},
 		{"type": "qemu", "id": "qemu/101", "vmid": 101, "node": "pve1", "name": "windows-test", "status": "stopped", "template": 0,
 			"cpu": 0, "maxcpu": 2, "mem": 0, "maxmem": 4 * gib, "disk": 0, "maxdisk": 80 * gib, "uptime": 0},

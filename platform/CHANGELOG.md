@@ -49,6 +49,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   needs `system` set to `manage` and the agent of this version. A server that needs a reboot has
   a Reboot now button beside the message, and the Home page links straight to it.
   [Linux servers](docs/linux-servers.md#reboot-shut-down-and-start-a-server)
+- **Proxmox tags and a link to Proxmox.** A guest's tags from Proxmox are shown after its name.
+  Press a tag, or pick one above the table, to see only the guests that have it; the search finds
+  tags too. A guest's ID and a node's name open their page in the Proxmox web interface in a new
+  tab. [Tags and the link to Proxmox](docs/proxmox.md#tags-and-the-link-to-proxmox)
 - **Search and filters above the long tables.** Show only virtual machines or only containers on
   a Proxmox server, pick a status, or type part of a name, an ID or a node. The same search is
   on Docker containers, images, networks and volumes, pending updates, the Activity page and the

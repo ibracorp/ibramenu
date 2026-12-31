@@ -35,6 +35,18 @@ part. Looking at a server never uses a token that can change it.
 You can still make every token by hand: press "Enter a token manually instead". The sections below
 show the commands for that.
 
+## Tags and the link to Proxmox
+
+The tags you give a guest in Proxmox are shown after its name. Press a tag, or pick one from
+"Any tag" above the table, to see only the guests that have it. Press the tag again to see all
+guests. The search box finds tags too. Tags are set in Proxmox: IBRAMENU only reads them, and it
+shows them without the colours they have there.
+
+A guest's ID and a node's name are links, marked with an arrow. They open that guest or node in
+the Proxmox web interface in a new tab, at the address you connected the server with. Sign in to
+Proxmox first if the link shows its sign-in page. The demo has no links, because there's no
+Proxmox behind it.
+
 ## Start, stop, snapshot and back up guests
 
 After connecting, IBRAMENU can only read a server. To let it start, shut down, restart and stop

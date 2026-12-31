@@ -3,6 +3,8 @@
 - It cannot restore a backup over a guest that exists, restore a backup of a guest that is no
   longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
   backups, change backup jobs, or change guests that exist. That comes in later milestones.
+- Tags and the links into the Proxmox web interface have only run in the tests so far, not on a
+  real server. IBRAMENU can't change a guest's tags.
 - Restoring a backup as a new guest has only run in the tests so far, not on a real server.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter

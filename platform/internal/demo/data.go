@@ -65,6 +65,12 @@ func cluster(s *proxmoxtest.Server) {
 		storage("pve1", "backups", "nfs", "backup", 1, 1310, 4000),
 		storage("pve2", "backups", "nfs", "backup", 1, 1310, 4000),
 	}
+	// Tags, as people set them in Proxmox.
+	for _, resource := range s.Resources.([]map[string]any) {
+		if tags, ok := map[any]string{100: "apps;prod", 101: "apps;media;prod", 102: "home;prod", 103: "lab", 200: "network;prod", 201: "network;prod"}[resource["vmid"]]; ok {
+			resource["tags"] = tags
+		}
+	}
 	s.BackupJobs = []map[string]any{
 		{"id": "backup-0a1f3c2d-77e4", "type": "vzdump", "schedule": "02:30", "storage": "backups", "mode": "snapshot",
 			"all": 1, "exclude": "103", "next-run": night + day, "notes-template": "{{guestname}}"},
