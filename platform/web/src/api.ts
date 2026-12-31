@@ -1295,27 +1295,42 @@ export interface AlertDelivery {
   at?: number;
 }
 
+/** The kinds of place that alerts can be sent to. */
+export type AlertKind = "discord" | "email" | "ntfy" | "telegram" | "webhook";
+
 /** What a person enters to add or change an alert channel. */
 export interface AlertChannelRequest {
   name: string;
-  kind: "discord" | "email";
+  kind: AlertKind;
   enabled: boolean;
   events: AlertEvent[];
-  /** For Discord. Left out, the saved one is kept. */
+  /** For Discord and for a webhook. Left out, the saved one is kept. */
   webhook?: string;
   email?: EmailSettings;
   /** The mail server's password. Left out, the saved one is kept. */
   password?: string;
+  /** For ntfy: the server. Left out or empty means ntfy.sh. */
+  ntfy?: { server: string };
+  /** For ntfy. Left out, the saved topic and access token are kept. */
+  topic?: string;
+  /** The access token of an ntfy topic, or the token of a Telegram bot. */
+  token?: string;
+  /** For Telegram: the chat that the bot writes to. */
+  telegram?: { chat: string };
 }
 
-/** A place that alerts are sent to: a Discord channel or email addresses. */
+/** A place that alerts are sent to. What is secret about it is never part of an answer. */
 export interface AlertChannel {
   id: number;
   name: string;
-  kind: "discord" | "email";
+  kind: AlertKind;
   enabled: boolean;
   events: AlertEvent[];
   email?: EmailSettings;
+  ntfy?: { server: string };
+  telegram?: { chat: string };
+  /** Where a webhook goes, without the rest of its address. */
+  webhook?: { host: string };
   /** How the latest alert to this channel went. */
   last?: AlertDelivery;
 }
@@ -1345,6 +1360,15 @@ export const saveAlertChannel = (request: AlertChannelRequest, id?: number) =>
   send<AlertChannel>(id ? "PUT" : "POST", id ? `/alerts/channels/${id}` : "/alerts/channels", request);
 
 export const removeAlertChannel = (id: number) => send<object>("DELETE", `/alerts/channels/${id}`);
+
+/** A Telegram chat that a bot could write to. */
+export interface TelegramChat {
+  id: string;
+  name: string;
+}
+
+/** Lists the chats that wrote to a Telegram bot lately. */
+export const telegramChats = (token: string) => send<{ chats: TelegramChat[] }>("POST", "/alerts/telegram-chats", { token });
 
 /** Sends a test message now. A failure says why, in words for the person. */
 export const testAlertChannel = (id: number) => send<object>("POST", `/alerts/channels/${id}/test`, {});

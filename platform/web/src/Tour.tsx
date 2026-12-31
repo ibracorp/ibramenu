@@ -98,7 +98,7 @@ function stops(name: string, role: Role, demo: boolean): Stop[] {
       page: "/maintenance",
       marks: ["/maintenance", "/alerts"],
       title: "Maintenance and Alerts",
-      text: "Maintenance runs things on a schedule: health checks, update windows and workflows, each with a report. Alerts, under Settings, tells you on Discord or by email when something needs attention.",
+      text: "Maintenance runs things on a schedule: health checks, update windows and workflows, each with a report. Alerts, under Settings, tells you on your phone, in a chat or by email when something needs attention.",
     },
     {
       page: "/activity",
@@ -275,7 +275,7 @@ const guide: Record<TourStep["id"], { title: string; text: string; to: string; l
   },
   alerts: {
     title: "Set up alerts",
-    text: "Hear about problems on Discord or by email.",
+    text: "Hear about problems on your phone, in a chat or by email.",
     to: "/alerts",
     link: "Open Alerts",
   },
