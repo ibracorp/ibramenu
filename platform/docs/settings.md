@@ -6,6 +6,7 @@
 | `IBRAMENU_DATA_DIR` | `data` | Folder that holds the database |
 | `IBRAMENU_AGENT_LISTEN` | `0.0.0.0:8443` | Address and port that the agents of Linux servers call. `off` turns it off |
 | `IBRAMENU_AGENT_DIR` | `agents` beside the program | Folder with the agent programs that Linux servers download |
+| `IBRAMENU_BACKUP_DIR` | `backups` in the data folder | Folder for the scheduled backups of IBRAMENU itself. Point it at another disk or a network share: see [Keep a copy somewhere else](backup.md#keep-a-copy-somewhere-else) |
 | `IBRAMENU_KEY_FILE` | `secret.key` in the data folder | Key that encrypts saved API tokens. Keep it elsewhere if copies of the data folder must not contain it |
 | `IBRAMENU_HTTPS` | `on` | `off` turns IBRAMENU's own HTTPS off. See [HTTPS](https.md#https) |
 | `IBRAMENU_HTTPS_CERT`, `IBRAMENU_HTTPS_KEY` | none | Your own certificate (with its chain) and its key, as PEM files. Without them IBRAMENU makes a certificate for itself |

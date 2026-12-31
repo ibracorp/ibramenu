@@ -5,7 +5,9 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
 
 - **A backup fails**: any backup on a connected Proxmox server, whether a backup job, IBRAMENU or
   someone in Proxmox started it. A backup that ended with warnings was still made, and is not
-  reported. Backups that failed before you turned this on are not reported either.
+  reported. Backups that failed before you turned this on are not reported either. A
+  [scheduled backup of IBRAMENU itself](backup.md#scheduled-backups) that couldn't be saved is
+  reported here too.
 - **A Linux server stops responding**: its agent has not connected for 5 minutes. A reboot after
   updates is over before that, so it sends nothing.
 - **A Proxmox server or node stops responding**: IBRAMENU cannot reach the server, or a node of

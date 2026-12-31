@@ -17,6 +17,9 @@ type Config struct {
 	DataDir string
 	// KeyFile holds the key that encrypts saved secrets, such as API tokens.
 	KeyFile string
+	// BackupDir is the folder that scheduled backups of IBRAMENU itself go
+	// to. Empty means the folder "backups" in the data folder.
+	BackupDir string
 	// AgentListen is the address and port that the agents of Linux servers
 	// call. Empty means that the agent port is turned off.
 	AgentListen string
@@ -56,6 +59,7 @@ func Load(getenv func(string) string) (Config, error) {
 		// encryption, so it is open to the network.
 		AgentListen: "0.0.0.0:8443",
 		AgentDir:    getenv("IBRAMENU_AGENT_DIR"),
+		BackupDir:   getenv("IBRAMENU_BACKUP_DIR"),
 		HTTPS:       true,
 		HTTPSCert:   getenv("IBRAMENU_HTTPS_CERT"),
 		HTTPSKey:    getenv("IBRAMENU_HTTPS_KEY"),

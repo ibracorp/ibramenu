@@ -280,8 +280,8 @@ const guide: Record<TourStep["id"], { title: string; text: string; to: string; l
     link: "Open Alerts",
   },
   backup: {
-    title: "Download a backup of IBRAMENU",
-    text: "One encrypted file with your connections and settings, in case this server is lost.",
+    title: "Back up IBRAMENU",
+    text: "Turn on scheduled backups, or download one encrypted file with your connections and settings, in case this server is lost.",
     to: "/backup",
     link: "Open Backup",
   },

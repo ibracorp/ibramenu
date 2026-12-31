@@ -35,6 +35,11 @@ services:
       # Signs people out after this many minutes without a click or a key,
       # such as 30. 0 leaves them signed in for the seven days of a sign-in.
       IBRAMENU_SIGN_OUT_AFTER_MINUTES: "${IBRAMENU_SIGN_OUT_AFTER_MINUTES:-0}"
+      # Where IBRAMENU saves the scheduled backups of itself. To keep them on
+      # another disk or a network share, add a line such as
+      # "- /mnt/nas/ibramenu:/backups" under volumes, let user 65532 write to
+      # that folder, and set this to /backups.
+      IBRAMENU_BACKUP_DIR: "${IBRAMENU_BACKUP_DIR:-/data/backups}"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

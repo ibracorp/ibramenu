@@ -2,7 +2,7 @@
 # Starts the finished program in an empty folder and checks it from the outside:
 # the web interface, setup, sign-in, private data, two-factor codes, a new password, a second start,
 # an action on a fake Proxmox server that is under way while the program restarts,
-# a scheduled check, an alert about it that arrives by email, and a backup of IBRAMENU itself that is restored.
+# a scheduled check, an alert about it that arrives by email, a backup of IBRAMENU itself that is restored, and a scheduled backup.
 # Build it first with: make build
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -237,5 +237,16 @@ expect "Proxmox after the restore" '"name":"windows-test"' "$(get_any /api/v1/pr
 [ -f "$work/data/before-restore/ibramenu.db" ] || { echo "FAIL  the data from before the restore was not kept"; exit 1; }
 [ ! -e "$work/data/restore-pending" ] && [ ! -e "$work/data/restored" ] || { echo "FAIL  the restore left files behind"; exit 1; }
 ! grep -qF -e "$backup_password" -e "$new_password" "$work/log" || { echo "FAIL  the log has a password"; exit 1; }
+
+# Scheduled backups: a plan is saved, a backup is made into the folder and
+# can be downloaded, and the saved backup password is not readable.
+plan='"enabled":true,"days":[0,1,2,3,4,5,6],"time":"02:30","zone":"Australia/Sydney","keep":2'
+expect "a plan needs the password" 'Incorrect password' "$(send PUT backup/schedule "{$plan,\"password\":\"wrong\",\"passphrase\":\"$backup_password\"}")"
+expect "save the plan" '"hasPassword":true' "$(send PUT backup/schedule "{$plan,\"password\":\"$new_password\",\"passphrase\":\"$backup_password\"}")"
+expect "back up now" '"ok":true' "$(send POST backup/schedule/run '')"
+saved="$(ls "$work/data/backups")"
+[ "$(wc -l <<<"$saved")" = 1 ] || { echo "FAIL  the backup folder holds: $saved"; exit 1; }
+[ "$(get_any "/api/v1/backup/saved/$saved" -b "$work/cookies" | head -c 15)" = "IBRAMENU-BACKUP" ] || { echo "FAIL  the saved backup can't be downloaded"; exit 1; }
+! grep -aqF "$backup_password" "$work/data/ibramenu.db" "$work/data/ibramenu.db-wal" "$work/log" 2>/dev/null || { echo "FAIL  the backup password can be read"; exit 1; }
 stop
 echo "ok    the finished program works"

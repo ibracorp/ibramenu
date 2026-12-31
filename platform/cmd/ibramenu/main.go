@@ -296,6 +296,17 @@ func run(ctx context.Context, args []string) error {
 			}
 		}))
 	}
+	// Backs IBRAMENU itself up to a folder on the days the administrator
+	// chose, and tells them when that fails.
+	if !demoMode {
+		scheduled := backup.NewScheduler(db, box, paths, cfg.BackupDir, version)
+		scheduled.OnFailure(func(ctx context.Context, reason string) {
+			alertService.Raise(ctx, alerts.Event{Kind: alerts.Backup, Level: alerts.Problem, Title: "IBRAMENU couldn't back itself up",
+				Lines: []string{reason, "No new backup of IBRAMENU was saved. Open Settings, then Backup, and press Back up now once it's fixed."}})
+		})
+		options = append(options, server.WithScheduledBackups(scheduled))
+		go scheduled.Watch(ctx)
+	}
 	// Looks once a day whether a newer IBRAMENU has been released, and
 	// only tells the administrators. A demo never asks anyone anything.
 	if cfg.UpdateCheck && !demoMode {
