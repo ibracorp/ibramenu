@@ -308,6 +308,9 @@ your machine:
 for test in tests/test-*.sh; do "$test" || break; done
 ```
 
+[CONTRIBUTING.md](CONTRIBUTING.md) has more, including how to work on version 3.0, and
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+
 ## Security
 
 **Found a security problem?** Please do not post the details in public.

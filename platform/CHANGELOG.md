@@ -66,6 +66,8 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - The guide is now a set of short pages in [docs](README.md#the-guide) instead of one long page.
 - Adding or changing a person asks for the administrator's two-factor code as well as the password.
 - The key help on the Create page covers every kind of SSH key.
+- A new virtual machine that is set up as a server keeps its network connection after setup.
+  It used to lose it until the machine was started again.
 - **A guest's Backups panel now lists its backups on a real server.** Proxmox hides backups from
   a read-only account, so the panel used to say there were none.
 

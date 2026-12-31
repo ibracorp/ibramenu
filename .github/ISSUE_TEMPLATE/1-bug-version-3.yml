@@ -1,0 +1,75 @@
+name: Problem with IBRAMENU 3 (the web interface)
+description: Something in the 3.0 early preview does not work as it should.
+title: "[3.0] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing the preview. **Found a security problem?** Please don't post it here: [report it privately](https://github.com/ibracorp/ibramenu/security/advisories/new).
+
+        Before you post logs, take out anything private, such as addresses, names, domains and the setup code.
+  - type: input
+    id: version
+    attributes:
+      label: IBRAMENU version
+      description: It is at the foot of every page.
+      placeholder: 3.0.0-preview.2
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is it installed?
+      options:
+        - With Docker, from the image
+        - Without Docker, with the install script
+        - Built from the code
+        - The demo
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part is it about?
+      options:
+        - Installing or updating IBRAMENU
+        - Sign-in, account, people and roles
+        - Proxmox (guests, snapshots, backups, restore)
+        - Create a container or virtual machine
+        - Linux servers and the agent
+        - Docker
+        - Apps
+        - Maintenance (scheduled checks, patch windows, workflows)
+        - Proxmox Backup Server
+        - Alerts
+        - HTTPS or reverse proxy
+        - Backup of IBRAMENU itself
+        - The guide
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: The steps, what you expected, and what you saw instead. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: systems
+    attributes:
+      label: Versions of what it talks to
+      description: If it is about them. For example Proxmox VE 9.1, Debian 13, Docker 29.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines around the problem
+      description: |
+        IBRAMENU: `docker compose logs ibramenu`, or `sudo journalctl -u ibramenu --since "10 minutes ago"` without Docker.
+        A Linux server: `sudo journalctl -u ibramenu-agent --since "10 minutes ago"` on that server.
+      render: text
+    validations:
+      required: false
