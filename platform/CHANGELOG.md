@@ -52,6 +52,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **Demo mode** with made-up servers: `docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo`.
 - **Alerts** on Discord or by email when a server stops responding, a backup fails or a
   scheduled run finds a problem.
+- **Alerts on your phone.** Send alerts as a push notification through ntfy, as a message from
+  a Telegram bot of your own, or to a webhook, which covers Home Assistant, Gotify, Slack and
+  anything else that takes a POST. The page walks you through each one, suggests an ntfy topic
+  that is hard to guess and finds your Telegram chat for you. [Alerts](docs/alerts.md)
 - **Restore a Proxmox backup** as a new guest.
 - **Undo an app update.** Before an update, IBRAMENU saves a restore point with the app's
   version, settings and data.

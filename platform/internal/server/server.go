@@ -184,6 +184,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "PUT /api/v1/alerts/channels/{id}", s.saveAlertChannel)
 	s.route(private, auth.Admin, "DELETE /api/v1/alerts/channels/{id}", s.removeAlertChannel)
 	s.route(private, auth.Admin, "POST /api/v1/alerts/channels/{id}/test", s.testAlertChannel)
+	s.route(private, auth.Admin, "POST /api/v1/alerts/telegram-chats", s.telegramChats)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"Not found."})
 	})
