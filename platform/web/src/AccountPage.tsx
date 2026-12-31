@@ -220,7 +220,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         <strong>Two-factor codes are on. Save these recovery codes now.</strong> They won't be shown again.
       </p>
       <p>
-        Each one signs you in once without your phone. Keep them somewhere separate from your password, for example on paper. You've been signed out everywhere else.
+        Each one signs you in once without your phone. Keep them separate from your password, for example on paper. You've been signed out everywhere else.
       </p>
       <pre aria-label="Recovery codes">{codes.join("\n")}</pre>
       <div className="row">

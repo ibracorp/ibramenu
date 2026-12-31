@@ -66,7 +66,7 @@ export function LinuxPage() {
       >
         {demo ? (
           <NotInDemo id="add-host-heading" heading="Add a Linux server">
-            The demo's servers are made up, so you can't add your own here. In your own IBRAMENU, this is where you get the one command that adds a server.
+            Not available in the demo. In your own IBRAMENU, this gives you one command that adds a server.
           </NotInDemo>
         ) : (
           servers && <AddHost port={servers.agentPort} />
@@ -146,6 +146,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [problem, setProblem] = useState("");
   const can = useCan();
   const { facts, limits } = host;
+  const diskFull = !!facts && facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9;
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
   const release = facts ? port?.releases?.[facts.arch] : undefined;
   const newer = host.connected && release && host.agentVersion && newerVersion(release, host.agentVersion) ? release : "";
@@ -183,14 +184,14 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
       ) : (
         <p className="bad">
           {host.lastSeen
-            ? `Offline. Its agent last connected on ${formatTime(host.lastSeen)}.`
-            : "The agent hasn't connected yet. This can take up to a minute after you run the command."}
+            ? `Offline since ${formatTime(host.lastSeen)}`
+            : "Waiting for the agent to connect (up to a minute)"}
         </p>
       )}
       {host.agentNote && <p className="bad">{host.agentNote}</p>}
       {newer && (
         <p>
-          Agent version {newer} is available.{" "}
+          Agent {newer} available.{" "}
           {!can.admin ? (
             <span className="muted">An administrator can update it.</span>
           ) : limits?.system === "manage" ? (
@@ -199,7 +200,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             </button>
           ) : (
             <span className="muted">
-              System access on this server isn't set to manage, so the agent can't be updated from here. To update it, uninstall the agent on the server and add the server again.
+              To update, reinstall the agent on the server: system access here isn't set to manage.
             </span>
           )}
         </p>
@@ -216,21 +217,29 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             <Tile name="Load" value={`${facts.load1.toFixed(2)} on ${facts.cpus} ${facts.cpus === 1 ? "CPU" : "CPUs"}`} />
             <Tile name="Uptime" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
           </dl>
-          {facts.rebootRequired && <p className="bad">This server needs a reboot to finish an installed update.</p>}
-          {facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9 && (
-            <p className="bad">The disk is {formatPart(facts.diskUsed / facts.diskTotal)} full.</p>
+          {(facts.rebootRequired || diskFull) && (
+            <p className="notes">
+              {facts.rebootRequired && (
+                <span className="note bad" title="An installed update needs a reboot to take effect.">
+                  Reboot needed
+                </span>
+              )}
+              {diskFull && <span className="note bad">Disk {formatPart(facts.diskUsed / facts.diskTotal)} full</span>}
+            </p>
           )}
         </>
       )}
       {!facts && limits?.system === "off" && (
-        <p className="muted">This server doesn't give IBRAMENU access to its system.</p>
+        <p className="muted">System access is off on this server.</p>
       )}
       {host.problem && <p className="bad">Couldn't read its system: {host.problem}</p>}
       {host.guest && (
         <p className="muted">
-          This is {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
-          {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""} on Proxmox node {host.guest.node}.{" "}
-          <PageLink to={`/proxmox/${host.guest.connectionId}/${host.guest.id}`}>View in Proxmox</PageLink>
+          <PageLink to={`/proxmox/${host.guest.connectionId}/${host.guest.id}`}>
+            Proxmox {host.guest.kind === "vm" ? "VM" : "container"} {host.guest.id}
+            {host.guest.name && host.guest.name !== host.name ? ` (${host.guest.name})` : ""}
+          </PageLink>{" "}
+          on node {host.guest.node}
         </p>
       )}
       <div className="row open-buttons">
@@ -262,8 +271,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
           {limits && (
             <p className="muted">
               Access: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
-              {levelWords[limits.docker]}. Only root on that server can change this, in{" "}
-              <code>/etc/ibramenu-agent/policy.json</code>.
+              {levelWords[limits.docker]}. Set on the server, in <code>/etc/ibramenu-agent/policy.json</code>.
             </p>
           )}
         </details>
@@ -291,7 +299,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
       {asking && (
         <div className="opened asking">
           <p>
-            Remove this server? IBRAMENU forgets its key, so its agent can no longer connect. Nothing changes on the server itself. To uninstall the agent as well, run this on the server as root:
+            <strong>Remove {host.name}?</strong> Nothing changes on the server. To uninstall the agent too, run this there as root:
           </p>
           <pre>/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall</pre>
           <div className="row">
@@ -371,7 +379,7 @@ function AddHost({ port }: { port?: AgentPort }) {
       <section aria-labelledby="add-host-heading">
         <h2 id="add-host-heading">Add a Linux server</h2>
         <p>
-          The agent port is turned off, so servers can't be added. It's on unless <code>IBRAMENU_AGENT_LISTEN</code> is set to <code>off</code>.
+          The agent port is off, so servers can't be added. Turn it on by removing <code>IBRAMENU_AGENT_LISTEN=off</code>.
         </p>
       </section>
     );
@@ -400,18 +408,18 @@ function AddHost({ port }: { port?: AgentPort }) {
     <section aria-labelledby="add-host-heading">
       <h2 id="add-host-heading">Add a Linux server</h2>
       <p>
-        IBRAMENU manages a Linux server through a small agent that you install on it. The agent connects out to IBRAMENU, so the server doesn't need any open ports. Tested on Debian and Ubuntu.
+        One command installs a small agent on the server. It connects out to IBRAMENU, so no ports need opening. For Debian and Ubuntu.
       </p>
       {port.architectures.length === 0 && (
         <p className="bad">
-          This IBRAMENU has no agent binaries to serve, so the command below will fail. The guide explains where to put them, under "Linux servers".
+          No agent binaries found, so the command will fail. See "Linux servers" in the guide.
         </p>
       )}
       <Form button={command ? "Generate a new command" : "Show the command"} onSend={make}>
         <Field
           name="agentAddress"
-          label="Address of this IBRAMENU, as seen from the Linux server"
-          hint={`A hostname or IP address. Agents connect to port ${port.port}, which must be reachable from the server.`}
+          label="IBRAMENU address, as seen from the server"
+          hint={`Hostname or IP. The server must be able to reach port ${port.port}.`}
           defaultValue={window.location.hostname}
           autoComplete="off"
           autoCapitalize="none"
@@ -421,8 +429,7 @@ function AddHost({ port }: { port?: AgentPort }) {
       {command && (
         <>
           <p>
-            Run this on the Linux server, as root or as a user with <code>sudo</code>. It only uses <code>sudo</code> if it's installed. It works once, until{" "}
-            {formatTime(command.expiresAt)}.
+            Run this on the server as root, or with <code>sudo</code>. Single use, valid until {formatTime(command.expiresAt)}.
           </p>
           <pre className="wrap" data-testid="install-command" ref={commandText}>
             {command.text}
@@ -431,18 +438,21 @@ function AddHost({ port }: { port?: AgentPort }) {
             <button type="button" onClick={() => void copy()}>
               {copied === "yes" ? "Copied" : "Copy command"}
             </button>
-            <span role="status" className={copied === "no" ? "bad" : "muted"}>
-              {copied === "yes" && "Copied to the clipboard."}
-              {copied === "no" &&
-                "Your browser blocked the copy. The command is selected: press Ctrl+C, or Cmd+C on a Mac."}
-            </span>
+            {copied === "no" && (
+              <span role="alert" className="bad">
+                Copy blocked by the browser. Press Ctrl+C (Cmd+C on a Mac).
+              </span>
+            )}
           </div>
-          <p className="muted">
-            The last three options set what the server allows. It starts read-only: IBRAMENU can look but can't change anything. Change an option to <code>off</code> before you run the command and IBRAMENU can't even see that part. After that, only root on that server can change it.
-          </p>
-          <p className="muted">
-            The command checks the key of this IBRAMENU ({port.pin}) before it downloads or sends anything, so it only ever talks to this server.
-          </p>
+          <details className="more">
+            <summary>What this command allows</summary>
+            <p className="muted">
+              The last three options set IBRAMENU's access: <code>read-only</code> (the default), <code>manage</code> or <code>off</code>. Edit them before you run it. Afterwards only root on the server can change them.
+            </p>
+            <p className="muted">
+              The command verifies this IBRAMENU's key ({port.pin}) before it downloads or sends anything.
+            </p>
+          </details>
         </>
       )}
     </section>

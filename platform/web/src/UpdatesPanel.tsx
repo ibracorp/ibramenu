@@ -92,13 +92,19 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
           </p>
           <p className={list.listsAt && now - list.listsAt < staleAfter ? "muted" : "bad"}>
             {list.listsAt
-              ? `The server last refreshed its package lists on ${formatTime(list.listsAt)}.`
-              : "The server hasn't refreshed its package lists yet."}
+              ? `Package lists refreshed ${formatTime(list.listsAt)}.`
+              : "Package lists not refreshed yet."}
             {(!list.listsAt || now - list.listsAt >= staleAfter) && " There may be newer updates."}
           </p>
-          {list.rebootRequired && <p className="bad">This server needs a reboot to finish an installed update.</p>}
+          {list.rebootRequired && (
+            <p className="notes">
+              <span className="note bad" title="An installed update needs a reboot to take effect.">
+                Reboot needed
+              </span>
+            </p>
+          )}
           {list.busy && (
-            <p className="bad">Another process is using the package manager on this server right now. Updates will wait for it to finish.</p>
+            <p className="bad">The package manager is busy on this server. Updates will wait for it.</p>
           )}
           {list.updates.length > fewRows && (
             <TableTools
@@ -169,7 +175,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
           )}
           {!allowed && can.operate && (
             <p className="muted">
-              System access is read-only on this server. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
+              System access is read-only on this server. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
             </p>
           )}
           <div className="row">

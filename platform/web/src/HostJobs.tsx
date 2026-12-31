@@ -104,7 +104,11 @@ export function HostJobList({ jobs, problem }: { jobs?: HostJob[]; problem: stri
               </span>
             </p>
             {job.detail && <p className="wrap">{job.detail}</p>}
-            {job.rebootRequired && job.state === "ok" && <p className="bad">The server needs a reboot to finish this.</p>}
+            {job.rebootRequired && job.state === "ok" && (
+              <p className="notes">
+                <span className="note bad">Reboot needed</span>
+              </p>
+            )}
             {job.output && (
               <details>
                 <summary>Output</summary>

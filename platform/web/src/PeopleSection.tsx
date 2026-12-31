@@ -133,7 +133,7 @@ export function PeopleSection({ me }: { me: string }) {
         )}
       </div>
       <p>
-        Give everyone who uses this IBRAMENU an account of their own, with only as much access as they need. The Activity page shows who did what.
+        Give each person their own account, with only the access they need. The Activity page shows who did what.
       </p>
       {asking?.what === "add" && (
         <Form

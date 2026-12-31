@@ -181,7 +181,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
     <section aria-labelledby="patch-run-heading">
       <h2 id="patch-run-heading">Patch several servers</h2>
       <p className="muted">
-        A patch run installs pending updates one server at a time, in the order listed. After each server it checks that the agent still responds and that no service has failed since. It stops at the first failed check and leaves the remaining servers untouched.
+        Installs pending updates one server at a time, checking each before moving on. Stops at the first failed check.
       </p>
       {run && (
         <div className="confirm">
@@ -207,7 +207,11 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                   </span>
                 </p>
                 {step.detail && <p className="wrap">{step.detail}</p>}
-                {step.rebootRequired && step.state === "ok" && <p className="bad">This server needs a reboot to finish its updates.</p>}
+                {step.rebootRequired && step.state === "ok" && (
+                  <p className="notes">
+                    <span className="note bad">Reboot needed</span>
+                  </p>
+                )}
               </li>
             ))}
           </ol>
@@ -268,7 +272,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
           {asked === 0 && (
             <>
               <p className="muted">
-                To see or pick individual packages, open Updates on that server. Servers with read-only system access aren't listed here.
+                To pick individual packages, open Updates on a server. Read-only servers aren't listed.
               </p>
               <div className="row">
                 {chosen.length > 0 && !asking && (
@@ -288,8 +292,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
           {asking && (
             <>
               <p>
-                Install the listed updates on {chosen.map((item) => item.host.name).join(", ")}, in this order? Each server installs exactly the versions it just listed. Services affected by an update may restart.
-                The run stops at the first server that fails a check.
+                Install the listed updates on {chosen.map((item) => item.host.name).join(", ")}, in this order? Affected services may restart.
               </p>
               {guests.length > 0 && (
                 <>
@@ -298,7 +301,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                     a snapshot of {guests.map((item) => item.host.name).join(", ")} in Proxmox first
                   </label>
                   <p className="muted">
-                    A patch run can't undo anything by itself. With a snapshot you can roll the guest back on the Proxmox page, and delete the snapshot there once everything looks good. If a snapshot can't be taken, the patch run doesn't start.
+                    Lets you roll back on the Proxmox page. If a snapshot can't be taken, the run doesn't start.
                   </p>
                 </>
               )}
@@ -326,13 +329,13 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
 
 /** Says when the Proxmox guest behind a server was last backed up. */
 function BackupNote({ guest, backup }: { guest: GuestRef; backup: NonNullable<Plan["backup"]> }) {
-  const what = `Its guest in Proxmox, ${guestWords(guest)},`;
+  const what = `Proxmox ${guestWords(guest)}`;
   if (backup.problem) return <p className="muted">Couldn't read the backups of {guestWords(guest)}: {backup.problem}</p>;
   if (backup.newest === 0) return <p className="bad">{what} has no backup.</p>;
   const fresh = Date.now() / 1000 - backup.newest < freshBackup;
   return (
     <p className={fresh ? "muted" : "bad"}>
-      {what} was last backed up on {formatTime(backup.newest)}
+      {what} last backed up {formatTime(backup.newest)}
       {fresh ? "." : ", more than a day ago."}
     </p>
   );
