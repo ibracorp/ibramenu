@@ -71,7 +71,7 @@ func ForPerson(err error) bool {
 			return true
 		}
 	}
-	return false
+	return errors.As(err, new(Invalid))
 }
 
 // Paths says where an installation keeps its data.

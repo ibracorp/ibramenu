@@ -26,6 +26,12 @@ func WithBackup(paths backup.Paths, restart func()) Option {
 	}
 }
 
+// WithScheduledBackups lets administrators have IBRAMENU back itself up to a
+// folder on chosen days. It needs WithBackup.
+func WithScheduledBackups(scheduler *backup.Scheduler) Option {
+	return func(s *server) { s.scheduled = scheduler }
+}
+
 // WithUpdates tells administrators when a newer IBRAMENU has been released.
 func WithUpdates(checker *updates.Checker) Option {
 	return func(s *server) { s.updates = checker }
@@ -37,7 +43,97 @@ const backupTime = 30 * time.Minute
 
 // backupInfo says what the Backup page can offer.
 func (s *server) backupInfo(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"available": s.restart != nil})
+	info := map[string]any{"available": s.restart != nil}
+	if s.restart != nil && s.scheduled != nil {
+		status, err := s.scheduled.Status(r.Context())
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+		info["scheduled"] = status
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// scheduledBackups answers whether this installation makes scheduled
+// backups, and says so to the person if it doesn't.
+func (s *server) scheduledBackups(w http.ResponseWriter) bool {
+	if s.restart == nil || s.scheduled == nil {
+		writeJSON(w, http.StatusNotFound, problem{"Backups aren't available here."})
+		return false
+	}
+	return true
+}
+
+// saveBackupPlan changes when IBRAMENU backs itself up, how many backups it
+// keeps and the backup password it uses. That password decides who can open
+// the backups from then on, so the person proves once more who they are.
+func (s *server) saveBackupPlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		backup.Plan
+		Password, Code, Passphrase string
+	}
+	if !readJSON(w, r, &in) || !s.scheduledBackups(w) {
+		return
+	}
+	user := signedInUser(r)
+	if err := s.auth.ConfirmFully(r.Context(), r.RemoteAddr, user, in.Password, in.Code); err != nil {
+		s.refused(r, user, "change scheduled backups", err)
+		writeError(w, r, err)
+		return
+	}
+	if err := s.scheduled.Save(r.Context(), user.Name, in.Plan, in.Passphrase); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.backupInfo(w, r)
+}
+
+// backUpNow makes a backup into the folder straight away.
+func (s *server) backUpNow(w http.ResponseWriter, r *http.Request) {
+	if !s.scheduledBackups(w) {
+		return
+	}
+	extend(w)
+	_, err := s.scheduled.Run(r.Context(), signedInUser(r).Name)
+	if errors.Is(err, backup.ErrBusy) {
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+		return
+	} else if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.backupInfo(w, r)
+}
+
+// savedBackup sends one of the backups in the folder. It is encrypted with
+// the saved backup password, and useless without it.
+func (s *server) savedBackup(w http.ResponseWriter, r *http.Request) {
+	if !s.scheduledBackups(w) {
+		return
+	}
+	name := r.PathValue("name")
+	file, err := s.scheduled.Open(name)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, problem{backup.ErrNoCopy.Error()})
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	extend(w)
+	s.record(r, signedInUser(r).Name, "download a saved backup", name, "ok")
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Length", fmt.Sprint(info.Size()))
+	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	h.Set("Cache-Control", "no-store")
+	if _, err := io.Copy(w, file); err != nil {
+		slog.Warn("a saved backup was not downloaded completely", "error", err)
+	}
 }
 
 // downloadBackup answers with a backup of everything IBRAMENU keeps,
