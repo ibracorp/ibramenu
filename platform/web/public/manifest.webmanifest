@@ -1,0 +1,16 @@
+{
+  "name": "IBRAMENU",
+  "short_name": "IBRAMENU",
+  "description": "Look after your homelab: Proxmox, Linux servers, Docker and apps.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f0a10",
+  "theme_color": "#19121b",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
