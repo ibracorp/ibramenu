@@ -279,6 +279,7 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
               }}
             />
           )}
+          <div className="projects">
           {projects.map((project) => {
             // The buttons act on the whole project, so they look at all of its containers, shown or not.
             const all = containers.filter((container) => container.project === project);
@@ -299,19 +300,20 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
               <div key={project} role="group" aria-label={`Compose project ${project}`}>
                 <div className="row">
                   <h4>Compose project {project}</h4>
+                  {where && (
+                    <p className="muted">
+                      Compose file: <code className="wrap">{where}</code>
+                    </p>
+                  )}
                   {canManage && !anyRunning && button("start")}
                   {canManage && anyRunning && button("restart")}
                   {canManage && anyRunning && button("stop")}
                 </div>
-                {where && (
-                  <p className="muted">
-                    Compose file: <code className="wrap">{where}</code>
-                  </p>
-                )}
                 {table(members, `Containers of ${project}`)}
               </div>
             );
           })}
+          </div>
           {alone.length > 0 && (
             <div role="group" aria-label="Containers without a Compose project">
               {projects.length > 0 && <h4>Containers without a Compose project</h4>}

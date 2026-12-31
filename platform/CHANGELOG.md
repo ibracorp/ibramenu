@@ -24,6 +24,12 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **HTTPS built in.** The web interface encrypts itself with a certificate it makes, or with your
   own. An old `http://` address is sent on to `https://` on the same port.
   [Who can open it, and HTTPS](docs/https.md)
+- **Tidier, more compact pages.** Linux servers and installed apps are tiles beside each other
+  instead of blocks down the page, so the app catalogue is no longer a long scroll away. The
+  forms that add a Linux server, connect a Proxmox server or connect a backup server open from
+  a button beside the page's heading. A server's lesser details are behind "Details", each
+  Proxmox guest takes one short row on a large laptop screen, and the Maintenance and Account
+  pages use the width of the screen.
 - **Search and filters above the long tables.** Show only virtual machines or only containers on
   a Proxmox server, pick a status, or type part of a name, an ID or a node. The same search is
   on Docker containers, images, networks and volumes, pending updates, the Activity page and the

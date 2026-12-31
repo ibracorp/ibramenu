@@ -73,7 +73,7 @@ test("adds a scheduled check", async () => {
   render(<App />);
   await screen.findByRole("heading", { name: "Maintenance" });
   expect(screen.getByRole("link", { name: "Maintenance" }).getAttribute("aria-current")).toBe("page");
-  await screen.findByText("No schedule yet. Add one below.");
+  await screen.findByText("No schedule yet. Add one with the buttons above.");
   expect(screen.getByText("Nothing has run yet.")).toBeTruthy();
   // It says plainly that a check changes nothing.
   expect(screen.getByText(/they never change a server/)).toBeTruthy();
@@ -403,7 +403,7 @@ test("turns a schedule off, changes it and removes it", async () => {
   expect(screen.getByText("Remove the schedule Every night? Its results stay in the list below.")).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(7);
   press("Yes, remove");
-  await screen.findByText("No schedule yet. Add one below.");
+  await screen.findByText("No schedule yet. Add one with the buttons above.");
   expect(sent(fetch, 7)).toEqual(["DELETE", "/api/v1/schedules/7", undefined]);
 });
 

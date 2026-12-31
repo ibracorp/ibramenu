@@ -1,3 +1,4 @@
+import { PageHead } from "./PageHead";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { numberAt, useArrival } from "./address";
 import { useCan } from "./Role";
@@ -43,7 +44,15 @@ export function ProxmoxPage() {
 
   return (
     <>
-      <h1>Proxmox servers</h1>
+      <PageHead title="Proxmox servers" add={can.admin && (demo || connections) ? "Connect a server" : undefined} startOpen={connections?.length === 0}>
+        {demo ? (
+          <NotInDemo id="add-heading" heading="Connect a Proxmox server">
+            The demo's Proxmox server is made up, so you can't connect your own here. In your own IBRAMENU, one command on the Proxmox server sets up the connection.
+          </NotInDemo>
+        ) : (
+          connections && <AddProxmox onAdded={load} />
+        )}
+      </PageHead>
       {problem && (
         <p role="alert" className="bad">
           {problem}
@@ -61,13 +70,6 @@ export function ProxmoxPage() {
             <ConnectionCard key={connection.id} connection={connection} onRemoved={load} />
           ))}
         </ul>
-      )}
-      {!can.admin ? null : demo ? (
-        <NotInDemo id="add-heading" heading="Connect a Proxmox server">
-          The demo's Proxmox server is made up, so you can't connect your own here. In your own IBRAMENU, one command on the Proxmox server sets up the connection.
-        </NotInDemo>
-      ) : (
-        connections && <AddProxmox onAdded={load} />
       )}
     </>
   );
@@ -108,7 +110,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
       <div className="row">
         <h2 className="plain">{name}</h2>
         {!asking && can.admin && (
-          <button type="button" aria-label={`Remove ${name}`} onClick={() => setAsking(true)}>
+          <button type="button" className="quiet" aria-label={`Remove ${name}`} onClick={() => setAsking(true)}>
             Remove
           </button>
         )}
@@ -118,56 +120,59 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
       ) : (
         <p className="bad">{connection.problem}</p>
       )}
-      <p className="muted">Token {connection.tokenId}</p>
-      {connection.version && (
-        <div className="row">
-          <p className="muted grow">
-            {connection.actionTokenId
-              ? `Actions are on, with token ${connection.actionTokenId}.`
-              : "Actions are off: IBRAMENU has read-only access to this server."}
-          </p>
-          {!can.admin ? null : connection.actionTokenId ? (
-            <button type="button" aria-label={`Turn off actions for ${name}`} onClick={() => void turnOff()}>
-              Turn off actions
-            </button>
-          ) : (
-            !addingToken && (
-              <button type="button" aria-label={`Turn on actions for ${name}`} onClick={() => setAddingToken(true)}>
-                Turn on actions
+      <details className="more" open={connection.version && !connection.actionTokenId ? true : undefined}>
+        <summary>Connection and permissions</summary>
+        <p className="muted">Token {connection.tokenId}</p>
+        {connection.version && (
+          <div className="row">
+            <p className="muted grow">
+              {connection.actionTokenId
+                ? `Actions are on, with token ${connection.actionTokenId}.`
+                : "Actions are off: IBRAMENU has read-only access to this server."}
+            </p>
+            {!can.admin ? null : connection.actionTokenId ? (
+              <button type="button" aria-label={`Turn off actions for ${name}`} onClick={() => void turnOff()}>
+                Turn off actions
               </button>
-            )
-          )}
-        </div>
-      )}
-      {addingToken && !connection.actionTokenId && (
-        <ActionToken
-          id={connection.id}
-          onCancel={() => setAddingToken(false)}
-          onSaved={async () => {
-            setAddingToken(false);
-            await onRemoved();
-          }}
-        />
-      )}
-      {connection.version && (
-        <div className="row">
-          <p className="muted grow">
-            {connection.createTokenId
-              ? `Creating guests is on, with token ${connection.createTokenId}.`
-              : "Creating guests is off."}
-          </p>
-          {can.admin && (
-            <button
-              type="button"
-              aria-expanded={settingUp}
-              aria-label={`Change permissions for ${name}`}
-              onClick={() => setSettingUp(!settingUp)}
-            >
-              Change permissions
-            </button>
-          )}
-        </div>
-      )}
+            ) : (
+              !addingToken && (
+                <button type="button" aria-label={`Turn on actions for ${name}`} onClick={() => setAddingToken(true)}>
+                  Turn on actions
+                </button>
+              )
+            )}
+          </div>
+        )}
+        {addingToken && !connection.actionTokenId && (
+          <ActionToken
+            id={connection.id}
+            onCancel={() => setAddingToken(false)}
+            onSaved={async () => {
+              setAddingToken(false);
+              await onRemoved();
+            }}
+          />
+        )}
+        {connection.version && (
+          <div className="row">
+            <p className="muted grow">
+              {connection.createTokenId
+                ? `Creating guests is on, with token ${connection.createTokenId}.`
+                : "Creating guests is off."}
+            </p>
+            {can.admin && (
+              <button
+                type="button"
+                aria-expanded={settingUp}
+                aria-label={`Change permissions for ${name}`}
+                onClick={() => setSettingUp(!settingUp)}
+              >
+                Change permissions
+              </button>
+            )}
+          </div>
+        )}
+      </details>
       {settingUp && <Permissions connection={connection} onClose={() => setSettingUp(false)} onSaved={onRemoved} />}
       {connection.version && <InventoryView id={connection.id} canAct={!!connection.actionTokenId} canCreate={!!connection.createTokenId} />}
       {asking && (

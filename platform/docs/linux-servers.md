@@ -8,8 +8,8 @@ under **Linux servers** with its system, uptime, memory, disk and load.
 lines of any of them. **Updates** lists the package updates that wait on it. The agent is tested on
 Debian and Ubuntu, and needs systemd and `curl`.
 
-1. Open **Linux servers**, check the address under "Add a Linux server", and press **Show the
-   command**. The address is how the Linux server reaches IBRAMENU, on port 8443.
+1. Open **Linux servers** and press **Add a server**, beside the heading. (The form is already
+   open while no server has been added yet.) Check the address and press **Show the command**. The address is how the Linux server reaches IBRAMENU, on port 8443.
 2. Run the command on the Linux server, as root or as a user who may use `sudo`. The command uses
    `sudo` only where it is installed, so it also works in a container where you are root and
    `sudo` is missing. It works once, for 15 minutes.

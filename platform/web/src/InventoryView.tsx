@@ -210,17 +210,35 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
         </ul>
       )}
 
-      <Table title="Nodes" columns={["Node", "Status", "CPU", "Memory", "Uptime"]} empty="Proxmox reports no nodes.">
-        {nodes.map((node) => (
-          <tr key={node.name}>
-            <th scope="row">{node.name}</th>
-            <td className={node.online ? "good" : "bad"}>{node.online ? "Online" : "Offline"}</td>
-            <td>{node.online && `${formatPart(node.cpu)} of ${cpus(node.cpus)}`}</td>
-            <td>{node.online && formatUse(node.memory, node.maxMemory)}</td>
-            <td>{formatUptime(node.uptime)}</td>
-          </tr>
-        ))}
-      </Table>
+      {/* Two short tables share a row where the screen is wide enough. */}
+      <div className="beside">
+        <div>
+          <Table title="Nodes" columns={["Node", "Status", "CPU", "Memory", "Uptime"]} empty="Proxmox reports no nodes.">
+            {nodes.map((node) => (
+              <tr key={node.name}>
+                <th scope="row">{node.name}</th>
+                <td className={node.online ? "good" : "bad"}>{node.online ? "Online" : "Offline"}</td>
+                <td>{node.online && `${formatPart(node.cpu)} of ${cpus(node.cpus)}`}</td>
+                <td>{node.online && formatUse(node.memory, node.maxMemory)}</td>
+                <td>{formatUptime(node.uptime)}</td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+        <div>
+          <Table title="Storage" columns={["Storage", "Node", "Type", "Status", "In use"]} empty="Proxmox reports no storage.">
+            {storage.map((place) => (
+              <tr key={`${place.name} ${place.node}`}>
+                <th scope="row">{place.name}</th>
+                <td>{place.node || "All nodes"}</td>
+                <td>{place.kind}</td>
+                <td className={place.active ? "good" : "bad"}>{place.active ? "Available" : "Unavailable"}</td>
+                <td>{place.active && formatUse(place.used, place.total)}</td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      </div>
 
       <ProxmoxUsage id={id} guests={guests} />
 
@@ -390,18 +408,6 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           ))}
         </Table>
       )}
-
-      <Table title="Storage" columns={["Storage", "Node", "Type", "Status", "In use"]} empty="Proxmox reports no storage.">
-        {storage.map((place) => (
-          <tr key={`${place.name} ${place.node}`}>
-            <th scope="row">{place.name}</th>
-            <td>{place.node || "All nodes"}</td>
-            <td>{place.kind}</td>
-            <td className={place.active ? "good" : "bad"}>{place.active ? "Available" : "Unavailable"}</td>
-            <td>{place.active && formatUse(place.used, place.total)}</td>
-          </tr>
-        ))}
-      </Table>
 
       {!backupProblem && (
         <Table
