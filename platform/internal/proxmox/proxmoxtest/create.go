@@ -377,6 +377,12 @@ func (s *Server) finishCreate(task *Task, exit string) bool {
 		if exit == "OK" {
 			change(func(config map[string]any) {
 				for name, value := range task.Parameters {
+					// As Proxmox does: a network card that is sent without a
+					// hardware address is a new card with a new address.
+					if model, rest, found := strings.Cut(value, ","); name == "net0" && found && !strings.Contains(model, "=") {
+						s.newCards++
+						value = fmt.Sprintf("%s=BC:24:11:00:%02X:%02X,%s", model, s.newCards, task.GuestID%256, rest)
+					}
 					config[name] = value
 				}
 			})

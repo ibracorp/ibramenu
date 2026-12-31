@@ -20,7 +20,7 @@ var (
 // SetShell replaces the way to reach new servers, and how long to wait
 // between tries.
 func (s *Service) SetShell(shell Shell, pause time.Duration) {
-	s.shell, s.shellPause, s.shellWait = shell, pause, time.Millisecond
+	s.shell, s.shellPause, s.shellWait, s.settleWait = shell, pause, time.Millisecond, 0
 }
 
 func RealShell() Shell { return sshShell{} }

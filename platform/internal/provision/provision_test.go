@@ -266,7 +266,7 @@ func TestCreateVirtualMachine(t *testing.T) {
 	if tasks[0].GuestID != 121 || tasks[0].Action != "clone" {
 		t.Errorf("the first task is %+v", tasks[0])
 	}
-	for name, want := range map[string]string{"cores": "4", "memory": "4096", "net0": "virtio,bridge=vmbr1", "ipconfig0": "ip=192.0.2.50/24,gw=192.0.2.1",
+	for name, want := range map[string]string{"cores": "4", "memory": "4096", "net0": "virtio=BC:24:11:00:00:79,bridge=vmbr1", "ipconfig0": "ip=192.0.2.50/24,gw=192.0.2.1",
 		"nameserver": "192.0.2.1", "ciuser": "ada", "onboot": "0",
 		"sshkeys": "ssh-ed25519%20AAAAC3NzaC1lZDI1NTE5AAAAIHVJrDv5uXDnzSmrOoPzI1Fq6fb0Hk0u1cLXwYJm0b3e"} {
 		if got := tasks[1].Parameters[name]; got != want {

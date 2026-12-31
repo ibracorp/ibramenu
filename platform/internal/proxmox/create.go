@@ -643,11 +643,28 @@ func (s *Service) CloneVM(ctx context.Context, id int64, spec Spec, mark string)
 
 // ConfigureVM gives a cloned machine its size, network and sign-in.
 // setupKey is one more public key that may sign in, or "".
+//
+// The network card keeps the hardware address it has. Sent without one,
+// Proxmox makes a new card with a new address, and a machine that is running
+// loses its network until it is started again.
 func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey string) (string, error) {
+	reading, err := s.client(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	config, err := reading.config(ctx, spec.Node, "vm", spec.ID)
+	reading.Close()
+	if err != nil {
+		return "", saved(err)
+	}
+	card := spec.NetModel
+	if model, _, _ := strings.Cut(config["net0"], ","); strings.HasPrefix(model, spec.NetModel+"=") {
+		card = model // such as virtio=BC:24:11:FA:FA:14
+	}
 	parameters := url.Values{
 		"cores":     {strconv.Itoa(spec.Cores)},
 		"memory":    {strconv.Itoa(spec.MemoryMB)},
-		"net0":      {spec.NetModel + ",bridge=" + spec.Bridge},
+		"net0":      {card + ",bridge=" + spec.Bridge},
 		"ipconfig0": {spec.network()},
 		"ciuser":    {spec.Login},
 		// Proxmox wants the keys encoded once more, with %20 for a space.
@@ -662,6 +679,14 @@ func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey
 		parameters.Set("cipassword", spec.Password)
 	}
 	return s.step(ctx, id, http.MethodPost, guestAPI(spec.Node, "vm", spec.ID)+"/config", parameters)
+}
+
+// ForgetSetupKey leaves a machine with the person's key alone, so that
+// Proxmox does not hand the temporary key out again when the machine is set
+// up anew. It changes nothing else: the machine is running.
+func (s *Service) ForgetSetupKey(ctx context.Context, id int64, spec Spec) (string, error) {
+	return s.step(ctx, id, http.MethodPost, guestAPI(spec.Node, "vm", spec.ID)+"/config",
+		url.Values{"sshkeys": {strings.ReplaceAll(url.QueryEscape(keys(spec, "")), "+", "%20")}})
 }
 
 // GrowDisk makes the disk of a cloned machine as large as asked. It returns

@@ -113,6 +113,8 @@ type Server struct {
 	// Privileged marks the containers, by their ID, whose backups only root
 	// may restore.
 	Privileged map[int]bool
+	// newCards counts the network cards that got a new hardware address.
+	newCards int
 	// Addresses are the addresses that running guests got from the network,
 	// by their ID. A virtual machine with one runs the QEMU guest agent.
 	Addresses map[int]string
