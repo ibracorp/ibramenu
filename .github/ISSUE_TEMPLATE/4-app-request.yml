@@ -1,11 +1,13 @@
 name: App request
 description: An app you would like to install from the IBRAMENU 3 catalogue.
 title: "[App] "
-labels: ["enhancement"]
+labels: ["app request"]
 body:
   - type: markdown
     attributes:
       value: |
+        **Has someone asked for it already?** Look through [the apps people asked for](https://github.com/ibracorp/ibramenu/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22app%20request%22%20sort%3Areactions-%2B1-desc) first. If your app is there, give that request a 👍 instead of opening a new one: the apps with the most votes are added first.
+
         An app in IBRAMENU 3 is a recipe: an `app.yaml` and a normal `compose.yaml`, no Go needed. If you would like to write it yourself, the [catalogue guide](https://github.com/ibracorp/ibramenu/blob/v3/platform/catalogue/README.md) explains how, and a pull request is very welcome.
   - type: input
     id: name

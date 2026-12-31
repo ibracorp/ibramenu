@@ -203,8 +203,8 @@ Please read the [preview guide](https://github.com/ibracorp/ibramenu/blob/v3/pla
 tested, what to be careful with, and how to update or remove it.
 
 **Tell us how it goes.** [Open an issue](https://github.com/ibracorp/ibramenu/issues) for a problem, or share ideas on
-[Discord](https://discord.gg/VWAG7rZ). Reports from Proxmox VE 8, clusters and ARM servers are especially welcome, because we have
-not tried those on real hardware yet.
+[Discord](https://discord.gg/VWAG7rZ). IBRAMENU 3 supports Proxmox VE 9. Proxmox VE 8 is untested: it reached its end of life in
+August 2026. Reports from clusters and ARM servers are especially welcome, because we have not tried those on real hardware yet.
 
 ### How it works
 
