@@ -48,7 +48,16 @@ func cluster(s *proxmoxtest.Server) {
 	template["template"], template["uptime"] = 1, 0
 	windows := guest("qemu", 103, "pve1", "windows-lab", "stopped", 0, 4, 0, 8, 80, 0)
 	windows["uptime"] = 0
-	s.Version = "9.1.4"
+	s.Version = "9.3.1"
+	// Updates of Proxmox itself, which IBRAMENU shows and never installs.
+	s.Updates = map[string][]map[string]any{"pve1": {
+		proxmoxtest.Update("pve-manager", "9.3.1", "9.3.2"),
+		proxmoxtest.Update("proxmox-kernel-6.17", "6.17.4-1", "6.17.4-2"),
+		proxmoxtest.Update("qemu-server", "9.1.6", "9.1.7"),
+		proxmoxtest.Update("pve-container", "6.1.2", "6.1.3"),
+		proxmoxtest.Update("libpve-storage-perl", "9.1.3", "9.1.4"),
+		proxmoxtest.Update("openssl", "3.5.4-1~deb13u1", "3.5.4-1~deb13u2"),
+	}}
 	s.Resources = []map[string]any{
 		node("pve1", 0.14, 16, 38, 64),
 		node("pve2", 0.06, 8, 11, 32),

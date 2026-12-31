@@ -45,6 +45,10 @@
   [Reach IBRAMENU away from home](away-from-home.md). Every page is checked automatically in the
   engines of Chrome, Firefox and Safari, on computers that stand in for them. The installed app
   does not work without a connection, and it has no button to reload a page.
+- [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) have only run
+  in the tests so far, not against a real node. IBRAMENU shows them and can't install them, it
+  can't tell which of them are security updates, and on Proxmox VE older than 9.2.31 it can't see
+  them at all.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 

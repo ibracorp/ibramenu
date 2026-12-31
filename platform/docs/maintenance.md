@@ -15,8 +15,10 @@ To add one, give it a name and choose:
     does not fetch the package lists, so it says when a server's lists are more than a week old.
   - Docker: containers that are unhealthy or keep restarting, and images with a newer version. This
     asks the registries and downloads nothing.
-  - Proxmox: nodes that are offline, storage that is unavailable or 90% full, and guests that no
-    backup job covers.
+  - Proxmox: nodes that are offline, storage that is unavailable or 90% full, guests that no
+    backup job covers, and how many
+    [updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) are pending on each
+    node.
 - **Which Linux servers**: every one, also the ones you add later, or only the ones you tick.
 - **Days, time of day and time zone.** The time is meant in the zone you name, whatever the clock of
   the computer that runs IBRAMENU shows. The page shows the next run in your own time.

@@ -1588,6 +1588,10 @@ export interface OverviewProxmox {
   /** When the latest backup that worked ended. */
   lastBackup?: number;
   failedBackups: number;
+  /** Pending updates of Proxmox itself on its nodes. Left out when none could be read, which isn't "none". */
+  updates?: number;
+  /** For each node whose updates Proxmox doesn't show to IBRAMENU: why, and what to do. */
+  updateNotes: string[];
   issues: OverviewIssue[];
 }
 
