@@ -8,7 +8,7 @@ It shows the nodes, virtual machines, containers, storage and backup jobs of you
 servers, and what needs attention. It only reads, until you turn on more. Then it can start, stop,
 snapshot, back up and create guests, look after Linux servers through a small agent, manage Docker
 on them, install apps from a catalogue, run checks and updates on a schedule, and alert you on
-Discord or by email when something needs attention.
+your phone, in a chat or by email when something needs attention.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs.
@@ -36,7 +36,7 @@ and how to report a problem. Coming from the Bash menu? See
 | [Maintenance](docs/maintenance.md) | Scheduled checks, patch windows and workflows |
 | [Proxmox Backup Server](docs/backup-server.md) | Datastores, verification and failed tasks |
 | [Usage graphs](docs/usage-graphs.md) | A week of CPU, memory and disk history |
-| [Alerts](docs/alerts.md) | Discord and email when something needs attention |
+| [Alerts](docs/alerts.md) | Discord, email, ntfy, Telegram or a webhook when something needs attention |
 | [People and roles](docs/people.md) | Viewers, operators, administrators, passwords and two-factor codes |
 | [Who can open it, and HTTPS](docs/https.md) | Your own certificate, reverse proxies, turning HTTPS off |
 | [Reach IBRAMENU away from home](docs/away-from-home.md) | With Tailscale or a reverse proxy, step by step |
@@ -71,7 +71,11 @@ less install.sh       # optional: read it before you run it
 sudo sh install.sh
 ```
 
-[Install](docs/install.md) has the details of both, building from the code, and removing it.
+On a Proxmox VE node, one script creates a small container and installs IBRAMENU in it (from the
+second preview on, and not tried on a real node yet):
+[On Proxmox, with one command](docs/install.md#on-proxmox-with-one-command).
+
+[Install](docs/install.md) has the details of each, building from the code, and removing it.
 
 ## First setup
 

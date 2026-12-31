@@ -12,6 +12,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
  *   /linux/3/docker             its Docker panel (or services, updates, usage)
  *   /maintenance/report/12      the report of run 12
  *   /maintenance/report/12/servers   that report by server (or checks)
+ *
+ * An address can also ask a question that the page then puts to the person, and
+ * nothing happens until they answer:
+ *
+ *   /linux/3/reboot             "Reboot this server?" (or shutdown)
+ *   /proxmox/1/105/reboot       "Restart this guest?" (or shutdown)
+ *   /linux#add                  the form that adds a server, opened
  */
 
 /** The browser's address, split at the slashes: "/linux/3/docker" is ["linux", "3", "docker"]. */
@@ -38,6 +45,32 @@ export function goTo(to: string) {
   if (window.location.pathname === to) return;
   window.history.pushState(null, "", to);
   window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+const arrivedEvent = "ibramenu:arrived";
+
+/**
+ * Goes to an address and shows its page from the start, even if that page is already on the
+ * screen. A page reads the address when it opens, so this is how the quick search opens a
+ * panel or asks a question on the page the person is looking at.
+ */
+export function arrive(to: string) {
+  const here = window.location.pathname + window.location.hash;
+  if (here === to) window.history.replaceState(null, "", to);
+  else window.history.pushState(null, "", to);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.dispatchEvent(new Event(arrivedEvent));
+}
+
+/** Counts the arrivals. A page that takes the count as its key starts again at each one. */
+export function useArrivals(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const arrived = () => setCount((before) => before + 1);
+    window.addEventListener(arrivedEvent, arrived);
+    return () => window.removeEventListener(arrivedEvent, arrived);
+  }, []);
+  return count;
 }
 
 /**

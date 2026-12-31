@@ -64,7 +64,7 @@ export function ActivityPage() {
   }
 
   // One search for the whole page. It looks through the rows that have been loaded so far.
-  const tools = useTableTools<"all" | "problems">("all");
+  const tools = useTableTools<"all" | "problems">("all", "activity");
   const jobWords = (job: Job) => `${actionWords[job.action]?.done ?? job.action} ${job.subject ?? ""}`;
   const hostJobWords = (job: HostJob) => `${hostActionWords[job.action] ?? job.action} ${job.subject ?? ""}`;
   const jobFailed = (job: Job) => job.state !== "ok" && job.state !== "running";

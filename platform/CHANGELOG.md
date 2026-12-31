@@ -14,17 +14,32 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
+  keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
+  tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
+  `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
+  [Scheduled backups](docs/backup.md#scheduled-backups)
 - **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
   or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
 - **A guide for reaching IBRAMENU away from home,** with Tailscale or behind a reverse proxy.
   [Reach IBRAMENU away from home](docs/away-from-home.md)
-- **More apps in the catalogue,** chosen from what people who run a homelab use most: Immich,
-  Nextcloud, Paperless-ngx, Home Assistant, Syncthing, Audiobookshelf, Navidrome, Bazarr and
-  FlareSolverr. [Apps](docs/apps.md)
+- **Search everything from one place.** Ctrl+K (⌘K on a Mac), "/" or the magnifying glass in the
+  bar opens one box that finds every guest, server, Docker container, app and page, and starts
+  common actions such as "Create a VM or container", "Pending updates on media" or "Open Sonarr".
+  "Reboot media" only opens the page's question: nothing changes a server straight from the
+  search, and you find only what your role allows. [Search everything](docs/first-setup.md#search-everything)
+- **Lists remember how you left them, and tables sort by column.** Search words, filters and the
+  sorting stay while you look at other pages. Press a column heading to sort by it.
+  [Lists remember how you left them](docs/first-setup.md#lists-remember-how-you-left-them)
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)
+- **Install on Proxmox with one command.** A short script for the node's shell creates a small
+  container and installs IBRAMENU in it. It shows what it will create and asks first, never
+  changes a guest that exists, and removes its container again if a step fails. It also updates
+  IBRAMENU later. Not tried on a real node yet.
+  [Install](docs/install.md#on-proxmox-with-one-command)
 - **Install without Docker.** One script installs IBRAMENU as a service on Debian or Ubuntu from
   a ready-made package, updates it and removes it. Nothing to build.
   [Install](docs/install.md#without-docker)
@@ -55,6 +70,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **Demo mode** with made-up servers: `docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo`.
 - **Alerts** on Discord or by email when a server stops responding, a backup fails or a
   scheduled run finds a problem.
+- **Alerts on your phone.** Send alerts as a push notification through ntfy, as a message from
+  a Telegram bot of your own, or to a webhook, which covers Home Assistant, Gotify, Slack and
+  anything else that takes a POST. The page walks you through each one, suggests an ntfy topic
+  that is hard to guess and finds your Telegram chat for you. [Alerts](docs/alerts.md)
 - **Restore a Proxmox backup** as a new guest.
 - **Undo an app update.** Before an update, IBRAMENU saves a restore point with the app's
   version, settings and data.

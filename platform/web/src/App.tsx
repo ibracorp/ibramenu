@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { goTo, parts, usePath } from "./address";
+import { goTo, parts, useArrivals, usePath } from "./address";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { AlertsPage } from "./AlertsPage";
@@ -17,10 +17,18 @@ import { PageError } from "./PageError";
 import { useLabelledTables } from "./phoneTables";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { roleWords, RoleContext, type Role } from "./Role";
+import { forgetAll } from "./remember";
+import { forgetSearch, Search, searchKeys } from "./Search";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
 import { TourContext, useTour, Walkthrough } from "./Tour";
 import { UpdateNotice, type NewerVersion } from "./UpdateNotice";
+
+/** The search words, filters and results of one person are not left for the next. */
+function forget() {
+  forgetAll();
+  forgetSearch();
+}
 
 export function App() {
   const [session, setSession] = useState<Session>();
@@ -47,6 +55,7 @@ export function App() {
   // the server says so, and the person signs in again and lands on the same page.
   useEffect(() => {
     const signedOut = () => {
+      forget();
       setEnded(true);
       setSession((now) => (now?.state === "signed-in" ? { state: "signed-out", demo: now.demo } : now));
     };
@@ -192,6 +201,35 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
   const section = sections.find((entry) => pagesOf(entry).includes(first)) ?? sections[0]!;
   const page = section === sections[0] ? "/" : first;
   const tabs = (section.tabs ?? []).filter((tab) => !tab.admin || role === "admin");
+  // The quick search can show a page from its start again, to open something on it.
+  const arrivals = useArrivals();
+  const [searching, setSearching] = useState(false);
+  // The pages as the search lists them: every entry of the menu, and every tab under its entry.
+  const searchPages = useMemo(
+    () =>
+      sections.flatMap((entry) =>
+        entry.tabs
+          ? entry.tabs
+              .filter((tab) => !tab.admin || role === "admin")
+              .map((tab) => ({ to: tab.to, name: tab.name === "Servers" ? `${entry.name} servers` : tab.name, under: entry.name }))
+          : [{ to: entry.to, name: entry.name }],
+      ),
+    [role],
+  );
+
+  // Ctrl+K (Command+K on a Mac) opens the search from anywhere. So does "/", unless something is being typed.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
+      const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !typing;
+      if (!slash && !((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k")) return;
+      event.preventDefault();
+      setMore(false);
+      setSearching((open) => slash || !open);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
 
   useLabelledTables();
 
@@ -256,7 +294,9 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
 
   async function leave() {
     try {
-      onSignOut(await signOut());
+      const next = await signOut();
+      forget();
+      onSignOut(next);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -300,6 +340,11 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
               More
             </button>
           </nav>
+          <button type="button" className="search-button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" onClick={() => setSearching(true)}>
+            <Icon name="search" />
+            <span>Search</span>
+            <kbd>{searchKeys()}</kbd>
+          </button>
           <span className="name">
             {name}
             {role !== "admin" && <span className="note">{roleWords[role]}</span>}
@@ -331,7 +376,7 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
               {problem}
             </p>
           )}
-          <PageError key={page}>
+          <PageError key={`${page} ${arrivals}`}>
             {page === "/activity" ? (
               <ActivityPage />
             ) : page === "/linux" ? (
@@ -357,6 +402,7 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
             )}
           </PageError>
         </main>
+        {searching && <Search pages={searchPages} onClose={() => setSearching(false)} onSignOut={() => void leave()} />}
         {tourState === "new" && <Walkthrough name={name} role={role} onShow={goTo} onMark={setPointed} />}
         <Footer version={version} />
       </TourContext>
