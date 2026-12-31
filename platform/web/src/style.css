@@ -38,6 +38,7 @@
     section.start        the list of what is left to set up, on the home page
     .table-tools         the search box and filter buttons above a table; see TableTools.tsx
     .tags > button.tag   the Proxmox tags after a guest's name; pressing one filters the table by it
+    .sizes               number fields beside each other, as for a guest's processor, memory and disk
     a.outside            a link that opens another program's page, such as Proxmox, in a new tab
     .page-head           a page's heading with its "add" button beside it; see PageHead.tsx
     .cards.servers       servers as tiles beside each other; a tile with an open panel takes the full width
@@ -2120,6 +2121,16 @@ h2.plain {
   display: none;
 }
 
+/* The three sizes of a guest beside each other, where there is room. */
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0 1rem;
+  max-width: 48rem;
+  /* Without this the form takes the width of all three beside each other, also on a phone. */
+  min-width: 0;
+}
+
 /* A guest's tags from Proxmox stand after its name, small and quiet. */
 .tags {
   display: inline-flex;
@@ -2462,6 +2473,27 @@ details.more p {
 
   td .actions button {
     padding-inline: 0.375rem;
+  }
+}
+
+/* The links after a row's buttons. They are part of the same line of buttons. */
+.actions .links {
+  display: contents;
+}
+
+/*
+  Six buttons don't fit beside each other on a laptop, so there the links go on a second line.
+  The table's own text size comes back at 100rem, so the line is whole again a little later.
+*/
+@media (min-width: 80rem) and (max-width: 109.9375rem) {
+  .actions:has(.links.second) {
+    flex-wrap: wrap;
+  }
+
+  .actions .links.second {
+    display: flex;
+    flex-basis: 100%;
+    gap: inherit;
   }
 }
 

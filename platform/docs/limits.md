@@ -2,7 +2,11 @@
 
 - It cannot restore a backup over a guest that exists, restore a backup of a guest that is no
   longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
-  backups, change backup jobs, or change guests that exist. That comes in later milestones.
+  backups or change backup jobs. That comes in later milestones.
+- Resizing a guest has only run in the tests so far, not on a real server. It changes CPU cores,
+  memory and the disk the guest starts from, nothing else: not other disks, the network, or a
+  virtual machine with more than one CPU socket. It can't make a disk smaller, and it doesn't
+  grow the partition or file system inside a virtual machine.
 - Tags and the links into the Proxmox web interface have only run in the tests so far, not on a
   real server. IBRAMENU can't change a guest's tags.
 - Restoring a backup as a new guest has only run in the tests so far, not on a real server.

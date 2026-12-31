@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,35 @@ func (s *Server) WithTemplateDownload() {
 	rights := Creator()
 	rights["/storage"]["Datastore.AllocateTemplate"] = 1
 	s.CreateRights = rights
+}
+
+// applyPending makes the settings that waited for a restart the settings of
+// a guest, and shows them in its line of the list of everything. Callers
+// hold s.mu.
+func (s *Server) applyPending(id int, resource map[string]any) {
+	waiting := s.Pending[id]
+	if len(waiting) == 0 {
+		return
+	}
+	delete(s.Pending, id)
+	config := maps.Clone(s.Configs[id])
+	maps.Copy(config, waiting)
+	s.Configs[id] = config
+	if cores, err := strconv.Atoi(fmt.Sprint(waiting["cores"])); err == nil {
+		resource["maxcpu"] = cores
+	}
+	if memory, err := strconv.Atoi(fmt.Sprint(waiting["memory"])); err == nil {
+		resource["maxmem"] = int64(memory) << 20
+	}
+}
+
+// Settings returns the changes to the processor and memory of guests that
+// the server was asked for, oldest first. They are not tasks: Proxmox makes
+// them at once.
+func (s *Server) Settings() []Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.settings)
 }
 
 // createTokenMay reports whether CreateRights has a right on any path.
@@ -370,6 +400,67 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 			return
 		}
 		start(w, r, r.PathValue("kind"), "config", id)
+	})
+	// The change that Proxmox makes at once. A running virtual machine keeps
+	// its processor and memory until it is restarted, a container does not.
+	mux.HandleFunc("PUT "+guest+"/config", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		r.ParseForm()
+		for name := range r.PostForm {
+			right, known := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory"}[name]
+			if !known {
+				decline(w, "Parameter verification failed. ("+name+")")
+				return
+			}
+			if !begin(w, r, "/vms/"+r.PathValue("id"), right) {
+				return
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		at, resource := s.guestOf(id)
+		if s.Configs[id] == nil || resource == nil {
+			decline(w, "Configuration file does not exist")
+			return
+		}
+		s.settings = append(s.settings, Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: "set", GuestID: id,
+			Parameters: map[string]string{"cores": r.PostFormValue("cores"), "memory": r.PostFormValue("memory")}})
+		values := map[string]any{}
+		for name := range r.PostForm {
+			values[name] = r.PostFormValue(name)
+		}
+		if r.PathValue("kind") == "qemu" && resource["status"] == "running" {
+			waiting := maps.Clone(s.Pending[id])
+			if waiting == nil {
+				waiting = map[string]any{}
+			}
+			maps.Copy(waiting, values)
+			s.Pending[id] = waiting
+		} else {
+			s.Pending[id] = values
+			changed := maps.Clone(resource)
+			s.applyPending(id, changed)
+			resources := s.Resources.([]map[string]any)
+			s.Resources = append(append(append([]map[string]any{}, resources[:at]...), changed), resources[at+1:]...)
+		}
+		send(w, nil)
+	})
+	mux.HandleFunc("GET "+guest+"/pending", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := []map[string]any{}
+		for name, value := range s.Configs[id] {
+			entry := map[string]any{"key": name, "value": value}
+			if waiting, found := s.Pending[id][name]; found {
+				entry["pending"] = waiting
+			}
+			list = append(list, entry)
+		}
+		send(w, list)
 	})
 	mux.HandleFunc("PUT "+guest+"/resize", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))

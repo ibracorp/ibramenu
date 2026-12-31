@@ -122,6 +122,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Viewer, "GET /api/v1/proxmox/{id}/guests/{guest}/snapshots", s.guestSnapshots)
 	s.route(private, auth.Viewer, "GET /api/v1/proxmox/{id}/guests/{guest}/backups", s.guestBackups)
 	s.route(private, auth.Admin, "POST /api/v1/proxmox/{id}/guests/{guest}/restore", s.restoreBackup)
+	s.route(private, auth.Admin, "GET /api/v1/proxmox/{id}/guests/{guest}/size", s.guestSize)
+	s.route(private, auth.Admin, "POST /api/v1/proxmox/{id}/guests/{guest}/size", s.resizeGuest)
 	s.route(private, auth.Viewer, "GET /api/v1/proxmox/{id}/jobs", s.proxmoxJobs)
 	s.route(private, auth.Viewer, "GET /api/v1/proxmox/{id}/usage", s.proxmoxUsage)
 	s.route(private, auth.Admin, "PUT /api/v1/proxmox/{id}/create-token", s.setCreateToken)

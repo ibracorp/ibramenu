@@ -295,6 +295,7 @@ export type Action =
   | "delete-snapshot"
   | "backup"
   | "restore"
+  | "resize"
   | "download-template";
 
 /** What goes with an action about a snapshot. The risky ones need the guest's name and the password. */
@@ -345,6 +346,37 @@ export interface Snapshot {
 /** A guest's snapshots. `unavailable` says why Proxmox can't take one of this guest, when it can't. */
 export const getSnapshots = (id: number, guest: number, signal?: AbortSignal) =>
   send<{ snapshots: Snapshot[]; unavailable?: string }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal);
+
+/** How large a guest is, and how large its node lets it be. */
+export interface GuestSize {
+  kind: "vm" | "container";
+  running: boolean;
+  cores: number;
+  memoryMb: number;
+  /** The disk the guest starts from, such as scsi0 or rootfs. Empty if IBRAMENU couldn't tell. */
+  disk: string;
+  diskStorage: string;
+  diskGb: number;
+  /** More than 1 for a virtual machine whose processor is changed in Proxmox. */
+  sockets: number;
+  maxCores: number;
+  maxMemoryMb: number;
+  /** What Proxmox holds back until the virtual machine is restarted. */
+  pendingCores?: number;
+  pendingMemoryMb?: number;
+  /** What to type before the disk grows: the guest's name. */
+  confirm: string;
+}
+
+export const getGuestSize = (id: number, guest: number, signal?: AbortSignal) =>
+  send<GuestSize>("GET", `/proxmox/${id}/guests/${guest}/size`, undefined, signal);
+
+/** Changes the processor, memory or disk of a guest. A larger disk needs the guest's name and the password. */
+export const resizeGuest = (
+  id: number,
+  guest: number,
+  order: { cores?: number; memoryMb?: number; diskGb?: number; confirm?: string; password?: string },
+) => send<Job>("POST", `/proxmox/${id}/guests/${guest}/size`, order);
 
 /** An action that IBRAMENU asked a Proxmox server for. */
 export interface Job {

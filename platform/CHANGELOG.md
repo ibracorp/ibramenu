@@ -66,6 +66,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   field lists what Proxmox offers, such as Debian, Ubuntu and Alpine, and downloads the one you
   pick to the node. It needs one optional privilege, and the page shows the command that adds it.
   [Download a container template](docs/create.md#download-a-container-template)
+- **Change a guest's processor, memory and disk.** "Resize" on a guest of a Proxmox server sets
+  its CPU cores and memory and grows its disk. The panel says when the change waits for a
+  restart. A disk can only grow and that can't be undone, so growing one asks for the guest's
+  name and your password. It needs "Create guests" to be on, and an admin.
+  [Resize a guest](docs/proxmox.md#resize-a-guest)
 - **Proxmox tags and a link to Proxmox.** A guest's tags from Proxmox are shown after its name.
   Press a tag, or pick one above the table, to see only the guests that have it; the search finds
   tags too. A guest's ID and a node's name open their page in the Proxmox web interface in a new

@@ -76,6 +76,9 @@ type action struct {
 	// node. It is about no guest, has its own way in, DownloadTemplate, and
 	// uses the create token.
 	template bool
+	// resize says that the action changes the processor, memory or disk of
+	// a guest. It has its own way in, Resize, and uses the create token.
+	resize bool
 	// risky actions cannot be undone. The person types the name of the guest,
 	// and the server asks for their password again.
 	risky bool
@@ -92,11 +95,12 @@ var actions = map[string]action{
 	"backup":            {audit: "back up guest", right: "VM.Backup", backup: true},
 	"restore":           {audit: "restore backup", right: "VM.Allocate", restore: true},
 	"download-template": {audit: "download template", right: templateRight, template: true},
+	"resize":            {audit: "resize guest", right: "VM.Config.Disk", resize: true},
 }
 
 // byCreateToken reports whether the create token starts the action, and so
 // is the one that may read how its task ended.
-func (a action) byCreateToken() bool { return a.restore || a.template }
+func (a action) byCreateToken() bool { return a.restore || a.template || a.resize }
 
 // Risky reports whether an action cannot be undone.
 func Risky(name string) bool { return actions[name].risky }
@@ -131,9 +135,10 @@ type Job struct {
 	// Address is the server, which stays known when the connection is removed.
 	Address string `json:"address,omitempty"`
 	User    string `json:"user"`
-	// Action is one of the actions of Order, "restore" or "download-template".
+	// Action is one of the actions of Order, "restore", "resize" or
+	// "download-template".
 	// Subject is the snapshot, the storage of a backup, the ID of a restored
-	// guest, or a template and its storage. A template download has no guest:
+	// guest, the new size, or a template and its storage. A template download has no guest:
 	// its GuestID is 0.
 	Action    string `json:"action"`
 	Subject   string `json:"subject,omitempty"`
@@ -478,6 +483,8 @@ func targetText(address, kind string, id int, name, action, subject string) stri
 		text += " to storage " + subject
 	case actions[action].restore:
 		text += " as new guest " + subject
+	case actions[action].resize:
+		text += " " + subject
 	default:
 		text += " snapshot " + subject
 	}

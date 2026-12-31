@@ -126,6 +126,11 @@ type Server struct {
 	// Privileged marks the containers, by their ID, whose backups only root
 	// may restore.
 	Privileged map[int]bool
+	// Pending are the settings of running virtual machines that wait for a
+	// restart, by the ID of the machine.
+	Pending map[int]map[string]any
+	// settings are the changes that were made at once: see Settings.
+	settings []Task
 	// newCards counts the network cards that got a new hardware address.
 	newCards int
 	// Addresses are the addresses that running guests got from the network,
@@ -202,9 +207,13 @@ func New() *Server {
 		{"backups", 100, 1798338600, 20 << 30, "docker"},
 		{"backups", 201, 1798425000, 700 << 20, "pihole"},
 	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp(), Configs: map[int]map[string]any{
-		100: {"name": "docker", "net0": "virtio=BC:24:11:2E:C5:4A,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:2E:C5:4B,bridge=vmbr1"},
-		201: {"hostname": "pihole", "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:BB:01,ip=dhcp,type=veth"},
-	}}
+		100: {"name": "docker", "net0": "virtio=BC:24:11:2E:C5:4A,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:2E:C5:4B,bridge=vmbr1",
+			"cores": 4, "sockets": 1, "memory": "8192", "scsi0": "local:100/vm-100-disk-0.qcow2,iothread=1,size=64G", "ide2": "none,media=cdrom",
+			"boot": "order=scsi0;ide2"},
+		101: {"name": "windows-test", "cores": 1, "sockets": 2, "memory": "4096", "sata0": "local:101/vm-101-disk-0.qcow2,size=80G"},
+		201: {"hostname": "pihole", "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:BB:01,ip=dhcp,type=veth",
+			"cores": 1, "memory": 512, "swap": 512, "rootfs": "local:201/vm-201-disk-0.raw,size=8G", "unprivileged": 1},
+	}, Pending: map[int]map[string]any{}}
 	mux := http.NewServeMux()
 	// token says which of the two tokens a request carries: "read", "action" or "".
 	token := func(w http.ResponseWriter, r *http.Request) string {
@@ -510,6 +519,10 @@ func (s *Server) finish(task *Task, exit string) {
 		changed := map[string]any{}
 		for name, value := range resource {
 			changed[name] = value
+		}
+		// Stopping or restarting a machine through Proxmox applies what waited for it.
+		if task.Action == "stop" || task.Action == "shutdown" || task.Action == "reboot" {
+			s.applyPending(task.GuestID, changed)
 		}
 		// A guest that is rolled back to a snapshot without memory is stopped.
 		if task.Action == "stop" || task.Action == "shutdown" || task.Action == "rollback" {

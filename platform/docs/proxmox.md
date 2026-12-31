@@ -48,6 +48,30 @@ the Proxmox web interface in a new tab, at the address you connected the server 
 Proxmox first if the link shows its sign-in page. The demo has no links, because there's no
 Proxmox behind it.
 
+## Resize a guest
+
+"Resize" on a guest changes its CPU cores and memory, and grows its disk. It is there for an
+admin once "Create guests" is turned on for the server, because it uses that token: the
+`IbramenuCreate` role already holds the privileges it needs (`VM.Config.CPU`, `VM.Config.Memory`,
+`VM.Config.Disk` and `Datastore.AllocateSpace`). See [Create guests](create.md).
+
+- **A container** gets its new processor and memory straight away, without a restart.
+- **A running virtual machine** keeps what it has until it's next restarted from IBRAMENU or
+  from Proxmox. A reboot from inside the virtual machine isn't enough. Until then the panel shows
+  what is waiting, such as "After the next restart: 8192 MB memory".
+- **A stopped virtual machine** starts with the new values.
+- **The disk** is the one the guest starts from: the boot disk of a virtual machine, the root
+  disk of a container. It grows straight away, also while the guest runs.
+
+A disk can only grow. Proxmox can't make one smaller again, so growing can't be undone, and
+IBRAMENU asks you to type the guest's name and your password first. A container's file system
+grows with its disk. Inside a virtual machine the partition and file system have to grow too:
+most cloud images do that at the next boot, otherwise do it inside the virtual machine.
+
+IBRAMENU doesn't let you give a guest more cores or memory than its node has. A virtual machine
+with more than one CPU socket keeps its processor: change that one in Proxmox. Every resize is
+in "Latest actions" and in the audit log, with the old and new disk size.
+
 ## Start, stop, snapshot and back up guests
 
 After connecting, IBRAMENU can only read a server. To let it start, shut down, restart and stop
