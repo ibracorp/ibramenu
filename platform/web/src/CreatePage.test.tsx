@@ -80,7 +80,7 @@ test("explains the create token and saves it", async () => {
   await screen.findByRole("heading", { name: "Create a server" });
   expect(await screen.findByText("Creating is off: IBRAMENU can't create new guests on this server.")).toBeTruthy();
   press("Turn on creating for pve.example.net:8006");
-  expect(screen.getByText(/a token that can create can also delete/)).toBeTruthy();
+  expect(screen.getByText(/a token that can create guests can also delete them/)).toBeTruthy();
   expect(screen.getByText(/pveum role add IbramenuCreate/).textContent).toContain("VM.Allocate VM.Clone");
   type("Create token ID", "ibramenu-create@pve!create");
   type("Create token secret", "secret-1");
@@ -170,7 +170,7 @@ test("shows where a run failed, and removes the new guest only after the name an
     "Resize its disk: FailedProxmox said: storage is full",
     "Start it: Not started",
   ]);
-  expect(screen.getByText(/the new guest exists in Proxmox, and nothing was removed/)).toBeTruthy();
+  expect(screen.getByText(/Nothing was removed: the new guest exists in Proxmox/)).toBeTruthy();
 
   press("Try again for docker-2");
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
@@ -199,7 +199,7 @@ test("sets up the new server when the agent port is open", async () => {
   expect((screen.getByLabelText("Set it up") as HTMLSelectElement).value).toBe("manage");
   type("Name", "media-1");
   fireEvent.click(screen.getByLabelText("Install Docker, ready for apps"));
-  expect(screen.getByText(/Docker in a container is the advanced option/)).toBeTruthy();
+  expect(screen.getByText(/Docker in a container is advanced/)).toBeTruthy();
   type("Address of this IBRAMENU", "ibramenu.lan/path");
   press("Review");
   expect((await screen.findByRole("alert")).textContent).toContain("Enter the address of this IBRAMENU");
@@ -318,7 +318,7 @@ test("a node without a template shows how to make one", async () => {
   open([200, { connections: [withToken] }], [200, { runs: [] }], [200, bare]);
   press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
   fireEvent.change(await screen.findByLabelText("Type"), { target: { value: "vm" } });
-  expect(screen.getByText(/This node doesn't have a template IBRAMENU can clone yet/)).toBeTruthy();
+  expect(screen.getByText(/This node has no template to clone yet/)).toBeTruthy();
   expect(screen.getByText(/qm template 9000/)).toBeTruthy();
 });
 

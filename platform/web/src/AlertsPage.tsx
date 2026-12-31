@@ -443,7 +443,7 @@ function ChannelForm({ kind, channel, onSaved }: FormProps) {
                       ? "Leave this empty to keep the saved password."
                       : moved
                         ? "Enter the password again, because the mail server or the user name changed."
-                        : "Gmail, Outlook, iCloud and most other providers need an app password here, which you create in your account's security settings. Your normal password won't work. IBRAMENU encrypts it and never shows it again."
+                        : "Gmail, Outlook, iCloud and most providers need an app password, created in your account's security settings. Your normal password won't work. It's stored encrypted and never shown again."
                   }
                 />
               )}

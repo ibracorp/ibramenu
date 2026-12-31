@@ -6,10 +6,11 @@ import { goTo } from "./address";
  * app shows the page whose address the browser has, and hears of a change
  * the way it hears of Back.
  */
-export function PageLink({ to, children }: { to: string; children: ReactNode }) {
+export function PageLink({ to, label, children }: { to: string; label?: string; children: ReactNode }) {
   return (
     <a
       href={to}
+      aria-label={label}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
         event.preventDefault();

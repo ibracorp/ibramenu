@@ -170,7 +170,7 @@ test("a demo shows its backup server, and can't connect or remove one", async ()
   render(<App />);
   // What is listed comes first: the form that connects a server opens from the button beside the heading.
   fireEvent.click(await screen.findByRole("button", { name: "Connect a server" }));
-  expect(screen.getByText(/The demo's backup server is made up/)).toBeTruthy();
+  expect(screen.getByText(/a read-only token is all it takes/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
 });

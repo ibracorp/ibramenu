@@ -42,6 +42,7 @@ const overview: Overview = {
       issues: [
         { level: "attention", area: "health", text: "Its disk is 95% full, with 5.0 GB free." },
         { level: "attention", area: "updates", text: "7 updates are pending, 2 of them security updates." },
+        { level: "attention", area: "health", text: "It needs a reboot to finish earlier updates.", fix: "reboot" },
       ],
     },
     { id: 3, name: "dns", connected: false, lastSeen: 0, level: "attention", issues: [{ level: "attention", area: "health", text: "Its agent has never connected." }] },
@@ -93,14 +94,17 @@ test("shows health, pending updates and backups at a glance", async () => {
     "dns: Its agent has never connected.",
     "media: Its disk is 95% full, with 5.0 GB free.",
     "media: 7 updates are pending, 2 of them security updates.",
+    "media: It needs a reboot to finish earlier updates. Reboot",
   ]);
+  // The reboot is one press away: the link opens the question on the server's tile.
+  expect(attention.getByRole("link", { name: "Reboot media" }).getAttribute("href")).toBe("/linux/2/reboot");
   expect(attention.getByText(/Last scheduled check: Morning check, .* It found 3 things that need attention\./)).toBeTruthy();
 
   // The servers that need a look come first.
   const linux = within(screen.getByRole("region", { name: "Linux servers" }));
   expect(linux.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(["dns", "media", "backup", "webDebian GNU/Linux 12 (bookworm)"]);
   const media = within(linux.getByRole("rowheader", { name: "media" }).closest("tr")!);
-  expect(media.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2 issues", "7 2 security", "95%", "Needed", "1", "12 1 unhealthy"]);
+  expect(media.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["3 issues", "7 2 security", "95%", "Needed", "1", "12 1 unhealthy"]);
   expect(linux.getByText("Never connected.")).toBeTruthy();
 
   // Only the ones that need attention, or one by name.

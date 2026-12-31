@@ -181,6 +181,10 @@ func machines(dir, version string) ([]*machine, error) {
 	}
 	media.age(11)
 
+	// An earlier update left media waiting for a reboot, which the Linux
+	// servers page offers through Proxmox.
+	media.reboot = true
+
 	// dns: a small container that IBRAMENU may only look at in part.
 	dns, err := newMachine(filepath.Join(dir, "dns"), version,
 		system("dns", "Debian GNU/Linux 13 (trixie)", "debian", "13", "6.17.2-1-pve", "lxc", 200, 1, 0.03, 0.5, 0.09, 8, 1.4),

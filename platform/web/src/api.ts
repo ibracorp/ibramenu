@@ -348,6 +348,8 @@ export interface Job {
   detail?: string;
   /** Unix time. */
   startedAt: number;
+  /** Unix time. 0 while it runs. */
+  finishedAt?: number;
 }
 
 /** A line of the audit log: who did what, to which system, and the result. */
@@ -429,6 +431,8 @@ export interface Host {
   problem?: string;
   /** The Proxmox guest that this server is, if a connected Proxmox server has it. */
   guest?: GuestRef;
+  /** True if IBRAMENU itself appears to run on this server. */
+  self?: boolean;
 }
 
 /** A guest of a Proxmox server, as far as a Linux server needs to name it. */
@@ -438,6 +442,10 @@ export interface GuestRef {
   id: number;
   kind: "vm" | "container";
   name: string;
+  /** What Proxmox calls its state, such as "running" or "stopped", a few seconds ago at most. */
+  status?: string;
+  /** True if its Proxmox server has an action token, so that it can be started, shut down and rebooted. */
+  canAct?: boolean;
 }
 
 /** Where agents call. Needed for the command that adds a server. */
@@ -1530,6 +1538,8 @@ export interface OverviewIssue {
   level: "attention" | "info";
   area: "health" | "updates" | "docker" | "backups";
   text: string;
+  /** What can be done about it from the server's page. */
+  fix?: "reboot";
 }
 
 /** A Linux server at a glance. A number the server doesn't allow to be read is left out. */

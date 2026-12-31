@@ -63,10 +63,10 @@ func TestALinuxServerIsLinkedToItsProxmoxGuest(t *testing.T) {
 	s.server.guests.at = s.server.guests.at.AddDate(0, 0, -1) // forget the empty answer
 
 	got := guestOf()
-	if want := `{"connectionId":1,"node":"pve1","id":100,"kind":"vm","name":"docker"}`; got["docker"] != want {
+	if want := `{"connectionId":1,"node":"pve1","id":100,"kind":"vm","name":"docker","status":"running"}`; got["docker"] != want {
 		t.Errorf("docker: got %s, want %s", got["docker"], want)
 	}
-	if want := `{"connectionId":1,"node":"pve1","id":201,"kind":"container","name":"pihole"}`; got["pihole"] != want {
+	if want := `{"connectionId":1,"node":"pve1","id":201,"kind":"container","name":"pihole","status":"running"}`; got["pihole"] != want {
 		t.Errorf("pihole: got %s, want %s", got["pihole"], want)
 	}
 	if got["laptop"] != "" || got["old"] != "" {
@@ -82,6 +82,24 @@ func TestALinuxServerIsLinkedToItsProxmoxGuest(t *testing.T) {
 	}
 	if strings.Count(inventory, `"hostId"`) != 2 {
 		t.Errorf("the inventory links %d guests, want 2", strings.Count(inventory, `"hostId"`))
+	}
+
+	// With an action token, the list of Linux servers says that the guest
+	// can be started, shut down and rebooted from there, and it shows the
+	// guest's new state as soon as an action has finished.
+	token := `{"tokenId":"` + proxmoxtest.ActionTokenID + `","secret":"` + proxmoxtest.ActionSecret + `"}`
+	if w := s.send("PUT", "/api/v1/proxmox/1/action-token", token, signedIn); w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	if want := `{"connectionId":1,"node":"pve1","id":100,"kind":"vm","name":"docker","status":"running","canAct":true}`; guestOf()["docker"] != want {
+		t.Errorf("docker with an action token: got %s, want %s", guestOf()["docker"], want)
+	}
+	if w := s.send("POST", "/api/v1/proxmox/1/guests/100/actions", `{"action":"shutdown"}`, signedIn); w.Code != 202 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	fake.Finish("OK")
+	if want := `"status":"stopped","canAct":true}`; !strings.HasSuffix(guestOf()["docker"], want) {
+		t.Errorf("docker after a shutdown: got %s, want it to end with %s", guestOf()["docker"], want)
 	}
 
 	// For a guest that was just made: its server is found at once.

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
 
@@ -87,7 +87,7 @@ test("a demo fills in its account and says that its servers are made up", async 
   expect((await screen.findByText(/These servers and apps are made up/)).textContent).toContain("Demo");
   expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual(demo);
   // No form that would bring in a real server.
-  expect(await screen.findByText(/you can't connect your own here/)).toBeTruthy();
+  expect(await screen.findByText(/one command on the Proxmox server sets up the connection/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show the command" })).toBeNull();
 });
 
@@ -449,7 +449,7 @@ test("takes a snapshot, and asks for the guest's name and the password before ro
 
   // Rolling back explains what is lost, and a wrong password is refused by the server.
   press("Roll back to clean-install");
-  expect(screen.getByText(/will be lost for good/)).toBeTruthy();
+  expect(screen.getByText(/is lost for good/)).toBeTruthy();
   type("Name of the guest", "docker");
   type("Your password", "wrong");
   answer = () => [403, { error: "The password is not right." }];
@@ -561,7 +561,7 @@ test("restores a backup as a new guest", async () => {
   await screen.findByRole("button", { name: "Backups of docker" });
   press("Backups of docker");
   // Without a create token, the page says how to turn restoring on.
-  expect(await screen.findByText(/it needs permission to create guests on this server/)).toBeTruthy();
+  expect(await screen.findByText(/To restore backups, press "Change permissions"/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Restore the backup/ })).toBeNull();
   view.unmount();
   // The address remembers the open backups, as it would after a reload. This part starts from the page itself.
@@ -576,7 +576,7 @@ test("restores a backup as a new guest", async () => {
   // Only a backup that can be named to Proxmox gets the button.
   expect(screen.getAllByRole("button", { name: /^Restore the backup/ })).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /^Restore the backup/ }));
-  expect(await screen.findByText(/docker \(100\) itself isn't changed, and nothing is overwritten/)).toBeTruthy();
+  expect(await screen.findByText(/docker \(100\) isn't changed and nothing is overwritten/)).toBeTruthy();
 
   // Proxmox's next free ID is filled in, and only storage for a virtual machine's disks is offered.
   const newId = (await screen.findByLabelText("ID of the new guest")) as HTMLInputElement;
@@ -666,13 +666,13 @@ test("lists Linux servers and removes one", async () => {
     "Load0.40 on 2 CPUs",
     "Uptime3 days",
   ]);
-  expect(card.textContent).toContain("This server needs a reboot to finish an installed update.");
-  expect(card.textContent).toContain("The disk is 95% full.");
+  expect(card.textContent).toContain("Reboot needed");
+  expect(card.textContent).toContain("Disk 95% full");
   expect(card.textContent).toContain("Access: system read-only, services off, Docker read-only.");
 
   const other = screen.getByText("quiet").closest("li")!;
-  expect(other.textContent).toContain("The agent hasn't connected yet.");
-  expect(other.textContent).toContain("This server doesn't give IBRAMENU access to its system.");
+  expect(other.textContent).toContain("Waiting for the agent to connect (up to a minute)");
+  expect(other.textContent).toContain("System access is off on this server.");
 
   press("Remove media");
   expect(card.textContent).toContain("ibramenu-agent uninstall");
@@ -693,12 +693,12 @@ test("shows the command that adds a Linux server", async () => {
   render(<App />);
   await screen.findByText("No Linux servers added yet.");
 
-  type("Address of this IBRAMENU, as seen from the Linux server", "http://ibramenu.lan");
+  type("IBRAMENU address, as seen from the server", "http://ibramenu.lan");
   press("Show the command");
   expect((await screen.findByRole("alert")).textContent).toContain("Enter the hostname or IP address");
   expect(fetch).toHaveBeenCalledTimes(2); // no code was made
 
-  type("Address of this IBRAMENU, as seen from the Linux server", "192.0.2.20");
+  type("IBRAMENU address, as seen from the server", "192.0.2.20");
   press("Show the command");
   const command = (await screen.findByTestId("install-command")).textContent;
   expect(command).toBe(
@@ -714,12 +714,12 @@ test("says when no Linux server can be added", async () => {
   window.history.replaceState(null, "", "/linux");
   serverAnswers([200, signedIn], [200, { hosts: [] }]);
   render(<App />);
-  expect(await screen.findByText(/The agent port is turned off/)).toBeTruthy();
+  expect(await screen.findByText(/The agent port is off/)).toBeTruthy();
   cleanup();
 
   serverAnswers([200, signedIn], [200, { hosts: [], agentPort: { ...agentPort, architectures: [] } }]);
   render(<App />);
-  expect(await screen.findByText(/has no agent binaries to serve/)).toBeTruthy();
+  expect(await screen.findByText(/No agent binaries found/)).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
 
@@ -760,7 +760,7 @@ test("shows the services of a Linux server and the log of one", async () => {
   const log = await screen.findByLabelText("Log of nginx.service");
   expect(log.textContent).toBe("line one\nline two\n");
   expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/hosts/4/services/nginx.service/log?lines=200");
-  expect(screen.getByText(/Earlier lines were cut because the log is long/)).toBeTruthy();
+  expect(screen.getByText(/Earlier lines were cut/)).toBeTruthy();
 
   press("Log of cron");
   expect((await screen.findByRole("alert")).textContent).toContain("The server refused");
@@ -810,7 +810,7 @@ test("approves and installs updates on a Linux server", async () => {
   expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts/4/updates");
   expect(cells("libssl3")).toEqual(["", "libssl3", "3.0.11-1", "3.0.15-1", "Security"]);
   expect(cells("linux-image-6.1.0-28-amd64")[2]).toBe("New dependency");
-  expect(screen.getByText(/last refreshed its package lists on/).className).toBe("muted");
+  expect(screen.getByText(/Package lists refreshed/).className).toBe("muted");
 
   // Everything is ticked at first. One is left out, and nothing is sent before the person says yes.
   fireEvent.click(screen.getByLabelText("Install nginx"));
@@ -855,11 +855,11 @@ test("shows how a change on a Linux server ended", async () => {
   await screen.findByText("Connected, agent 3.0.0");
   press("Updates for media");
   await screen.findByText("No pending updates.");
-  expect(screen.getByText(/hasn't refreshed its package lists yet. There may be newer updates/).className).toBe("bad");
+  expect(screen.getByText(/Package lists not refreshed yet. There may be newer updates/).className).toBe("bad");
   expect(await screen.findByText(/nginx is no longer offered at the approved version/)).toBeTruthy();
   expect(screen.getByText("Failed").className).toBe("bad");
   expect(screen.getByText("Outcome unknown").className).toBe("bad");
-  expect(screen.getByText("The server needs a reboot to finish this.")).toBeTruthy();
+  expect(within(screen.getByText("Done").closest("li")!).getByText("Reboot needed")).toBeTruthy();
   expect(document.querySelector("details pre")?.textContent).toBe("Setting up nginx (1.22.1-10) ...\n");
   expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
   window.history.replaceState(null, "", "/");
@@ -996,7 +996,7 @@ test("shows where a patch run stopped, and stops one when asked", async () => {
   expect(screen.getByText(/^Stopped at beta\. Health check/)).toBeTruthy();
   expect(screen.getByText("Skipped").className).toBe("");
   expect(screen.getByText("Not touched, because the run stopped at beta.")).toBeTruthy();
-  expect(screen.getByText("This server needs a reboot to finish its updates.")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Patch several servers" })).getByText("Reboot needed")).toBeTruthy();
   // A new run can be planned once the last one has ended.
   expect(screen.getByRole("button", { name: "Plan a patch run" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop after this server" })).toBeNull();
@@ -1039,9 +1039,9 @@ test("offers a newer signed agent and says when an update was undone", async () 
   render(<App />);
   await screen.findAllByText("Connected, agent 3.0.0");
   // Only a server that allows changes to its system gets the button.
-  expect(screen.getAllByText(/Agent version 3\.0\.1 is available/)).toHaveLength(2);
+  expect(screen.getAllByText(/Agent 3\.0\.1 available/)).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: /^Update agent on/ })).toHaveLength(1);
-  expect(screen.getByText(/so the agent can't be updated from here/)).toBeTruthy();
+  expect(screen.getByText(/system access here isn't set to manage/)).toBeTruthy();
   expect(screen.getByText(undone).className).toBe("bad");
   press("Update agent on media");
   await screen.findByText("Waiting for the server");

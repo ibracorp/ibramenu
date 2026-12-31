@@ -114,8 +114,7 @@ export function OverviewPage() {
         <h1>Home</h1>
         <div className="confirm">
           <p>
-            <strong>Welcome to IBRAMENU.</strong> Nothing is connected yet. Once it is, this page shows the health of every server, pending
-            updates and backups at a glance.
+            <strong>Welcome to IBRAMENU.</strong> Nothing is connected yet. Once it is, this page shows server health, pending updates and backups at a glance.
           </p>
           {guided ? null : can.admin ? (
             <p>
@@ -212,6 +211,14 @@ export function OverviewPage() {
                     <PageLink to={`${"connected" in server ? "/linux" : "/proxmox"}/${server.id}`}>{server.name}</PageLink>:
                   </strong>{" "}
                   {issue.text}
+                  {issue.fix === "reboot" && "connected" in server && (
+                    <>
+                      {" "}
+                      <PageLink to={`/linux/${server.id}/reboot`} label={`Reboot ${server.name}`}>
+                        Reboot
+                      </PageLink>
+                    </>
+                  )}
                 </li>
               )),
             )}

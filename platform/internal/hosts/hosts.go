@@ -88,6 +88,9 @@ type Host struct {
 	// Guest is the Proxmox guest that this server is, if IBRAMENU knows a
 	// guest with one of the server's hardware addresses.
 	Guest *GuestRef `json:"guest,omitempty"`
+	// Self is true if IBRAMENU itself appears to run on this server, so
+	// that a reboot or a shutdown also interrupts IBRAMENU.
+	Self bool `json:"self,omitempty"`
 }
 
 // GuestRef names a guest on a connected Proxmox server.
@@ -97,6 +100,12 @@ type GuestRef struct {
 	ID           int    `json:"id"`
 	Kind         string `json:"kind"` // "vm" or "container"
 	Name         string `json:"name"`
+	// Status is what Proxmox calls the guest's state, such as "running" or
+	// "stopped", as of the last look a few seconds ago.
+	Status string `json:"status,omitempty"`
+	// CanAct is true if the Proxmox server has an action token, so that
+	// the guest can be started, shut down and restarted.
+	CanAct bool `json:"canAct,omitempty"`
 }
 
 // AgentPort describes where agents call, for the command that adds a server.

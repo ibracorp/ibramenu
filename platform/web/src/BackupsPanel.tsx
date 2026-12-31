@@ -84,7 +84,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
         <>
           <p className="bad">IBRAMENU can't see any backups of this guest.</p>
           <p className="muted">
-            If Proxmox shows backups for it, IBRAMENU isn't allowed to see them. Proxmox only shows a backup to an account that has the VM.Backup privilege on the guest and Datastore.AllocateSpace on the storage that holds it. To fix that, press "Change permissions" above, tick "Control guests", and if you limit it to certain storage, include the one with your backups.
+            If Proxmox shows some, IBRAMENU lacks permission to see them. Press "Change permissions" above, tick "Control guests", and include the storage that holds your backups.
           </p>
         </>
       )}
@@ -135,12 +135,12 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
       )}
       {backups && backups.length > 0 && can.admin && !canRestore && (
         <p className="muted">
-          IBRAMENU restores a backup as a new guest, so it needs permission to create guests on this server. To turn that on, press "Change permissions" above and tick "Create guests".
+          To restore backups, press "Change permissions" above and tick "Create guests". A backup is restored as a new guest.
         </p>
       )}
 
       {!can.operate ? null : busy ? (
-        <p role="status">An action is running for this guest. You can back it up or restore a backup once it has finished.</p>
+        <p role="status">An action is running for this guest. Backup and restore are available once it finishes.</p>
       ) : restoring && canRestore && can.admin ? (
         <Form
           key={`${restoring.volume} ${options?.nextId ?? 0}`}
@@ -160,10 +160,10 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
             <strong>
               Restore the backup of {label} from {formatTime(restoring.time)} as a new guest?
             </strong>{" "}
-            The backup becomes a separate guest with an ID of its own. {label} itself isn't changed, and nothing is overwritten. The new guest stays off until you start it.
+            {label} isn't changed and nothing is overwritten. The new guest gets its own ID and stays off until you start it.
           </p>
           <p>
-            The new guest has the same name and settings as {guest.name || "the original"} had at the time of the backup, with new MAC addresses. If it uses a static IP address, change it on one of the two before you run both, or shut the original down first.
+            It keeps the name and settings of {guest.name || "the original"}, with new MAC addresses. If it uses a static IP address, change it on one of the two before running both.
           </p>
           {optionsProblem && <p className="bad">{optionsProblem}</p>}
           {!options && !optionsProblem && <p role="status">Loading the free IDs and storage…</p>}
@@ -216,7 +216,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
           }
         >
           <p>
-            A backup is a full copy of the guest on the storage you choose. It can take a while and needs space there.
+            A full copy of the guest on the storage you choose. It can take a while and needs space there.
             IBRAMENU never removes older backups to make room.
           </p>
           <div className="field">
@@ -234,7 +234,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
               <option value="stop">Stop (shut down during the backup)</option>
             </select>
             <p id={field("mode-hint")} className="muted">
-              Snapshot mode doesn't interrupt anything, but programs that were writing at that moment may need to repair their data after a restore. Stop mode gives the cleanest copy: a running guest is shut down first and started again when the backup is done.
+              Snapshot doesn't interrupt the guest. Stop gives the cleanest copy: the guest is shut down for the backup and started again after.
             </p>
           </div>
         </Form>

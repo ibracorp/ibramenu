@@ -29,15 +29,20 @@ type guestIndex struct {
 	mu     sync.Mutex
 	at     time.Time
 	guests []proxmox.GuestAddresses
+	// changing is until when a guest's state is expected to change,
+	// because it was just started, shut down or restarted.
+	changing time.Time
 }
 
-// allGuests returns every guest that has a hardware address. fresh asks
-// Proxmox again if the answer is older than a few seconds.
-func (s *server) allGuests(ctx context.Context, fresh bool) []proxmox.GuestAddresses {
+// allGuests returns every guest that has a hardware address. soon asks
+// Proxmox for its guests again if the answer is older than a few seconds.
+// fresh also reads the guests' hardware addresses again, which is one
+// question to Proxmox for each guest.
+func (s *server) allGuests(ctx context.Context, soon, fresh bool) []proxmox.GuestAddresses {
 	s.guests.mu.Lock()
 	defer s.guests.mu.Unlock()
 	life := guestIndexLife
-	if fresh {
+	if soon || fresh || time.Now().Before(s.guests.changing) {
 		life = guestIndexFresh
 	}
 	if s.guests.at.IsZero() || time.Since(s.guests.at) >= life {
@@ -57,16 +62,29 @@ func sharesMAC(host hosts.Host, macs []string) bool {
 // Proxmox server that does not answer leaves its guests unnamed, and never
 // keeps the list of Linux servers from showing.
 func (s *server) linkHosts(ctx context.Context, list []hosts.Host) {
+	defer s.markSelf(list)
 	if !slices.ContainsFunc(list, hasMACs) {
 		return // no server could match, so Proxmox is not asked
 	}
+	// The servers with an action token, whose guests can be started,
+	// shut down and restarted from the list of Linux servers.
+	canAct := map[int64]bool{}
+	if connections, err := s.proxmox.List(ctx); err == nil {
+		for _, c := range connections {
+			canAct[c.ID] = c.ActionTokenID != ""
+		}
+	}
+	// While a server is offline, its guest may have been shut down or
+	// started a moment ago, and the page offers Start by the guest's state.
+	offline := slices.ContainsFunc(list, func(host hosts.Host) bool { return hasMACs(host) && !host.Connected })
 	match := func(fresh bool) (all bool) {
-		guests := s.allGuests(ctx, fresh)
+		guests := s.allGuests(ctx, offline, fresh)
 		all = true
 		for i := range list {
 			for _, g := range guests {
 				if sharesMAC(list[i], g.MACs) {
-					list[i].Guest = &hosts.GuestRef{ConnectionID: g.Connection, Node: g.Guest.Node, ID: g.Guest.ID, Kind: g.Guest.Kind, Name: g.Guest.Name}
+					list[i].Guest = &hosts.GuestRef{ConnectionID: g.Connection, Node: g.Guest.Node, ID: g.Guest.ID, Kind: g.Guest.Kind, Name: g.Guest.Name,
+						Status: g.Guest.Status, CanAct: canAct[g.Connection]}
 					break
 				}
 			}
@@ -83,6 +101,15 @@ func (s *server) linkHosts(ctx context.Context, list []hosts.Host) {
 	if !match(false) {
 		match(true)
 	}
+}
+
+// forgetGuests makes the list of Linux servers ask Proxmox for its guests
+// again now, and every few seconds for a while. Call it when a guest was
+// started, shut down or restarted: its state changes when Proxmox is done.
+func (s *server) forgetGuests() {
+	s.guests.mu.Lock()
+	defer s.guests.mu.Unlock()
+	s.guests.at, s.guests.changing = time.Time{}, time.Now().Add(3*time.Minute)
 }
 
 // linkGuests names, on each guest of a connection, the Linux server that

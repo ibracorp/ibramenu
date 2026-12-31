@@ -166,7 +166,7 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
       {asking && (
         <>
           <p>
-            Restart {asking.replace(/\.service$/, "")} on {name}? It stops and starts again, so whatever it serves will be briefly unavailable.
+            Restart {asking.replace(/\.service$/, "")} on {name}? It will be briefly unavailable.
           </p>
           <div className="row">
             <button type="button" onClick={() => void restart(asking)}>
@@ -194,7 +194,7 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
           <h3>Log of {log.unit.replace(/\.service$/, "")}</h3>
           <p className="muted">
             {log.text
-              ? `Up to the last ${logLines} lines, oldest first${log.cut ? ". Earlier lines were cut because the log is long" : ""}.`
+              ? `Last ${logLines} lines, oldest first${log.cut ? ". Earlier lines were cut" : ""}.`
               : "This service hasn't logged anything."}
           </p>
           {log.text && (

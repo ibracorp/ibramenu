@@ -254,6 +254,7 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	s.forgetGuests() // the list of Linux servers shows the guest's new state
 	writeJSON(w, http.StatusAccepted, job)
 }
 

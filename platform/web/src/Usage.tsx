@@ -286,8 +286,7 @@ function UsageGraphs({ load, metrics, label, whyEmpty, note, children, onClose }
       {!history && !problem && <p role="status">Loading graphs…</p>}
       {history && groups.length === 0 && (
         <p className="muted">
-          Nothing was recorded in {hours === 24 ? "the last 24 hours" : "the last 7 days"}. IBRAMENU records usage every 5 minutes while it's running, so
-          the first points appear a few minutes after it starts. {whyEmpty}
+          Nothing was recorded in {hours === 24 ? "the last 24 hours" : "the last 7 days"}. Usage is recorded every 5 minutes. {whyEmpty}
         </p>
       )}
       {history &&
@@ -327,7 +326,7 @@ export function HostUsage({ id, name, onClose }: { id: number; name: string; onC
       metrics={[load, memory, disk]}
       label={`Usage of ${name}`}
       whyEmpty="A server is only recorded while its agent is connected."
-      note="Load per CPU is the 1-minute load average divided by the number of CPUs, so 1.00 means every CPU is busy."
+      note="Load per CPU of 1.00 means every CPU is busy."
       onClose={onClose}
     />
   );

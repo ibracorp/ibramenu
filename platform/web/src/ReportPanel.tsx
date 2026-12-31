@@ -2,6 +2,7 @@ import { noteAddress, parts } from "./address";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getScheduleRun, type Finding, type Report, type ScheduleRun } from "./api";
 import { formatTime } from "./format";
+import { Menu } from "./Menu";
 import { writePdf, type PdfLine } from "./pdf";
 
 type System = Report["systems"][number];
@@ -182,51 +183,7 @@ function Marks({ system }: { system: System }) {
 
 /** One Export button that opens the kinds of file to choose from. */
 function ExportMenu({ choices }: { choices: [label: string, save: () => void][] }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-
-  // A press anywhere else, or Escape, closes the list.
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
-
-  return (
-    <div className="menu" ref={box}>
-      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Export
-      </button>
-      {open && (
-        <ul role="menu" aria-label="Export this report as">
-          {choices.map(([label, save]) => (
-            <li key={label} role="none">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  save();
-                }}
-              >
-                {label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
+  return <Menu label="Export" listLabel="Export this report as" choices={choices} />;
 }
 
 interface Props {

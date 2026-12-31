@@ -235,7 +235,7 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
         </p>
       )}
       {facts?.installed && !facts.running && (
-        <p className="bad">Docker is installed on this server, but its service isn't responding. Check the "docker" service under Services.</p>
+        <p className="bad">Docker isn't responding. Check the "docker" service under Services.</p>
       )}
       {facts?.running && (
         <>
@@ -322,7 +322,7 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
           )}
           {!allowed && can.operate && (
             <p className="muted">
-              Docker is read-only on this server. To start, stop and update containers from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
+              Docker is read-only on this server. To start, stop and update containers from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
             </p>
           )}
         </>
