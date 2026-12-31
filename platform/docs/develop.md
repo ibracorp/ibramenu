@@ -11,6 +11,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `./test-browser.sh` | Starts the demo and opens every page in the engines of Chrome, Firefox and Safari, on a desktop in dark and light and on a phone: browser errors, the layout, the accessibility scan, moving between pages, and what a phone needs to install it. The first time, run `npm ci && npx playwright install --with-deps chromium firefox webkit` in `browser-test`. `IBRAMENU_BROWSERS=chromium` uses only one. The app icons in `web/public` are drawn by `browser-test/make-icons.mjs` |
 | `./test-agent.sh` | Tests the agent and the program in disposable Debian and Ubuntu containers. Needs Docker |
 | `sudo ./test-agent-machine.sh` | Runs the real install command with systemd on this machine. Only for a throwaway machine |
+| `./test-proxmox-install.sh` | Tests `packaging/proxmox-install.sh` against stand-ins for Proxmox's commands. Changes nothing on this machine |
 | `sudo ./test-installer.sh` | Installs, updates and removes IBRAMENU with `packaging/install.sh` and systemd on this machine. Only for a throwaway machine |
 | `release/build-programs.sh VERSION FOLDER` | Builds the packages that people without Docker install |
 | `./test-image.sh` | Builds the container image and tests it |

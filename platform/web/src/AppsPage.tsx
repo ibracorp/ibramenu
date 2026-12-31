@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHead } from "./PageHead";
+import { useRemembered } from "./remember";
 import { useCan } from "./Role";
 import {
   getAppProgress,
@@ -69,9 +70,11 @@ export function AppsPage() {
   const [catalogue, setCatalogue] = useState<CatalogueApp[]>();
   const [hosts, setHosts] = useState<Host[]>();
   const [problem, setProblem] = useState("");
-  const [hostId, setHostId] = useState<number>();
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
+  // The server, the search and the category are kept while the person looks at other pages.
+  const [keptHost, keepHost] = useRemembered<number>("server apps", 0);
+  const [hostId, setHostId] = useState<number | undefined>(keptHost || undefined);
+  const [search, setSearch] = useRemembered<string>("words apps", "");
+  const [category, setCategory] = useRemembered<string>("category apps", "");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,7 +83,9 @@ export function AppsPage() {
         if (controller.signal.aborted) return;
         setCatalogue(apps);
         setHosts(servers.hosts);
-        setHostId((before) => before ?? servers.hosts.find((host) => host.connected && host.limits?.docker !== "off")?.id);
+        // The server that was chosen before, if it can still take apps. Otherwise the first that can.
+        const usable = servers.hosts.filter((host) => host.connected && host.limits?.docker !== "off");
+        setHostId((before) => (usable.some((host) => host.id === before) ? before : usable[0]?.id));
       })
       .catch((error: Error) => {
         if (!controller.signal.aborted) setProblem(error.message);
@@ -100,7 +105,15 @@ export function AppsPage() {
           usable.length > 0 && (
             <div className="field beside-label">
               <label htmlFor="apps-server">Server</label>
-              <select id="apps-server" className="short" value={hostId ?? ""} onChange={(event) => setHostId(Number(event.target.value))}>
+              <select
+                id="apps-server"
+                className="short"
+                value={hostId ?? ""}
+                onChange={(event) => {
+                  setHostId(Number(event.target.value));
+                  keepHost(Number(event.target.value));
+                }}
+              >
                 {usable.map((one) => (
                   <option key={one.id} value={one.id}>
                     {one.name}

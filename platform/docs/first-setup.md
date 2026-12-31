@@ -68,6 +68,40 @@ nothing without one, because a page about your servers should never show old dat
 current. The phone must be on your network, or reach it as described in
 [Reach IBRAMENU away from home](away-from-home.md).
 
+## Search everything
+
+Press **Ctrl+K** (**⌘K** on a Mac) or **/** on any page, or the magnifying glass in the bar at
+the top, which is how to open it on a phone. One box finds every virtual machine, container, Linux
+server, Docker container, app and page by name, and also by where it is or how it is: "pve2",
+"stopped" or "media sonarr" work too. Move with the arrow keys, open with Enter, close with Esc.
+
+- A **guest** or a **server** opens on its page, marked. A **Docker container** opens its server's
+  list of containers with that container found. An **app** opens the Apps page with it found.
+- **Actions** start what you would otherwise click to: "Create a VM or container", "Install an
+  app", "Add a Linux server", "Pending updates on media", "Snapshots of plex", "Open Sonarr" (the
+  app's own web interface, in a new tab).
+- **Nothing changes a server straight from the search.** "Reboot media" or "Shut down plex" opens
+  the same question the page asks, and nothing happens until you answer it.
+- You find what your [role](people.md) lets you see. A viewer is offered no reboot or shut down,
+  and only an administrator is offered Create or the forms that add servers.
+
+Before you type, the search lists the common actions and every page, so it works as a menu too.
+It reads your servers when it opens and keeps that for half a minute. If a server didn't answer,
+it says which one, so you know what may be missing.
+
+## Lists remember how you left them
+
+The search words, the filter buttons and the sorting of a list stay as you left them while you
+look at other pages, and after a reload. They are kept in the browser's tab, not on the server:
+they are gone when you close the tab or sign out, and other people don't see them. A link or a
+search result that leads to one guest shows it whatever was filtered before.
+
+Press a **column heading** to sort a table by it: once for lowest first, again for highest first,
+and a third time for the usual order. An arrow beside the heading shows the direction. This works
+for Proxmox guests, the Linux servers on the home page, Docker containers, images, networks and
+volumes, pending updates and services. On a phone, where a table is shown as cards, "Sort by" is
+beside the search box of the guests, containers and pending updates.
+
 ## The home page
 
 After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, and changes nothing:
