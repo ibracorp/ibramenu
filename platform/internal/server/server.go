@@ -53,6 +53,8 @@ type server struct {
 	// starts IBRAMENU again after a restore. Without restart there are no backups.
 	backupPaths backup.Paths
 	restart     func()
+	// scheduled makes backups to a folder on chosen days. Nil: not here.
+	scheduled *backup.Scheduler
 	// updates knows whether a newer IBRAMENU has been released. Nil: the
 	// owner turned the check off, or this is a demo.
 	updates *updates.Checker
@@ -104,6 +106,9 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "POST /api/v1/people/{id}/remove", s.removePerson)
 	s.route(private, auth.Admin, "GET /api/v1/backup", s.backupInfo)
 	s.route(private, auth.Admin, "POST /api/v1/backup", s.downloadBackup)
+	s.route(private, auth.Admin, "PUT /api/v1/backup/schedule", s.saveBackupPlan)
+	s.route(private, auth.Admin, "POST /api/v1/backup/schedule/run", s.backUpNow)
+	s.route(private, auth.Admin, "GET /api/v1/backup/saved/{name}", s.savedBackup)
 	s.route(private, auth.Admin, "POST /api/v1/restore", s.restore)
 	s.route(private, auth.Viewer, "GET /api/v1/proxmox", s.listProxmox)
 	s.route(private, auth.Admin, "POST /api/v1/proxmox", s.addProxmox)
@@ -185,6 +190,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "PUT /api/v1/alerts/channels/{id}", s.saveAlertChannel)
 	s.route(private, auth.Admin, "DELETE /api/v1/alerts/channels/{id}", s.removeAlertChannel)
 	s.route(private, auth.Admin, "POST /api/v1/alerts/channels/{id}/test", s.testAlertChannel)
+	s.route(private, auth.Admin, "POST /api/v1/alerts/telegram-chats", s.telegramChats)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"Not found."})
 	})
@@ -238,6 +244,16 @@ func webInterface(files fs.FS) http.Handler {
 				w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
 				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(small))
 				return
+			}
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+		// The icons and what a phone reads to install IBRAMENU as an app. Their
+		// names stay the same, so the browser asks each time whether they changed.
+		if info, err := fs.Stat(files, name); err == nil && !info.IsDir() && name != "index.html" && !strings.Contains(name, "/") {
+			w.Header().Set("Cache-Control", "no-cache")
+			if path.Ext(name) == ".webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json")
 			}
 			fileServer.ServeHTTP(w, r)
 			return

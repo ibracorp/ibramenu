@@ -23,11 +23,15 @@
   An app whose record on the server was lost cannot be attached again from the web interface, and
   an app's storage folders cannot be moved from there.
 - Updates work with `apt`, so on Debian, Ubuntu and their relatives.
-- Alerts go to Discord and email. ntfy, Telegram and other places come later. Sending to a real
-  Discord channel and through a real mail provider has not been tried yet: both have only run
-  against stand-ins in the tests. An alert has no link back to IBRAMENU, and there is no alert
+- Alerts go to Discord, email, ntfy, Telegram and a webhook. None of them has been tried against
+  the real service yet: Discord, a real mail provider, ntfy.sh, Telegram, Home Assistant, Gotify
+  and Slack have only run against stand-ins in the tests, so use Send a test after adding one.
+  A webhook sends one fixed JSON body: you can't shape it or add headers. ntfy and webhooks
+  don't go through an outgoing proxy. An alert has no link back to IBRAMENU, and there is no alert
   yet for a guest that stops or for a certificate that runs out.
-- It does not back itself up on a schedule or to another place: a backup is a file you download.
+- Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
+  mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
+  email), and scheduled backups have only run in the tests so far, not on a real server.
 - The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
   published API, not against a real backup server yet. It shows nothing about tape, sync jobs
   (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
@@ -44,6 +48,11 @@
   with the command that adds a server are not yet tried on a real server. Apps in a set get
   their default settings only, and an app that needs a setting from you or special access is
   installed on its own.
+- [Installing IBRAMENU on a phone](first-setup.md#install-it-on-your-phone) has not been tried on a
+  real iPhone or Android phone yet, and neither have the two set-ups in
+  [Reach IBRAMENU away from home](away-from-home.md). Every page is checked automatically in the
+  engines of Chrome, Firefox and Safari, on computers that stand in for them. The installed app
+  does not work without a connection, and it has no button to reload a page.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 

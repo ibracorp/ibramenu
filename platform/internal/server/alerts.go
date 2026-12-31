@@ -52,17 +52,24 @@ func (s *server) saveAlertChannel(w http.ResponseWriter, r *http.Request) {
 		Kind    string   `json:"kind"`
 		Enabled bool     `json:"enabled"`
 		Events  []string `json:"events"`
-		// For Discord. Left empty, a saved one is kept.
+		// For Discord and for a webhook. Left empty, a saved one is kept.
 		Webhook string `json:"webhook"`
 		// For email. An empty password keeps a saved one.
 		Email    *alerts.EmailSettings `json:"email"`
 		Password string                `json:"password"`
+		// For ntfy. An empty topic keeps the saved topic and access token.
+		Ntfy  *alerts.NtfySettings `json:"ntfy"`
+		Topic string               `json:"topic"`
+		// The access token of an ntfy topic, or the token of a Telegram bot.
+		Token    string                   `json:"token"`
+		Telegram *alerts.TelegramSettings `json:"telegram"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	saved, err := s.alerts.Save(r.Context(), signedInUser(r).Name, id, alerts.Request{Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
-		Events: in.Events, Webhook: in.Webhook, Email: in.Email, Password: in.Password})
+		Events: in.Events, Webhook: in.Webhook, Email: in.Email, Password: in.Password,
+		Ntfy: in.Ntfy, Topic: in.Topic, Token: in.Token, Telegram: in.Telegram})
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -94,6 +101,23 @@ func (s *server) testAlertChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+// telegramChats lists the chats that wrote to a Telegram bot lately, so
+// that the person can pick one instead of looking up its number.
+func (s *server) telegramChats(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	chats, err := s.alerts.TelegramChats(r.Context(), in.Token)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chats": chats})
 }
 
 // alertProblem answers a request that the alerts refused. It reports false

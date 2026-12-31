@@ -8,7 +8,7 @@ It shows the nodes, virtual machines, containers, storage and backup jobs of you
 servers, and what needs attention. It only reads, until you turn on more. Then it can start, stop,
 snapshot, back up and create guests, look after Linux servers through a small agent, manage Docker
 on them, install apps from a catalogue, run checks and updates on a schedule, and alert you on
-Discord or by email when something needs attention.
+your phone, in a chat or by email when something needs attention.
 
 To use IBRAMENU today, see the [main page](../README.md). 3.0 is developed on the `v3` branch, so
 nothing here can reach 2.x installs.
@@ -25,7 +25,7 @@ and how to report a problem. Coming from the Bash menu? See
 | [Look around first: the demo](docs/demo.md) | IBRAMENU with made-up servers, to try without risk |
 | [Host a public demo](docs/public-demo.md) | A demo for a website: every visitor gets their own, and it resets |
 | [Install](docs/install.md) | With Docker, without Docker, from the code, and how to remove it |
-| [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour, the menu, phones, and the home page |
+| [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour, the menu, installing it on a phone, and the home page |
 | [Update](docs/update.md) | The notice about a new version, updating IBRAMENU and the agents, going back |
 | [Moving from IBRAMENU 2](docs/moving-from-2.md) | Taking over the apps that the Bash menu installed, one at a time |
 | [Proxmox servers and guests](docs/proxmox.md) | What the setup command does, and start, stop, snapshot, back up and restore guests |
@@ -36,9 +36,10 @@ and how to report a problem. Coming from the Bash menu? See
 | [Maintenance](docs/maintenance.md) | Scheduled checks, patch windows and workflows |
 | [Proxmox Backup Server](docs/backup-server.md) | Datastores, verification and failed tasks |
 | [Usage graphs](docs/usage-graphs.md) | A week of CPU, memory and disk history |
-| [Alerts](docs/alerts.md) | Discord and email when something needs attention |
+| [Alerts](docs/alerts.md) | Discord, email, ntfy, Telegram or a webhook when something needs attention |
 | [People and roles](docs/people.md) | Viewers, operators, administrators, passwords and two-factor codes |
 | [Who can open it, and HTTPS](docs/https.md) | Your own certificate, reverse proxies, turning HTTPS off |
+| [Reach IBRAMENU away from home](docs/away-from-home.md) | With Tailscale or a reverse proxy, step by step |
 | [Settings](docs/settings.md) | Every setting, in one table |
 | [Back up and restore IBRAMENU](docs/backup.md) | From the web page or by hand, and moving to a new machine |
 | [What it does not do yet](docs/limits.md) | The honest list |
