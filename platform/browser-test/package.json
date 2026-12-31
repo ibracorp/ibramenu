@@ -6,6 +6,6 @@
   "description": "Opens every page of the demo in a real browser. Run it with ../test-browser.sh",
   "devDependencies": {
     "axe-core": "4.14.1",
-    "playwright": "1.63.0"
+    "playwright": "1.66.1"
   }
 }
