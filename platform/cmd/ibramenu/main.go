@@ -214,7 +214,7 @@ func run(ctx context.Context, args []string) error {
 	// ones that a restart interrupted.
 	schedules := schedule.New(db, hostService, proxmoxService)
 
-	// Tells people on Discord or by email when something needs attention:
+	// Tells people on their phone, in a chat or by email when something needs attention:
 	// a scheduled run that found a problem, a server that stopped
 	// responding, a backup that failed.
 	alertService := alerts.New(db, box)
