@@ -33,6 +33,15 @@ func (f *fakeProxmox) Act(_ context.Context, id int64, guest int, order proxmox.
 	if err := f.refuse[guest]; err != nil && order.Action == "snapshot" {
 		return proxmox.Job{}, err
 	}
+	if order.Action == "backup" {
+		if order.Storage == "gone" {
+			return proxmox.Job{}, proxmox.ErrNoStorage
+		}
+		job := &proxmox.Job{ID: int64(len(f.jobs) + 1), ConnectionID: id, User: user, Action: "backup", Subject: order.Storage, GuestID: guest, State: "running", StartedAt: 1 << 40}
+		f.jobs = append(f.jobs, job)
+		f.did = append(f.did, fmt.Sprintf("backup of %d to %s (%s) as %s", guest, order.Storage, order.Mode, user))
+		return *job, nil
+	}
 	exists := slices.ContainsFunc(f.snapshots[guest], func(s proxmox.Snapshot) bool { return s.Name == order.Snapshot })
 	switch {
 	case order.Action == "snapshot" && exists:
@@ -61,8 +70,11 @@ func (f *fakeProxmox) JobByID(_ context.Context, id int64) (proxmox.Job, error) 
 		if f.broken[job.GuestID] != "" && job.Action == "snapshot" {
 			job.State, job.Detail = "failed", f.broken[job.GuestID]
 		}
+		if job.Action == "backup" && job.Subject == "full" {
+			job.State, job.Detail = "failed", "no space left on device"
+		}
 		switch {
-		case job.State != "ok":
+		case job.State != "ok", job.Action == "backup":
 		case job.Action == "snapshot":
 			f.taken++
 			f.snapshots[job.GuestID] = append(f.snapshots[job.GuestID], proxmox.Snapshot{Name: job.Subject, Time: int64(1000 + f.taken)})
@@ -214,7 +226,7 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 	sch.AllServers, sch.Servers = false, []int64{3, 1, 2}
 	st.hosts.list[2].Limits = allLimits("manage")
 	st.hosts.updates[3] = ops.UpdateList{Updates: []ops.Update{{Name: "bash", New: "5.3", Security: true}}}
-	st.pve.broken[100] = "snapshot feature is not available"
+	st.pve.broken[100] = proxmox.CantSnapshot{Kind: "vm"}.Error()
 	st.on(sch)
 	st.clock.set(monday.Add(time.Hour))
 	st.tick()
@@ -230,7 +242,9 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 	report := st.report(runs[0].ID)
 	for _, line := range []string{
 		"gamma: attention: Skipped: IBRAMENU couldn't match this server to a guest on a connected Proxmox server, so there was no snapshot to take first.",
-		"alpha: attention: Skipped: the snapshot of alpha-vm (100) failed, so nothing was changed on this server. snapshot feature is not available",
+		"alpha: attention: Skipped: nothing was changed on this server, because alpha-vm (100) can't be snapshotted first. " +
+			"Proxmox can't take snapshots of this virtual machine. That usually means one of its disks is in raw format",
+		"(in Proxmox: Hardware, Disk Action, Move Storage). Or change this workflow to take a backup where Proxmox can't take a snapshot.",
 		"beta: ok: Updates installed.",
 		"alpha: ok: No failed services.", // it is still checked
 	} {
@@ -248,6 +262,17 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 	st.s.working.Wait()
 	if report := st.report(st.runs()[0].ID); !strings.Contains(report, "alpha: attention: Skipped: couldn't take a snapshot of alpha-vm (100), so nothing was changed on this server.") ||
 		!strings.Contains(report, "VM.Snapshot") {
+		t.Errorf("report:\n%s", report)
+	}
+
+	// Proxmox says beforehand that it can't, and no task is started.
+	st.pve.refuse[100] = proxmox.CantSnapshot{Kind: "container"}
+	if _, err := st.s.RunNow(t.Context(), 1, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if report := st.report(st.runs()[0].ID); !strings.Contains(report, "alpha: attention: Skipped: nothing was changed on this server, because alpha-vm (100) can't be snapshotted first. "+
+		"Proxmox can't take snapshots of this container.") || !strings.Contains(report, "or remove the bind mount. Or change this workflow to take a backup where Proxmox can't take a snapshot.") {
 		t.Errorf("report:\n%s", report)
 	}
 }
@@ -415,5 +440,113 @@ func TestAWorkflowWaitsForAnotherPatchRun(t *testing.T) {
 	}
 	if report := st.report(runs[0].ID); !strings.Contains(report, "beta: attention: Its updates weren't installed. Another patch run was still in progress after 2 hours.") {
 		t.Errorf("report:\n%s", report)
+	}
+}
+
+func TestAWorkflowBacksUpWhatCannotBeSnapshotted(t *testing.T) {
+	st := flowSite(t)
+	sch := chain()
+	sch.AllServers, sch.Servers = false, []int64{1, 2}
+	sch.Protect, sch.BackupStorage = ProtectEither, "pbs"
+	// Proxmox says beforehand that beta cannot have a snapshot.
+	st.pve.refuse[101] = proxmox.CantSnapshot{Kind: "container"}
+	st.on(sch)
+	st.clock.set(monday.Add(time.Hour + time.Minute))
+	st.tick()
+
+	runs := st.runs()
+	if len(runs) != 1 || runs[0].State != "ok" || runs[0].Detail != "1 snapshot taken. 1 backup made. Updates installed on 2 servers." {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if got, want := st.pve.done(), "snapshot ibramenu-wf1-run1 of 100 as schedule: Safe updates; backup of 101 to pbs (snapshot) as schedule: Safe updates"; got != want {
+		t.Errorf("Proxmox was asked for:\n%s\nwant:\n%s", got, want)
+	}
+	report := st.report(runs[0].ID)
+	for _, line := range []string{
+		"alpha: ok: Snapshot ibramenu-wf1-run1 of alpha-vm (100) was taken before anything was changed.",
+		"beta: ok: Proxmox can't take snapshots of beta-ct (101), so it was backed up to pbs before anything was changed.",
+		"beta: ok: Updates installed.",
+	} {
+		if !strings.Contains(report, line) {
+			t.Errorf("the report lacks %q:\n%s", line, report)
+		}
+	}
+	if !strings.Contains(st.audit(), "keeps 2 of its snapshots; backs up what can't be snapshotted to pbs)") {
+		t.Errorf("audit log: %s", st.audit())
+	}
+
+	// The same when only the task in Proxmox finds out.
+	st.pve.refuse[101] = nil
+	st.pve.broken[101] = proxmox.CantSnapshot{Kind: "container"}.Error()
+	if _, err := st.s.RunNow(t.Context(), 1, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if run := st.runs()[0]; !strings.HasPrefix(run.Detail, "1 snapshot taken. 1 backup made.") {
+		t.Errorf("run: %+v", run)
+	}
+}
+
+func TestAWorkflowThatOnlyBacksUp(t *testing.T) {
+	st := flowSite(t)
+	sch := chain()
+	sch.AllServers, sch.Servers = false, []int64{1, 2}
+	sch.Protect, sch.BackupStorage = ProtectBackup, "full"
+	st.hosts.updates[1] = ops.UpdateList{Updates: []ops.Update{{Name: "bash", New: "5.3", Security: true}}}
+	saved := st.on(sch)
+	if saved.KeepSnapshots != 0 {
+		t.Errorf("a workflow without snapshots keeps %d", saved.KeepSnapshots)
+	}
+	st.clock.set(monday.Add(time.Hour + time.Minute))
+	st.tick()
+
+	// A backup that fails leaves the server alone, as a failed snapshot does.
+	runs := st.runs()
+	if len(runs) != 1 || runs[0].State != "attention" || !strings.HasPrefix(runs[0].Detail, "No backup was made. No updates were installed.") {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if got := st.patcher.done(); strings.Contains(got, "patch run") {
+		t.Errorf("the servers were asked for: %s", got)
+	}
+	if report := st.report(runs[0].ID); !strings.Contains(report, "alpha: attention: Skipped: the backup of alpha-vm (100) to full failed, so nothing was changed on this server. no space left on device") {
+		t.Errorf("report:\n%s", report)
+	}
+
+	// A storage that the guest's node doesn't have is explained.
+	sch.ID, sch.BackupStorage = saved.ID, "gone"
+	st.save(sch)
+	if _, err := st.s.RunNow(t.Context(), saved.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	if report := st.report(st.runs()[0].ID); !strings.Contains(report, "Skipped: couldn't back up alpha-vm (100) to gone, so nothing was changed on this server. This storage can't hold a backup of this guest.") {
+		t.Errorf("report:\n%s", report)
+	}
+
+	// And one that works.
+	sch.BackupStorage = "backups"
+	st.save(sch)
+	if _, err := st.s.RunNow(t.Context(), saved.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	run := st.runs()[0]
+	if run.State != "ok" || run.Detail != "2 backups made. Updates installed on 2 servers." {
+		t.Errorf("run: %+v", run)
+	}
+	if report := st.report(run.ID); !strings.Contains(report, "alpha: ok: alpha-vm (100) was backed up to backups before anything was changed.") {
+		t.Errorf("report:\n%s", report)
+	}
+
+	for name, change := range map[string]func(*Schedule){
+		"no storage":         func(s *Schedule) { s.BackupStorage = "" },
+		"an odd storage":     func(s *Schedule) { s.BackupStorage = "a b;c" },
+		"an unknown protect": func(s *Schedule) { s.Protect = "pray" },
+	} {
+		other := sch
+		change(&other)
+		if _, err := st.s.Save(t.Context(), "admin", other); !errors.As(err, new(Invalid)) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

@@ -172,7 +172,7 @@ export function ActivityPage() {
         <>
           <h2>Linux servers and Docker</h2>
           <p className="muted">
-            Every change IBRAMENU made on a Linux server: updates, services, the agent, and Docker containers. The command output is on the server's card, under Linux servers.
+            Updates, services, agent and Docker changes. The command output is on the server's card, under Linux servers.
           </p>
           {shownHostJobs.length === 0 && nothing}
           <div className="scroll" tabIndex={0} role="region" aria-label="Changes on Linux servers" hidden={shownHostJobs.length === 0}>

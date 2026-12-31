@@ -19,6 +19,8 @@ interface SnapshotsProps {
 export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsProps) {
   const [snapshots, setSnapshots] = useState<Snapshot[]>();
   const [problem, setProblem] = useState("");
+  // Why Proxmox can't take a snapshot of this guest, when it can't.
+  const [unavailable, setUnavailable] = useState("");
   // The action that the person is asked to confirm, which cannot be undone.
   const [risky, setRisky] = useState<{ action: "rollback" | "delete-snapshot"; snapshot: Snapshot }>();
   const [formNumber, setFormNumber] = useState(0);
@@ -32,9 +34,10 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
     if (busy) return;
     const controller = new AbortController();
     getSnapshots(id, guest.id, controller.signal)
-      .then((list) => {
+      .then((answer) => {
         if (controller.signal.aborted) return;
-        setSnapshots(list);
+        setSnapshots(answer.snapshots);
+        setUnavailable(answer.unavailable ?? "");
         setProblem("");
       })
       .catch((error: Error) => {
@@ -52,6 +55,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
         </button>
       </div>
       {problem && <p className="bad">{problem}</p>}
+      {unavailable && <p className="heads-up">{unavailable}</p>}
       {!snapshots && !problem && <p role="status">Loading snapshots…</p>}
       {snapshots?.length === 0 && <p className="muted">This guest has no snapshots.</p>}
       {snapshots && snapshots.length > 0 && (
@@ -129,7 +133,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
               <strong>
                 Roll back {label} to {risky.snapshot.name}?
               </strong>{" "}
-              Everything that changed since the snapshot was taken will be lost for good. If it's running, it will be stopped, and it stays off unless the snapshot includes its memory.
+              Everything changed since the snapshot is lost for good. A running guest is stopped, and stays off unless the snapshot includes its memory.
             </p>
           ) : (
             <p>

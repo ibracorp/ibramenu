@@ -12,6 +12,7 @@ import {
   type Schedule,
   type ScheduleRequest,
   type ScheduleRun,
+  type Protect,
   type StepName,
 } from "./api";
 import { Field, Form } from "./Form";
@@ -33,7 +34,7 @@ const flowChecks = checkNames.filter((name) => name !== "proxmox");
 type Kind = ScheduleRequest["kind"];
 
 const stepWords: Record<StepName, [name: string, hint: string]> = {
-  snapshot: ["Snapshot", "takes a snapshot of each server in Proxmox before anything is changed"],
+  snapshot: ["Snapshot or backup", "takes a snapshot or a backup of each server in Proxmox before anything is changed"],
   patch: ["Install updates", "installs pending updates, one server at a time, and checks each one afterwards"],
   check: ["Check", "looks over every server at the end"],
 };
@@ -49,16 +50,22 @@ const keepChoices: [count: number, words: string][] = [
   [0, "All of them (delete them yourself in Proxmox)"],
 ];
 
+const protectWords: Record<Protect, [step: string, choice: string]> = {
+  snapshot: ["Snapshot", "A snapshot"],
+  either: ["Snapshot or backup", "A snapshot, or a backup where Proxmox can't take a snapshot"],
+  backup: ["Backup", "A backup"],
+};
+
 const addWords: Record<Kind, string> = { check: "Add a scheduled check", patch: "Add a patch window", workflow: "Add a workflow" };
 
 /** Shows the steps of a workflow as a chain that ends with its report. */
-export function Chain({ steps }: { steps: StepName[] }) {
+export function Chain({ steps, protect = "snapshot" }: { steps: StepName[]; protect?: Protect }) {
   return (
     <ol className="chain" aria-label="Steps">
       {stepNames
         .filter((step) => steps.includes(step))
         .map((step) => (
-          <li key={step}>{stepWords[step][0]}</li>
+          <li key={step}>{step === "snapshot" ? protectWords[protect][0] : stepWords[step][0]}</li>
         ))}
       <li>Report</li>
     </ol>
@@ -112,12 +119,47 @@ export function daysText(days: number[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
+/** Joins names as a person would: "web", "web and media", "web, media and dns". */
+const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/**
+ * Warns, before anything runs, about servers that Proxmox can't take a
+ * snapshot of: a workflow that snapshots first leaves them alone.
+ */
+export function NoSnapshot({ servers }: { servers: Maintenance["servers"] }) {
+  const without = servers.filter((server) => server.noSnapshot);
+  if (without.length === 0) return null;
+  // The explanation differs between a container and a virtual machine.
+  const reasons = [...new Set(without.map((server) => server.noSnapshot))];
+  return (
+    <div className="heads-up" role="note">
+      <p>
+        {listed(without.map((server) => server.name))} can&apos;t be snapshotted, so this workflow will skip {without.length === 1 ? "it" : "them"}{" "}
+        and install nothing there.
+      </p>
+      {reasons.map((reason) => (
+        <p key={reason}>{reason}</p>
+      ))}
+      <p>Or change this workflow to take a backup where Proxmox can&apos;t take a snapshot, under &quot;Before anything is changed&quot;.</p>
+    </div>
+  );
+}
+
 /** Says what a schedule looks at or installs, and where, in one line. */
 export function scopeText(schedule: ScheduleRequest, servers: Maintenance["servers"]): string {
   if (schedule.kind === "workflow") {
     const steps = schedule.steps ?? [];
     const parts: string[] = [];
-    if (steps.includes("snapshot")) parts.push("takes a snapshot in Proxmox");
+    const storage = schedule.backupStorage ?? "";
+    if (steps.includes("snapshot")) {
+      parts.push(
+        schedule.protect === "backup"
+          ? `backs up to ${storage} in Proxmox`
+          : schedule.protect === "either"
+            ? `takes a snapshot in Proxmox (or a backup to ${storage} where it can't)`
+            : "takes a snapshot in Proxmox",
+      );
+    }
     if (steps.includes("patch")) parts.push(schedule.securityOnly ? "installs security updates" : "installs all pending updates");
     if (steps.includes("check")) parts.push(`checks ${schedule.checks.map((name) => checkWords[name]?.[0].toLowerCase() ?? name).join(", ")}`);
     const chain = parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")}, then ${parts.at(-1)}`;
@@ -220,6 +262,7 @@ export function MaintenancePage() {
               key={adding}
               kind={adding}
               servers={data.servers}
+              storages={data.backupStorages ?? []}
               onSaved={async () => {
                 setAdding(undefined);
                 await load();
@@ -235,6 +278,7 @@ export function MaintenancePage() {
                   key={schedule.id}
                   schedule={schedule}
                   servers={data.servers}
+                  storages={data.backupStorages ?? []}
                   onChanged={load}
                   onReport={setReport}
                 />
@@ -309,11 +353,12 @@ export function resultText(run: ScheduleRun): string {
 interface CardProps {
   schedule: Schedule;
   servers: Maintenance["servers"];
+  storages: string[];
   onChanged: () => Promise<void>;
   onReport: (run: number) => void;
 }
 
-function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
+function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: CardProps) {
   const [changing, setChanging] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -392,11 +437,15 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
           </>
         )}
       </div>
-      {flow && <Chain steps={schedule.steps ?? []} />}
+      {flow && <Chain steps={schedule.steps ?? []} protect={schedule.protect} />}
+      {flow && schedule.steps?.includes("snapshot") && (schedule.protect ?? "snapshot") === "snapshot" && (
+        <NoSnapshot servers={servers.filter((server) => schedule.allServers || schedule.servers.includes(server.id))} />
+      )}
       <p>
         {scopeText(schedule, servers)}. {daysText(schedule.days)} at {schedule.time} ({schedule.zone})
         {patch && `, for up to ${windowText(schedule.windowMinutes ?? 0)}`}.
-        {flow && schedule.steps?.includes("snapshot") && (schedule.keepSnapshots ?? 0) > 0 && ` ${keepText(schedule.keepSnapshots ?? 0)}`}
+        {flow && schedule.steps?.includes("snapshot") && schedule.protect !== "backup" && (schedule.keepSnapshots ?? 0) > 0 && ` ${keepText(schedule.keepSnapshots ?? 0)}`}
+        {flow && schedule.steps?.includes("snapshot") && (schedule.protect === "backup" || schedule.protect === "either") && " It never deletes a backup."}
       </p>
       {schedule.enabled && schedule.nextDue ? (
         <p className="good">On. Next run: {formatTime(schedule.nextDue)}, your local time.</p>
@@ -408,7 +457,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
       {starting && !running && (
         <div className="confirm ask">
           <p>
-            Run {schedule.name} now? It starts right away and changes your servers. {scopeText(schedule, servers)}. A server whose snapshot can&apos;t be taken gets no updates. It never reboots a server.
+            Run {schedule.name} now? It starts right away and changes your servers. {scopeText(schedule, servers)}. A server whose snapshot or backup fails gets no updates. It never reboots a server.
           </p>
           <Form
             button="Yes, run it now"
@@ -477,6 +526,7 @@ function ScheduleCard({ schedule, servers, onChanged, onReport }: CardProps) {
             kind={schedule.kind}
             schedule={schedule}
             servers={servers}
+            storages={storages}
             onSaved={async () => {
               setChanging(false);
               await onChanged();
@@ -520,10 +570,12 @@ interface FormProps {
   /** The schedule to change. Left out: a new one. */
   schedule?: Schedule;
   servers: Maintenance["servers"];
+  /** The storage in Proxmox that can hold a workflow's backups. */
+  storages: string[];
   onSaved: () => Promise<void>;
 }
 
-function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
+function ScheduleForm({ kind, schedule, servers, storages, onSaved }: FormProps) {
   const patch = kind === "patch";
   const flow = kind === "workflow";
   // What changes servers is always saved turned off.
@@ -540,6 +592,8 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
     securityOnly: changes ? (schedule?.securityOnly ?? true) : undefined,
     steps: flow ? (schedule?.steps ?? stepNames) : undefined,
     keepSnapshots: flow ? (schedule?.keepSnapshots ?? 2) : undefined,
+    protect: flow ? (schedule?.protect ?? "snapshot") : undefined,
+    backupStorage: flow ? (schedule?.backupStorage ?? "") : undefined,
     allServers: schedule?.allServers ?? true,
     // A server that was removed is not kept.
     servers: (schedule?.servers ?? []).filter((id) => servers.some((server) => server.id === id)),
@@ -553,6 +607,10 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
   const has = (step: StepName) => flow && (values.steps ?? []).includes(step);
   // Whether it installs updates, and so needs servers that allow changes.
   const installs = patch || has("patch");
+  const protect = values.protect ?? "snapshot";
+  const backsUp = has("snapshot") && protect !== "snapshot";
+  // A storage that was chosen earlier stays on the list while Proxmox doesn't name it.
+  const storageChoices = [...new Set([...(values.backupStorage ? [values.backupStorage] : []), ...storages])];
 
   async function send() {
     const request = { ...values, servers: values.allServers ? [] : values.servers };
@@ -560,7 +618,10 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
       // What a step that was left out would need is not sent.
       request.checks = has("check") ? values.checks : [];
       request.securityOnly = has("patch") ? values.securityOnly : false;
-      request.keepSnapshots = has("snapshot") ? values.keepSnapshots : 0;
+      request.keepSnapshots = has("snapshot") && protect !== "backup" ? values.keepSnapshots : 0;
+      request.protect = has("snapshot") ? protect : undefined;
+      // The first storage is the one the list shows as chosen.
+      request.backupStorage = backsUp ? values.backupStorage || storageChoices[0] || "" : undefined;
     }
     await saveSchedule(request, schedule?.id);
     if (!schedule) setValues(fresh());
@@ -614,10 +675,61 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
             </label>
           ))}
           <p className="muted">Choose at least two. They always run in this order, and the report comes last.</p>
-          <Chain steps={values.steps ?? []} />
+          <Chain steps={values.steps ?? []} protect={protect} />
         </div>
       )}
       {has("snapshot") && (
+        <div className="field">
+          <label htmlFor={field("protect")}>Before anything is changed, take</label>
+          <select
+            id={field("protect")}
+            value={protect}
+            aria-describedby={field("protect-hint")}
+            onChange={(event) => set({ protect: event.target.value as Protect })}
+          >
+            {(Object.keys(protectWords) as Protect[]).map((name) => (
+              <option key={name} value={name}>
+                {protectWords[name][1]}
+              </option>
+            ))}
+          </select>
+          <p id={field("protect-hint")} className="muted">
+            A snapshot takes seconds, but Proxmox can only take one on storage that supports it. A backup works on any guest: it&apos;s a full copy on
+            backup storage, such as a Proxmox Backup Server, and takes much longer. Either way, a server whose snapshot or backup fails gets no updates.
+          </p>
+        </div>
+      )}
+      {backsUp && (
+        <div className="field">
+          <label htmlFor={field("storage")}>Storage for the backups</label>
+          {storageChoices.length === 0 ? (
+            <p className="bad">No connected Proxmox server has storage that allows backups right now. Add one in Proxmox under Datacenter, Storage.</p>
+          ) : (
+            <select
+              id={field("storage")}
+              value={values.backupStorage || storageChoices[0]}
+              aria-describedby={field("storage-hint")}
+              onChange={(event) => set({ backupStorage: event.target.value })}
+            >
+              {storageChoices.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          <p id={field("storage-hint")} className="muted">
+            The guest keeps running during its backup. A container that can&apos;t be snapshotted is paused for a moment while Proxmox copies it. Bind
+            mounts are never part of a container&apos;s backup. The Proxmox token for actions needs the VM.Backup privilege, which &quot;Control
+            guests&quot; includes.
+          </p>
+          <p className="muted">
+            IBRAMENU never deletes a backup, so every run adds one for each server. Make sure a backup job in Proxmox, or a prune job on your Proxmox
+            Backup Server, clears out old ones on this storage.
+          </p>
+        </div>
+      )}
+      {has("snapshot") && protect !== "backup" && (
         <div className="field">
           <label htmlFor={field("keep")}>Snapshots to keep</label>
           <select
@@ -678,12 +790,16 @@ function ScheduleForm({ kind, schedule, servers, onSaved }: FormProps) {
                   {has("snapshot") && !server.guest && (
                     <span className="muted"> (not a guest on a connected Proxmox server, so it can&apos;t be snapshotted and is skipped)</span>
                   )}
+                  {has("snapshot") && protect !== "backup" && server.noSnapshot && (
+                    <span className="muted"> (Proxmox can&apos;t snapshot it, so it&apos;s {protect === "either" ? "backed up instead" : "skipped"})</span>
+                  )}
                 </label>
               ))
             ))}
           {installs && !values.allServers && values.servers.length > 1 && (
             <p className="muted">They're patched in the order you ticked them: {order}. Put the least important one first.</p>
           )}
+          {has("snapshot") && protect === "snapshot" && <NoSnapshot servers={servers.filter((server) => values.allServers || values.servers.includes(server.id))} />}
           {has("snapshot") && values.allServers && servers.some((server) => !server.guest) && (
             <p className="muted">
               Not a guest on a connected Proxmox server, so skipped: {servers.filter((server) => !server.guest).map((server) => server.name).join(", ")}.

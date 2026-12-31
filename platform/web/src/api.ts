@@ -326,8 +326,9 @@ export interface Snapshot {
   memory: boolean;
 }
 
-export const getSnapshots = async (id: number, guest: number, signal?: AbortSignal) =>
-  (await send<{ snapshots: Snapshot[] }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal)).snapshots;
+/** A guest's snapshots. `unavailable` says why Proxmox can't take one of this guest, when it can't. */
+export const getSnapshots = (id: number, guest: number, signal?: AbortSignal) =>
+  send<{ snapshots: Snapshot[]; unavailable?: string }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal);
 
 /** An action that IBRAMENU asked a Proxmox server for. */
 export interface Job {
@@ -1087,7 +1088,13 @@ export interface ScheduleRequest {
   steps?: StepName[];
   /** For a workflow: how many of its own snapshots stay on each guest. 0 keeps them all. */
   keepSnapshots?: number;
+  /** For a workflow with the step "snapshot": a snapshot, a backup, or a snapshot where Proxmox can take one and a backup where it can't. */
+  protect?: Protect;
+  /** The storage in Proxmox that a workflow's backups go to. */
+  backupStorage?: string;
 }
+
+export type Protect = "snapshot" | "backup" | "either";
 
 export interface Schedule extends ScheduleRequest {
   id: number;
@@ -1130,6 +1137,8 @@ export interface ScheduleRun {
 export interface Maintenance {
   schedules: Schedule[];
   runs: ScheduleRun[];
+  /** The storage on the connected Proxmox servers that can hold backups. */
+  backupStorages?: string[];
   /** The Linux servers that a schedule can name. */
   servers: {
     id: number;
@@ -1138,6 +1147,8 @@ export interface Maintenance {
     canPatch: boolean;
     /** The guest in Proxmox that it is, such as "web (100)". Left out: it matches none, so no snapshot can be taken. */
     guest?: string;
+    /** Why Proxmox can't take a snapshot of that guest, with what to do about it. Left out: it can, or Proxmox didn't say. */
+    noSnapshot?: string;
   }[];
 }
 

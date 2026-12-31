@@ -100,7 +100,7 @@ function CreateForAdmin() {
     <>
       <h1>Create a server</h1>
       <p>
-        Create a new container or virtual machine on a Proxmox server. IBRAMENU works through it step by step and shows you each one. If a step fails it stops there, and nothing is removed unless you say so.
+        Create a container or virtual machine on a Proxmox server, step by step. If a step fails it stops there, and nothing is removed unless you say so.
       </p>
       {problem && (
         <p role="alert" className="bad">
@@ -262,7 +262,7 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
     return (
       <Form button="Use it anyway" onSend={() => save(typed.tokenId, typed.secret, true)} extra={cancel}>
         <p>
-          <strong>This token can do more than IBRAMENU needs.</strong> A more limited token is safer if it ever falls into the wrong hands. Beyond what creating needs, it has these privileges:
+          <strong>This token can do more than IBRAMENU needs.</strong> A more limited token is safer if it ever leaks. Beyond what creating needs, it has:
         </p>
         <p>
           <code className="wrap">{more.join(", ")}</code>
@@ -278,17 +278,17 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
       extra={cancel}
     >
       <p>
-        Creating a guest needs more privileges in Proxmox than starting and stopping one, so it uses its own token. It's optional: everything else in IBRAMENU works without it.
+        Creating guests uses its own token, because it needs more privileges. It's optional: everything else works without it.
       </p>
       <p>
         The quick way is on the Proxmox page: press "Change permissions" on this server, and one command sets up the
         account and the token for you.
       </p>
       <p>
-        <strong>What this token can do.</strong> Proxmox uses a single privilege, VM.Allocate, for both creating and deleting guests. So a token that can create can also delete, on the paths you give it. IBRAMENU itself only ever deletes a guest that one of its own runs created, and only when you ask it to and confirm with your password.
+        <strong>What this token can do.</strong> In Proxmox, a token that can create guests can also delete them (both are VM.Allocate). IBRAMENU only deletes a guest that one of its own runs created, when you ask and confirm with your password.
       </p>
       <p>
-        The token is also what restores a backup as a new guest, from a guest's Backups on the Proxmox page. For that it has the VM.Backup privilege, which in Proxmox also allows making and deleting backups. IBRAMENU never deletes a backup.
+        The same token restores backups as new guests. That needs VM.Backup, which also allows deleting backups. IBRAMENU never deletes a backup.
       </p>
       <Field
         name={`createTokenId-${id}`}
@@ -308,7 +308,7 @@ function CreateToken({ id, onSaved, onCancel }: TokenProps) {
       <details>
         <summary>How do I create this token?</summary>
         <p>
-          Run these commands on the Proxmox server, as root. They create a role with the privileges needed for creating, and a user with a token that has that role. The last one prints the secret.
+          Run these on the Proxmox server as root. The last one prints the secret.
         </p>
         <pre>
           {`pveum role add IbramenuCreate --privs "${rights}"\n` +
@@ -619,7 +619,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           <p>IBRAMENU just creates it. Nothing is installed on it.</p>
         )}
         <p className="muted">
-          If a step fails, IBRAMENU stops and shows which one. Whatever was created up to that point stays until you decide what to do with it.
+          If a step fails, IBRAMENU stops there. What was created stays until you decide what to do with it.
         </p>
       </Form>
     );
@@ -645,7 +645,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         </>,
         typed.kind === "vm"
           ? "A virtual machine is a complete computer of its own. It's the recommended home for Docker."
-          : "A container shares the node's kernel, so it's lightweight and starts fast. Docker in a container works, but updates can break it: use a virtual machine for Docker unless you have a reason not to.",
+          : "Lightweight and fast to start, because it shares the node's kernel. For Docker, a virtual machine is the safer choice: updates can break Docker in a container.",
       )}
       {options.nodes.length > 1 &&
         select(
@@ -667,7 +667,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           ))
         ),
         typed.kind === "vm"
-          ? "A template is a virtual machine that's prepared once and cloned from then on. It needs a Cloud-Init drive, which is how Proxmox gives each clone its name, address and key."
+          ? "A virtual machine prepared once and cloned from then on. It needs a Cloud-Init drive, which gives each clone its name, address and key."
           : "Download templates in Proxmox: open a storage, CT Templates, Templates.",
       )}
       {typed.kind === "vm" && (
@@ -680,7 +680,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
               <p>
                 {usable
                   ? "You create a template once, in Proxmox, and IBRAMENU clones it for every new virtual machine."
-                  : "This node doesn't have a template IBRAMENU can clone yet. You create one once, in Proxmox, and IBRAMENU clones it for every new virtual machine."}{" "}
+                  : "This node has no template to clone yet. Create one once in Proxmox, and IBRAMENU clones it for every new virtual machine."}{" "}
                 Open the shell of node {typed.node} in Proxmox and run these five commands. They download the official Debian 13 cloud image and turn it into a template with a Cloud-Init drive.
               </p>
               <pre className="wrap">{templateCommands(typed.storage || "local-lvm", typed.bridge || "vmbr0")}</pre>
@@ -808,7 +808,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         input(
           "password",
           "Console password (optional)",
-          "A way in through the machine's console in Proxmox when the network or your key isn't working. 12 to 64 characters. Use one you don't use anywhere else, and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it.",
+          "For the Proxmox console, when the network or your key isn't working. 12 to 64 characters. Use a unique one and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it.",
           { required: false, type: "password", autoComplete: "new-password", minLength: 12, maxLength: 64 },
         )}
       <label>
@@ -828,7 +828,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
             </>,
             typed.setup === "none"
               ? "You can still add it on the Linux servers page later."
-              : "IBRAMENU signs in to the new server once over SSH, with a key it generates for this run and destroys afterwards. The server then appears under Linux servers.",
+              : "IBRAMENU signs in once over SSH, with a key generated for this run and destroyed afterwards. The server then appears under Linux servers.",
           )}
           {typed.setup !== "none" &&
             input(
@@ -844,7 +844,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
               </label>
               {typed.docker && typed.kind === "container" && (
                 <p className="muted">
-                  Docker in a container is the advanced option. It needs a setting that only root on the node can change, so the run pauses and shows you a command to run there. For most people a virtual machine is the better home for Docker.
+                  Docker in a container is advanced: it needs a setting only root on the node can change, so the run pauses and shows you a command to run there. For most people a virtual machine suits Docker better.
                 </p>
               )}
             </>
@@ -982,7 +982,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       </ul>
       {run.state === "ok" && !run.setup && (
         <p>
-          You'll find it on the Proxmox page, where you can stop it, take snapshots and back it up. To see its system and updates here, add it on the <PageLink to="/linux">Linux servers</PageLink> page.
+          It's on the Proxmox page. To see its system and updates here, add it on the <PageLink to="/linux">Linux servers</PageLink> page.
         </p>
       )}
       {(run.state === "ok" || run.state === "kept") && run.consolePassword && (
@@ -1021,13 +1021,13 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       )}
       {run.state === "kept" && (
         <p>
-          The run ended early and the guest was left as is. You'll find it on the Proxmox page. Steps marked Not needed were skipped.
+          The run ended early and the guest was left as is, on the Proxmox page. Steps marked Not needed were skipped.
         </p>
       )}
       {run.state === "paused" && question?.name === "address" && !asking && (
         <div className="confirm ask">
           <p>
-            <strong>This step needs you.</strong> The machine is running and got its address from DHCP. Proxmox can't tell IBRAMENU what it is, so enter it here and the run will continue.
+            <strong>This step needs you.</strong> The machine got its address from DHCP, and Proxmox can't report it. Enter it here to continue.
           </p>
           <Form
             button={"Continue"}
@@ -1055,7 +1055,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       {run.state === "paused" && question && question.name !== "address" && !asking && (
         <div className="confirm ask">
           <p>
-            <strong>This step needs you.</strong> Docker in a container needs a setting that Proxmox only lets root on the node change. Open the shell of node {run.node} in Proxmox and run:
+            <strong>This step needs you.</strong> Docker in a container needs a setting only root on the node can change. Open the shell of node {run.node} in Proxmox and run:
           </p>
           <pre className="wrap">{question.detail}</pre>
           <p className="muted">
@@ -1080,7 +1080,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
             {removal
               ? "Removal stopped at the step marked Failed. Nothing else was touched."
               : made
-                ? "The steps marked Done are left in place: the new guest exists in Proxmox, and nothing was removed. You can retry the failed step, keep the guest as is and finish it yourself, or have IBRAMENU remove it."
+                ? "Nothing was removed: the new guest exists in Proxmox. Retry the failed step, keep the guest and finish it yourself, or have IBRAMENU remove it."
                 : "Nothing was created in Proxmox. You can try again, for example after fixing what the step reported."}
           </p>
           <div className="row">
@@ -1135,7 +1135,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
             }
           >
             <p>
-              <strong>Delete {title}?</strong> IBRAMENU stops it if it's running, and deletes it along with its disks. This can't be undone. It only deletes the guest that this run created, and checks that first.
+              <strong>Delete {title}?</strong> It's stopped and deleted along with its disks. This can't be undone. IBRAMENU first checks it's the guest this run created.
             </p>
             <Field
               name={`confirm-${run.id}`}

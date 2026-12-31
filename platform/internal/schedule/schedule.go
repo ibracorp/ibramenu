@@ -116,6 +116,12 @@ type Schedule struct {
 	// KeepSnapshots is how many of the snapshots that a workflow took are kept
 	// on each guest. Older ones are deleted. 0 keeps them all.
 	KeepSnapshots int `json:"keepSnapshots,omitempty"`
+	// Protect is how the step "snapshot" protects a server before anything
+	// is changed: "snapshot", "backup", or "either", which takes a snapshot
+	// where Proxmox can and a backup where it cannot. BackupStorage is the
+	// storage in Proxmox that backups go to.
+	Protect       string `json:"protect,omitempty"`
+	BackupStorage string `json:"backupStorage,omitempty"`
 	// NextDue is the Unix time of the next run. 0 while it is off.
 	NextDue int64 `json:"nextDue,omitempty"`
 	// LastRun is how it went the last time.
@@ -361,14 +367,14 @@ func (s *Schedule) check() error {
 	return nil
 }
 
-const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due, window_minutes, security_only, steps, keep_snapshots"
+const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due, window_minutes, security_only, steps, keep_snapshots, protect, backup_storage"
 
 func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
 	var sch Schedule
 	var days, minute int
 	var checks, servers, steps string
 	if err := row.Scan(&sch.ID, &sch.Name, &sch.Kind, &sch.Enabled, &days, &minute, &sch.Zone, &checks, &sch.AllServers, &servers, &sch.NextDue,
-		&sch.WindowMinutes, &sch.SecurityOnly, &steps, &sch.KeepSnapshots); err != nil {
+		&sch.WindowMinutes, &sch.SecurityOnly, &steps, &sch.KeepSnapshots, &sch.Protect, &sch.BackupStorage); err != nil {
 		return Schedule{}, err
 	}
 	if steps != "" {
@@ -455,7 +461,7 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 	}
 	in.NextDue = s.due(in)
 	values := []any{in.Name, in.Kind, in.Enabled, bitsOf(in.Days), minute, in.Zone, strings.Join(in.Checks, ","), in.AllServers, string(servers), in.NextDue,
-		in.WindowMinutes, in.SecurityOnly, strings.Join(in.Steps, ","), in.KeepSnapshots}
+		in.WindowMinutes, in.SecurityOnly, strings.Join(in.Steps, ","), in.KeepSnapshots, in.Protect, in.BackupStorage}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -473,7 +479,7 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 			return Schedule{}, ErrTooMany
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO schedules (name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due,
-			window_minutes, security_only, steps, keep_snapshots, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(values, user, s.now().Unix())...)
+			window_minutes, security_only, steps, keep_snapshots, protect, backup_storage, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(values, user, s.now().Unix())...)
 		if err != nil {
 			return Schedule{}, err
 		}
@@ -483,7 +489,7 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 	} else {
 		// The kind stays: what a schedule may do never changes under its name.
 		result, err := tx.ExecContext(ctx, `UPDATE schedules SET name = ?, enabled = ?, days = ?, minute = ?, zone = ?, checks = ?, all_servers = ?,
-			servers = ?, next_due = ?, window_minutes = ?, security_only = ?, steps = ?, keep_snapshots = ? WHERE id = ? AND kind = ?`, append(append(values[:1:1], values[2:]...), in.ID, in.Kind)...)
+			servers = ?, next_due = ?, window_minutes = ?, security_only = ?, steps = ?, keep_snapshots = ?, protect = ?, backup_storage = ? WHERE id = ? AND kind = ?`, append(append(values[:1:1], values[2:]...), in.ID, in.Kind)...)
 		if err != nil {
 			return Schedule{}, err
 		}
@@ -522,8 +528,11 @@ func describe(sch Schedule) string {
 		} else if sch.has(StepPatch) {
 			kind += "; all updates"
 		}
-		if sch.has(StepSnapshot) && sch.KeepSnapshots > 0 {
+		if sch.snapshots() && sch.KeepSnapshots > 0 {
 			kind += fmt.Sprintf("; keeps %d of its snapshots", sch.KeepSnapshots)
+		}
+		if sch.backups() {
+			kind += "; " + map[string]string{ProtectBackup: "backs up", ProtectEither: "backs up what can't be snapshotted"}[sch.Protect] + " to " + sch.BackupStorage
 		}
 		kind += ")"
 	}

@@ -81,6 +81,9 @@ func cluster(s *proxmoxtest.Server) {
 		101: {{Name: "before-library-move", Description: "Films moved to the new disk", Time: now.Unix() - 30*day}},
 		102: {{Name: "before-2026-12", Description: "Before the December release", Time: now.Unix() - 20*day}},
 	}
+	// The container dns is on storage that takes no snapshots, so that the
+	// demo shows what IBRAMENU says about it and a workflow's backup instead.
+	s.NoSnapshots = map[int]bool{200: true}
 	s.Backups = nil
 	sizes := map[int]int64{100: 21 * gib, 101: 48 * gib, 102: 9 * gib, 200: 700 << 20, 201: 900 << 20}
 	names := map[int]string{100: "web", 101: "media", 102: "home-assistant", 200: "dns", 201: "proxy"}

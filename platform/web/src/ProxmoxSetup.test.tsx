@@ -68,7 +68,7 @@ test("connects a Proxmox server with one command and its setup code", async () =
   expect(requests.at(-1)?.body).toEqual({ look: true, control: true, create: false, guests: [101, 105] });
 
   press("Copy the command");
-  expect(await screen.findByText("The command is on the clipboard.")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   expect(copy).toHaveBeenCalledWith("copy");
 
   // Another choice takes the old command away, so that it cannot be run by mistake.

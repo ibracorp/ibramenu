@@ -197,7 +197,7 @@ test("says plainly that a recipe was never started, and what it needs from outsi
   expect(screen.getByText(/not tested yet/)).toBeTruthy();
   press("Install Traefik");
   const panel = within(await screen.findByRole("group", { name: "Install Traefik" }));
-  expect(panel.getByRole("note").textContent).toContain("nobody has run it yet");
+  expect(panel.getByRole("note").textContent).toContain("Nobody has run the Traefik recipe yet");
   expect(panel.getByText("A domain name managed by Cloudflare")).toBeTruthy();
   expect(panel.getByText(/can't run on the same server as Nginx Proxy Manager or SWAG/)).toBeTruthy();
 });

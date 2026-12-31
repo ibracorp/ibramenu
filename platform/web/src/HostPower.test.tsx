@@ -121,7 +121,7 @@ test("a viewer sees no power buttons", async () => {
   window.history.replaceState(null, "", "/linux/3/reboot");
   site({ "GET /hosts": () => [200, { hosts: [server()] }] }, "viewer");
   render(<App />);
-  expect(await screen.findByText(/needs a reboot/)).toBeTruthy();
+  expect(await screen.findByText("Reboot needed")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Reboot|Power|Start/ })).toBeNull();
   expect(screen.queryByText("Reboot semaphore?")).toBeNull();
 });

@@ -71,7 +71,7 @@ export function BackupServerPage() {
       >
         {demo ? (
           <NotInDemo id="add-backup-server-heading" heading="Connect a backup server">
-            The demo's backup server is made up, so you can't connect your own here. In your own IBRAMENU, a read-only token is all it takes.
+            Not available in the demo. In your own IBRAMENU, a read-only token is all it takes.
           </NotInDemo>
         ) : (
           connections && <AddBackupServer onAdded={load} />
@@ -624,8 +624,7 @@ function AddBackupServer({ onAdded }: { onAdded: () => Promise<void> }) {
       {confirm?.state === "confirm-certificate" && request && (
         <Form button="Yes, this is my server" onSend={() => send({ ...request, fingerprint: confirm.fingerprint })} extra={cancel}>
           <p>
-            <strong>Is this your server?</strong> Proxmox Backup Server uses a self-signed certificate, which IBRAMENU can't verify on its
-            own. Compare this fingerprint with the one the backup server shows under Dashboard, Show Fingerprint.
+            <strong>Is this your server?</strong> Its certificate is self-signed, so compare this fingerprint with the one the backup server shows under Dashboard, Show Fingerprint.
           </p>
           <p>
             <code className="wrap">{confirm.fingerprint}</code>
@@ -637,8 +636,7 @@ function AddBackupServer({ onAdded }: { onAdded: () => Promise<void> }) {
       {confirm?.state === "confirm-rights" && request && (
         <Form button="Connect anyway" onSend={() => send({ ...request, allowMore: true })} extra={cancel}>
           <p>
-            <strong>This token can do more than read.</strong> IBRAMENU only reads from a backup server, so a read-only token is safer if
-            it ever falls into the wrong hands. Beyond the Audit privileges, it has these:
+            <strong>This token can do more than read.</strong> IBRAMENU only reads from a backup server, so a read-only token is safer if it ever leaks. Beyond the Audit privileges, it has:
           </p>
           <p>
             <code className="wrap">{confirm.rights.join(", ")}</code>
@@ -655,17 +653,14 @@ function AddBackupServer({ onAdded }: { onAdded: () => Promise<void> }) {
         <pre ref={commands}>{tokenCommands}</pre>
         <div className="row">
           <button type="button" onClick={() => void copy()}>
-            Copy the commands
+            {copied === "yes" ? "Copied" : "Copy the commands"}
           </button>
-          <span className="muted" aria-live="polite">
-            {copied === "yes" && "Copied."}
-            {copied === "no" && "Your browser didn't allow copying. The commands are selected: press Ctrl+C or Cmd+C."}
+          <span className="bad" aria-live="polite">
+            {copied === "no" && "Copy blocked by the browser. The commands are selected: press Ctrl+C (Cmd+C on a Mac)."}
           </span>
         </div>
         <p className="muted">
-          The third command prints the token: <code>tokenid</code> is the token ID and <code>value</code> is the secret, which is shown
-          only once. The role Audit lets the token see datastores, jobs and tasks, and nothing else. In Proxmox Backup Server a token
-          never has more than its user, so both get the role.
+          The third command prints the token: <code>tokenid</code> is the token ID and <code>value</code> is the secret, shown only once. The Audit role is read-only. Both the user and the token need it.
         </p>
         <Form
           key={formNumber}

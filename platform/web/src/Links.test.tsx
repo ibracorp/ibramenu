@@ -57,9 +57,9 @@ test("a guest names its Linux server, and the server names its guest", async () 
   expect(window.location.pathname).toBe("/linux/5");
 
   // On the Linux page, the same two say which guest they are.
-  expect(await screen.findByText(/This is VM 100 on Proxmox node pve1\./)).toBeTruthy();
-  expect(screen.getByText(/This is container 101 \(files\) on Proxmox node pve1\./)).toBeTruthy();
-  const back = screen.getAllByRole("link", { name: "View in Proxmox" });
+  expect(await screen.findByRole("link", { name: "Proxmox VM 100" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Proxmox container 101 (files)" })).toBeTruthy();
+  const back = screen.getAllByRole("link", { name: /^Proxmox (VM|container) / });
   expect(back).toHaveLength(2);
   fireEvent.click(back[0]!);
   expect(window.location.pathname).toMatch(/^\/proxmox\/1\/10[01]$/);
@@ -105,8 +105,8 @@ test("a patch run shows each guest's last backup and can take snapshots first", 
   await screen.findByRole("button", { name: "Patch 3 servers" });
 
   // A fresh backup is only mentioned, an old one is pointed out, and the laptop is no guest.
-  expect(screen.getByText(/Its guest in Proxmox, VM 100, was last backed up on .*\.$/).className).toBe("muted");
-  expect(screen.getByText(/Its guest in Proxmox, container 101, was last backed up on .*, more than a day ago\.$/).className).toBe("bad");
+  expect(screen.getByText(/^Proxmox VM 100 last backed up .*\.$/).className).toBe("muted");
+  expect(screen.getByText(/^Proxmox container 101 last backed up .*, more than a day ago\.$/).className).toBe("bad");
   expect(asked.filter((route) => route.endsWith("/backups"))).toHaveLength(2);
 
   fireEvent.click(screen.getByRole("button", { name: "Patch 3 servers" }));

@@ -13,7 +13,7 @@ const levelWords: Record<Finding["level"], string> = { attention: "Needs attenti
 const levelClass: Record<Finding["level"], string> = { attention: "bad", info: "muted", ok: "good" };
 const checkWords: Record<Finding["check"], string> = {
   // In the order a workflow goes through them.
-  snapshot: "Snapshots",
+  snapshot: "Snapshots and backups",
   patch: "Updates installed",
   health: "Health",
   updates: "Updates",

@@ -1,0 +1,30 @@
+name: Idea or feature request
+description: Something IBRAMENU should do, or do better.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New features go into IBRAMENU 3, the web interface. Its guide lists [what it does not do yet](https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/limits.md), so have a look whether your idea is already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation you are in, more than the solution. "Every month I have to ..." tells us the most.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working. A rough sketch is fine.
+    validations:
+      required: false
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you manage today?
+      description: Another tool, a script, by hand, or not at all.
+    validations:
+      required: false

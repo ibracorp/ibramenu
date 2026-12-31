@@ -192,7 +192,7 @@ export function DockerResources({
             <>
               <p>
                 Update {forProject(asking).map((image) => image.image).join(", ")} in the Compose project {asking} on {name}?
-                The server pulls exactly the images the registries have now, and Compose recreates the containers that use them. They'll be briefly unavailable. Their volumes and folders are kept. If you've changed the project's Compose file since those containers were created, those changes take effect too. If a registry has something different by then, nothing is changed.
+                Compose pulls the images and recreates their containers, which are briefly unavailable. Volumes and folders are kept. Changes made to the Compose file since then take effect too. If a registry's image changes meanwhile, nothing is changed.
               </p>
               <div className="row">
                 <button type="button" onClick={() => void update(asking, forProject(asking))}>
