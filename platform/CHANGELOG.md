@@ -56,6 +56,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   a Telegram bot of your own, or to a webhook, which covers Home Assistant, Gotify, Slack and
   anything else that takes a POST. The page walks you through each one, suggests an ntfy topic
   that is hard to guess and finds your Telegram chat for you. [Alerts](docs/alerts.md)
+- **More to be alerted about:** a Proxmox guest that stopped by itself, a disk or storage that
+  is nearly full, your own HTTPS certificate two weeks before it runs out, and a new IBRAMENU
+  version. Places you already added don't get these until you tick them under Change.
+- **A weekly summary** of what needs attention, pending updates, backups and the week's alerts,
+  on the day and time you choose.
+- **A link back in each alert** to the page in IBRAMENU that shows more. IBRAMENU takes its
+  address from the browser that adds the first place, and you can change it on the Alerts page.
 - **Restore a Proxmox backup** as a new guest.
 - **Undo an app update.** Before an update, IBRAMENU saves a restore point with the app's
   version, settings and data.

@@ -38,6 +38,7 @@ type ProxmoxServers interface {
 	List(ctx context.Context) ([]proxmox.Connection, error)
 	Inventory(ctx context.Context, id int64) (proxmox.Inventory, error)
 	BackupTasks(ctx context.Context, id int64) ([]proxmox.BackupTask, error)
+	Tasks(ctx context.Context, id int64) ([]proxmox.Task, error)
 }
 
 // Watch sends the alerts that wait, and looks at the servers once a minute,
@@ -78,15 +79,34 @@ func (s *Service) wanted(ctx context.Context) (map[string]bool, error) {
 	return kinds, nil
 }
 
-// Look checks whether the servers answer and whether a backup failed, and
-// raises an alert for what is new. It asks nothing that no channel wants.
+// Look checks whether the servers answer, whether a backup failed, a guest
+// stopped or a disk filled up, and whether the summary is due, and raises
+// an alert for what is new. It asks nothing that no channel wants.
 func (s *Service) Look(ctx context.Context) {
 	wanted, err := s.wanted(ctx)
 	if err == nil && wanted[Linux] {
 		err = s.lookLinux(ctx)
 	}
-	if err == nil && (wanted[Proxmox] || wanted[Backup]) {
-		err = s.lookProxmox(ctx, wanted[Proxmox], wanted[Backup])
+	if err == nil && wanted[Disk] {
+		err = s.lookLinuxDisks(ctx)
+	}
+	if err == nil && (wanted[Proxmox] || wanted[Backup] || wanted[Guest] || wanted[Disk]) {
+		err = s.lookProxmox(ctx, wanted)
+	}
+	if err == nil && !wanted[Guest] {
+		// A guest that stops while nobody listens is not sent later.
+		s.mu.Lock()
+		clear(s.running)
+		s.mu.Unlock()
+	}
+	if err == nil && wanted[Certificate] {
+		err = s.lookCertificate(ctx)
+	}
+	if err == nil && wanted[Version] {
+		err = s.lookVersion(ctx)
+	}
+	if err == nil && wanted[Summary] {
+		err = s.lookSummary(ctx)
 	}
 	if err == nil && !wanted[Backup] {
 		// Backups that fail while nobody listens are not sent later.
@@ -221,7 +241,8 @@ func (s *Service) lookLinux(ctx context.Context) error {
 // shown is a Proxmox server's address as a person would type it.
 func shown(address string) string { return strings.TrimPrefix(address, "https://") }
 
-func (s *Service) lookProxmox(ctx context.Context, availability, backups bool) error {
+func (s *Service) lookProxmox(ctx context.Context, wanted map[string]bool) error {
+	availability, backups := wanted[Proxmox], wanted[Backup]
 	connections, err := s.proxmox.List(ctx)
 	if err != nil {
 		return err
@@ -267,14 +288,27 @@ func (s *Service) lookProxmox(ctx context.Context, availability, backups bool) e
 				return err
 			}
 		}
+		if wanted[Guest] {
+			if err := s.lookGuests(ctx, c.ID, name, read()); err != nil {
+				return err
+			}
+		}
+		if wanted[Disk] {
+			if err := s.lookStorage(ctx, c.ID, name, read()); err != nil {
+				return err
+			}
+		}
 	}
-	// Keys are "proxmox:ID", "proxmox:ID:node:NAME" and "tasks:ID".
+	// Keys are "proxmox:ID", "proxmox:ID:node:NAME", "tasks:ID",
+	// "guest:ID:NUMBER" and "storage:ID:NODE/NAME".
 	connected := func(key string) bool {
 		parts := strings.SplitN(key, ":", 3)
 		return len(parts) > 1 && ids[parts[1]]
 	}
-	if err := s.forget(ctx, "proxmox:", connected); err != nil {
-		return err
+	for _, prefix := range []string{"proxmox:", "guest:", "storage:"} {
+		if err := s.forget(ctx, prefix, connected); err != nil {
+			return err
+		}
 	}
 	return s.forget(ctx, "tasks:", connected)
 }

@@ -27,8 +27,12 @@
   the real service yet: Discord, a real mail provider, ntfy.sh, Telegram, Home Assistant, Gotify
   and Slack have only run against stand-ins in the tests, so use Send a test after adding one.
   A webhook sends one fixed JSON body: you can't shape it or add headers. ntfy and webhooks
-  don't go through an outgoing proxy. An alert has no link back to IBRAMENU, and there is no alert
-  yet for a guest that stops or for a certificate that runs out.
+  don't go through an outgoing proxy. The alert for a guest that stopped by itself needs the list of recent tasks from Proxmox to
+  tell it from a guest that someone stopped: if the token can't read it, nothing is sent. It
+  has only run against a stand-in, so a real crash, a real shutdown from inside a guest and
+  high-availability moves are untested. A disk alert covers a Linux server's root file system
+  and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
+  for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
 - It does not back itself up on a schedule or to another place: a backup is a file you download.
 - The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
   published API, not against a real backup server yet. It shows nothing about tape, sync jobs
