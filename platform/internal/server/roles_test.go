@@ -58,6 +58,7 @@ var (
 	// What only an administrator may read.
 	adminReads = []string{
 		"GET /api/v1/backup",
+		"GET /api/v1/backup/saved/{name}",
 		"GET /api/v1/people",
 		"GET /api/v1/proxmox/{id}/create-options",
 	}

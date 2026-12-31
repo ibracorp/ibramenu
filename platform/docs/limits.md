@@ -33,7 +33,9 @@
   high-availability moves are untested. A disk alert covers a Linux server's root file system
   and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
   for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
-- It does not back itself up on a schedule or to another place: a backup is a file you download.
+- Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
+  mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
+  email), and scheduled backups have only run in the tests so far, not on a real server.
 - The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
   published API, not against a real backup server yet. It shows nothing about tape, sync jobs
   (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
