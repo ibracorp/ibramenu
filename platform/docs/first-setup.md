@@ -45,6 +45,27 @@ A server, what is open for it, and a report each have an address of their own, s
 `/linux/3/docker` or `/maintenance/report/12`. A reload comes back to the same place, and the
 address can be bookmarked or sent to someone else who can sign in.
 
+### Install it on your phone
+
+IBRAMENU can sit on your phone's home screen with its own icon and open full screen, without the
+browser's address bar. There is nothing to download from a store.
+
+- **iPhone or iPad:** open IBRAMENU in Safari, tap **Share**, then **Add to Home Screen**.
+- **Android:** open it in Chrome, tap the menu with three dots, then **Add to Home screen** and
+  **Install**.
+- **A computer:** Chrome and Edge show an install button at the end of the address bar.
+
+On Android and on a computer, a full install needs a certificate that the browser trusts. With
+the certificate IBRAMENU made for itself, the one the browser warned about, Chrome adds a
+shortcut that opens in the browser instead. [Reach IBRAMENU away from home](away-from-home.md)
+shows two ways to get a trusted certificate, and [your own certificate](https.md#use-your-own-certificate)
+is a third.
+
+The app is the same page as in the browser. It needs a connection to your IBRAMENU and shows
+nothing without one, because a page about your servers should never show old data as if it were
+current. The phone must be on your network, or reach it as described in
+[Reach IBRAMENU away from home](away-from-home.md).
+
 ## Search everything
 
 Press **Ctrl+K** (**⌘K** on a Mac) or **/** on any page, or the magnifying glass in the bar at

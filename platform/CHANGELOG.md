@@ -14,6 +14,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
+  or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
+  and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
+- **A guide for reaching IBRAMENU away from home,** with Tailscale or behind a reverse proxy.
+  [Reach IBRAMENU away from home](docs/away-from-home.md)
 - **Search everything from one place.** Ctrl+K (⌘K on a Mac), "/" or the magnifying glass in the
   bar opens one box that finds every guest, server, Docker container, app and page, and starts
   common actions such as "Create a VM or container", "Pending updates on media" or "Open Sonarr".
@@ -76,6 +81,7 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### Changed
 
+- The browser's tab shows IBRAMENU's icon. It was missing before.
 - The menu has seven entries. Create and Backup Server are tabs under Proxmox, and Alerts and
   Backup are tabs under Settings.
 

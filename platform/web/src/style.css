@@ -82,6 +82,9 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  /* A phone held sideways: nothing sits under the notch or the rounded corners. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 main {
