@@ -98,7 +98,7 @@ test("adds email, and the port follows the encryption", async () => {
   type("Name", "My email");
   type("Mail server (SMTP)", "smtp.example.com");
   type("User name", "ada@example.com");
-  expect(screen.getByText(/most other providers need an app password/)).toBeTruthy();
+  expect(screen.getByText(/most providers need an app password/)).toBeTruthy();
   type("Password", "app password");
   type("Send from", "ada@example.com");
   type("Send to", "ada@example.com, grace@example.com\n");
