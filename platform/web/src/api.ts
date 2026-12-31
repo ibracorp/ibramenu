@@ -20,6 +20,8 @@ export type Session = (
       tour?: "new" | "guide";
       /** A newer version of IBRAMENU that has been released. Only administrators are told. */
       update?: { version: string; url: string };
+      /** After how many minutes without the person doing anything they are signed out. Left out when that is off. */
+      signOutAfter?: number;
     }
 ) & {
   /** Set when this IBRAMENU runs as a demo: its servers are made up. */
@@ -35,14 +37,49 @@ export class Problem extends Error {}
  */
 export const signedOutEvent = "ibramenu:signed-out";
 
+/**
+ * When the person last clicked, typed, scrolled or moved the pointer, and
+ * whether the server has been told since. The pages ask the server by
+ * themselves every few seconds, so a request alone doesn't show that anyone
+ * is there. The server signs out someone who did nothing for the time in
+ * IBRAMENU_SIGN_OUT_AFTER_MINUTES, and goes by this mark. Opening the page counts.
+ */
+let lastInput = Date.now();
+let unreported = true;
+let lastReport = 0;
+/** What a person does on a page. */
+export const inputEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
+if (typeof window !== "undefined") {
+  const touched = () => {
+    lastInput = Date.now();
+    unreported = true;
+  };
+  for (const event of inputEvents) window.addEventListener(event, touched, { capture: true, passive: true });
+}
+
+/** True if the person did something that the server has not heard of yet. */
+export const hasNews = () => unreported;
+
+/** How long ago the server was last told that the person is there, in seconds. */
+export const toldSecondsAgo = () => (Date.now() - lastReport) / 1000;
+
+/** How long ago the person last did something, in minutes. */
+export const quietMinutes = () => (Date.now() - lastInput) / 60_000;
+
 async function send<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   let response: Response;
   let answer: unknown;
+  const headers: Record<string, string> = body ? { "Content-Type": "application/json" } : {};
+  if (unreported) {
+    headers["X-Ibramenu-Active"] = "1";
+    unreported = false;
+    lastReport = Date.now();
+  }
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
       signal,
-      headers: body && { "Content-Type": "application/json" },
+      headers,
       body: body && JSON.stringify(body),
     });
     answer = await response.json();

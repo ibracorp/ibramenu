@@ -13,6 +13,7 @@
 | `IBRAMENU_HTTPS_NAMES` | none | More names and addresses for the certificate that IBRAMENU makes, separated by commas, such as `ibramenu.lan,192.168.1.20` |
 | `IBRAMENU_KEEP_HISTORY_DAYS` | `90` | How many days finished jobs, patch runs and create runs stay on the Activity page, with what the servers printed. `0` keeps them forever |
 | `IBRAMENU_KEEP_AUDIT_DAYS` | `365` | How many days the audit log goes back. `0` keeps it forever |
+| `IBRAMENU_SIGN_OUT_AFTER_MINUTES` | `0` | Signs people out after this many minutes without a click, a key or a touch, from `5` to `10080`. `0` leaves them signed in for the seven days of a sign-in. See [How sign-in works](how-it-works.md#how-sign-in-works) |
 | `IBRAMENU_UPDATE_CHECK` | `on` | `off` stops the daily look at GitHub for a newer version of IBRAMENU. See [Update](update.md#when-there-is-a-new-version) |
 | `IBRAMENU_TRUSTED_PROXIES` | none | Addresses or networks of your reverse proxies, separated by commas, such as `127.0.0.1,172.18.0.0/16`. Only from these is the `X-Forwarded-For` header believed |
 

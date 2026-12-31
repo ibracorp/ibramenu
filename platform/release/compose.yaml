@@ -37,6 +37,9 @@ services:
       # them forever.
       IBRAMENU_KEEP_HISTORY_DAYS: "${IBRAMENU_KEEP_HISTORY_DAYS:-90}"
       IBRAMENU_KEEP_AUDIT_DAYS: "${IBRAMENU_KEEP_AUDIT_DAYS:-365}"
+      # Signs people out after this many minutes without a click or a key,
+      # such as 30. 0 leaves them signed in for the seven days of a sign-in.
+      IBRAMENU_SIGN_OUT_AFTER_MINUTES: "${IBRAMENU_SIGN_OUT_AFTER_MINUTES:-0}"
     volumes:
       - ibramenu-data:/data
     # The program needs no rights, and writes only to its data folder.

@@ -25,7 +25,7 @@ func TestRoleAllows(t *testing.T) {
 func TestPeople(t *testing.T) {
 	s, _ := newService(t)
 	token := setUp(t, s)
-	ada, ok, err := s.Session(t.Context(), token)
+	ada, ok, err := s.Session(t.Context(), token, false)
 	if err != nil || !ok || ada.Role != Admin {
 		t.Fatalf("the first account is %+v, %v, %v; want an administrator", ada, ok, err)
 	}
@@ -58,7 +58,7 @@ func TestPeople(t *testing.T) {
 	if _, err := s.SetRole(t.Context(), ada, bob.ID, Operator); err != nil {
 		t.Fatal(err)
 	}
-	if user, _, _ := s.Session(t.Context(), bobToken); user.Role != Operator {
+	if user, _, _ := s.Session(t.Context(), bobToken, false); user.Role != Operator {
 		t.Errorf("Bob's open session is %q, want operator", user.Role)
 	}
 	if _, err := s.SetRole(t.Context(), ada, ada.ID, Viewer); !errors.Is(err, ErrOwnRole) {
@@ -77,7 +77,7 @@ func TestPeople(t *testing.T) {
 	if _, err := s.RemovePerson(t.Context(), User{ID: bob.ID}, ada.ID); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("removing the last administrator: %v", err)
 	}
-	if user, ok, _ := s.Session(t.Context(), token); !ok || user.Role != Admin {
+	if user, ok, _ := s.Session(t.Context(), token, false); !ok || user.Role != Admin {
 		t.Errorf("after the refused changes Ada is %+v, %v", user, ok)
 	}
 
@@ -91,7 +91,7 @@ func TestPeople(t *testing.T) {
 	if name, err := s.ResetPerson(t.Context(), ada, bob.ID, "another good password"); err != nil || name != "Bob" {
 		t.Fatalf("reset Bob: %q, %v", name, err)
 	}
-	if _, ok, _ := s.Session(t.Context(), bobToken); ok {
+	if _, ok, _ := s.Session(t.Context(), bobToken, false); ok {
 		t.Error("Bob's session survived the reset")
 	}
 	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", "Bob", goodPassword, ""); !errors.Is(err, ErrWrongPassword) {
@@ -113,7 +113,7 @@ func TestPeople(t *testing.T) {
 	if name, err := s.RemovePerson(t.Context(), ada, bob.ID); err != nil || name != "Bob" {
 		t.Fatalf("remove Bob: %q, %v", name, err)
 	}
-	if _, ok, _ := s.Session(t.Context(), bobToken); ok {
+	if _, ok, _ := s.Session(t.Context(), bobToken, false); ok {
 		t.Error("Bob's session survived his account")
 	}
 	if _, err := s.RemovePerson(t.Context(), ada, bob.ID); !errors.Is(err, ErrNoUser) {
@@ -156,7 +156,7 @@ func TestResetPasswordByName(t *testing.T) {
 func TestOwnPasswordDoesNotClearGuessesAtAnother(t *testing.T) {
 	s, _ := newService(t)
 	token := setUp(t, s)
-	ada, _, err := s.Session(t.Context(), token)
+	ada, _, err := s.Session(t.Context(), token, false)
 	if err != nil {
 		t.Fatal(err)
 	}
