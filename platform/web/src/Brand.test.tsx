@@ -14,3 +14,10 @@ test("the foot of the page says which version runs, and what kind it is", () => 
   rerender(<Footer />);
   expect(screen.queryByText(/IBRAMENU 3/)).toBeNull();
 });
+
+test("the foot of the page links to the licence, the licences of the parts and the rules for the name", () => {
+  render(<Footer />);
+  expect(screen.getByRole("link", { name: "GPL, version 3 or later" }).getAttribute("href")).toBe("/license.txt");
+  expect(screen.getByRole("link", { name: "Built with" }).getAttribute("href")).toBe("/third-party-licenses.txt");
+  expect(screen.getByRole("link", { name: "Names and logos" }).getAttribute("href")).toMatch(/TRADEMARKS\.md$/);
+});

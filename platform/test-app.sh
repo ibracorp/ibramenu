@@ -62,6 +62,11 @@ expect "Proxmox servers, signed out" 'Sign in first' "$(get_any /api/v1/proxmox)
 expect "Proxmox servers" '{"connections":[]}' "$(get_any /api/v1/proxmox -b "$work/cookies")"
 expect "the home page, signed out" 'Sign in first' "$(get_any /api/v1/overview)"
 expect "the home page with nothing connected" '"linux":[],"proxmox":[]' "$(get_any /api/v1/overview -b "$work/cookies")"
+# Every copy of IBRAMENU carries its licence and the licences of what it is built with.
+expect "the licence, signed out" 'GNU GENERAL PUBLIC LICENSE' "$(get_any /license.txt)"
+expect "the licences of its parts, signed out" 'modernc.org/sqlite' "$(get_any /third-party-licenses.txt)"
+expect "the licences from the command" 'The licences of what IBRAMENU is built with' "$(./bin/ibramenu licences)"
+expect "the agent's licences from the command" 'go.yaml.in/yaml/v3' "$(./bin/agents/ibramenu-agent-linux-$(go env GOARCH) licences)"
 IBRAMENU_LISTEN="$address" ./bin/ibramenu healthcheck || { echo "FAIL  healthcheck fails while the program runs"; exit 1; }
 echo "memory in use: $(($(awk '/VmRSS/ {print $2}' "/proc/$pid/status") / 1024)) MB, program size: $(du -m bin/ibramenu | cut -f1) MB"
 

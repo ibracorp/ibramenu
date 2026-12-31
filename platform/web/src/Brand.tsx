@@ -65,6 +65,20 @@ export function Footer({ version }: { version?: string }) {
           {stage(version)}
         </p>
       )}
+      <p className="legal">
+        Free software under the{" "}
+        <a href="/license.txt" target="_blank" rel="noreferrer">
+          GPL, version 3 or later
+        </a>
+        {" · "}
+        <a href="/third-party-licenses.txt" target="_blank" rel="noreferrer">
+          Built with
+        </a>
+        {" · "}
+        <a href="https://github.com/ibracorp/ibramenu/blob/main/TRADEMARKS.md" target="_blank" rel="noreferrer">
+          Names and logos
+        </a>
+      </p>
     </footer>
   );
 }

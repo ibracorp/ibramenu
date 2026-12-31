@@ -54,6 +54,8 @@ RELEASE=yes release/build-programs.sh "$version" "$work/programs" >"$work/log" 2
 for arch in amd64 arm64; do
     tar -tzf "$work/programs/ibramenu-$version-linux-$arch.tar.gz" | grep -c "/agents/ibramenu-agent-linux-a[rm][md]64\.sig\$" | grep -qx 2 ||
         fail "the package for $arch does not hold the signatures of both agents"
+    tar -tzf "$work/programs/ibramenu-$version-linux-$arch.tar.gz" | grep -c "/LICENSE\$\|/THIRD-PARTY-LICENSES\.txt\$" | grep -qx 2 ||
+        fail "the package for $arch does not hold the licences"
 done
 (cd "$work/programs" && sha256sum -c SHA256SUMS >/dev/null) || fail "the checksums do not fit the packages"
 echo "ok    the packages for installing without Docker hold the signed agents"
