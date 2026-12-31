@@ -29,6 +29,7 @@ const (
 	ErrNoQuestion  = Problem("This run isn't waiting for an address.")
 	ErrAddress     = Problem("Enter the new machine's address on your network, such as 192.0.2.50.")
 	ErrDockerLevel = Problem("Docker can only be installed on a server that IBRAMENU manages.")
+	ErrAppsDocker  = Problem("Apps run in Docker. To install apps on the new server, have Docker installed as well.")
 	ErrNothingMade = Problem("This run didn't create a guest, so there's nothing to keep. Try again, or leave it.")
 )
 
@@ -44,12 +45,20 @@ type Setup struct {
 	// Key is the public half of a key that IBRAMENU makes for this run
 	// alone, to sign in once. Its line is removed when the server is set up.
 	Key string `json:"key,omitempty"`
+	// Apps are the IDs of the catalogue apps to install once Docker is
+	// there, each with its default settings.
+	Apps []string `json:"apps,omitempty"`
 }
 
 // Hosts is what setting up a server needs from the list of Linux servers.
 type Hosts interface {
 	NewCode(ctx context.Context, user string) (string, time.Time, error)
 	Port(port string) hosts.AgentPort
+	// HostByCode names the Linux server that was added with a code, or 0.
+	HostByCode(ctx context.Context, code string) (int64, error)
+	Online(ctx context.Context, id int64) (bool, error)
+	StartAppSet(ctx context.Context, id int64, user string, apps []hosts.SetApp) (hosts.AppSet, error)
+	AppSetByID(ctx context.Context, id int64) (hosts.AppSet, error)
 }
 
 // EnableSetup lets runs set up the servers they create. agentPort is the
@@ -97,6 +106,30 @@ func (s *Service) checkSetup(spec proxmox.Spec, setup *Setup, mark string) ([]by
 		return nil, ErrDockerLevel
 	case !serverPattern.MatchString(setup.Server):
 		return nil, ErrServer
+	case len(setup.Apps) > 0 && !setup.Docker:
+		return nil, ErrAppsDocker
+	}
+	if len(setup.Apps) > 0 {
+		chosen := make([]hosts.SetApp, len(setup.Apps))
+		for i, id := range setup.Apps {
+			chosen[i] = hosts.SetApp{ID: id}
+		}
+		items, err := hosts.CheckAppSet(chosen)
+		if err != nil {
+			if hosts.ForPerson(err) {
+				err = Problem(err.Error())
+			}
+			return nil, err
+		}
+		known := hosts.Catalogue()
+		for i, item := range items {
+			// A new server allows apps nothing beyond the ordinary, and only
+			// root on that server can change that.
+			if at := slices.IndexFunc(known, func(app hosts.CatalogueApp) bool { return app.ID == item.App }); at >= 0 && len(known[at].Access) > 0 {
+				return nil, Problem(item.Name + " needs extra access, which a new server doesn't allow yet. Leave it out here, and install it from the Apps page once the server is ready.")
+			}
+			setup.Apps[i] = item.App
+		}
 	}
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -132,6 +165,12 @@ var (
 	// errInBackground says that a step goes on beside the others.
 	errInBackground = errors.New("in the background")
 )
+
+// heed ends a step that did its part and found something the person should
+// look at. The run goes on.
+type heed string
+
+func (h heed) Error() string { return string(h) }
 
 // asking is what the person has to do before a run can go on.
 type asking string
@@ -353,6 +392,14 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 			return "", err
 		}
 		s.audit(ctx, run.User, "install the agent on a new guest", run.target(), "ok")
+		// Which Linux server the guest became, for the steps that go through its agent.
+		if host, err := s.hosts.HostByCode(ctx, code); err != nil {
+			return "", err
+		} else if host != 0 {
+			if _, err := s.db.ExecContext(ctx, "UPDATE create_runs SET host_id = ? WHERE id = ?", host, run.ID); err != nil {
+				return "", err
+			}
+		}
 		// So that the new server is recognised as this guest at once.
 		s.proxmox.ForgetGuestNets(run.ConnectionID)
 		return "The agent is installed, with access set to \"" + run.Setup.Level + "\". The server's key is " + target.HostKey + ".", nil
@@ -396,6 +443,62 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 		return "The temporary key has been removed from the server and destroyed.", nil
 	}
 	return "", fmt.Errorf("unknown step %q", step.Name)
+}
+
+// installApps has the new server's agent install the apps that were chosen,
+// one after the other. An app that fails does not stop the others or the
+// run: the step then ends with what the person should look at.
+func (s *Service) installApps(ctx context.Context, run Run, step Step) (string, error) {
+	const elsewhere = " The server itself is ready: install the apps from the Apps page."
+	if run.hostID == 0 {
+		return "", heed("IBRAMENU couldn't tell which Linux server this guest became, so no app was installed." + elsewhere)
+	}
+	if run.appSet == 0 {
+		online, err := s.hosts.Online(ctx, run.hostID)
+		switch {
+		case errors.Is(err, hosts.ErrNotFound):
+			return "", heed("The new server was removed from IBRAMENU before its apps were installed.")
+		case err != nil:
+			return "", err
+		case !online && s.now().Sub(time.Unix(step.StartedAt, 0)) > s.addressWait:
+			return "", heed("The new server's agent didn't connect in time, so no app was installed. Once the server shows as connected under Linux servers, install the apps from the Apps page.")
+		case !online:
+			return "Waiting for the new server's agent to connect.", errNotYet
+		}
+		chosen := make([]hosts.SetApp, len(run.Setup.Apps))
+		for i, id := range run.Setup.Apps {
+			chosen[i] = hosts.SetApp{ID: id}
+		}
+		set, err := s.hosts.StartAppSet(ctx, run.hostID, run.User, chosen)
+		if err != nil {
+			if !hosts.ForPerson(err) {
+				return "", err
+			}
+			return "", heed("No app was installed. " + err.Error() + elsewhere)
+		}
+		if _, err := s.db.ExecContext(ctx, "UPDATE create_runs SET app_set = ? WHERE id = ?", set.ID, run.ID); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Installing apps: 0 of %d done.", len(set.Items)), errNotYet
+	}
+	set, err := s.hosts.AppSetByID(ctx, run.appSet)
+	switch {
+	case errors.Is(err, hosts.ErrNotFound):
+		return "", heed("The record of this install is gone. The Apps page shows which apps are on the server.")
+	case err != nil:
+		return "", err
+	case !set.Ended():
+		done := 0
+		for _, item := range set.Items {
+			if item.State != "waiting" && item.State != "installing" {
+				done++
+			}
+		}
+		return fmt.Sprintf("Installing apps: %d of %d done.", done, len(set.Items)), errNotYet
+	case set.State == "ok":
+		return set.Detail, nil
+	}
+	return "", heed(set.Detail + " The server itself is ready: once you've sorted that out, install the missing apps from the Apps page.")
 }
 
 // asksAddress reports whether only the person, or the machine's guest

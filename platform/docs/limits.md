@@ -40,6 +40,10 @@
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
+- Installing several apps at once, choosing apps while creating a server, and installing Docker
+  with the command that adds a server are not yet tried on a real server. Apps in a set get
+  their default settings only, and an app that needs a setting from you or special access is
+  installed on its own.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 

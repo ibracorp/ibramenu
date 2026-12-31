@@ -57,3 +57,41 @@ func TestAppsOnLinuxServers(t *testing.T) {
 		s.expect(s.send("POST", path, `{"password":"wrong"}`, signedIn), 403, `{"error":"Incorrect password."}`)
 	}
 }
+
+func TestSeveralAppsAtOnce(t *testing.T) {
+	s := newSite(t, nil)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	const gone = `{"error":"That Linux server has been removed."}`
+	for _, call := range [][3]string{
+		{"GET", "/api/v1/hosts/7/app-sets", ""},
+		{"POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"sonarr"}]}`},
+		{"POST", "/api/v1/hosts/7/app-sets/1/stop", ""},
+	} {
+		s.expect(s.send(call[0], call[1], call[2]), 401, `{"error":"Sign in first."}`)
+	}
+	// A server that never had a set says so with nothing.
+	s.expect(s.send("GET", "/api/v1/hosts/7/app-sets", "", signedIn), 200, `{"set":null}`)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"sonarr"},{"id":"radarr"}]}`, signedIn), 404, gone)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets/1/stop", "", signedIn), 404, gone)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets/x/stop", "", signedIn), 404, gone)
+
+	// What can't be installed together is refused before any server is asked.
+	const count = `{"error":"Choose between 1 and 20 apps, each only once."}`
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[]}`, signedIn), 422, count)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"sonarr"},{"id":"sonarr"}]}`, signedIn), 422, count)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"evil"}]}`, signedIn), 422, `{"error":"That app isn't in the catalogue."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"sonarr","recipe":"0000"}]}`, signedIn), 422,
+		`{"error":"The app's recipe has changed since this page was loaded. Reload the page and review what the app needs before you continue."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"unpackerr"}]}`, signedIn), 422,
+		`{"error":"Unpackerr needs settings that only you can enter, so it can't be installed together with others. Install it on its own."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"npm"},{"id":"traefik"}]}`, signedIn), 422,
+		`{"error":"Traefik needs settings that only you can enter, so it can't be installed together with others. Install it on its own."}`)
+	// A set takes default settings only: nothing else can come with it.
+	s.expect(s.send("POST", "/api/v1/hosts/7/app-sets", `{"apps":[{"id":"sonarr","values":{"WEB_PORT":"1"}}]}`, signedIn), 400, `{"error":"Couldn't read the request."}`)
+
+	answer := s.send("GET", "/api/v1/catalogue", "", signedIn)
+	if body := answer.Body.String(); !strings.Contains(body, `"bundles":[{"id":"media","name":"Media server"`) {
+		t.Errorf("the catalogue has no bundles: %.300s", body)
+	}
+}

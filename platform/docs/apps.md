@@ -57,5 +57,32 @@ each step as it runs and says plainly which step succeeded and which failed.
   library, are not carried over by themselves: compare the folders in the check with what the app
   used before. Read the app's note about its version first, and make a backup if it says so.
 
+## Install several apps at once
+
+**Install several apps**, beside the Catalogue heading, installs a whole set on the chosen
+server. Pick a **bundle**, such as "Media server", tick single apps, or both, then press
+**Install**. It is for administrators.
+
+- The apps are installed one after the other, each with its **default settings**: its usual port,
+  `/mnt/media` as the media folder, and so on. To change a setting afterwards, press **Change**
+  on the app.
+- Before each app, the server runs the same check as for a single install. **If one app fails or
+  is stopped by the check, the others still go ahead.** At the end the page lists every app as
+  installed or not installed, with the reason, such as a port that is in use. **Choose the
+  missing apps again** opens the form with those apps ticked, once you have dealt with the reason.
+- Some apps can't be ticked: one that needs a setting only you know, such as an API key ("needs
+  settings"), one that needs special access the server doesn't allow yet ("needs access"), and
+  one that is on the server already. Install those on their own, from their tile.
+- **Stop after this app** lets the app that is being installed finish and leaves the rest alone.
+- The form adds up the memory the chosen apps recommend and shows it beside the server's memory.
+- Open each new app straight away and set up its first account. Several apps let the first
+  visitor become the administrator.
+
+A bundle is only a list of apps that go well together. Each app is still installed from its own
+recipe, exactly as if you had chosen it yourself. The same choice is offered when you
+[create a server](create.md#install-apps-on-the-new-server).
+
+Not yet tried on a real server: so far it has run in the tests and in the demo.
+
 The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
 has a newer catalogue than a server, the page says so, and that server needs a newer agent first.
