@@ -14,6 +14,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
+  keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
+  tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
+  `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
+  [Scheduled backups](docs/backup.md#scheduled-backups)
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)

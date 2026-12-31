@@ -265,6 +265,8 @@ var refusals = []refusal{
 	{"POST", regexp.MustCompile(`^/api/v1/setup(/restore)?$`), noAccount},
 	// The demo's data is made up, and a real backup must never come into it.
 	{"POST", regexp.MustCompile(`^/api/v1/(backup|restore)$`), noBackup},
+	{"PUT", regexp.MustCompile(`^/api/v1/backup/schedule$`), noBackup},
+	{"POST", regexp.MustCompile(`^/api/v1/backup/schedule/run$`), noBackup},
 	{"POST", regexp.MustCompile(`^/api/v1/create-runs/[^/]+/address$`), noSetup},
 }
 

@@ -72,9 +72,9 @@ export function Chain({ steps, protect = "snapshot" }: { steps: StepName[]; prot
   );
 }
 
-const dayWords = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const dayWords = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 // Shown from Monday, as most calendars do.
-const dayOrder = [1, 2, 3, 4, 5, 6, 0];
+export const dayOrder = [1, 2, 3, 4, 5, 6, 0];
 
 const windowChoices: [minutes: number, words: string][] = [
   [30, "30 minutes"],

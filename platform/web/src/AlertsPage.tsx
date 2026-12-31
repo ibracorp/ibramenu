@@ -19,7 +19,7 @@ import { formatTime } from "./format";
 const refreshEvery = 10_000; // milliseconds
 
 const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]> = {
-  backup: ["A backup fails", "failed backups", "any backup on a connected Proxmox server, whether a backup job, IBRAMENU or someone in Proxmox started it"],
+  backup: ["A backup fails", "failed backups", "any backup on a connected Proxmox server, whether a backup job, IBRAMENU or someone in Proxmox started it, and a scheduled backup of IBRAMENU itself"],
   linux: [
     "A Linux server stops responding",
     "Linux servers that stop responding",

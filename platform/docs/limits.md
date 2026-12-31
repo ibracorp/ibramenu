@@ -27,7 +27,9 @@
   Discord channel and through a real mail provider has not been tried yet: both have only run
   against stand-ins in the tests. An alert has no link back to IBRAMENU, and there is no alert
   yet for a guest that stops or for a certificate that runs out.
-- It does not back itself up on a schedule or to another place: a backup is a file you download.
+- Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
+  mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
+  email), and scheduled backups have only run in the tests so far, not on a real server.
 - The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
   published API, not against a real backup server yet. It shows nothing about tape, sync jobs
   (apart from ones that failed) or remotes, and it is not part of the scheduled check or the

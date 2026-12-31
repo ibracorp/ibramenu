@@ -41,6 +41,7 @@
     .cards.servers       servers as tiles beside each other; a tile with an open panel takes the full width
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
+    .elsewhere           where IBRAMENU's own backups are kept; .same warns that they share its disk
 */
 
 :root {
@@ -2537,4 +2538,27 @@ details.more p {
   .needs-reboot button {
     min-height: 2.75rem;
   }
+}
+
+/* Where IBRAMENU's scheduled backups are kept. .same warns that they share its disk. */
+.elsewhere {
+  box-sizing: border-box;
+  max-width: 60rem;
+  color: var(--muted);
+}
+
+.elsewhere.same {
+  padding: 0.625rem 0.875rem;
+  color: var(--text);
+  background: var(--bad-soft);
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
+  border-radius: var(--round);
+}
+
+.elsewhere code {
+  overflow-wrap: anywhere;
+}
+
+.scheduled-backups .scroll {
+  margin-top: 1rem;
 }

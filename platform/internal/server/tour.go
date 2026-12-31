@@ -32,7 +32,8 @@ func (s *server) tourSteps(ctx context.Context, user auth.User) ([]tourStep, err
 		EXISTS (SELECT 1 FROM users WHERE id = ? AND totp_secret IS NOT NULL),
 		EXISTS (SELECT 1 FROM schedules),
 		EXISTS (SELECT 1 FROM alert_channels),
-		EXISTS (SELECT 1 FROM audit_log WHERE action = 'download a backup' AND result = 'ok')`, user.ID).
+		EXISTS (SELECT 1 FROM audit_log WHERE action = 'download a backup' AND result = 'ok')
+			OR EXISTS (SELECT 1 FROM settings WHERE name = 'self_backup' AND json_extract(value, '$.enabled'))`, user.ID).
 		Scan(&server, &twoFactor, &schedule, &alerts, &backup)
 	if err != nil {
 		return nil, err
