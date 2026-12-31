@@ -14,6 +14,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Update all agents with one button.** The Linux servers page says how many agents are out of
+  date and updates them one server at a time, stopping if one fails. Servers it can't update are
+  listed with what to do, and Home shows a line when agents are out of date. Agents still never
+  update by themselves. [Update the agent](docs/linux-servers.md#update-the-agent)
 - **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
   or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
@@ -92,6 +96,9 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### Update notes
 
+- Moving from a build of the code to this version? Agents from a code build can't update
+  themselves. Replace each one once with the command the Linux servers page shows under
+  **Replace an agent by hand**. [Replace an agent by hand](docs/linux-servers.md#replace-an-agent-by-hand)
 - IBRAMENU now answers over HTTPS. Your old address keeps working, and the browser warns once
   about the certificate. A reverse proxy in front keeps working.
 - Download `compose.yaml` again to get the settings for HTTPS and the version check.

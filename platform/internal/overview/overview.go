@@ -137,6 +137,20 @@ type Overview struct {
 	Proxmox []ProxmoxServer `json:"proxmox"`
 	// LastCheck is left out if no scheduled check has finished yet.
 	LastCheck *Check `json:"lastCheck,omitempty"`
+	// Agents is left out while no Linux server has an agent older than the
+	// one this IBRAMENU hands out.
+	Agents *Agents `json:"agents,omitempty"`
+}
+
+// Agents counts the Linux servers whose agent is out of date.
+type Agents struct {
+	// Outdated is how many servers have an older agent.
+	Outdated int `json:"outdated"`
+	// Ready is how many of them can be updated from the Linux servers page
+	// right now: connected, and their system set to manage.
+	Ready int `json:"ready"`
+	// Version is the newest agent that is handed out.
+	Version string `json:"version"`
 }
 
 // Linux is what the overview needs from the Linux servers. Nothing in it
@@ -200,7 +214,7 @@ func (s *Service) read(ctx context.Context) (Overview, error) {
 	overview := Overview{At: s.now().Unix()}
 	var linuxErr, proxmoxErr error
 	var wg sync.WaitGroup
-	wg.Go(func() { overview.Linux, linuxErr = s.readLinux(ctx) })
+	wg.Go(func() { overview.Linux, overview.Agents, linuxErr = s.readLinux(ctx) })
 	wg.Go(func() { overview.Proxmox, proxmoxErr = s.readProxmox(ctx) })
 	wg.Wait()
 	if err := errors.Join(linuxErr, proxmoxErr); err != nil {
@@ -267,10 +281,24 @@ func level(text string) ops.Level {
 	return l
 }
 
-func (s *Service) readLinux(ctx context.Context) ([]LinuxServer, error) {
+func (s *Service) readLinux(ctx context.Context) ([]LinuxServer, *Agents, error) {
 	list, err := s.linux.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var agents *Agents
+	for _, host := range list {
+		if host.AgentUpdate == nil {
+			continue
+		}
+		if agents == nil {
+			agents = &Agents{}
+		}
+		agents.Outdated++
+		agents.Version = host.AgentUpdate.Version
+		if host.Connected && host.AgentUpdate.Way == hosts.AgentByButton {
+			agents.Ready++
+		}
 	}
 	servers := make([]LinuxServer, len(list))
 	room := make(chan struct{}, atOnce)
@@ -283,7 +311,7 @@ func (s *Service) readLinux(ctx context.Context) ([]LinuxServer, error) {
 		})
 	}
 	wg.Wait()
-	return servers, nil
+	return servers, agents, nil
 }
 
 func (s *Service) readHost(ctx context.Context, host hosts.Host) LinuxServer {

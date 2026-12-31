@@ -588,6 +588,12 @@ func TestLinuxServers(t *testing.T) {
 		}
 		s.expect(s.send(call[0], call[1], body, signedIn), 404, gone)
 	}
+	// Updating every agent at once: with no server there is nothing to do.
+	for _, path := range []string{"/api/v1/hosts/agent-updates", "/api/v1/hosts/agent-updates/stop"} {
+		s.expect(s.send("POST", path, "{}"), 401, `{"error":"Sign in first."}`)
+	}
+	s.expect(s.send("POST", "/api/v1/hosts/agent-updates", "{}", signedIn), 409, `{"error":"No agent can be updated from here right now."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/agent-updates/stop", "{}", signedIn), 409, `{"error":"That agent update has already ended."}`)
 	s.expect(s.send("POST", "/api/v1/hosts/7/power", `{"action":"halt"}`, signedIn), 422, `{"error":"Choose reboot or shutdown."}`)
 	choose := `{"error":"Choose at least one update, with the versions exactly as listed."}`
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[]}`, signedIn), 422, choose)

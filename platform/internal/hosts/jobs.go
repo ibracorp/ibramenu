@@ -236,7 +236,7 @@ func (s *Service) jobResult(ctx context.Context, host int64, token string, resul
 			detail = "The server refused: " + detail
 		}
 	}
-	s.finish(ctx, id, state, detail, outcome)
+	s.finishAs(ctx, id, state, detail, outcome, result)
 	// The change may show in the facts, such as a restart that is now needed.
 	if _, err := s.db.ExecContext(ctx, "UPDATE linux_hosts SET facts_at = 0 WHERE id = ?", host); err != nil {
 		slog.Error("a Linux server could not be updated", "error", err)
@@ -256,6 +256,18 @@ func cleanOutput(text string, max int) string {
 		text = strings.ToValidUTF8(text[len(text)-max:], "")
 	}
 	return text
+}
+
+// finishAs is finish for an agent's own answer: a refusal that the person
+// can do something about is put into words that say what.
+func (s *Service) finishAs(ctx context.Context, id int64, state, detail string, outcome ops.Outcome, result ops.Result) {
+	var action string
+	if !result.OK && s.db.QueryRowContext(ctx, "SELECT action FROM linux_jobs WHERE id = ?", id).Scan(&action) == nil {
+		if text, ok := agentRefusal(action, result); ok {
+			detail = text
+		}
+	}
+	s.finish(ctx, id, state, detail, outcome)
 }
 
 // finish records how a change ended, once.
@@ -321,6 +333,7 @@ func (s *Service) Watch(ctx context.Context) {
 			s.Sweep(ctx)
 		}
 		s.Advance(ctx)
+		s.advanceAgentRun(ctx)
 		select {
 		case <-ctx.Done():
 			return

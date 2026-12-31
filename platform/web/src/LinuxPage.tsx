@@ -1,6 +1,7 @@
 import { noteAddress, numberAt, parts, useArrival } from "./address";
 import { PageHead } from "./PageHead";
 import { PageLink } from "./PageLink";
+import { AgentUpdates, agentsUnderWay } from "./AgentUpdates";
 import { useCan } from "./Role";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
@@ -45,8 +46,8 @@ export function LinuxPage() {
     };
   }, [load]);
 
-  // A patch run is followed more closely while it is under way.
-  const patching = patchUnderWay(servers?.patchRun);
+  // A patch run or an update of the agents is followed more closely while it is under way.
+  const patching = patchUnderWay(servers?.patchRun) || agentsUnderWay(servers?.agentRun);
   useEffect(() => {
     if (!patching) return;
     const timer = setInterval(() => void load(), 2_000);
@@ -79,10 +80,11 @@ export function LinuxPage() {
         </p>
       )}
       {!servers && !problem && <p role="status">Loading…</p>}
+      {servers && <AgentUpdates hosts={servers.hosts} run={servers.agentRun} onChanged={load} />}
       {servers && servers.hosts.length > 0 && (
         <ul className="cards servers">
           {servers.hosts.map((host) => (
-            <HostCard key={host.id} host={host} port={servers.agentPort} onRemoved={load} />
+            <HostCard key={host.id} host={host} updatingAgents={agentsUnderWay(servers.agentRun)} onRemoved={load} />
           ))}
         </ul>
       )}
@@ -93,26 +95,7 @@ export function LinuxPage() {
 
 const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only", manage: "manage" };
 
-/**
- * Whether version a is newer than version b. A preview such as "3.0.0-preview.2" comes before the
- * version it is named after. Any other suffix, such as "-dev", does not count. The agent decides
- * by the same rule (internal/agent/release).
- */
-export function newerVersion(a: string, b: string): boolean {
-  const parts = (text: string) => {
-    const [core = "", ...rest] = text.split("-");
-    const preview = /^preview\.([1-9]\d*)$/.exec(rest.join("-"));
-    return [...core.split(".").map(Number), preview ? Number(preview[1]) : Infinity];
-  };
-  const [x, y] = [parts(a), parts(b)];
-  if (x.length !== 4 || y.length !== 4 || [...x.slice(0, 3), ...y.slice(0, 3)].some((part) => !Number.isInteger(part))) return false;
-  for (let i = 0; i < 4; i++) {
-    if (x[i] !== y[i]) return (x[i] ?? 0) > (y[i] ?? 0);
-  }
-  return false;
-}
-
-function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onRemoved: () => Promise<void> }) {
+function HostCard({ host, updatingAgents, onRemoved }: { host: Host; updatingAgents: boolean; onRemoved: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   // The address can name this server and what is open for it, such as /linux/3/docker.
   const [opened] = useState(() => {
@@ -152,8 +135,8 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const diskFull = !!facts && facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9;
   // While a reboot runs and just after it, the server's last report is from before it.
   const needsReboot = !!facts?.rebootRequired && !power.rebooting;
-  const release = facts ? port?.releases?.[facts.arch] : undefined;
-  const newer = host.connected && release && host.agentVersion && newerVersion(release, host.agentVersion) ? release : "";
+  // The server works out whether a newer agent is at hand, and how this server gets it.
+  const newer = host.connected ? host.agentUpdate : undefined;
 
   async function update() {
     setProblem("");
@@ -196,16 +179,20 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
       {host.agentNote && <p className="bad">{host.agentNote}</p>}
       {newer && (
         <p>
-          Agent {newer} available.{" "}
-          {!can.admin ? (
+          Agent {newer.version} available.{" "}
+          {newer.way === "by-hand" ? (
+            <span className="muted">This agent is from a code build, so it can't update itself. Replace it once by hand: see the top of this page.</span>
+          ) : !can.admin ? (
             <span className="muted">An administrator can update it.</span>
-          ) : limits?.system === "manage" ? (
-            <button type="button" aria-label={`Update agent on ${host.name}`} aria-disabled={agentJobs.busy} onClick={() => !agentJobs.busy && void update()}>
-              Update agent
-            </button>
+          ) : newer.way === "button" ? (
+            !updatingAgents && (
+              <button type="button" aria-label={`Update agent on ${host.name}`} aria-disabled={agentJobs.busy} onClick={() => !agentJobs.busy && void update()}>
+                Update agent
+              </button>
+            )
           ) : (
             <span className="muted">
-              To update, reinstall the agent on the server: system access here isn't set to manage.
+              To update from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root.
             </span>
           )}
         </p>

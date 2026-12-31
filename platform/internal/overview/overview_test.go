@@ -264,3 +264,25 @@ info backups: Couldn't read its recent backups. Something went wrong in IBRAMENU
 		t.Errorf("got %+v\n%s", pve, got)
 	}
 }
+
+func TestAgentsThatAreOutOfDate(t *testing.T) {
+	newer := func(way string) *hosts.AgentUpdate { return &hosts.AgentUpdate{Version: "3.0.0-preview.2", Way: way} }
+	linux := &fakeLinux{list: []hosts.Host{
+		{ID: 1, Name: "current", Connected: true},
+		{ID: 2, Name: "ready", Connected: true, AgentUpdate: newer(hosts.AgentByButton)},
+		{ID: 3, Name: "offline", AgentUpdate: newer(hosts.AgentByButton)},
+		{ID: 4, Name: "read-only", Connected: true, AgentUpdate: newer(hosts.AgentNeedsManage)},
+		{ID: 5, Name: "code build", Connected: true, AgentUpdate: newer(hosts.AgentByHand)},
+	}}
+	got, err := New(linux, &fakeProxmox{}, nil).Read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Agents == nil || *got.Agents != (Agents{Outdated: 4, Ready: 1, Version: "3.0.0-preview.2"}) {
+		t.Errorf("agents: %+v", got.Agents)
+	}
+	linux.list = linux.list[:1]
+	if got, err := New(linux, &fakeProxmox{}, nil).Read(t.Context()); err != nil || got.Agents != nil {
+		t.Errorf("with every agent up to date: %+v, %v", got.Agents, err)
+	}
+}

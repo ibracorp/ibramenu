@@ -173,6 +173,8 @@ func TestDemo(t *testing.T) {
 		{"POST", "/hosts/codes", ""},
 		{"DELETE", "/hosts/1", ""},
 		{"POST", "/hosts/1/agent/update", ""},
+		{"POST", "/hosts/agent-updates", ""},
+		{"POST", "/hosts/agent-updates/stop", ""},
 		{"POST", "/account/password", `{}`},
 		{"POST", "/alerts/channels", `{"kind":"discord","name":"x","url":"https://discord.com/api/webhooks/1/x"}`},
 		{"POST", "/alerts/channels/1/test", ""},

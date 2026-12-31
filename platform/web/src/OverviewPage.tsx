@@ -163,6 +163,18 @@ export function OverviewPage() {
 
       <GettingStarted />
 
+      {overview.agents && (
+        <p className="agents-notice">
+          <span className="note">Agents</span> {plural(overview.agents.outdated, "agent is", "agents are")} out of date: {overview.agents.version}{" "}
+          is available.{" "}
+          {!can.admin ? (
+            <span className="muted">An administrator can update them.</span>
+          ) : (
+            <PageLink to="/linux">{overview.agents.ready > 0 ? "Update all agents" : "See what to do"}</PageLink>
+          )}
+        </p>
+      )}
+
       <dl className="tiles">
         <div>
           <dt>Need attention</dt>

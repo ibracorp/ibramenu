@@ -78,6 +78,8 @@ type Host struct {
 	AgentVersion string `json:"agentVersion,omitempty"`
 	// AgentNote says how the agent's last update of itself went, if it was undone.
 	AgentNote string `json:"agentNote,omitempty"`
+	// AgentUpdate is set when IBRAMENU hands out a newer signed agent.
+	AgentUpdate *AgentUpdate `json:"agentUpdate,omitempty"`
 	// Limits is what the server allows. Only root on that server can change it.
 	Limits *ops.Limits `json:"limits,omitempty"`
 	// Facts is what was last read about its system, at the time FactsAt.
@@ -157,13 +159,18 @@ type Service struct {
 	requests map[string]request
 	// wake ends the waiting call of a server's agent when there is work.
 	wake map[int64]chan struct{}
+
+	// agentMu guards agentRun, the newest update of several agents.
+	agentMu    sync.Mutex
+	agentRun   *AgentRun
+	agentTrial time.Duration
 }
 
 // NewService returns a Service. It makes the key that agents recognise this
 // server by, if there is none yet. agentDir holds the agent programs that
 // new servers download.
 func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
-	s := &Service{db: db, box: box, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait,
+	s := &Service{db: db, box: box, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait, agentTrial: agentTrial,
 		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}}
 	var saved string
 	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)
@@ -391,6 +398,7 @@ func (s *Service) List(ctx context.Context) ([]Host, error) {
 	defer rows.Close()
 	list := []Host{}
 	now := s.now()
+	releases := s.Port("").Releases
 	for rows.Next() {
 		var h Host
 		var limits, facts string
@@ -412,6 +420,7 @@ func (s *Service) List(ctx context.Context) ([]Host, error) {
 				h.Facts = nil
 			}
 		}
+		h.AgentUpdate = agentUpdate(h, releases)
 		list = append(list, h)
 	}
 	return list, rows.Err()
@@ -438,7 +447,9 @@ func (e Refused) Error() string { return e.Text }
 func ForPerson(err error) bool {
 	return errors.Is(err, ErrNotConnected) || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnit) || errors.As(err, new(Refused)) ||
 		errors.Is(err, ErrBusy) || errors.Is(err, ErrPackages) || errors.As(err, new(NotAllowed)) ||
-		errors.Is(err, ErrPatchRunning) || errors.Is(err, ErrPatchServers) || errors.Is(err, ErrPatchEnded)
+		errors.Is(err, ErrPatchRunning) || errors.Is(err, ErrPatchServers) || errors.Is(err, ErrPatchEnded) ||
+		errors.Is(err, ErrAgentRunning) || errors.Is(err, ErrAgentNone) || errors.Is(err, ErrAgentEnded) || errors.Is(err, ErrAgentPatch) ||
+		errors.Is(err, ErrPatchAgents)
 }
 
 // cut shortens text to at most max characters.

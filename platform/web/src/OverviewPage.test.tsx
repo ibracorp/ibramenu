@@ -150,3 +150,17 @@ test("keeps the last reading when a refresh fails", async () => {
   expect(screen.getByRole("rowheader", { name: "media" })).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+test("says when agents are out of date, with a link to update them", async () => {
+  serverAnswers([200, signedIn], [200, { ...overview, agents: { outdated: 3, ready: 2, version: "3.0.0-preview.2" } }]);
+  render(<App />);
+  await screen.findByText(/3 agents are out of date: 3\.0\.0-preview\.2 is available\./);
+  expect(screen.getByRole("link", { name: "Update all agents" }).getAttribute("href")).toBe("/linux");
+  cleanup();
+  // With none that can be updated from here, the link says so.
+  serverAnswers([200, signedIn], [200, { ...overview, agents: { outdated: 1, ready: 0, version: "3.0.0-preview.2" } }]);
+  render(<App />);
+  await screen.findByText(/1 agent is out of date/);
+  expect(screen.getByRole("link", { name: "See what to do" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Update all agents" })).toBeNull();
+});
