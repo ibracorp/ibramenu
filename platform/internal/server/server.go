@@ -244,6 +244,16 @@ func webInterface(files fs.FS) http.Handler {
 			fileServer.ServeHTTP(w, r)
 			return
 		}
+		// The icons and what a phone reads to install IBRAMENU as an app. Their
+		// names stay the same, so the browser asks each time whether they changed.
+		if info, err := fs.Stat(files, name); err == nil && !info.IsDir() && name != "index.html" && !strings.Contains(name, "/") {
+			w.Header().Set("Cache-Control", "no-cache")
+			if path.Ext(name) == ".webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json")
+			}
+			fileServer.ServeHTTP(w, r)
+			return
+		}
 		page, err := fs.ReadFile(files, "index.html")
 		if err != nil {
 			http.Error(w, "The web interface has not been built. Run: make build", http.StatusInternalServerError)

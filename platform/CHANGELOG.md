@@ -19,6 +19,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
   `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
   [Scheduled backups](docs/backup.md#scheduled-backups)
+- **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
+  or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
+  and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
+- **A guide for reaching IBRAMENU away from home,** with Tailscale or behind a reverse proxy.
+  [Reach IBRAMENU away from home](docs/away-from-home.md)
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)
@@ -73,6 +78,7 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### Changed
 
+- The browser's tab shows IBRAMENU's icon. It was missing before.
 - The menu has seven entries. Create and Backup Server are tabs under Proxmox, and Alerts and
   Backup are tabs under Settings.
 

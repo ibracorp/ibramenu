@@ -3,8 +3,9 @@
 # browser-test/run.mjs. The demo has made-up servers and keeps nothing.
 # Build it first with: make build
 #
-# The first time, get the browser with:
-#   cd browser-test && npm ci && npx playwright install chromium
+# It uses the engines of Chrome, Firefox and Safari. The first time, get them with:
+#   cd browser-test && npm ci && npx playwright install --with-deps chromium firefox webkit
+# To use fewer: IBRAMENU_BROWSERS=chromium ./test-browser.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 
