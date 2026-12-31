@@ -479,7 +479,7 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
       {confirming && !schedule.enabled && flow && (
         <div className="confirm ask">
           <p>
-            Once it&apos;s on, {schedule.name} runs automatically, with nobody watching. It works through its steps in order. A server whose snapshot can&apos;t be taken gets no updates, and the other servers carry on. It never reboots a server and never rolls one back: the report names each snapshot, and you decide. Each server&apos;s own limit still applies.
+            Once it&apos;s on, {schedule.name} runs unattended. A server whose snapshot can&apos;t be taken gets no updates, and the others carry on. It never reboots or rolls back a server: the report names each snapshot, and you decide. Each server&apos;s own limit still applies.
           </p>
           <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged} />
         </div>
@@ -487,7 +487,7 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
       {confirming && !schedule.enabled && patch && (
         <div className="confirm ask">
           <p>
-            Once it's on, {schedule.name} installs updates automatically, with nobody watching. It patches one server at a time, checks each one afterwards, and stops at the first one that fails its check. It won't start another server once its window has ended, and it never reboots a server. Each server&apos;s own limit still applies.
+            Once it's on, {schedule.name} installs updates unattended, one server at a time. It stops at the first server that fails its check or when the window ends, and never reboots a server. Each server&apos;s own limit still applies.
           </p>
           <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged} />
         </div>
@@ -863,7 +863,7 @@ function ScheduleForm({ kind, schedule, servers, storages, onSaved }: FormProps)
             ))}
           </select>
           <p id={field("window-hint")} className="muted">
-            No new server is started once the window has passed. A server that's already being patched is allowed to finish. If IBRAMENU isn't running for the whole window, nothing is installed until the next one.
+            No server is started after the window ends, but one already being patched finishes. If IBRAMENU isn't running during the window, nothing is installed until the next one.
           </p>
         </div>
       ) : flow ? (
