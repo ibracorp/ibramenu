@@ -12,7 +12,7 @@ import {
   type ImageState,
 } from "./api";
 import { formatBytes, formatTime } from "./format";
-import { fewRows, matches, NoMatch, TableTools } from "./TableTools";
+import { fewRows, matches, NoMatch, SortHeading, TableTools, useSort } from "./TableTools";
 
 type Shown =
   | { kind: "images"; images: DockerImage[] }
@@ -93,13 +93,22 @@ export function DockerResources({
           matches(words, image.image, image.containers.join(" "), image.state === "update" ? "Update available" : image.state === "current" ? "Up to date" : "Unknown"),
         )
       : [];
-  const images = shown?.kind === "images" ? shown.images.filter((image) => matches(words, imageName(image), image.usedBy?.join(" "))) : [];
-  const networks =
+  const imageSort = useSort<DockerImage>(`images ${id}`, {
+    Image: imageName,
+    Size: (image) => image.size,
+    Built: (image) => image.created || undefined,
+  });
+  const networkSort = useSort<DockerNetwork>(`networks ${id}`, { Network: (network) => network.name, Type: (network) => network.driver });
+  const volumeSort = useSort<DockerVolume>(`volumes ${id}`, { Volume: (volume) => volume.name, "Path on the server": (volume) => volume.mountpoint });
+  const images = imageSort.sorted(shown?.kind === "images" ? shown.images.filter((image) => matches(words, imageName(image), image.usedBy?.join(" "))) : []);
+  const networks = networkSort.sorted(
     shown?.kind === "networks"
       ? shown.networks.filter((network) => matches(words, network.name, network.driver, network.subnets?.join(" "), network.usedBy?.join(" ")))
-      : [];
-  const volumes =
-    shown?.kind === "volumes" ? shown.volumes.filter((volume) => matches(words, volume.name, volume.mountpoint, volume.usedBy?.join(" "))) : [];
+      : [],
+  );
+  const volumes = volumeSort.sorted(
+    shown?.kind === "volumes" ? shown.volumes.filter((volume) => matches(words, volume.name, volume.mountpoint, volume.usedBy?.join(" "))) : [],
+  );
   const none = (what: string) => <NoMatch what={what} onClear={() => setWords("")} />;
   const updates = shown?.kind === "updates" ? shown.images.filter((image) => image.state === "update") : [];
   const projects = [...new Set(updates.flatMap((image) => image.projects))].sort();
@@ -218,9 +227,9 @@ export function DockerResources({
             <table aria-label="Images">
               <thead>
                 <tr>
-                  <th scope="col">Image</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Built</th>
+                  <SortHeading sort={imageSort} name="Image" />
+                  <SortHeading sort={imageSort} name="Size" />
+                  <SortHeading sort={imageSort} name="Built" />
                   <th scope="col">Used by</th>
                 </tr>
               </thead>
@@ -249,8 +258,8 @@ export function DockerResources({
             <table aria-label="Networks">
               <thead>
                 <tr>
-                  <th scope="col">Network</th>
-                  <th scope="col">Type</th>
+                  <SortHeading sort={networkSort} name="Network" />
+                  <SortHeading sort={networkSort} name="Type" />
                   <th scope="col">Addresses</th>
                   <th scope="col">Used by</th>
                 </tr>
@@ -283,8 +292,8 @@ export function DockerResources({
               <table aria-label="Volumes">
                 <thead>
                   <tr>
-                    <th scope="col">Volume</th>
-                    <th scope="col">Path on the server</th>
+                    <SortHeading sort={volumeSort} name="Volume" />
+                    <SortHeading sort={volumeSort} name="Path on the server" />
                     <th scope="col">Used by</th>
                   </tr>
                 </thead>

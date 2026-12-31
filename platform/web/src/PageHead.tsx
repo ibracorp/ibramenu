@@ -20,7 +20,12 @@ interface PageHeadProps {
  * comes first and nobody scrolls past it to add one more.
  */
 export function PageHead({ title, add, startOpen = false, extra, note, children }: PageHeadProps) {
-  const [chosen, setChosen] = useState<boolean>();
+  // An address that ends in #add opens the form: the quick search's "Add a server" leads here.
+  const [chosen, setChosen] = useState<boolean | undefined>(() => (add && window.location.hash === "#add" ? true : undefined));
+  useEffect(() => {
+    // The address no longer asks for it, so a reload shows the page as usual.
+    if (window.location.hash === "#add") window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   // A form that started open stays open once the first one is added: its answer may still be on it.
   useEffect(() => {
     if (startOpen) setChosen((before) => before ?? true);

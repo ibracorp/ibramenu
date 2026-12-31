@@ -2,7 +2,9 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { getOverview, type Overview, type OverviewIssue, type OverviewLinux, type OverviewProxmox } from "./api";
 import { formatPart, formatTime } from "./format";
 import { PageLink } from "./PageLink";
+import { useRemembered } from "./remember";
 import { useCan } from "./Role";
+import { SortHeading, useSort } from "./TableTools";
 import { GettingStarted, TourContext } from "./Tour";
 
 /** How often the page reads everything again by itself. */
@@ -69,8 +71,18 @@ export function OverviewPage() {
   const [overview, setOverview] = useState<Overview>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const [onlyTroubled, setOnlyTroubled] = useState(false);
-  const [words, setWords] = useState("");
+  // The filter, the search and the sorting are kept while the person looks at other pages.
+  const [onlyTroubled, setOnlyTroubled] = useRemembered<boolean>("troubled home", false);
+  const [words, setWords] = useRemembered<string>("words home", "");
+  // Until a heading is pressed, servers that need attention come first.
+  const sort = useSort<OverviewLinux>("home", {
+    Server: (server) => server.name,
+    Status: (server) => (!server.connected ? 0 : rank[server.level] + 1),
+    "Pending updates": (server) => server.updates,
+    Disk: (server) => server.disk,
+    "Failed services": (server) => server.failedServices,
+    Containers: (server) => server.containers,
+  });
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -154,8 +166,8 @@ export function OverviewPage() {
   const failedBackups = overview.proxmox.reduce((sum, server) => sum + server.failedBackups, 0);
 
   const wanted = words.trim().toLowerCase();
-  const shownLinux = linux.filter(
-    (server) => (!onlyTroubled || server.level === "attention") && (!wanted || server.name.toLowerCase().includes(wanted)),
+  const shownLinux = sort.sorted(
+    linux.filter((server) => (!onlyTroubled || server.level === "attention") && (!wanted || server.name.toLowerCase().includes(wanted))),
   );
   const troubledLinux = linux.filter((server) => server.level === "attention").length;
   const check = overview.lastCheck;
@@ -349,13 +361,13 @@ export function OverviewPage() {
               <table>
                 <thead>
                   <tr>
-                    <th scope="col">Server</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Pending updates</th>
-                    <th scope="col">Disk</th>
+                    <SortHeading sort={sort} name="Server" />
+                    <SortHeading sort={sort} name="Status" />
+                    <SortHeading sort={sort} name="Pending updates" />
+                    <SortHeading sort={sort} name="Disk" />
                     <th scope="col">Reboot</th>
-                    <th scope="col">Failed services</th>
-                    <th scope="col">Containers</th>
+                    <SortHeading sort={sort} name="Failed services" />
+                    <SortHeading sort={sort} name="Containers" />
                   </tr>
                 </thead>
                 <tbody>
