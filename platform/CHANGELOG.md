@@ -125,6 +125,12 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 - Browsers can be told to always use HTTPS (`IBRAMENU_HTTPS_ALWAYS`), with your own certificate.
 - Three small fixes from a security check of the new features.
+- **Sign out after a quiet period.** `IBRAMENU_SIGN_OUT_AFTER_MINUTES=30` signs people out after
+  30 minutes without a click or a key, even while a page stays open. It is off unless you set it.
+  [Settings](docs/settings.md)
+- **Wrong passwords are on the Activity page,** in the audit log, with the address they came from.
+- A second security check, of everything added since the first, found nothing serious. The
+  public demo now counts an IPv6 network as one visitor, and only starts a demo from its own page.
 
 ### Update notes
 

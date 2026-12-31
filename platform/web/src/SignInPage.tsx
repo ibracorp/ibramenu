@@ -7,8 +7,8 @@ interface Props {
   onDone: (session: Session) => void;
   /** The account to sign in with, when this IBRAMENU is a demo. */
   demo?: DemoAccount;
-  /** True when the person was using a page and their session ended. */
-  ended?: boolean;
+  /** True when a page was open and the session ended. A number: after that many minutes without the person doing anything. */
+  ended?: boolean | number;
 }
 
 export function SignInPage({ onDone, demo, ended }: Props) {
@@ -54,7 +54,14 @@ export function SignInPage({ onDone, demo, ended }: Props) {
   return (
     <Entrance>
       <h1>Sign in to IBRAMENU</h1>
-      {ended && <p role="status">You've been signed out. Sign in again to pick up where you left off.</p>}
+      {ended && (
+        <p role="status">
+          {typeof ended === "number"
+            ? `You were signed out after ${ended === 1 ? "a minute" : `${ended} minutes`} without activity.`
+            : "You've been signed out."}{" "}
+          Sign in again to pick up where you left off.
+        </p>
+      )}
       <Form button="Sign in" onSend={(values) => send(String(values.get("name")), String(values.get("password")))}>
         <Field
           name="name"

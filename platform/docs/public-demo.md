@@ -12,7 +12,9 @@ For a look around on your own computer, [the demo](demo.md) is all you need.
 - **Only so many run at once,** 10 unless you change it. When all are taken, a visitor sees
   "The demo is busy" and when the next one frees up, and the page checks again by itself.
 - **It expects hostile visitors.** One address gets at most 2 demos, a limited number of requests
-  a second, and requests of at most 256 KB. A demo that takes more than 300 MB of memory or 64 MB
+  a second, and requests of at most 256 KB. A whole IPv6 network (a /64, which is what one home
+  or one rented server has) counts as one address. A demo is only started from the start page
+  itself, not by another website. A demo that takes more than 300 MB of memory or 64 MB
   of disk is stopped. One demo normally takes about 60 MB of memory and 2 MB of disk.
 
 Like every demo, it has no real servers, and it refuses whatever would bring one in or send

@@ -181,6 +181,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	authService.SignOutAfter(cfg.SignOutAfter)
 
 	proxmoxService := proxmox.NewService(db, box)
 	if err := proxmoxService.Resume(ctx); err != nil {

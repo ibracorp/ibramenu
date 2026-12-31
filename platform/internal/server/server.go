@@ -58,6 +58,8 @@ type server struct {
 	// updates knows whether a newer IBRAMENU has been released. Nil: the
 	// owner turned the check off, or this is a demo.
 	updates *updates.Checker
+	// wrongSignIns keeps wrong passwords from filling the audit log.
+	wrongSignIns wrongSignIns
 	// routes is every address of the API that needs a signed-in user, with
 	// the least role that may use it.
 	routes []route

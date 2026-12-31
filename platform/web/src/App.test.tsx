@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
+import { signedOutEvent } from "./api";
 
 // The home page is at "/". These tests are about the Proxmox page, unless one goes elsewhere.
 beforeEach(() => window.history.replaceState(null, "", "/proxmox"));
@@ -1081,4 +1082,26 @@ test("moves the keyboard to the new page's heading, and offers a way past the me
 
   fireEvent.click(screen.getByRole("link", { name: "Skip to content" }));
   expect(document.activeElement).toBe(screen.getByRole("main"));
+});
+
+test("says so when the person was signed out for doing nothing, and tells the server only about real activity", async () => {
+  const headersOf = (call: number) => (fetch.mock.calls[call]?.[1]?.headers ?? {}) as Record<string, string>;
+  fireEvent.keyDown(window, { key: "a" });
+  const fetch = serverAnswers([200, { ...signedIn, signOutAfter: 5 }], [200, { connections: [] }]);
+  render(<App />);
+  await screen.findByRole("heading", { name: "Proxmox servers" });
+  // What the person did goes with the first request after it, and not with what the page asks next.
+  expect(headersOf(0)["X-Ibramenu-Active"]).toBe("1");
+  expect(headersOf(1)["X-Ibramenu-Active"]).toBeUndefined();
+
+  // Six minutes later the server has ended the session.
+  const later = Date.now() + 6 * 60_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+  await act(async () => {
+    window.dispatchEvent(new Event(signedOutEvent));
+  });
+  clock.mockRestore();
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "You were signed out after 5 minutes without activity. Sign in again to pick up where you left off.",
+  );
 });
