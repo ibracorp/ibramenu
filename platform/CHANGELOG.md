@@ -27,6 +27,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)
+- **Install on Proxmox with one command.** A short script for the node's shell creates a small
+  container and installs IBRAMENU in it. It shows what it will create and asks first, never
+  changes a guest that exists, and removes its container again if a step fails. It also updates
+  IBRAMENU later. Not tried on a real node yet.
+  [Install](docs/install.md#on-proxmox-with-one-command)
 - **Install without Docker.** One script installs IBRAMENU as a service on Debian or Ubuntu from
   a ready-made package, updates it and removes it. Nothing to build.
   [Install](docs/install.md#without-docker)
