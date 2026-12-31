@@ -39,6 +39,7 @@ type ProxmoxServers interface {
 	Inventory(ctx context.Context, id int64) (proxmox.Inventory, error)
 	BackupTasks(ctx context.Context, id int64) ([]proxmox.BackupTask, error)
 	Tasks(ctx context.Context, id int64) ([]proxmox.Task, error)
+	GuestMACs(ctx context.Context, id int64, guests []proxmox.Guest, fresh bool) map[int][]string
 }
 
 // Watch sends the alerts that wait, and looks at the servers once a minute,

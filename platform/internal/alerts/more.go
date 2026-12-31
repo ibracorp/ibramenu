@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 )
@@ -137,6 +139,32 @@ func (s *Service) lookGuests(ctx context.Context, id int64, server string, inven
 			return false, tasksErr
 		}
 		from := s.now().Add(-stopWindow).Unix()
+		// A shutdown from the Linux server's tile goes through the agent
+		// inside the guest, and Proxmox has no task for it. The Linux
+		// server that a guest is has one of its hardware addresses.
+		if s.linux != nil {
+			servers, err := s.linux.List(ctx)
+			if err != nil {
+				return false, err
+			}
+			var macs []string
+			if slices.ContainsFunc(servers, func(host hosts.Host) bool { return host.Facts != nil && len(host.Facts.MACs) > 0 }) {
+				macs = s.proxmox.GuestMACs(ctx, id, inventory.Guests, false)[guest.ID]
+			}
+			for _, host := range servers {
+				if host.Facts == nil || !slices.ContainsFunc(macs, func(mac string) bool { return slices.Contains(host.Facts.MACs, mac) }) {
+					continue
+				}
+				var asked bool
+				if err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM linux_jobs WHERE host_id = ? AND action IN (?, ?) AND started_at >= ?)",
+					host.ID, hosts.ShutDown, hosts.Reboot, from).Scan(&asked); err != nil {
+					return false, err
+				}
+				if asked {
+					return true, nil
+				}
+			}
+		}
 		for _, task := range tasks {
 			if task.EndedAt != 0 && task.EndedAt < from {
 				continue

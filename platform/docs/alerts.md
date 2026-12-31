@@ -13,7 +13,7 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
 - **A Proxmox guest stops by itself**: a virtual machine or container was running and is
   stopped now, for 2 minutes, and Proxmox's list of recent tasks has no stop, shutdown, reboot,
   migration or backup for it in the last 15 minutes. So a guest you stop in IBRAMENU or in
-  Proxmox sends nothing, and one that crashed, ran out of memory or was shut down from inside
+  Proxmox sends nothing, and neither does one you shut down from its Linux server's tile, and one that crashed, ran out of memory or was shut down from inside
   does. You are told again when it runs. Guests that stopped while IBRAMENU was off are not
   reported.
 - **A disk is nearly full**: the root file system of a Linux server, or a storage of a Proxmox

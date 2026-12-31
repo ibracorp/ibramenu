@@ -113,6 +113,31 @@ func TestAGuestThatSomeoneStoppedIsNoAlert(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 
+	// A shutdown from the Linux server's tile goes through its agent, and
+	// Proxmox has no task for it. Another server's shutdown explains nothing.
+	for _, tt := range []struct {
+		host int64
+		want string
+	}{{7, ""}, {8, "problem: web (101) stopped by itself"}} {
+		f, linux, servers, _ := watching(t, Guest)
+		linux.list = []hosts.Host{{ID: 7, Name: "web", Facts: &ops.SystemFacts{MACs: []string{"bc:24:11:00:00:01"}}}, {ID: 8, Name: "other", Facts: &ops.SystemFacts{MACs: []string{"bc:24:11:00:00:02"}}}, {ID: 9, Name: "new"}}
+		servers.connections, servers.macs = pve(), map[int][]string{101: {"bc:24:11:00:00:01"}, 102: {"bc:24:11:00:00:02"}}
+		servers.inventory = oneGuest("running")
+		f.Look(t.Context())
+		if _, err := f.db.Exec(`INSERT INTO linux_jobs (host_id, host_name, user, action, request, token, state, started_at) VALUES (?, 'x', 'ada', 'shutdown', '{}', 't', 'ok', ?)`,
+			tt.host, f.clock.Unix()); err != nil {
+			t.Fatal(err)
+		}
+		servers.inventory = oneGuest("stopped")
+		for range 4 {
+			f.later(time.Minute)
+			f.Look(t.Context())
+		}
+		if got := f.titles(t); got != tt.want {
+			t.Errorf("shutdown of server %d: got %q, want %q", tt.host, got, tt.want)
+		}
+	}
+
 	// Without the list of tasks nobody can tell, so nothing is said.
 	f, _, servers, _ = watching(t, Guest)
 	servers.connections = pve()
