@@ -18,7 +18,7 @@ sudo bash -c "rm -rf \"$ifolder\""
 sudo bash -c "git clone -b main --single-branch https://github.com/ibracorp/ibramenu.git \"$ifolder\""
 sudo find "$ifolder" -type f -iname "*.sh" -exec chmod +x {} \;
 
-# update the custom docker netwrok use in all the containers
+# update the custom docker network use in all the containers
 update_docker_network() {
   read -r -p "Enter the name of your custom docker network (ex. ibranet) : " customnetwork
   sed -i "s/^dockernet=.*$/dockernet=$customnetwork/" /opt/ibracorp/ibramenu/.profile
