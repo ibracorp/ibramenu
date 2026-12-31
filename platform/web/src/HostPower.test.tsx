@@ -52,7 +52,7 @@ test("a server that needs a reboot is rebooted from its tile, after a question",
   render(<App />);
 
   // The button stands beside the message that says why.
-  fireEvent.click(await screen.findByRole("button", { name: "Reboot semaphore now" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reboot now: semaphore" }));
   expect(screen.getByText("Reboot semaphore?")).toBeTruthy();
   expect(screen.getByText(/Everything running on it is interrupted/)).toBeTruthy();
   // Nothing was asked of Proxmox yet, and Cancel leaves it at that.

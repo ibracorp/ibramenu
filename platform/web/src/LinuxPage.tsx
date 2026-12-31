@@ -223,7 +223,7 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
             <p className="bad needs-reboot">
               This server needs a reboot to finish an installed update.
               {power.actions.includes("reboot") ? (
-                <button type="button" aria-label={`Reboot ${host.name} now`} aria-disabled={power.busy} onClick={() => power.ask("reboot")}>
+                <button type="button" aria-label={`Reboot now: ${host.name}`} aria-disabled={power.busy} onClick={() => power.ask("reboot")}>
                   Reboot now
                 </button>
               ) : (
