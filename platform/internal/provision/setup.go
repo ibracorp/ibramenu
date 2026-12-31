@@ -370,20 +370,28 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 			}
 			file = "/home/" + run.spec.Login + "/.ssh/authorized_keys"
 		}
+		if run.Kind == "vm" {
+			// Proxmox would hand the key out again when the machine is set up
+			// anew. This comes before the last sign-in, which then also shows
+			// that the machine still answers after the change in Proxmox.
+			if _, cfgErr := s.proxmox.ForgetSetupKey(ctx, run.ConnectionID, run.spec); cfgErr != nil {
+				slog.Warn("the temporary key could not be taken out of the Cloud-Init settings", "run", run.ID, "error", cfgErr)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(s.settleWait):
+			}
+		}
 		_, err := shell("KEYNAME=" + quote(keyName(run.mark)) + " FILE=" + quote(file) + "\n" + keyScript)
 		// Whatever happened there, the private half is destroyed here.
 		if _, dbErr := s.db.ExecContext(ctx, "UPDATE create_runs SET setup_key = NULL WHERE id = ?", run.ID); dbErr != nil {
 			return "", dbErr
 		}
-		if run.Kind == "vm" {
-			// Proxmox would hand the key out again when the machine is set up anew.
-			if _, cfgErr := s.proxmox.ConfigureVM(ctx, run.ConnectionID, run.spec, ""); cfgErr != nil {
-				slog.Warn("the temporary key could not be taken out of the Cloud-Init settings", "run", run.ID, "error", cfgErr)
-			}
-		}
 		if err != nil {
-			return "Couldn't remove the temporary key's line from the server. Its private half has been destroyed, so the line is useless. " +
-				"You can delete the line that ends in " + keyName(run.mark) + " from authorized_keys.", nil
+			// Not a success: the person should look at the server.
+			return "", Problem("The last sign-in to the server didn't work, so the temporary key's line is still in authorized_keys. " +
+				"Its private half has been destroyed, so the line is useless, and you can delete the line that ends in " + keyName(run.mark) + ". " +
+				"Check that the server is still on the network. What happened: " + err.Error())
 		}
 		return "The temporary key has been removed from the server and destroyed.", nil
 	}

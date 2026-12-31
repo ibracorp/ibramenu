@@ -116,6 +116,9 @@ type Service struct {
 	shell     Shell
 	// How long a new server may take to get an address and to answer.
 	addressWait, shellWait, shellPause time.Duration
+	// settleWait is how long a machine gets to take in a change that was
+	// made in Proxmox before IBRAMENU signs in to it again.
+	settleWait time.Duration
 	// working holds the runs that are setting up their server right now.
 	wmu     sync.Mutex
 	working map[int64]bool
@@ -125,7 +128,7 @@ type Service struct {
 // NewService returns a Service that creates guests through proxmoxService.
 func NewService(db *sql.DB, proxmoxService *proxmox.Service) *Service {
 	return &Service{db: db, proxmox: proxmoxService, now: time.Now, shell: sshShell{}, working: map[int64]bool{},
-		addressWait: 3 * time.Minute, shellWait: 5 * time.Minute, shellPause: 5 * time.Second}
+		addressWait: 3 * time.Minute, shellWait: 5 * time.Minute, shellPause: 5 * time.Second, settleWait: 5 * time.Second}
 }
 
 func stepsFor(spec proxmox.Spec, setup *Setup) []string {

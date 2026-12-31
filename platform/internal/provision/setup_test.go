@@ -103,6 +103,7 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 		f.fake.Finish("OK")
 		f.service.Advance(t.Context())
 	}
+	startedWith, _ := f.fake.Configs[121]["net0"].(string)
 	run, got := f.run(t)
 	if got != "running: "+made+" address=waiting agent=waiting docker=waiting key=waiting backup=waiting" {
 		t.Fatalf("after the guest was made the run is %s", got)
@@ -130,6 +131,14 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 	name := regexp.MustCompile(`ibramenu-setup-[a-z0-9]+$`).FindString(first)
 	if !strings.Contains(first, "%0Assh-ed25519%20") || name == "" {
 		t.Errorf("the machine was configured with the keys %q", first)
+	}
+	// Nothing but the keys is sent to the running machine, and its network
+	// card keeps the hardware address it started with.
+	if len(tasks[len(tasks)-1].Parameters) != 1 {
+		t.Errorf("the running machine was sent %v", tasks[len(tasks)-1].Parameters)
+	}
+	if card, _ := f.fake.Configs[121]["net0"].(string); card != startedWith || !strings.HasPrefix(card, "virtio=") || !strings.HasSuffix(card, ",bridge=vmbr1") {
+		t.Errorf("the network card was %q when the machine started and is %q now", startedWith, card)
 	}
 	if tasks[len(tasks)-1].Action != "config" || strings.Contains(last, "ibramenu-setup") || !strings.HasPrefix(last, "ssh-ed25519%20AAAAC3NzaC1lZDI1NTE5AAAAIHVJ") {
 		t.Errorf("at the end the machine has the keys %q", last)
@@ -259,8 +268,9 @@ func TestSetUpStopsForAServerThatDoesNotAnswerOrChanged(t *testing.T) {
 	}
 	// Another machine answers at that address now.
 	shell.key = "SHA256:second"
-	run = f.settle(t, "running: "+made+" address=ok agent=ok key=ok backup=waiting")
-	if !strings.HasPrefix(run.Steps[4].Detail, "Couldn't remove the temporary key's line from the server. Its private half has been destroyed") {
+	run = f.settle(t, "failed: "+made+" address=ok agent=ok key=failed backup=waiting")
+	if !strings.HasPrefix(run.Steps[4].Detail, "The last sign-in to the server didn't work, so the temporary key's line is still in authorized_keys. Its private half has been destroyed") ||
+		!strings.Contains(run.Steps[4].Detail, "is showing a different key than a moment ago") {
 		t.Errorf("the key step says %q", run.Steps[4].Detail)
 	}
 	if len(shell.calls) != 1 {
@@ -275,7 +285,7 @@ func TestSetUpStopsForAServerThatDoesNotAnswerOrChanged(t *testing.T) {
 	if err := again.Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, got := f.run(t); got != "failed: "+made+" address=ok agent=ok key=ok backup=unknown" {
+	if _, got := f.run(t); got != "failed: "+made+" address=ok agent=ok key=failed backup=unknown" {
 		t.Errorf("after a restart the run is %s", got)
 	}
 }
