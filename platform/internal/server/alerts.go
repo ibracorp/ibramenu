@@ -25,7 +25,12 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"channels": channels, "alerts": recent})
+	settings, err := s.alerts.Settings(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": channels, "alerts": recent, "settings": settings})
 }
 
 // alertChannelID reads the channel's number from the address.
@@ -63,6 +68,9 @@ func (s *server) saveAlertChannel(w http.ResponseWriter, r *http.Request) {
 		// The access token of an ntfy topic, or the token of a Telegram bot.
 		Token    string                   `json:"token"`
 		Telegram *alerts.TelegramSettings `json:"telegram"`
+		// Zone is the time zone of the person's browser, for the weekly
+		// summary, until someone chooses one.
+		Zone string `json:"zone"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -74,7 +82,34 @@ func (s *server) saveAlertChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	// The browser's own address is where alerts link back to, until
+	// someone enters another.
+	s.alerts.Remember(r.Context(), r.Header.Get("Origin"), in.Zone)
 	writeJSON(w, http.StatusOK, saved)
+}
+
+// saveAlertSettings changes the address that alerts link back to and the
+// time of the weekly summary.
+func (s *server) saveAlertSettings(w http.ResponseWriter, r *http.Request) {
+	var in alerts.Settings
+	if !readJSON(w, r, &in) {
+		return
+	}
+	saved, err := s.alerts.SaveSettings(r.Context(), signedInUser(r).Name, in)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// sendSummaryNow sends the weekly summary right away, to try it.
+func (s *server) sendSummaryNow(w http.ResponseWriter, r *http.Request) {
+	if err := s.alerts.SummaryNow(r.Context(), signedInUser(r).Name); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
 }
 
 func (s *server) removeAlertChannel(w http.ResponseWriter, r *http.Request) {

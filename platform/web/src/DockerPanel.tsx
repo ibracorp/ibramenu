@@ -17,7 +17,7 @@ import {
 import { DockerResources } from "./DockerResources";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
-import { matches, NoMatch, TableTools, useTableTools } from "./TableTools";
+import { matches, NoMatch, SortHeading, TableTools, useSort, useTableTools } from "./TableTools";
 
 const logLines = 200;
 
@@ -72,7 +72,13 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
   const [readProblem, setReadProblem] = useState("");
   const [reading, setReading] = useState("");
   // The search and the filter above the containers.
-  const tools = useTableTools<"all" | "running" | "stopped" | "worry">("all");
+  const tools = useTableTools<"all" | "running" | "stopped" | "worry">("all", `docker ${id}`);
+  // Each Compose project keeps its own table, so the containers are sorted inside their project.
+  const sort = useSort<Container>(`docker ${id}`, {
+    Container: (container) => container.name,
+    State: (container) => containerState(container).words,
+    Image: (container) => container.image,
+  });
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -137,20 +143,22 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
   const containers = view?.containers ?? [];
   const isRunning = (container: Container) => container.state === "running" || container.state === "restarting";
   const worries = containers.filter((container) => containerState(container).tone === "bad");
-  const shownContainers = containers.filter(
-    (container) =>
-      (tools.view === "all" ||
-        (tools.view === "running" && isRunning(container)) ||
-        (tools.view === "stopped" && !isRunning(container)) ||
-        (tools.view === "worry" && worries.includes(container))) &&
-      matches(
-        tools.words,
-        container.name,
-        container.image,
-        container.project,
-        containerState(container).words,
-        container.ports?.filter((port) => port.public).map(formatPort).join(" "),
-      ),
+  const shownContainers = sort.sorted(
+    containers.filter(
+      (container) =>
+        (tools.view === "all" ||
+          (tools.view === "running" && isRunning(container)) ||
+          (tools.view === "stopped" && !isRunning(container)) ||
+          (tools.view === "worry" && worries.includes(container))) &&
+        matches(
+          tools.words,
+          container.name,
+          container.image,
+          container.project,
+          containerState(container).words,
+          container.ports?.filter((port) => port.public).map(formatPort).join(" "),
+        ),
+    ),
   );
   const projects = [...new Set(shownContainers.flatMap((container) => (container.project ? [container.project] : [])))];
   const alone = shownContainers.filter((container) => !container.project);
@@ -160,9 +168,9 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
       <table aria-label={label}>
         <thead>
           <tr>
-            <th scope="col">Container</th>
-            <th scope="col">State</th>
-            <th scope="col">Image</th>
+            <SortHeading sort={sort} name="Container" />
+            <SortHeading sort={sort} name="State" />
+            <SortHeading sort={sort} name="Image" />
             <th scope="col">Ports</th>
             <th scope="col">
               <span className="hidden">Details, log{canManage ? " and actions" : ""}</span>
@@ -268,6 +276,7 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
               onView={tools.setView}
               shown={shownContainers.length}
               total={containers.length}
+              sort={sort}
             />
           )}
           {containers.length > 0 && shownContainers.length === 0 && (

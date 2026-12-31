@@ -17,7 +17,8 @@ import { BackupsPanel } from "./BackupsPanel";
 import { SnapshotsPanel } from "./SnapshotsPanel";
 import { ProxmoxUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
-import { matches, NoMatch, TableTools, useTableTools } from "./TableTools";
+import { useRemembered } from "./remember";
+import { matches, NoMatch, SortHeading, TableTools, useSort, useTableTools, type Sort } from "./TableTools";
 
 const refreshEvery = 30_000; // milliseconds
 const jobsEvery = 2_000; // while an action runs
@@ -102,9 +103,39 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
   const working = jobs.some((job) => job.state === "running");
   const wasWorking = useRef(false);
   // The search and the filters above the guests.
-  const tools = useTableTools<"all" | "vm" | "container">("all");
-  const [status, setStatus] = useState("");
-  const [tag, setTag] = useState("");
+  // They are kept while the person looks at other pages. A link to one guest shows it whatever was chosen before.
+  const tools = useTableTools<"all" | "vm" | "container">("all", `guests ${id}`, named !== undefined);
+  const [status, setStatus] = useRemembered<string>(`status guests ${id}`, "", named !== undefined);
+  const [tag, setTag] = useRemembered<string>(`tag guests ${id}`, "", named !== undefined);
+  const sort = useSort<Guest>(`guests ${id}`, {
+    ID: (guest) => guest.id,
+    Name: (guest) => guest.name,
+    Type: (guest) => guest.kind,
+    Node: (guest) => guest.node,
+    Status: (guest) => (guest.template ? "template" : guest.status),
+    Processor: (guest) => (guest.status === "running" ? guest.cpu : undefined),
+    Memory: (guest) => (guest.status === "running" ? guest.memory : undefined),
+    Backup: (guest) => (guest.template ? undefined : guest.noBackup ? "No backup job" : "In a backup job"),
+  });
+  // The address can ask the question before a restart or a shut down, such as /proxmox/1/105/reboot.
+  // The quick search leads here. Nothing happens until the person answers.
+  const [wanted, setWanted] = useState(() => {
+    const action = parts(window.location.pathname)[3];
+    return named !== undefined && (action === "reboot" || action === "shutdown") ? (action as "reboot" | "shutdown") : undefined;
+  });
+  useEffect(() => {
+    if (!inventory || !wanted) return;
+    setWanted(undefined);
+    const guest = inventory.guests.find((one) => one.id === named);
+    if (guest && canAct && can.operate && possible(guest).includes(wanted)) setAsking({ guest, action: wanted });
+    else noteAddress(`/proxmox/${id}/${named}`);
+  }, [inventory, wanted, named, canAct, can.operate, id]);
+  /** Closes the question. The address no longer asks it, so a reload doesn't bring it back. */
+  const closeAsking = () => {
+    setAsking(undefined);
+    const action = parts(window.location.pathname)[3];
+    if (action === "reboot" || action === "shutdown") noteAddress(`/proxmox/${id}/${named}`);
+  };
 
   useEffect(() => {
     if (wasWorking.current && !working) setRound((n) => n + 1);
@@ -143,7 +174,7 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
   }
 
   async function act(guest: Guest, action: Action) {
-    setAsking(undefined);
+    closeAsking();
     setActionProblem("");
     try {
       await order(guest, action);
@@ -188,21 +219,23 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
   // Every tag that a guest has. A chosen tag that no guest has any more is not a filter.
   const allTags = [...new Set(guests.flatMap((guest) => guest.tags ?? []))].sort();
   const chosenTag = allTags.includes(tag) ? tag : "";
-  const shownGuests = guests.filter(
-    (guest) =>
-      (tools.view === "all" || guest.kind === tools.view) &&
-      (status === "" || statusOf(guest) === status) &&
-      (chosenTag === "" || guest.tags?.includes(chosenTag)) &&
-      matches(
-        tools.words,
-        guest.id,
-        guest.name,
-        guest.node,
-        guest.kind === "vm" ? "VM virtual machine" : "Container LXC",
-        statusOf(guest),
-        guest.hostName,
-        ...(guest.tags ?? []),
-      ),
+  const shownGuests = sort.sorted(
+    guests.filter(
+      (guest) =>
+        (tools.view === "all" || guest.kind === tools.view) &&
+        (status === "" || statusOf(guest) === status) &&
+        (chosenTag === "" || guest.tags?.includes(chosenTag)) &&
+        matches(
+          tools.words,
+          guest.id,
+          guest.name,
+          guest.node,
+          guest.kind === "vm" ? "VM virtual machine" : "Container LXC",
+          statusOf(guest),
+          guest.hostName,
+          ...(guest.tags ?? []),
+        ),
+    ),
   );
   const clearTools = () => {
     tools.setWords("");
@@ -289,7 +322,7 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
             <button type="button" onClick={() => void act(asking.guest, asking.action)}>
               Yes, {actionWords[asking.action].button.toLowerCase()} {asking.guest.name || asking.guest.id}
             </button>
-            <button type="button" onClick={() => setAsking(undefined)}>
+            <button type="button" onClick={closeAsking}>
               Cancel
             </button>
           </div>
@@ -332,6 +365,7 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
         title="Virtual machines and containers"
         columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory", "Backup", ...(canAct ? ["Actions"] : [])]}
         empty="There are no virtual machines or containers."
+        sort={sort}
         tools={
           <TableTools
             label={allTags.length > 0 ? "Search by name, ID, node or tag" : "Search by name, ID or node"}
@@ -347,6 +381,7 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
             onView={tools.setView}
             shown={shownGuests.length}
             total={guests.length}
+            sort={sort}
           >
             <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="">Any status</option>
@@ -580,10 +615,12 @@ interface TableProps {
   tools?: ReactNode;
   /** Shown in place of the table when the search or a filter leaves no rows. */
   noMatch?: ReactNode;
+  /** With it, the headings it names sort the table. */
+  sort?: Sort<Guest>;
   children: ReactNode[];
 }
 
-function Table({ title, columns, empty, tools, noMatch, children }: TableProps) {
+function Table({ title, columns, empty, tools, noMatch, sort, children }: TableProps) {
   return (
     <>
       <h3>{title}</h3>
@@ -602,11 +639,15 @@ function Table({ title, columns, empty, tools, noMatch, children }: TableProps) 
           <table>
             <thead>
               <tr>
-                {columns.map((column) => (
-                  <th key={column} scope="col">
-                    {column}
-                  </th>
-                ))}
+                {columns.map((column) =>
+                  sort ? (
+                    <SortHeading key={column} sort={sort} name={column} />
+                  ) : (
+                    <th key={column} scope="col">
+                      {column}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>{children}</tbody>

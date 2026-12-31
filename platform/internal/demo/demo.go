@@ -261,7 +261,7 @@ var refusals = []refusal{
 	{"POST", regexp.MustCompile(`^/api/v1/account/`), noAccount},
 	{"", regexp.MustCompile(`^/api/v1/people(/.*)?$`), noAccount},
 	// Without a channel, nothing is ever sent.
-	{"", regexp.MustCompile(`^/api/v1/alerts/(channels(/.*)?|telegram-chats)$`), noAlerts},
+	{"", regexp.MustCompile(`^/api/v1/alerts/.+$`), noAlerts},
 	{"POST", regexp.MustCompile(`^/api/v1/setup(/restore)?$`), noAccount},
 	// The demo's data is made up, and a real backup must never come into it.
 	{"POST", regexp.MustCompile(`^/api/v1/(backup|restore)$`), noBackup},
