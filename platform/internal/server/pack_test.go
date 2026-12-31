@@ -60,3 +60,33 @@ func TestScriptsAreSentCompressedToBrowsersThatAsk(t *testing.T) {
 		}
 	}
 }
+
+func TestIconsAndTheInstallFileAreServedAsThemselves(t *testing.T) {
+	handler := webInterface(fstest.MapFS{
+		"index.html":           {Data: []byte("start page")},
+		"favicon.svg":          {Data: []byte("<svg/>")},
+		"icon-192.png":         {Data: []byte("\x89PNG\r\n\x1a\n")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"IBRAMENU"}`)},
+		".gitkeep":             {Data: nil},
+	})
+	for _, tt := range []struct{ path, kind, body string }{
+		{"/favicon.svg", "image/svg+xml", "<svg/>"},
+		{"/icon-192.png", "image/png", "\x89PNG\r\n\x1a\n"},
+		{"/manifest.webmanifest", "application/manifest+json", `{"name":"IBRAMENU"}`},
+		// A page of the interface, and a file that is not there, get the start page.
+		{"/linux/3", "text/html; charset=utf-8", "start page"},
+		{"/icon-999.png", "text/html; charset=utf-8", "start page"},
+		{"/index.html", "text/html; charset=utf-8", "start page"},
+	} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest("GET", tt.path, nil))
+		response := recorder.Result()
+		body, _ := io.ReadAll(response.Body)
+		if response.StatusCode != 200 || response.Header.Get("Content-Type") != tt.kind || string(body) != tt.body {
+			t.Errorf("%s: code %d, type %q, body %q", tt.path, response.StatusCode, response.Header.Get("Content-Type"), body)
+		}
+		if response.Header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: Cache-Control = %q", tt.path, response.Header.Get("Cache-Control"))
+		}
+	}
+}

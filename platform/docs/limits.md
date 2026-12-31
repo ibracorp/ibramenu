@@ -45,6 +45,11 @@
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
+- [Installing IBRAMENU on a phone](first-setup.md#install-it-on-your-phone) has not been tried on a
+  real iPhone or Android phone yet, and neither have the two set-ups in
+  [Reach IBRAMENU away from home](away-from-home.md). Every page is checked automatically in the
+  engines of Chrome, Firefox and Safari, on computers that stand in for them. The installed app
+  does not work without a connection, and it has no button to reload a page.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 

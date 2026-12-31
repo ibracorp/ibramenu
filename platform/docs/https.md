@@ -5,7 +5,8 @@
 After installing, every computer on your network can open IBRAMENU on port 8090, like most apps of
 this kind. The connection is encrypted with HTTPS, which IBRAMENU sets up by itself (see
 [HTTPS](#https) below). Still, keep it on a network you trust or behind a VPN, and never open the
-port to the internet.
+port to the internet. [Reach IBRAMENU away from home](away-from-home.md) shows how to open it from
+somewhere else.
 
 To let only this machine connect, for example because a reverse proxy on it is the way in:
 

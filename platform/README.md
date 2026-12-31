@@ -27,7 +27,7 @@ and how to report a problem. Coming from the Bash menu? See
 | [Look around first: the demo](docs/demo.md) | IBRAMENU with made-up servers, to try without risk |
 | [Host a public demo](docs/public-demo.md) | A demo for a website: every visitor gets their own, and it resets |
 | [Install](docs/install.md) | With Docker, without Docker, from the code, and how to remove it |
-| [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour, the menu, phones, and the home page |
+| [First setup](docs/first-setup.md) | The setup code, your account, connecting Proxmox, the tour, the menu, installing it on a phone, and the home page |
 | [Update](docs/update.md) | The notice about a new version, updating IBRAMENU and the agents, going back |
 | [Moving from IBRAMENU 2](docs/moving-from-2.md) | Taking over the apps that the Bash menu installed, one at a time |
 | [Proxmox servers and guests](docs/proxmox.md) | What the setup command does, and start, stop, snapshot, back up and restore guests |
@@ -41,6 +41,7 @@ and how to report a problem. Coming from the Bash menu? See
 | [Alerts](docs/alerts.md) | Discord and email when something needs attention |
 | [People and roles](docs/people.md) | Viewers, operators, administrators, passwords and two-factor codes |
 | [Who can open it, and HTTPS](docs/https.md) | Your own certificate, reverse proxies, turning HTTPS off |
+| [Reach IBRAMENU away from home](docs/away-from-home.md) | With Tailscale or a reverse proxy, step by step |
 | [Settings](docs/settings.md) | Every setting, in one table |
 | [Back up and restore IBRAMENU](docs/backup.md) | From the web page or by hand, and moving to a new machine |
 | [When something goes wrong](docs/troubleshooting.md) | Common problems, how to fix them, and how to report one with a diagnostics file |

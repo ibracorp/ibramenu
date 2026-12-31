@@ -14,6 +14,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
+  or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
+  and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
+- **A guide for reaching IBRAMENU away from home,** with Tailscale or behind a reverse proxy.
+  [Reach IBRAMENU away from home](docs/away-from-home.md)
 - **A Help page,** under Settings and at the foot of every page: links to report a problem,
   suggest an idea, request an app and ask on Discord, and a new guide page for the common
   problems. [When something goes wrong](docs/troubleshooting.md)
@@ -77,6 +82,7 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### Changed
 
+- The browser's tab shows IBRAMENU's icon. It was missing before.
 - The menu has seven entries. Create and Backup Server are tabs under Proxmox, and Alerts and
   Backup are tabs under Settings.
 
