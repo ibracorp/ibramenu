@@ -18,6 +18,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/agent/hostexec"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/policy"
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 )
 
 // machine stands in for one Linux server and its agent. It answers the same
@@ -66,6 +67,38 @@ func refused(format string, a ...any) ops.Result {
 func invalid(err error) ops.Result { return ops.Result{Code: ops.CodeInvalid, Error: err.Error()} }
 
 func failed(err error) ops.Result { return ops.Result{Code: ops.CodeFailed, Error: err.Error()} }
+
+// rebooted is what a reboot of the server's Proxmox guest leaves: it has
+// just started, and no update waits for a reboot any more.
+func (m *machine) rebooted() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.booted, m.reboot = time.Now(), false
+}
+
+// followReboots makes a restart of a guest on the stand-in Proxmox server
+// show on the Linux server that the guest is, until ctx ends.
+func followReboots(ctx context.Context, fake *proxmoxtest.Server, servers []*machine) {
+	seen := 0
+	for tick := time.NewTicker(time.Second); ; {
+		select {
+		case <-ctx.Done():
+			tick.Stop()
+			return
+		case <-tick.C:
+		}
+		tasks := fake.Tasks()
+		for ; seen < len(tasks) && tasks[seen].Exit != ""; seen++ {
+			if task := tasks[seen]; task.Exit == "OK" && (task.Action == "reboot" || task.Action == "start") {
+				for _, server := range servers {
+					if slices.Contains(server.facts.MACs, mac(task.GuestID)) {
+						server.rebooted()
+					}
+				}
+			}
+		}
+	}
+}
 
 // newMachine prepares a server. root is its own empty folder.
 func newMachine(root, version string, facts ops.SystemFacts, pol policy.Policy, uptime time.Duration, address string) (*machine, error) {

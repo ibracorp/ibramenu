@@ -31,6 +31,9 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   Proxmox guest takes one short row from a 1280-pixel screen, and the Maintenance and Account
   pages use the width of the screen. The buttons that add an alert channel or a person sit
   beside their heading, and on a phone a card's buttons go under its name instead of squeezing it.
+- **Reboot, shut down and start a Linux server from its tile,** when it is a guest of a connected
+  Proxmox server. A server that needs a reboot has a Reboot now button beside the message, and
+  the Home page links straight to it. [Linux servers](docs/linux-servers.md#reboot-shut-down-and-start-a-server)
 - **Search and filters above the long tables.** Show only virtual machines or only containers on
   a Proxmox server, pick a status, or type part of a name, an ID or a node. The same search is
   on Docker containers, images, networks and volumes, pending updates, the Activity page and the

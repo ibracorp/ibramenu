@@ -30,6 +30,23 @@ agent reports and Proxmox keeps in the guest's settings. Nothing is set up or sa
 is recognised up to a minute after its agent first called, and an agent from before this version
 must be updated first.
 
+## Reboot, shut down and start a server
+
+A server that is a guest of a connected Proxmox server has a **Power** menu on its tile, with
+**Reboot** and **Shut down**. Both ask first. A server that is shut down has **Start** instead.
+When a server needs a reboot to finish an update, a **Reboot now** button stands beside that
+message, and the same line on the Home page has a **Reboot** link that opens the question.
+
+IBRAMENU asks Proxmox to do it, so it also works while the server's agent is offline, and it is
+listed under the guest's latest actions on the Proxmox page and on the Activity page. It needs
+[actions turned on](proxmox.md) for that Proxmox server, and the operator or administrator role.
+Stop, which is like pulling the power cord, stays on the Proxmox page.
+
+If IBRAMENU itself runs on the server, the question says so: a reboot takes IBRAMENU offline
+until the server is back, and after a shutdown you can only start it again from Proxmox.
+
+A server that isn't a Proxmox guest, such as a physical machine, has no Power menu yet.
+
 ## Install updates and restart a service
 
 A server that was added with the command as shown only lets IBRAMENU read. To let it change things,

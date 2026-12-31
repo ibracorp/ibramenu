@@ -222,6 +222,7 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 	for _, server := range servers {
 		server.quick.Store(false)
 	}
+	go followReboots(ctx, fake, servers)
 	return &Demo{fake: fake, backups: backups}, nil
 }
 
