@@ -14,6 +14,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
+  keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
+  tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
+  `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
+  [Scheduled backups](docs/backup.md#scheduled-backups)
 - **Pending updates of Proxmox itself.** Home and the scheduled check show how many updates are
   pending on each Proxmox node. IBRAMENU only shows them: you install them in Proxmox. On Proxmox
   VE older than 9.2.31 it says that it can't see them, because those versions hide the list from
@@ -56,6 +61,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - **Demo mode** with made-up servers: `docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo`.
 - **Alerts** on Discord or by email when a server stops responding, a backup fails or a
   scheduled run finds a problem.
+- **Alerts on your phone.** Send alerts as a push notification through ntfy, as a message from
+  a Telegram bot of your own, or to a webhook, which covers Home Assistant, Gotify, Slack and
+  anything else that takes a POST. The page walks you through each one, suggests an ntfy topic
+  that is hard to guess and finds your Telegram chat for you. [Alerts](docs/alerts.md)
 - **Restore a Proxmox backup** as a new guest.
 - **Undo an app update.** Before an update, IBRAMENU saves a restore point with the app's
   version, settings and data.
