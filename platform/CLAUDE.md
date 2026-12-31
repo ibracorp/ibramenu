@@ -1,0 +1,86 @@
+# Working on IBRAMENU 3 with Claude
+
+Read [the page at the top of the repository](../CLAUDE.md) first. This one is about `platform/`.
+[docs/develop.md](docs/develop.md) lists every command and folder, and
+[docs/how-it-works.md](docs/how-it-works.md) explains sign-in, Proxmox connections and the agent.
+
+## Commands
+
+Go 1.27 (the exact version in `go.mod`), Node.js 24 and `make`. Run them in `platform/`.
+
+| Command | What it does |
+|---|---|
+| `make test` | gofmt, `go vet`, all Go tests, then lint and tests of the web interface |
+| `go test ./internal/server -run NAME` | One Go test |
+| `cd web && npx vitest run src/FILE.test.tsx` | One web test file |
+| `make build` | `bin/ibramenu` with the web interface inside, and the agents |
+| `./test-app.sh` | Tests the built program |
+| `./bin/ibramenu demo` | The real server with made-up machines, to look at a change |
+| `./test-browser.sh` | Opens every page of the demo in a real browser |
+| `go test ./docs` | Checks every link in the guide and from the code into the guide |
+| `cd catalogue && go run ./cmd/catalogue check apps` | Checks every app recipe |
+
+`test-agent.sh`, `test-agent-machine.sh`, `test-installer.sh`, `test-image.sh` and
+`release/rehearse.sh` need Docker or systemd and run on GitHub. After a failure, run only what
+failed again.
+
+## How it is built
+
+One Go program (`cmd/ibramenu`) serves the API and the React interface (`web/`) and keeps
+everything in one SQLite file (`internal/store`). Proxmox is reached through its API with tokens
+that start read-only. Linux servers run a small agent (`cmd/ibramenu-agent`) that connects to
+IBRAMENU, only does a fixed list of operations, and obeys a policy file on its own server. Apps
+are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
+
+## Every change
+
+- **Changelog.** A change people see gets a line under "Not released yet" in
+  [CHANGELOG.md](CHANGELOG.md), in words a user would understand.
+- **Guide.** Update the page of the subject in `docs/` in the same pull request. `README.md`
+  here is only an overview: keep its headings "Install", "First setup", "HTTPS", "Settings",
+  "Look after it" and "What it does not do yet", because the first preview links to them. What
+  is missing or untested goes in `docs/limits.md`.
+- **Links from code into the guide** are written
+  `https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/PAGE.md#heading`.
+- **A new setting** goes into `compose.yaml`, `release/compose.yaml` (GitHub compares the two)
+  and `docs/settings.md`.
+- **Database.** Add the next numbered file in `internal/store/migrations`. Never edit one that
+  was released. Two open pull requests must not use the same number, and they merge in number
+  order, so look at the open pull requests before choosing one.
+- **A new API route** is added with `s.route(private, auth.Viewer|Operator|Admin, "METHOD /path", handler)`
+  in `internal/server`, never `private.HandleFunc`. A route that changes something for viewers
+  or operators is also listed in `internal/server/roles_test.go`.
+- **Demo.** A new route that could reach a real machine or send something out is added to
+  `refusals` in `internal/demo/demo.go`.
+- **Dependencies.** Add none without a strong reason, in Go or in the web interface.
+
+## The web interface
+
+- Text follows the house style: contractions, "Couldn't read ...", "reboot" for a server and
+  "restart" for services and containers, "pending updates", "privileges" for Proxmox tokens.
+  Tests and the test scripts quote messages, so change a text and its quotes together.
+- Show a control only when the role allows it: `const can = useCan()` from `src/Role.tsx`, then
+  `can.operate` or `can.admin`. A page must not call a route its role can't use.
+- A new page goes into `sections` in `src/App.tsx`, as a menu entry or a tab.
+- A list page uses `PageHead` with its add button beside the heading. A section with a list uses
+  `.section-head`. The add form never goes under the list.
+- A list that can grow long gets `TableTools` (search and filters). A table needs a `thead` and
+  `th scope="row"` for the row's name, so that it turns into cards on a phone.
+- The look is in `src/style.css`, whose first comment lists the shared pieces. The content
+  security policy blocks `style=` attributes. No web fonts.
+- Look at every changed page before calling it done: at 390, 1280, 1920 and about 3400 pixels
+  wide, dark and light, in the demo and on an empty install, with long names.
+
+## Traps
+
+- `npm run build` deletes `web/dist/.gitkeep`. `make build` puts it back: don't commit it away.
+- Shell scripts inside Go strings (`internal/provision/setup.go`): no apostrophes.
+- Recipe text in `catalogue/apps` is part of each recipe's fingerprint. Changing it makes
+  connected agents report a different catalogue until they update, so reword recipes only
+  together with an agent release.
+- The agents must build to the same bytes everywhere (`release/build-agents.sh`). A change to
+  agent code after a version was signed makes its signatures in `release/signatures` stale.
+- In a web test, a click right after `findBy...` can come before the page listens:
+  put `await act(async () => {})` before it. A test that renders twice resets the address between.
+- Never give a count `role="status"`: the style sheet puts a spinner on it.
+- A comment directly inside a JSX fragment must be `{/* */}`, or it is shown as text.

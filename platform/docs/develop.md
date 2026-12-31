@@ -31,8 +31,19 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `internal/hosts` | The list of Linux servers, the port their agents call, and the install script |
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |
 | `internal/updates` | The daily look at GitHub for a newer version |
+| `internal/provision` | Creates a guest and sets it up as a server that IBRAMENU manages |
+| `internal/schedule` | Scheduled checks, patch windows and workflows |
+| `internal/alerts` | Alerts to Discord and by email |
+| `internal/backup` | The encrypted backup file of IBRAMENU itself, and restoring it |
+| `internal/pbs` | Reads a Proxmox Backup Server. `pbstest` is a stand-in for tests |
+| `internal/usage` | The week of CPU, memory and disk history behind the graphs |
+| `internal/overview` | What the home page shows |
+| `internal/webtls` | HTTPS for the web interface, and the certificate it makes for itself |
+| `internal/demo` | The demo: made-up servers, and the guard that keeps it away from real ones |
 | `internal/server` | The API and the web interface |
 | `web` | The web interface, in React and TypeScript |
+| `catalogue` | The app recipes, their format and their checks. It has [a guide of its own](../catalogue/README.md) |
+| `browser-test` | What `./test-browser.sh` runs: every page of the demo in a real browser |
 | `packaging` | The systemd service file, and the script that installs IBRAMENU without Docker |
 | `docs` | The guide. `go test ./docs` checks every link between its pages and from the program into it |
 
