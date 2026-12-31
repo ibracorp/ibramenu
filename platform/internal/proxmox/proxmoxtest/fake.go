@@ -116,6 +116,10 @@ type Server struct {
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
+	// Appliances is the answer of /nodes/{node}/aplinfo: the container
+	// templates that can be downloaded. A download that ends with "OK" adds
+	// its template to Templates.
+	Appliances []map[string]any
 	// ReadSeesBackups lets the read-only token list backups, which Proxmox
 	// does not allow.
 	ReadSeesBackups bool
@@ -480,6 +484,11 @@ func (s *Server) finish(task *Task, exit string) {
 		return
 	}
 	switch task.Action {
+	case "download":
+		if !slices.Contains(s.Templates, task.Parameters["template"]) {
+			s.Templates = append(slices.Clone(s.Templates), task.Parameters["template"])
+		}
+		return
 	case "backup":
 		s.Backups = append(s.Backups, Backup{task.Parameters["storage"], task.GuestID, task.started.Unix(), 1 << 30, ""})
 		return

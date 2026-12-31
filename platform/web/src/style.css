@@ -1344,6 +1344,11 @@ label.choice {
   font-weight: 400;
 }
 
+/* A choice that belongs to the one above it. */
+label.choice.sub {
+  margin-left: 1.625rem;
+}
+
 .setup {
   display: grid;
   gap: 0.75rem;

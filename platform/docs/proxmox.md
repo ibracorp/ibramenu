@@ -12,6 +12,7 @@ the network, and it only uses Proxmox's own `pveum`.
 | See everything (always) | `ibramenu@pve` with the role `PVEAuditor` on `/` | Read. It cannot change anything. |
 | Control guests | `ibramenu-actions@pve` with the role `IbramenuPower` on `/vms` and `/storage` | Start and stop guests, snapshots, backups. |
 | Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests, and restore a backup as a new guest. Proxmox's right to create also allows deleting. |
+| Download container templates (under Create guests) | The same account, with `Datastore.AllocateTemplate` added to its role | Download templates from the Create page. The privilege also allows adding and removing templates and ISO images on that storage. See [Download a container template](create.md#download-a-container-template). |
 
 Each account gets its own API token, named `setup`, and IBRAMENU uses each token only for its own
 part. Looking at a server never uses a token that can change it.

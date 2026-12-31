@@ -34,8 +34,9 @@ pveum role modify IbramenuCreate --append 1 --privs VM.Backup
 
 If you limited the token to certain storage, it also needs the storage that holds your backups.
 
-- A **container** is made from a container template that you downloaded in Proxmox (a storage, CT
-  Templates, Templates). It is never a privileged container. Give it your public SSH key to sign in
+- A **container** is made from a container template on the node. "Download a template" under the
+  Template field gets one from Proxmox's own list: see [Download a container template](#download-a-container-template).
+  It is never a privileged container. Give it your public SSH key to sign in
   as root. No password is set, so without a key the only way in is `pct enter ID` in the node's shell.
 - A **virtual machine** is a full copy of a template that has a Cloud-Init drive, which is how
   Proxmox gives the copy its name, address, sign-in name and SSH key. IBRAMENU does not make the
@@ -101,3 +102,28 @@ server you can manage here. It is a choice: "Just create it" leaves the guest un
   in the node's shell (`pct set ID --features nesting=1,keyctl=1`), then goes on when you say so.
 - The last step looks whether a backup job in Proxmox covers the new guest, and says so if none
   does. It only reads. IBRAMENU does not change your backup jobs.
+
+## Download a container template
+
+A new container needs a template, such as Debian 13 or Ubuntu 24.04. On the Create form, choose
+"Container (LXC)", press "Download a template" under the Template field, pick one and press
+Download. Proxmox downloads the file from its own list and checks it, exactly as its own
+"Templates" button does. When it has finished, the template is selected in the form. The download
+also shows under "Latest actions" on the Proxmox page and on the Activity page.
+
+The list has the plain operating systems first, then the TurnKey Linux images that come with an
+application. A node downloads one template at a time.
+
+Downloading needs one more privilege in Proxmox, `Datastore.AllocateTemplate`, which is optional
+and not part of the role unless you ask for it. Know what you hand over: with it, the create token
+can add and remove container templates and ISO images on the storage you gave it, and nothing else
+new. Until the token has it, the form shows this command to run in the shell of a Proxmox node, as
+root:
+
+```bash
+pveum role modify IbramenuCreate --append 1 --privs Datastore.AllocateTemplate
+```
+
+The setup command sets the role to exactly what you tick, so tick "Download container templates"
+under "Create guests" when you run it again, or the privilege is taken away. Without the
+privilege, download templates in Proxmox as before: open a storage, CT Templates, Templates.

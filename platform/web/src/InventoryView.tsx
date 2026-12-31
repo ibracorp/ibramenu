@@ -43,6 +43,7 @@ export const actionWords: Record<Action, { button: string; done: string; warning
   "delete-snapshot": { button: "Delete", done: "Delete snapshot" },
   backup: { button: "Back up now", done: "Back up to" },
   restore: { button: "Restore", done: "Restore a backup as new guest" },
+  "download-template": { button: "Download", done: "Download template" },
 };
 
 /**
@@ -514,7 +515,7 @@ export function InventoryView({ id, address, canAct = false, canCreate = false }
                 {actionWords[job.action]?.done ?? job.action}
                 {job.subject && ` ${job.subject}`}
               </td>
-              <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId}</th>
+              <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId || "No guest"}</th>
               <td>{job.user}</td>
               <td className={job.state === "ok" ? "good" : job.state === "running" ? "" : "bad wrap"}>{result(job)}</td>
             </tr>

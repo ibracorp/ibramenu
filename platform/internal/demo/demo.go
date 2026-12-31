@@ -133,6 +133,9 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 	if _, err := p.Proxmox.SetActionToken(ctx, connection.ID, proxmoxtest.ActionTokenID, proxmoxtest.ActionSecret, false); err != nil {
 		return nil, fmt.Errorf("connect the demo's Proxmox server: %w", err)
 	}
+	// The demo's create token may also download container templates, so that
+	// the Create page shows the download and not the command that allows it.
+	fake.WithTemplateDownload()
 	if _, err := p.Proxmox.SetCreateToken(ctx, connection.ID, proxmoxtest.CreateTokenID, proxmoxtest.CreateSecret, false); err != nil {
 		return nil, fmt.Errorf("connect the demo's Proxmox server: %w", err)
 	}

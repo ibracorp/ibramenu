@@ -27,6 +27,36 @@ func Creator() map[string]map[string]int {
 	}
 }
 
+// Appliances is a short piece of the list of container templates that Proxmox
+// offers for download, in the form of /nodes/{node}/aplinfo.
+func Appliances() []map[string]any {
+	one := func(section, os, version, file, headline string) map[string]any {
+		return map[string]any{"template": file, "type": "lxc", "package": strings.SplitN(file, "_", 2)[0], "os": os, "version": version,
+			"section": section, "headline": headline, "architecture": "amd64", "source": "https://www.proxmox.com",
+			"location": "http://download.proxmox.com/images/" + section + "/" + file, "sha512sum": strings.Repeat("0", 128)}
+	}
+	return []map[string]any{
+		one("turnkeylinux", "debian-12", "18.1-1", "debian-12-turnkey-nextcloud_18.1-1_amd64.tar.gz", "TurnKey Nextcloud"),
+		one("system", "ubuntu-24.04", "24.04-2", "ubuntu-24.04-standard_24.04-2_amd64.tar.zst", "Ubuntu 24.04 Noble (standard)"),
+		one("system", "debian-13", "13.1-2", "debian-13-standard_13.1-2_amd64.tar.zst", "Debian 13 Trixie (standard)"),
+		one("system", "debian-12", "12.12-1", "debian-12-standard_12.12-1_amd64.tar.zst", "Debian 12 Bookworm (standard)"),
+		one("system", "alpine-3.22", "20250617", "alpine-3.22-default_20250617_amd64.tar.xz", "LXC default image for alpine 3.22 (20250617)"),
+		one("system", "rockylinux-10", "20251001", "rockylinux-10-default_20251001_amd64.tar.xz", "LXC default image for rockylinux 10 (20251001)"),
+		one("mail", "debian-12", "9.0-1", "proxmox-mail-gateway-9.0-standard_9.0-1_amd64.tar.zst", "Proxmox Mail Gateway 9.0"),
+		{"template": "pve-web-news", "type": "news", "package": "pve-web-news"},
+	}
+}
+
+// WithTemplateDownload gives the create token the privilege to download
+// container templates, as the setup command does when asked.
+func (s *Server) WithTemplateDownload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rights := Creator()
+	rights["/storage"]["Datastore.AllocateTemplate"] = 1
+	s.CreateRights = rights
+}
+
 // createTokenMay reports whether CreateRights has a right on any path.
 func (s *Server) createTokenMay(right string) bool {
 	paths, _ := s.CreateRights.(map[string]map[string]int)
@@ -89,6 +119,7 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 	}
 	s.Configs[9000] = templateConfig()
 
+	s.Appliances = Appliances()
 	// refuse answers like Proxmox when a right is missing.
 	refuse := func(w http.ResponseWriter, path, right string) {
 		w.WriteHeader(http.StatusForbidden)
@@ -144,6 +175,30 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 			}
 		}
 		send(w, strconv.Itoa(id)) // Proxmox answers with text
+	})
+	// Every user of Proxmox may read what can be downloaded.
+	mux.HandleFunc("GET /api2/json/nodes/{node}/aplinfo", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		send(w, s.Appliances)
+	})
+	mux.HandleFunc("POST /api2/json/nodes/{node}/aplinfo", func(w http.ResponseWriter, r *http.Request) {
+		if !begin(w, r, "/storage/"+r.PostFormValue("storage"), "Datastore.AllocateTemplate") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, appliance := range s.Appliances {
+			if appliance["template"] == r.PostFormValue("template") && appliance["type"] == "lxc" {
+				start(w, r, "", "download", 0)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": map[string]string{"template": "no such template"}})
 	})
 	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) != "read" {
