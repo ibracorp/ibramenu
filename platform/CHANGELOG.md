@@ -14,6 +14,14 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Search everything from one place.** Ctrl+K (⌘K on a Mac), "/" or the magnifying glass in the
+  bar opens one box that finds every guest, server, Docker container, app and page, and starts
+  common actions such as "Create a VM or container", "Pending updates on media" or "Open Sonarr".
+  "Reboot media" only opens the page's question: nothing changes a server straight from the
+  search, and you find only what your role allows. [Search everything](docs/first-setup.md#search-everything)
+- **Lists remember how you left them, and tables sort by column.** Search words, filters and the
+  sorting stay while you look at other pages. Press a column heading to sort by it.
+  [Lists remember how you left them](docs/first-setup.md#lists-remember-how-you-left-them)
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)
