@@ -23,6 +23,7 @@ const (
 	red   = 0xE01212
 	green = 0x15803D
 	grey  = 0x8A7F8D
+	blue  = 0x2563EB
 )
 
 // cleanWebhook reads the webhook address that a person pasted.
@@ -66,20 +67,27 @@ func sendDiscord(ctx context.Context, client *http.Client, webhook string, m mes
 		colour = green
 	case testLevel:
 		colour = grey
+	case Notice:
+		colour = blue
 	}
 	lines := make([]string, len(m.Lines))
 	for i, line := range m.Lines {
 		lines[i] = "• " + plain.Replace(line)
 	}
+	embed := map[string]any{
+		"title":       clean(plain.Replace(m.Title), 250),
+		"description": cutText(strings.Join(lines, "\n"), 3900),
+		"color":       colour,
+	}
+	if m.Link != "" {
+		// Makes the title a link to the page in IBRAMENU.
+		embed["url"] = m.Link
+	}
 	body, err := json.Marshal(map[string]any{
 		"username": "IBRAMENU",
 		// A server called "@everyone" must not ping the whole Discord server.
 		"allowed_mentions": map[string]any{"parse": []string{}},
-		"embeds": []map[string]any{{
-			"title":       clean(plain.Replace(m.Title), 250),
-			"description": cutText(strings.Join(lines, "\n"), 3900),
-			"color":       colour,
-		}},
+		"embeds":           []map[string]any{embed},
 	})
 	if err != nil {
 		return err

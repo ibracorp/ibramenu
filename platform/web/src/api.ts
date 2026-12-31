@@ -1322,7 +1322,7 @@ export async function serverIsUp() {
 }
 
 /** What an alert channel can be told about. */
-export type AlertEvent = "backup" | "linux" | "proxmox" | "check" | "patch";
+export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "certificate" | "version" | "summary";
 
 /** How email is sent. The password is never part of an answer. */
 export interface EmailSettings {
@@ -1369,6 +1369,8 @@ export interface AlertChannelRequest {
   token?: string;
   /** For Telegram: the chat that the bot writes to. */
   telegram?: { chat: string };
+  /** The browser's time zone, for the weekly summary until someone chooses one. */
+  zone?: string;
 }
 
 /** A place that alerts are sent to. What is secret about it is never part of an answer. */
@@ -1393,8 +1395,8 @@ export interface Alert {
   /** Unix time. */
   at: number;
   kind: AlertEvent;
-  /** "recovered" means that a problem is over. */
-  level: "problem" | "recovered";
+  /** "recovered" means that a problem is over, and "info" that nothing is wrong. */
+  level: "problem" | "recovered" | "info";
   title: string;
   lines: string[];
   deliveries: AlertDelivery[];
@@ -1404,7 +1406,24 @@ export interface Alert {
 export interface Alerts {
   channels: AlertChannel[];
   alerts: Alert[];
+  settings: AlertSettings;
 }
+
+/** What all alerts share. */
+export interface AlertSettings {
+  /** Where people open IBRAMENU, which alerts link back to. Empty: no link. */
+  address: string;
+  /** The day of the weekly summary, 0 for Sunday, and its time, such as "08:00". */
+  summaryDay: number;
+  summaryTime: string;
+  /** The time zone of that time. Empty: nobody chose one, and UTC is used. */
+  zone: string;
+}
+
+export const saveAlertSettings = (settings: AlertSettings) => send<AlertSettings>("PUT", "/alerts/settings", settings);
+
+/** Sends the weekly summary now, to the places that get it. */
+export const sendSummaryNow = () => send<object>("POST", "/alerts/summary", {});
 
 export const listAlerts = (signal?: AbortSignal) => send<Alerts>("GET", "/alerts", undefined, signal);
 
