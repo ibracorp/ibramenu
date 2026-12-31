@@ -38,7 +38,7 @@ const (
 )
 
 // AllEvents lists what a channel can be told about, in the order of the page.
-var AllEvents = []string{Backup, Linux, Proxmox, Check, Patch}
+var AllEvents = []string{Backup, Linux, Proxmox, Guest, Disk, Check, Patch, Certificate, Version, Summary}
 
 // Levels of an alert.
 const (
@@ -201,13 +201,19 @@ type Service struct {
 	// failing holds when each problem was first seen that has not lasted
 	// long enough for an alert yet.
 	failing map[string]time.Time
+	// running holds the Proxmox guests that were running at the last look.
+	running map[string]bool
+	// What else the watcher asks. Nil until it is given them.
+	certificate func() (time.Time, bool)
+	newer       func() (Release, bool)
+	overview    Overview
 	// nudge wakes the sender when there is something new to send.
 	nudge chan struct{}
 }
 
 // New returns a Service.
 func New(db *sql.DB, box *secrets.Box) *Service {
-	return &Service{db: db, box: box, now: time.Now, http: discordClient(), open: openClient(), failing: map[string]time.Time{}, nudge: make(chan struct{}, 1)}
+	return &Service{db: db, box: box, now: time.Now, http: discordClient(), open: openClient(), failing: map[string]time.Time{}, running: map[string]bool{}, nudge: make(chan struct{}, 1)}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
@@ -588,7 +594,7 @@ func (s *Service) Test(ctx context.Context, id int64, user string) error {
 		return err
 	}
 	err = s.send(ctx, c, message{Kind: "test", Level: testLevel, Title: "Test alert from IBRAMENU",
-		Lines: []string{fmt.Sprintf("Alerts to “%s” are working.", c.Name)}})
+		Lines: []string{fmt.Sprintf("Alerts to “%s” are working.", c.Name)}, Link: s.linkFor(ctx, "test")})
 	result := "ok"
 	if err != nil {
 		result = "failed: " + personText(err)
@@ -805,6 +811,7 @@ func (s *Service) SendPending(ctx context.Context) {
 		case !c.Enabled:
 			state, detail = "failed", "The channel was turned off before this was sent."
 		default:
+			w.m.Link = s.linkFor(ctx, w.m.Kind)
 			err = s.send(ctx, c, w.m)
 			if ctx.Err() != nil {
 				return

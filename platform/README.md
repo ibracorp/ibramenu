@@ -71,7 +71,11 @@ less install.sh       # optional: read it before you run it
 sudo sh install.sh
 ```
 
-[Install](docs/install.md) has the details of both, building from the code, and removing it.
+On a Proxmox VE node, one script creates a small container and installs IBRAMENU in it (from the
+second preview on, and not tried on a real node yet):
+[On Proxmox, with one command](docs/install.md#on-proxmox-with-one-command).
+
+[Install](docs/install.md) has the details of each, building from the code, and removing it.
 
 ## First setup
 

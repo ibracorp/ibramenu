@@ -79,10 +79,12 @@ export function usePower(host: Host, allowed: boolean, agent: AgentJobs, onChang
   const guest = host.guest;
   const way = powerWay(host);
   const actions = allowed ? powerActions(host) : [];
-  // The address can ask for the reboot question, such as /linux/3/reboot. Home's "needs a reboot" leads here.
+  // The address can ask for the question, such as /linux/3/reboot or /linux/3/shutdown.
+  // Home's "needs a reboot" and the quick search lead here.
   const [asking, setAsking] = useState<PowerAction | undefined>(() => {
     const path = window.location.pathname;
-    return numberAt(path, 1) === host.id && parts(path)[2] === "reboot" && actions.includes("reboot") ? "reboot" : undefined;
+    const asked = parts(path)[2];
+    return numberAt(path, 1) === host.id && (asked === "reboot" || asked === "shutdown") && actions.includes(asked) ? asked : undefined;
   });
   const [job, setJob] = useState<{ action: PowerAction; job: Job }>();
   const [problem, setProblem] = useState("");

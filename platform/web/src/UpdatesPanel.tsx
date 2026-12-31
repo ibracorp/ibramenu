@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useCan } from "./Role";
-import { fetchPackageLists, getUpdates, installUpdates, type UpdateList } from "./api";
+import { fetchPackageLists, getUpdates, installUpdates, type Update, type UpdateList } from "./api";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
-import { fewRows, matches, NoMatch, TableTools, useTableTools } from "./TableTools";
+import { fewRows, matches, NoMatch, SortHeading, TableTools, useSort, useTableTools } from "./TableTools";
 
 const staleAfter = 24 * 3600; // seconds after which the package lists count as old
 
@@ -58,11 +58,13 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
   const chosen = list?.updates.filter((update) => !skipped.has(update.name)) ?? [];
   const security = list?.updates.filter((update) => update.security).length ?? 0;
   // The search and the filter only choose what is listed. What gets installed is what is ticked.
-  const tools = useTableTools<"all" | "security">("all");
-  const listed =
+  const tools = useTableTools<"all" | "security">("all", `updates ${id}`);
+  const sort = useSort<Update>(`updates ${id}`, { Package: (update) => update.name, Type: (update) => (update.security ? "Security" : "Other") });
+  const listed = sort.sorted(
     list?.updates.filter(
       (update) => (tools.view === "all" || update.security) && matches(tools.words, update.name, update.current, update.new, update.security ? "Security" : ""),
-    ) ?? [];
+    ) ?? [],
+  );
   const now = Date.now() / 1000;
 
   function toggle(packageName: string) {
@@ -144,10 +146,10 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
                         <span className="hidden">Install</span>
                       </th>
                     )}
-                    <th scope="col">Package</th>
+                    <SortHeading sort={sort} name="Package" />
                     <th scope="col">Installed</th>
                     <th scope="col">Update</th>
-                    <th scope="col">Type</th>
+                    <SortHeading sort={sort} name="Type" />
                   </tr>
                 </thead>
                 <tbody>

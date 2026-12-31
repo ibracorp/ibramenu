@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import { addresses, deliveryText, eventsText, newTopic, placeText } from "./AlertsPage";
+import { addresses, deliveryText, eventsText, newTopic, placeText, summaryText } from "./AlertsPage";
 import type { AlertChannel, Alerts } from "./api";
 
 afterEach(() => {
@@ -39,7 +39,8 @@ const mail: AlertChannel = {
   email: { host: "smtp.example.com", port: 587, security: "starttls", username: "ada@example.com", from: "ada@example.com", to: ["ada@example.com"] },
   last: { channel: "My email", state: "failed", detail: "The mail server refused the user name or password.", at: 1798389000 },
 };
-const empty: Alerts = { channels: [], alerts: [] };
+const settings = { address: "", summaryDay: 1, summaryTime: "08:00", zone: "" };
+const empty: Alerts = { channels: [], alerts: [], settings };
 
 test("adds a Discord channel, with the steps to get a webhook", async () => {
   window.history.pushState(null, "", "/alerts");
@@ -48,7 +49,7 @@ test("adds a Discord channel, with the steps to get a webhook", async () => {
     [200, empty],
     [422, { error: "That isn't a Discord webhook URL. It starts with https://discord.com/api/webhooks/" }],
     [200, homelab],
-    [200, { channels: [homelab], alerts: [] }],
+    [200, { channels: [homelab], alerts: [], settings }],
   );
   render(<App />);
   expect(await screen.findByText(/Nowhere yet, so no alerts are sent/)).toBeTruthy();
@@ -63,12 +64,15 @@ test("adds a Discord channel, with the steps to get a webhook", async () => {
   fireEvent.click(screen.getByLabelText(/A scheduled check finds a problem/));
   fireEvent.click(screen.getByLabelText(/A patch window or workflow has a problem/));
   fireEvent.click(screen.getByLabelText(/A Proxmox server or node stops responding/));
+  for (const newer of [/A Proxmox guest stops by itself/, /A disk is nearly full/, /HTTPS certificate is about to run out/, /A new IBRAMENU version is out/, /The weekly summary/]) {
+    fireEvent.click(screen.getByLabelText(newer));
+  }
   press("Add Discord channel");
   expect((await screen.findByRole("alert")).textContent).toContain("That isn't a Discord webhook URL");
   expect(sent(fetch, 2)).toEqual([
     "POST",
     "/api/v1/alerts/channels",
-    { name: "Homelab", kind: "discord", enabled: true, events: ["backup", "linux"], webhook: "https://example.com/hook" },
+    { name: "Homelab", kind: "discord", enabled: true, events: ["backup", "linux"], webhook: "https://example.com/hook", zone: expect.any(String) },
   ]);
 
   type("Webhook URL", "https://discord.com/api/webhooks/1/abc");
@@ -81,7 +85,7 @@ test("adds a Discord channel, with the steps to get a webhook", async () => {
 
 test("adds email, and the port follows the encryption", async () => {
   window.history.pushState(null, "", "/alerts");
-  const fetch = serverAnswers([200, signedIn], [200, empty], [200, mail], [200, { channels: [mail], alerts: [] }]);
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, mail], [200, { channels: [mail], alerts: [], settings }]);
   render(<App />);
   await screen.findByText(/Nowhere yet/);
   press("Add a place");
@@ -113,7 +117,8 @@ test("adds email, and the port follows the encryption", async () => {
       name: "My email",
       kind: "email",
       enabled: true,
-      events: ["backup", "linux", "proxmox", "check", "patch"],
+      events: ["backup", "linux", "proxmox", "guest", "disk", "check", "patch", "certificate", "version", "summary"],
+      zone: expect.any(String),
       email: {
         host: "smtp.example.com",
         port: 587,
@@ -146,6 +151,7 @@ test("sends a test, changes a channel without its secret, turns it off and remov
         ],
       },
     ],
+     settings: { address: "https://ibramenu.example.com", summaryDay: 0, summaryTime: "18:30", zone: "Australia/Sydney" },
   };
   const fetch = serverAnswers(
     [200, signedIn],
@@ -220,7 +226,7 @@ const choose = (name: string) => {
 test("adds a phone through ntfy, with a topic that nobody guesses", async () => {
   window.history.pushState(null, "", "/alerts");
   const phone: AlertChannel = { id: 3, name: "My phone", kind: "ntfy", enabled: true, events: ["backup"], ntfy: { server: "https://ntfy.sh" } };
-  const fetch = serverAnswers([200, signedIn], [200, empty], [200, phone], [200, { channels: [phone], alerts: [] }], [200, {}], [200, { channels: [phone], alerts: [] }]);
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, phone], [200, { channels: [phone], alerts: [], settings }], [200, {}], [200, { channels: [phone], alerts: [], settings }]);
   render(<App />);
   await screen.findByText(/Nowhere yet, so no alerts are sent/);
   await act(async () => {});
@@ -230,12 +236,22 @@ test("adds a phone through ntfy, with a topic that nobody guesses", async () => 
   expect(topic).toMatch(/^ibramenu-[a-z2-9]{12}$/);
   expect(newTopic()).not.toBe(topic);
   type("Name", "My phone");
-  for (const other of ["A Linux server stops responding", "A Proxmox server or node stops responding", "A scheduled check finds a problem", "A patch window or workflow has a problem"]) {
+  for (const other of [
+    "A Linux server stops responding",
+    "A Proxmox server or node stops responding",
+    "A Proxmox guest stops by itself",
+    "A disk is nearly full",
+    "A scheduled check finds a problem",
+    "A patch window or workflow has a problem",
+    "IBRAMENU's HTTPS certificate is about to run out",
+    "A new IBRAMENU version is out",
+    "The weekly summary",
+  ]) {
     fireEvent.click(screen.getByLabelText(new RegExp(`^${other}`)));
   }
   press("Add ntfy");
   expect(await screen.findByText("Sends notifications through ntfy.sh about failed backups.")).toBeTruthy();
-  expect(sent(fetch, 2)).toEqual(["POST", "/api/v1/alerts/channels", { name: "My phone", kind: "ntfy", enabled: true, events: ["backup"], ntfy: { server: "https://ntfy.sh" }, topic }]);
+  expect(sent(fetch, 2)).toEqual(["POST", "/api/v1/alerts/channels", { name: "My phone", kind: "ntfy", enabled: true, events: ["backup"], ntfy: { server: "https://ntfy.sh" }, topic, zone: expect.any(String) }]);
   // The form is gone, and the topic with it.
   expect(screen.queryByLabelText("Topic")).toBeNull();
   press("Send a test to My phone");
@@ -244,7 +260,7 @@ test("adds a phone through ntfy, with a topic that nobody guesses", async () => 
 
 test("adds a Telegram bot and finds the chat for it", async () => {
   window.history.pushState(null, "", "/alerts");
-  const bot: AlertChannel = { id: 4, name: "Telegram", kind: "telegram", enabled: true, events: ["backup", "linux", "proxmox", "check", "patch"], telegram: { chat: "4242" } };
+  const bot: AlertChannel = { id: 4, name: "Telegram", kind: "telegram", enabled: true, events: ["backup", "linux", "proxmox", "guest", "disk", "check", "patch", "certificate", "version", "summary"], telegram: { chat: "4242" } };
   const fetch = serverAnswers(
     [200, signedIn],
     [200, empty],
@@ -252,7 +268,7 @@ test("adds a Telegram bot and finds the chat for it", async () => {
     [200, { chats: [] }],
     [200, { chats: [{ id: "4242", name: "Ada L" }] }],
     [200, bot],
-    [200, { channels: [bot], alerts: [] }],
+    [200, { channels: [bot], alerts: [], settings }],
   );
   render(<App />);
   await screen.findByText(/Nowhere yet, so no alerts are sent/);
@@ -272,14 +288,14 @@ test("adds a Telegram bot and finds the chat for it", async () => {
   expect(await screen.findByText("Found: Ada L.")).toBeTruthy();
   expect((screen.getByLabelText("Chat ID") as HTMLInputElement).value).toBe("4242");
   press("Add Telegram");
-  expect(await screen.findByText(/^Messages Telegram chat 4242 about failed backups/)).toBeTruthy();
+  expect(await screen.findByText("Messages Telegram chat 4242 about everything.")).toBeTruthy();
   expect(sent(fetch, 5)[2]).toMatchObject({ kind: "telegram", telegram: { chat: "4242" }, token: "123:abc" });
 });
 
 test("adds a webhook and says what is sent to it", async () => {
   window.history.pushState(null, "", "/alerts");
   const hook: AlertChannel = { id: 5, name: "Home Assistant", kind: "webhook", enabled: true, events: ["linux"], webhook: { host: "ha.example.com:8123" } };
-  const fetch = serverAnswers([200, signedIn], [200, empty], [200, hook], [200, { channels: [hook], alerts: [] }], [200, hook], [200, { channels: [{ ...hook, enabled: false }], alerts: [] }]);
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, hook], [200, { channels: [hook], alerts: [], settings }], [200, hook], [200, { channels: [{ ...hook, enabled: false }], alerts: [], settings }]);
   render(<App />);
   await screen.findByText(/Nowhere yet, so no alerts are sent/);
   await act(async () => {});
@@ -312,4 +328,58 @@ test("says where each kind of place sends to", () => {
   expect(placeText({ ...base, kind: "ntfy", ntfy: { server: "http://192.168.1.20:8080" } })).toBe("Sends notifications through 192.168.1.20:8080");
   expect(placeText({ ...base, kind: "webhook" })).toBe("Posts to a webhook");
   expect(placeText({ ...base, kind: "discord" })).toBe("Posts to a Discord channel");
+});
+
+test("shows where alerts link to and when the summary goes out, and changes both", async () => {
+  window.history.pushState(null, "", "/alerts");
+  const saved = { address: "https://ibramenu.example.com", summaryDay: 5, summaryTime: "18:30", zone: "Australia/Sydney" };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, empty],
+    [422, { error: "No place gets the weekly summary yet. Tick “The weekly summary” for one of them first." }],
+    [200, saved],
+    [200, { ...empty, settings: saved }],
+  );
+  render(<App />);
+  expect(await screen.findByText(/Alerts carry no link back to IBRAMENU yet. The weekly summary goes out on Monday at 08:00 \(UTC\)/)).toBeTruthy();
+  await act(async () => {});
+  press("Change");
+  // The address this browser has IBRAMENU open at is offered.
+  expect((screen.getByLabelText("Address of IBRAMENU") as HTMLInputElement).value).toBe(window.location.origin);
+  press("Send a summary now");
+  expect((await screen.findByRole("alert")).textContent).toContain("No place gets the weekly summary yet");
+  type("Address of IBRAMENU", " https://ibramenu.example.com ");
+  fireEvent.change(screen.getByLabelText("Weekly summary on"), { target: { value: "5" } });
+  type("At", "18:30");
+  press("Save");
+  expect(await screen.findByText("https://ibramenu.example.com")).toBeTruthy();
+  expect(screen.getByText(/The weekly summary goes out on Friday at 18:30 \(Australia\/Sydney\)/)).toBeTruthy();
+  expect(sent(fetch, 3)).toEqual(["PUT", "/api/v1/alerts/settings", { address: "https://ibramenu.example.com", summaryDay: 5, summaryTime: "18:30", zone: expect.any(String) }]);
+  expect(screen.queryByLabelText("Address of IBRAMENU")).toBeNull();
+});
+
+test("a saved time zone stays unless the person picks this browser's", async () => {
+  window.history.pushState(null, "", "/alerts");
+  const saved = { address: "", summaryDay: 1, summaryTime: "08:00", zone: "Pacific/Chatham" };
+  const fetch = serverAnswers([200, signedIn], [200, { ...empty, settings: saved }], [200, saved], [200, { ...empty, settings: saved }]);
+  render(<App />);
+  await screen.findByText(/Monday at 08:00 \(Pacific\/Chatham\)/);
+  await act(async () => {});
+  press("Change");
+  expect((screen.getByLabelText("Time zone") as HTMLSelectElement).value).toBe("Pacific/Chatham");
+  type("Address of IBRAMENU", "");
+  press("Save");
+  await act(async () => {});
+  expect(sent(fetch, 2)).toEqual(["PUT", "/api/v1/alerts/settings", { address: "", summaryDay: 1, summaryTime: "08:00", zone: "Pacific/Chatham" }]);
+});
+
+test("a notice is not shown as a problem", async () => {
+  window.history.pushState(null, "", "/alerts");
+  serverAnswers(
+    [200, signedIn],
+    [200, { ...empty, alerts: [{ id: 1, at: 1798389000, kind: "summary", level: "info", title: "Weekly summary: everything looks fine", lines: [], deliveries: [] }] }],
+  );
+  render(<App />);
+  expect((await screen.findByText("Weekly summary: everything looks fine")).className).toBe("");
+  expect(summaryText({ address: "", summaryDay: 0, summaryTime: "07:05", zone: "Europe/London" })).toBe("Sunday at 07:05 (Europe/London)");
 });
