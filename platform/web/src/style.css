@@ -2122,6 +2122,24 @@ h2.plain {
   margin-top: 1rem;
 }
 
+/* The panel is the frame, so a form in it needs none of its own. */
+.adding form {
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.adding,
+.page-head + .empty {
+  box-sizing: border-box;
+  max-width: 60rem;
+}
+
+.page-head + .empty {
+  margin-top: 0;
+}
+
 .cards.servers {
   grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
   grid-auto-flow: dense;
@@ -2290,9 +2308,19 @@ details.more p {
   From a large laptop screen the buttons of a row stay on one line, so each
   guest takes one short row. Up to 100rem the table is set a little tighter to make room for them.
 */
-@media (min-width: 85rem) {
+@media (min-width: 80rem) {
   .actions {
     flex-wrap: nowrap;
+  }
+}
+
+@media (min-width: 80rem) and (max-width: 84.9375rem) {
+  table:has(.actions) {
+    font-size: 0.8125rem;
+  }
+
+  .cards > li:has(.actions) {
+    padding-inline: 1rem;
   }
 }
 
@@ -2300,10 +2328,21 @@ details.more p {
   table:has(.actions) {
     font-size: 0.875rem;
   }
+}
 
+@media (min-width: 80rem) and (max-width: 99.9375rem) {
   table:has(.actions) th,
   table:has(.actions) td {
     padding-inline: 0.25rem;
+  }
+
+  /* The first and last cell keep their distance from the frame. */
+  table:has(.actions) tr > :first-child {
+    padding-left: 0.5rem;
+  }
+
+  table:has(.actions) tr > :last-child {
+    padding-right: 0.5rem;
   }
 
   td .actions {
@@ -2428,4 +2467,23 @@ details.more p {
   .projects .row button {
     min-height: 2.75rem;
   }
+}
+
+/* Datastores under each other: their job tables need the full width. */
+.stores {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.stores > .datastore {
+  margin: 0;
+}
+
+/*
+  A card's name keeps room for a few words before its buttons share the line
+  with it. On a phone the buttons then go under the name instead of squeezing it to one letter a line.
+*/
+.cards > li > .row:first-child strong {
+  flex: 1 1 9rem;
 }

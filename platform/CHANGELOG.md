@@ -28,8 +28,9 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   instead of blocks down the page, so the app catalogue is no longer a long scroll away. The
   forms that add a Linux server, connect a Proxmox server or connect a backup server open from
   a button beside the page's heading. A server's lesser details are behind "Details", each
-  Proxmox guest takes one short row on a large laptop screen, and the Maintenance and Account
-  pages use the width of the screen.
+  Proxmox guest takes one short row from a 1280-pixel screen, and the Maintenance and Account
+  pages use the width of the screen. The buttons that add an alert channel or a person sit
+  beside their heading, and on a phone a card's buttons go under its name instead of squeezing it.
 - **Search and filters above the long tables.** Show only virtual machines or only containers on
   a Proxmox server, pick a status, or type part of a name, an ID or a node. The same search is
   on Docker containers, images, networks and volumes, pending updates, the Activity page and the

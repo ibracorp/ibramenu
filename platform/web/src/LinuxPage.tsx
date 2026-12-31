@@ -54,7 +54,16 @@ export function LinuxPage() {
 
   return (
     <>
-      <PageHead title="Linux servers" add={can.admin && (demo || servers) ? "Add a server" : undefined} startOpen={servers?.hosts.length === 0}>
+      <PageHead
+        title="Linux servers"
+        add={can.admin && (demo || servers) ? "Add a server" : undefined}
+        startOpen={servers?.hosts.length === 0}
+        note={
+          servers?.hosts.length === 0 && (
+            <p className="empty">No Linux servers added yet.{!can.admin && " An administrator can add one."}</p>
+          )
+        }
+      >
         {demo ? (
           <NotInDemo id="add-host-heading" heading="Add a Linux server">
             The demo's servers are made up, so you can't add your own here. In your own IBRAMENU, this is where you get the one command that adds a server.
@@ -69,9 +78,6 @@ export function LinuxPage() {
         </p>
       )}
       {!servers && !problem && <p role="status">Loading…</p>}
-      {servers?.hosts.length === 0 && (
-        <p className="empty">No Linux servers added yet.{!can.admin && " An administrator can add one."}</p>
-      )}
       {servers && servers.hosts.length > 0 && (
         <ul className="cards servers">
           {servers.hosts.map((host) => (

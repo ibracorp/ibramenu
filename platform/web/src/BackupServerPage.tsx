@@ -51,7 +51,24 @@ export function BackupServerPage() {
 
   return (
     <>
-      <PageHead title="Proxmox Backup Server" add={can.admin && (demo || connections) ? "Connect a server" : undefined} startOpen={connections?.length === 0}>
+      <PageHead
+        title="Proxmox Backup Server"
+        add={can.admin && (demo || connections) ? "Connect a server" : undefined}
+        startOpen={connections?.length === 0}
+        note={
+          <>
+            <p className="muted">
+              How full your datastores are, whether your backups have been verified, and how the jobs that look after them
+              went. IBRAMENU only reads here: it never prunes, deletes or changes a backup.
+            </p>
+            {connections?.length === 0 && (
+              <p className="empty">
+                No backup servers connected yet.{!can.admin && " An administrator can connect one."}
+              </p>
+            )}
+          </>
+        }
+      >
         {demo ? (
           <NotInDemo id="add-backup-server-heading" heading="Connect a backup server">
             The demo's backup server is made up, so you can't connect your own here. In your own IBRAMENU, a read-only token is all it takes.
@@ -60,21 +77,12 @@ export function BackupServerPage() {
           connections && <AddBackupServer onAdded={load} />
         )}
       </PageHead>
-      <p className="muted">
-        How full your datastores are, whether your backups have been verified, and how the jobs that look after them
-        went. IBRAMENU only reads here: it never prunes, deletes or changes a backup.
-      </p>
       {problem && (
         <p role="alert" className="bad">
           {problem}
         </p>
       )}
       {!connections && !problem && <p role="status">Loading…</p>}
-      {connections?.length === 0 && (
-        <p className="empty">
-          No backup servers connected yet.{!can.admin && " An administrator can connect one."}
-        </p>
-      )}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (
@@ -219,9 +227,11 @@ function ServerView({ id, name }: { id: number; name: string }) {
 
       <h3>Datastores</h3>
       {overview.datastores.length === 0 && <p className="muted">This token can't see any datastore.</p>}
-      {overview.datastores.map((store) => (
-        <DatastorePanel key={store.name} id={id} store={store} jobsRead={!overview.unread?.includes("jobs")} />
-      ))}
+      <div className="stores">
+        {overview.datastores.map((store) => (
+          <DatastorePanel key={store.name} id={id} store={store} jobsRead={!overview.unread?.includes("jobs")} />
+        ))}
+      </div>
 
       <h3>Tasks that failed in the last 7 days</h3>
       {overview.unread?.includes("tasks") ? (
