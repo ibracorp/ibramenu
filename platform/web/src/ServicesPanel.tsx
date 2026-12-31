@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useCan } from "./Role";
 import { getServiceLog, getServices, restartService, type Service, type ServiceLog } from "./api";
 import { HostJobList, useHostJobs } from "./HostJobs";
+import { useRemembered } from "./remember";
+import { SortHeading, useSort } from "./TableTools";
 
 const logLines = 200;
 
@@ -20,8 +22,14 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
   const canManage = allowed && can.operate;
   const [services, setServices] = useState<Service[]>();
   const [problem, setProblem] = useState("");
-  const [all, setAll] = useState(false);
-  const [filter, setFilter] = useState("");
+  // What was typed and ticked is kept while the person looks at other pages.
+  const [all, setAll] = useRemembered<boolean>(`all services ${id}`, false);
+  const [filter, setFilter] = useRemembered<string>(`words services ${id}`, "");
+  const sort = useSort<Service>(`services ${id}`, {
+    Service: (service) => service.unit,
+    State: (service) => `${service.active} ${service.sub}`,
+    Description: (service) => service.description,
+  });
   const [log, setLog] = useState<ServiceLog>();
   const [logProblem, setLogProblem] = useState("");
   const [reading, setReading] = useState("");
@@ -77,11 +85,15 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
   const failed = services?.filter((service) => service.active === "failed") ?? [];
   const running = services?.filter((service) => service.active === "active" && service.sub === "running") ?? [];
   const words = filter.trim().toLowerCase();
-  const shown = services?.filter(
-    (service) =>
-      (all || service.active === "failed" || (service.active === "active" && service.sub === "running")) &&
-      (!words || service.unit.toLowerCase().includes(words) || service.description.toLowerCase().includes(words)),
-  );
+  const shown =
+    services &&
+    sort.sorted(
+      services.filter(
+        (service) =>
+          (all || service.active === "failed" || (service.active === "active" && service.sub === "running")) &&
+          (!words || service.unit.toLowerCase().includes(words) || service.description.toLowerCase().includes(words)),
+      ),
+    );
 
   return (
     <div className="confirm">
@@ -121,9 +133,9 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Service</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Description</th>
+                  <SortHeading sort={sort} name="Service" />
+                  <SortHeading sort={sort} name="State" />
+                  <SortHeading sort={sort} name="Description" />
                   <th scope="col">
                     <span className="hidden">Log{canManage ? " and restart" : ""}</span>
                   </th>

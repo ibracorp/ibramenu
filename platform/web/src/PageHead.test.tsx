@@ -50,3 +50,15 @@ test("has no button for people who can't add", () => {
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.queryByText("The form")).toBeNull();
 });
+
+test("an address that ends in #add opens the form, and a reload shows the page as usual", () => {
+  window.history.replaceState(null, "", "/linux#add");
+  render(
+    <PageHead title="Linux servers" add="Add a server">
+      {form}
+    </PageHead>,
+  );
+  expect(screen.getByText("The form")).toBeTruthy();
+  expect(window.location.hash).toBe("");
+  window.history.replaceState(null, "", "/");
+});

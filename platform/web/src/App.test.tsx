@@ -1125,7 +1125,7 @@ test("goes back to signing in when the session has ended, and names the page in 
   render(<App />);
   await screen.findByRole("heading", { name: "Sign in to IBRAMENU" });
   expect(screen.getByRole("status").textContent).toBe("You've been signed out. Sign in again to pick up where you left off.");
-  // The tab title follows the page a moment later.
+  // The tab is named just after the page is drawn, so give it that moment.
   await waitFor(() => expect(document.title).toBe("IBRAMENU"));
 
   type("Name", "Ada");
@@ -1133,7 +1133,7 @@ test("goes back to signing in when the session has ended, and names the page in 
   press("Sign in");
   // The same page as before, not the home page.
   await screen.findByRole("heading", { name: "Proxmox servers" });
-  expect(document.title).toBe("Proxmox · IBRAMENU");
+  await waitFor(() => expect(document.title).toBe("Proxmox · IBRAMENU"));
   expect(window.location.pathname).toBe("/proxmox");
 });
 
