@@ -298,7 +298,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           )}
           {!allowed && can.admin && (
             <p className="muted">
-              Docker is read-only on this server. To install apps from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on that server, as root.
+              Docker is read-only on this server. To install apps from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
             </p>
           )}
           {view.outdated.length > 0 && (
@@ -447,7 +447,7 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
         Remove {app.name} from {hostName}?
       </h3>
       <p>
-        Its containers are stopped and removed. Its data and passwords stay in <code className="wrap">{folder}</code>, so installing it again brings it back just as it was.
+        Its containers are removed. Data and passwords stay in <code className="wrap">{folder}</code>, so installing it again brings it back as it was.
       </p>
       <p>
         <label>
@@ -571,7 +571,7 @@ function UndoApp({ hostId, hostName, app, points, onStarted, onClose }: UndoProp
           Cancel
         </button>
       </div>
-      <p className="muted">IBRAMENU keeps the two newest restore points of each app on {hostName}, where only root can read them. Deleting one frees its space and doesn't touch the app.</p>
+      <p className="muted">The two newest restore points of each app are kept on {hostName}, readable only by root. Deleting one frees its space and doesn't touch the app.</p>
     </form>
   );
 }

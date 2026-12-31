@@ -209,7 +209,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
       </p>
       {app.untested && (
         <p role="note">
-          <strong>Not tested yet.</strong> The {app.name} recipe passes its format checks, but nobody has run it yet. Try it on a server you don't mind breaking first, and please let us know how it went.
+          <strong>Not tested yet.</strong> Nobody has run the {app.name} recipe yet. Try it on a server you don't mind breaking, and let us know how it went.
         </p>
       )}
       {(app.accounts ?? []).length > 0 && (

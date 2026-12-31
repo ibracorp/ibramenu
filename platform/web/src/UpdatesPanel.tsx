@@ -175,7 +175,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
           )}
           {!allowed && can.operate && (
             <p className="muted">
-              Read-only. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
+              System access is read-only on this server. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
             </p>
           )}
           <div className="row">
