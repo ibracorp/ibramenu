@@ -50,6 +50,11 @@ jobs:
         run: CGO_ENABLED=0 GOARCH=arm64 go build -o /dev/null ./cmd/ibramenu
       - name: Test the agent in Debian and Ubuntu containers
         run: ./test-agent.sh
+      - name: Update an app and undo the update with this machine's real Docker
+        # Built as the runner's user, then run as root, as the agent's root half is.
+        run: |
+          go test -c -o /tmp/apps-live.test ./internal/agent/hostexec
+          sudo IBRAMENU_THROWAWAY_MACHINE=yes /tmp/apps-live.test -test.run RealDocker -test.v
       - name: Install the agent on this machine with the real systemd
         run: IBRAMENU_THROWAWAY_MACHINE=yes ./test-agent-machine.sh
       - name: Install IBRAMENU on this machine with the installer and the real systemd

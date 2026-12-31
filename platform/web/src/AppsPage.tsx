@@ -257,6 +257,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                       <code className="wrap">{app.folder}</code>
                       {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
                       {app.updateReady ? " · update available" : ""}
+                      {app.updateWaits ? " · update available once the agent is updated" : ""}
                       {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
                     </p>
                     <div className="row foot">
@@ -304,7 +305,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           {view.outdated.length > 0 && (
             <p className="muted">
               The agent on {host.name} has a different version of {view.outdated.length === catalogue.length ? "the catalogue" : `${view.outdated.length} recipes`}{" "}
-              than this IBRAMENU. Those apps can be installed once the agent is updated.
+              than this IBRAMENU. Update the agent on the Linux servers page, then those apps can be installed and updated.
             </p>
           )}
           {progress && progress.steps.length > 0 && (busy || progress.running) && <Progress progress={progress} name={byId.get(progress.app ?? "")?.name} />}

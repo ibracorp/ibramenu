@@ -235,6 +235,18 @@ test("an update to a newer version copies the data first, unless that is turned 
   expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "update", recipe: "a".repeat(64), values: {}, skipData: true }]);
 });
 
+test("an update that waits for the server's agent says so", async () => {
+  serverAt({
+    ...base("manage", [onServer({ updateWaits: true })]),
+    "GET /hosts/4/apps": [200, { apps: [onServer({ updateWaits: true })], outdated: ["sonarr"], access: [], folders: ["/mnt"] }],
+  });
+  await openApps();
+  expect(await screen.findByText(/update available once the agent is updated/)).toBeTruthy();
+  expect(screen.getByText(/Update the agent on the Linux servers page, then those apps can be installed and updated\./)).toBeTruthy();
+  // The agent would refuse it, so the button doesn't offer it.
+  expect(screen.queryByRole("button", { name: "Update Sonarr" })).toBeNull();
+});
+
 test("a change of settings alone offers no copy of the data", async () => {
   serverAt({ ...base("manage", [onServer()]), "POST /hosts/4/apps/sonarr/plan": [200, plan(usual, { mode: "update" })] });
   await openApps();
