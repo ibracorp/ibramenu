@@ -215,7 +215,7 @@ func TestASavedPasswordStaysWithItsMailServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _ := f.channel(t.Context(), c.ID)
-	if got, err := f.box.Open(row.secret, purpose(Email, row.Email)); err != nil || got != "mail-PASSWORD" {
+	if got, err := f.box.Open(row.secret, row.purpose()); err != nil || got != "mail-PASSWORD" {
 		t.Errorf("the password is %q, %v", got, err)
 	}
 

@@ -1,13 +1,26 @@
 import { useEffect, useState } from "react";
-import { downloadBackup, getAccount, getBackupInfo, Problem, restoreInstallation, serverIsUp, type Restoring } from "./api";
+import {
+  backUpNow,
+  downloadBackup,
+  getAccount,
+  getBackupInfo,
+  Problem,
+  restoreInstallation,
+  saveBackupPlan,
+  savedBackupAddress,
+  serverIsUp,
+  type Restoring,
+  type ScheduledBackups,
+} from "./api";
 import { Field, Form } from "./Form";
-import { formatTime } from "./format";
+import { formatBytes, formatTime } from "./format";
+import { dayOrder, daysText, dayWords, ownZone } from "./MaintenancePage";
 import { PageLink } from "./PageLink";
 import { useCan } from "./Role";
 
 /** Backs up everything IBRAMENU keeps into one file, and restores such a file. */
 export function BackupPage() {
-  const [ready, setReady] = useState<{ available: boolean; twoFactor: boolean }>();
+  const [ready, setReady] = useState<{ available: boolean; twoFactor: boolean; scheduled?: ScheduledBackups }>();
   const [problem, setProblem] = useState("");
   const [restoring, setRestoring] = useState<Restoring>();
   const can = useCan();
@@ -17,7 +30,7 @@ export function BackupPage() {
     const controller = new AbortController();
     Promise.all([getBackupInfo(controller.signal), getAccount(controller.signal)])
       .then(([info, account]) => {
-        if (!controller.signal.aborted) setReady({ available: info.available, twoFactor: account.twoFactor });
+        if (!controller.signal.aborted) setReady({ available: info.available, twoFactor: account.twoFactor, scheduled: info.scheduled });
       })
       .catch((error: Error) => {
         if (!controller.signal.aborted) setProblem(error.message);
@@ -57,6 +70,13 @@ export function BackupPage() {
         <p className="empty">Backups aren't available here.</p>
       ) : (
         <>
+          {ready.scheduled && (
+            <ScheduledSection
+              scheduled={ready.scheduled}
+              twoFactor={ready.twoFactor}
+              onChange={(scheduled) => setReady({ ...ready, scheduled })}
+            />
+          )}
           <DownloadSection twoFactor={ready.twoFactor} />
           <RestoreSection twoFactor={ready.twoFactor} onDone={setRestoring} />
         </>
@@ -85,6 +105,292 @@ function Proof({ prefix, twoFactor, current }: { prefix: string; twoFactor: bool
         />
       )}
     </>
+  );
+}
+
+/** Writes the size of a backup, which is often far less than a MiB. */
+const formatSize = (bytes: number) =>
+  bytes < 2 ** 20
+    ? `${Math.max(1, Math.round(bytes / 1024))} KiB`
+    : formatBytes(bytes);
+
+const guide =
+  "https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/backup.md#keep-a-copy-somewhere-else";
+
+/** IBRAMENU backs itself up to a folder on chosen days, and keeps the newest few. */
+function ScheduledSection({
+  scheduled,
+  twoFactor,
+  onChange,
+}: {
+  scheduled: ScheduledBackups;
+  twoFactor: boolean;
+  onChange: (scheduled: ScheduledBackups) => void;
+}) {
+  // Open until a plan has been saved once.
+  const [editing, setEditing] = useState(!scheduled.hasPassword);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [enabled, setEnabled] = useState(
+    scheduled.hasPassword ? scheduled.enabled : true,
+  );
+  const [days, setDays] = useState(scheduled.days);
+  const { last } = scheduled;
+
+  async function runNow() {
+    if (busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      const info = await backUpNow();
+      if (info.scheduled) onChange(info.scheduled);
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function send(values: FormData) {
+    const passphrase = String(values.get("scheduled-backup-password") ?? "");
+    if (passphrase !== String(values.get("scheduled-backup-repeat") ?? "")) {
+      throw new Problem("The two backup passwords don't match.");
+    }
+    const info = await saveBackupPlan(
+      {
+        enabled,
+        days,
+        time: String(values.get("scheduled-time")),
+        zone: String(values.get("scheduled-zone")).trim(),
+        keep: Number(values.get("scheduled-keep")),
+      },
+      {
+        password: String(values.get("scheduled-password")),
+        code: String(values.get("scheduled-code") ?? ""),
+      },
+      passphrase,
+    );
+    if (info.scheduled) onChange(info.scheduled);
+    setEditing(false);
+  }
+
+  return (
+    <section className="scheduled-backups">
+      <div className="row section-head">
+        <h2>Scheduled backups</h2>
+        {scheduled.hasPassword && !editing && (
+          <>
+            <button
+              type="button"
+              aria-disabled={busy}
+              onClick={() => void runNow()}
+            >
+              {busy ? "Backing up…" : "Back up now"}
+            </button>
+            <button type="button" onClick={() => setEditing(true)}>
+              Change
+            </button>
+          </>
+        )}
+      </div>
+      {!scheduled.hasPassword ? (
+        <p>
+          IBRAMENU can save a backup of itself on the days you choose and keep
+          the newest few.
+        </p>
+      ) : (
+        <p className="notes">
+          {scheduled.enabled ? (
+            <span className="note good">
+              {daysText(scheduled.days)} at {scheduled.time} ({scheduled.zone})
+            </span>
+          ) : (
+            <span className="note">Off</span>
+          )}
+          <span className="note">Keeps {scheduled.keep}</span>
+          {scheduled.nextDue ? (
+            <span className="note">Next: {formatTime(scheduled.nextDue)}</span>
+          ) : null}
+          {last?.ok && (
+            <span className="note good">
+              Last backup: {formatTime(last.at)}
+            </span>
+          )}
+          {last && !last.ok && (
+            <span className="note bad">
+              Last backup failed: {formatTime(last.at)}
+            </span>
+          )}
+        </p>
+      )}
+      {last && !last.ok && (
+        <p role="alert" className="bad">
+          The last backup wasn't saved. {last.detail}
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+      <p className={scheduled.sameDisk ? "elsewhere same" : "elsewhere"}>
+        {scheduled.sameDisk ? (
+          <>
+            <strong>These backups are on the same disk as IBRAMENU.</strong> If
+            this machine or its disk is lost, they are lost with it. Download
+            one now and then and keep it somewhere else, or{" "}
+            <a href={guide} target="_blank" rel="noreferrer">
+              save them to another disk or a network share
+            </a>
+            .
+          </>
+        ) : (
+          <>
+            These backups are on a different disk or share than IBRAMENU's data.
+            They only help if that disk isn't in the same machine.
+          </>
+        )}{" "}
+        Folder: <code>{scheduled.folder}</code>
+      </p>
+      {editing && (
+        <div className="adding">
+          <Form
+            button={scheduled.hasPassword ? "Save" : "Save and turn on"}
+            onSend={send}
+            extra={
+              scheduled.hasPassword && (
+                <button type="button" onClick={() => setEditing(false)}>
+                  Cancel
+                </button>
+              )
+            }
+          >
+            {scheduled.hasPassword && (
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(event) => setEnabled(event.target.checked)}
+                />{" "}
+                Back up on a schedule
+              </label>
+            )}
+            <div
+              className="field"
+              role="group"
+              aria-labelledby="scheduled-days"
+            >
+              <label id="scheduled-days">Days</label>
+              <div className="row">
+                {dayOrder.map((day) => (
+                  <label key={day}>
+                    <input
+                      type="checkbox"
+                      checked={days.includes(day)}
+                      onChange={(event) =>
+                        setDays(
+                          event.target.checked
+                            ? [...days, day]
+                            : days.filter((other) => other !== day),
+                        )
+                      }
+                    />{" "}
+                    {dayWords[day]}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <Field
+              name="scheduled-time"
+              label="Time of day"
+              type="time"
+              className="short"
+              defaultValue={scheduled.time}
+            />
+            <Field
+              name="scheduled-zone"
+              label="Time zone"
+              className="short"
+              defaultValue={scheduled.zone || ownZone()}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <Field
+              name="scheduled-keep"
+              label="Backups to keep"
+              hint="Older ones are deleted after each new backup."
+              type="number"
+              className="short"
+              min={1}
+              max={60}
+              defaultValue={scheduled.keep}
+            />
+            <Field
+              name="scheduled-backup-password"
+              label={
+                scheduled.hasPassword
+                  ? "New password for scheduled backups"
+                  : "Password for scheduled backups"
+              }
+              hint={
+                scheduled.hasPassword
+                  ? "Leave empty to keep the saved one. Backups already saved keep the password they were made with."
+                  : "At least 12 characters. Every scheduled backup is encrypted with it, and you'll need it to restore one. Keep it in a password manager."
+              }
+              type="password"
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={256}
+              required={!scheduled.hasPassword}
+            />
+            <Field
+              name="scheduled-backup-repeat"
+              label="Confirm that password"
+              type="password"
+              autoComplete="new-password"
+              required={!scheduled.hasPassword}
+            />
+            <Proof prefix="scheduled" twoFactor={twoFactor} />
+          </Form>
+        </div>
+      )}
+      {scheduled.copies.length > 0 && (
+        <div
+          className="scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Saved backups"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Saved backup</th>
+                  <th scope="col">Size</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scheduled.copies.map((copy) => (
+                <tr key={copy.name}>
+                  <th scope="row" title={copy.name}>{formatTime(copy.at)}</th>
+                  <td>{formatSize(copy.size)}</td>
+                  <td>
+                    <a
+                      href={savedBackupAddress(copy.name)}
+                      download={copy.name}
+                      aria-label={`Download ${copy.name}`}
+                    >
+                      Download
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
