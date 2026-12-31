@@ -124,10 +124,34 @@ export function PeopleSection({ me }: { me: string }) {
 
   return (
     <section className="people" aria-labelledby="people-heading">
-      <h2 id="people-heading">People</h2>
+      <div className="row section-head">
+        <h2 id="people-heading">People</h2>
+        {people && !asking && (
+          <button type="button" onClick={() => ask({ what: "add" })}>
+            Add a person
+          </button>
+        )}
+      </div>
       <p>
         Give everyone who uses this IBRAMENU an account of their own, with only as much access as they need. The Activity page shows who did what.
       </p>
+      {asking?.what === "add" && (
+        <Form
+          button="Add person"
+          extra={cancel}
+          onSend={async (values) => {
+            const name = String(values.get("people-name")).trim();
+            await addPerson(name, String(values.get("people-role")) as Role, newPassword(values), password(values), code(values));
+            await finish(`${name} can sign in now.`);
+          }}
+        >
+          <h3>Add a person</h3>
+          <Field name="people-name" label="Name" hint="What they sign in with." autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64} />
+          <RoleChoice name="people-role" />
+          {newPasswordFields}
+          {yourPassword}
+        </Form>
+      )}
       {problem && (
         <p role="alert" className="bad">
           {problem}
@@ -178,31 +202,6 @@ export function PeopleSection({ me }: { me: string }) {
         </div>
       )}
       {done && <p role="status">{done}</p>}
-      {people && !asking && (
-        <div className="row">
-          <button type="button" onClick={() => ask({ what: "add" })}>
-            Add a person
-          </button>
-        </div>
-      )}
-
-      {asking?.what === "add" && (
-        <Form
-          button="Add person"
-          extra={cancel}
-          onSend={async (values) => {
-            const name = String(values.get("people-name")).trim();
-            await addPerson(name, String(values.get("people-role")) as Role, newPassword(values), password(values), code(values));
-            await finish(`${name} can sign in now.`);
-          }}
-        >
-          <h3>Add a person</h3>
-          <Field name="people-name" label="Name" hint="What they sign in with." autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64} />
-          <RoleChoice name="people-role" />
-          {newPasswordFields}
-          {yourPassword}
-        </Form>
-      )}
       {asking?.what === "role" && (
         <Form
           key={`role ${asking.person.id}`}
