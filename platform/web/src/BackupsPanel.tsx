@@ -80,7 +80,14 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
       </div>
       {problem && <p className="bad">{problem}</p>}
       {!backups && !problem && <p role="status">Loading backups…</p>}
-      {backups?.length === 0 && <p className="bad">This guest has no backups.</p>}
+      {backups?.length === 0 && (
+        <>
+          <p className="bad">IBRAMENU can't see any backups of this guest.</p>
+          <p className="muted">
+            If Proxmox shows backups for it, IBRAMENU isn't allowed to see them. Proxmox only shows a backup to an account that has the VM.Backup privilege on the guest and Datastore.AllocateSpace on the storage that holds it. To fix that, press "Change permissions" above, tick "Control guests", and if you limit it to certain storage, include the one with your backups.
+          </p>
+        </>
+      )}
       {backups && backups.length > 0 && (
         <div className="scroll" tabIndex={0} role="region" aria-label={`List of backups of ${label}`}>
           <table>

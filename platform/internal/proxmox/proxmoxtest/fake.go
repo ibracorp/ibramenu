@@ -110,6 +110,9 @@ type Server struct {
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
+	// ReadSeesBackups lets the read-only token list backups, which Proxmox
+	// does not allow.
+	ReadSeesBackups bool
 	// Privileged marks the containers, by their ID, whose backups only root
 	// may restore.
 	Privileged map[int]bool
@@ -313,12 +316,19 @@ func New() *Server {
 		send(w, task.UPID)
 	})
 	mux.HandleFunc("GET /api2/json/nodes/{node}/storage/{storage}/content", func(w http.ResponseWriter, r *http.Request) {
-		if token(w, r) != "read" {
+		who := token(w, r)
+		if who == "" {
 			return
 		}
 		id, _ := strconv.Atoi(r.URL.Query().Get("vmid"))
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// Like Proxmox, the list silently leaves out the backups of a guest
+		// unless the token has VM.Backup on the guest and
+		// Datastore.AllocateSpace on the storage. Reading alone is not enough.
+		sees := who == "read" && s.ReadSeesBackups ||
+			who == "action" && s.actionTokenMay("VM.Backup") && s.actionTokenMay("Datastore.AllocateSpace") ||
+			who == "create" && s.createTokenMay("VM.Backup") && s.createTokenMay("Datastore.AllocateSpace")
 		list := []map[string]any{}
 		if r.URL.Query().Get("content") == "vztmpl" && r.PathValue("storage") == "local" {
 			for _, name := range s.Templates {
@@ -326,7 +336,7 @@ func New() *Server {
 			}
 		}
 		for _, backup := range s.Backups {
-			if backup.Storage == r.PathValue("storage") && backup.GuestID == id && r.URL.Query().Get("content") == "backup" {
+			if sees && backup.Storage == r.PathValue("storage") && backup.GuestID == id && r.URL.Query().Get("content") == "backup" {
 				volume := s.volume(backup)
 				_, format, _ := strings.Cut(volume[strings.LastIndex(volume, "/"):], ".")
 				list = append(list, map[string]any{"volid": volume,

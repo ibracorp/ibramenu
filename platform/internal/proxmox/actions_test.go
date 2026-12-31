@@ -486,9 +486,9 @@ func TestRestore(t *testing.T) {
 	}
 	good := proxmox.RestoreOrder{Volume: vmBackup, NewID: 300, Storage: "local"}
 
-	// The list names each backup the way Proxmox does.
-	if backups, err := f.service.Backups(t.Context(), id, 100); err != nil || len(backups) != 2 || backups[0].Volume != vmBackup {
-		t.Fatalf("backups of 100: %+v, %v", backups, err)
+	// Proxmox hides backups from a token that can only read, without an error.
+	if backups, err := f.service.Backups(t.Context(), id, 100); err != nil || len(backups) != 0 {
+		t.Fatalf("backups of 100 with the read-only token alone: %+v, %v", backups, err)
 	}
 	if err := restore(100, good); !errors.Is(err, proxmox.ErrCreateOff) {
 		t.Errorf("without a create token: got %v, want ErrCreateOff", err)
@@ -496,6 +496,20 @@ func TestRestore(t *testing.T) {
 	if _, err := f.service.SetCreateToken(t.Context(), id, proxmoxtest.CreateTokenID, proxmoxtest.CreateSecret, false); err != nil {
 		t.Fatal(err)
 	}
+	// The create token can see them, and the list names each backup the way Proxmox does.
+	if backups, err := f.service.Backups(t.Context(), id, 100); err != nil || len(backups) != 2 || backups[0].Volume != vmBackup {
+		t.Fatalf("backups of 100: %+v, %v", backups, err)
+	}
+	// With both tokens, and on a Proxmox that also shows them to the
+	// read-only token, each backup is still listed once.
+	if _, err := f.service.SetActionToken(t.Context(), id, proxmoxtest.ActionTokenID, proxmoxtest.ActionSecret, false); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.ReadSeesBackups = true
+	if backups, err := f.service.Backups(t.Context(), id, 100); err != nil || len(backups) != 2 {
+		t.Fatalf("backups of 100 with all three tokens: %+v, %v", backups, err)
+	}
+	f.fake.ReadSeesBackups = false
 	// "restore" is not something Act does, with either token.
 	if _, err := f.service.Act(t.Context(), id, 100, proxmox.Order{Action: "restore"}, "Ada"); !errors.Is(err, proxmox.ErrAction) {
 		t.Errorf("restore through Act: got %v, want ErrAction", err)
@@ -533,7 +547,8 @@ func TestRestore(t *testing.T) {
 		t.Fatal("Proxmox was asked to do something that should have been refused")
 	}
 
-	// A token from before restoring was added has no VM.Backup.
+	// A create token from before restoring was added has no VM.Backup. The
+	// action token still shows the backup, and Proxmox refuses the restore.
 	old := proxmoxtest.Creator()
 	delete(old["/vms"], "VM.Backup")
 	f.fake.CreateRights = old
@@ -565,6 +580,9 @@ func TestRestore(t *testing.T) {
 	}
 	// The create token started the task, so it is the one that follows it,
 	// also when the server has no action token.
+	if _, err := f.service.RemoveActionToken(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
 	f.fake.Finish("OK")
 	f.service.CheckJobs(t.Context())
 	jobs, _ := f.service.Jobs(t.Context(), id)
