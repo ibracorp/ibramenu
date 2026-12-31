@@ -125,3 +125,39 @@ test("a viewer sees no power buttons", async () => {
   expect(screen.queryByRole("button", { name: /Reboot|Power|Start/ })).toBeNull();
   expect(screen.queryByText("Reboot semaphore?")).toBeNull();
 });
+
+test("a server that isn't a Proxmox guest is rebooted through its agent", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const manage = { system: "manage", services: "off", docker: "off" };
+  let jobs: object[] = [];
+  const asked = site({
+    "GET /hosts": () => [200, {
+      hosts: [
+        server({ id: 5, name: "laptop", guest: undefined, limits: manage }),
+        server({ id: 6, name: "nas", guest: undefined }),
+      ],
+    }],
+    "GET /hosts/5/jobs": () => [200, { jobs }],
+    "GET /hosts/6/jobs": () => [200, { jobs: [] }],
+    "POST /hosts/5/power": () => {
+      const job = { id: 12, hostId: 5, hostName: "laptop", user: "Ada", action: "shutdown", state: "queued", startedAt: Math.floor(Date.now() / 1000) };
+      jobs = [job];
+      return [202, job];
+    },
+  });
+  render(<App />);
+
+  // A server that only allows reading says how to change that.
+  expect(await screen.findByText(/To reboot it from here, set "system" to "manage" in/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^(Reboot|Power for) nas/ })).toBeNull();
+
+  // Shutting down a machine that IBRAMENU can't start again says so first.
+  fireEvent.click(screen.getByRole("button", { name: "Power for laptop" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Shut down" }));
+  expect(screen.getByText("You can't start it again from IBRAMENU.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, shut down laptop" }));
+  await waitFor(() => expect(asked).toContain('POST /hosts/5/power {"action":"shutdown"}'));
+  // The tile's latest changes follow it.
+  expect(await screen.findByText("Shut down")).toBeTruthy();
+  expect(screen.getByText("Waiting for the server")).toBeTruthy();
+});

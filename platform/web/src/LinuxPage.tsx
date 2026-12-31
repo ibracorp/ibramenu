@@ -147,11 +147,11 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
   const [problem, setProblem] = useState("");
   const can = useCan();
   const { facts, limits } = host;
-  const power = usePower(host, can.operate, onRemoved);
+  const agentJobs = useHostJobs(host.id, () => void onRemoved());
+  const power = usePower(host, can.operate, agentJobs, onRemoved);
   const diskFull = !!facts && facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9;
   // While a reboot runs and just after it, the server's last report is from before it.
   const needsReboot = !!facts?.rebootRequired && !power.rebooting;
-  const agentJobs = useHostJobs(host.id, () => void onRemoved());
   const release = facts ? port?.releases?.[facts.arch] : undefined;
   const newer = host.connected && release && host.agentVersion && newerVersion(release, host.agentVersion) ? release : "";
 
@@ -237,8 +237,12 @@ function HostCard({ host, port, onRemoved }: { host: Host; port?: AgentPort; onR
               )}
             </p>
           )}
-          {needsReboot && can.operate && host.guest && !host.guest.canAct && (
-            <p className="muted">To reboot it from here, turn on actions for its Proxmox server.</p>
+          {needsReboot && can.operate && host.connected && !power.actions.includes("reboot") && (
+            <p className="muted">
+              {host.guest
+                ? "To reboot it from here, turn on actions for its Proxmox server."
+                : 'To reboot it from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root.'}
+            </p>
           )}
         </>
       )}

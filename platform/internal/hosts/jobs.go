@@ -32,12 +32,15 @@ const (
 	RefreshLists   = "refresh-lists"
 	RestartService = "restart-service"
 	UpdateAgent    = "update-agent"
+	Reboot         = "reboot"
+	ShutDown       = "shutdown"
 )
 
 // These errors are written for the person.
 var (
 	ErrBusy     = errors.New("Another change is in progress on this server. Wait for it to finish.")
 	ErrPackages = errors.New("Choose at least one update, with the versions exactly as listed.")
+	errPower    = Refused{"Choose reboot or shutdown."}
 )
 
 // NotAllowed says that a server's own limit forbids a change.
@@ -81,6 +84,8 @@ var actionWords = map[string]string{
 	RefreshLists:   "fetch package lists",
 	RestartService: "restart service",
 	UpdateAgent:    "update agent",
+	Reboot:         "reboot Linux server",
+	ShutDown:       "shut down Linux server",
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
@@ -224,7 +229,10 @@ func (s *Service) jobResult(ctx context.Context, host int64, token string, resul
 	state, detail := "ok", ""
 	if !result.OK {
 		state, detail = "failed", cleanLine(result.Error, 600)
-		if result.Code == ops.CodeRefused {
+		switch {
+		case result.Code == ops.CodeRefused && strings.Contains(result.Error, "not on the list of operations"):
+			detail = "The agent on this server is older than this IBRAMENU and can't do this yet. Update the agent first."
+		case result.Code == ops.CodeRefused:
 			detail = "The server refused: " + detail
 		}
 	}
@@ -410,6 +418,21 @@ func (s *Service) RestartService(ctx context.Context, id int64, user, unit strin
 		return Job{}, err
 	}
 	return s.start(ctx, id, user, RestartService, unit, ops.Request{Op: ops.ServiceRestart, Params: raw})
+}
+
+// Power asks a server to reboot or to shut down, through its agent. The
+// agent answers first and the server goes down a few seconds later, so the
+// job says that it was asked, not that the server is back.
+func (s *Service) Power(ctx context.Context, id int64, user, action string) (Job, error) {
+	request := ops.PowerRequest{Action: action}
+	if request.Validate() != nil {
+		return Job{}, errPower
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return Job{}, err
+	}
+	return s.start(ctx, id, user, map[string]string{ops.PowerReboot: Reboot, ops.PowerShutdown: ShutDown}[action], "", ops.Request{Op: ops.SystemPower, Params: raw})
 }
 
 // UpdateAgent asks a server's agent to replace itself with the release that

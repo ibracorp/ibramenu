@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { noteAddress, numberAt, parts } from "./address";
 import { Menu } from "./Menu";
-import { actOnGuest, getJobs, type Host, type Job } from "./api";
+import { actOnGuest, getJobs, powerHost, type Host, type HostJob, type Job } from "./api";
 
 /** What can be done to a Linux server as a whole. */
 export type PowerAction = "reboot" | "shutdown" | "start";
@@ -39,20 +39,45 @@ const words: Record<PowerAction, { button: string; yes: string; running: string;
   },
 };
 
+/** For a server that IBRAMENU runs on and that isn't a Proxmox guest. */
+const selfShutdown = "IBRAMENU runs on this server. Once it's shut down, you can't start it again from here.";
+
 /**
- * What IBRAMENU can do to this server right now. A server that is a Proxmox
- * guest is started, shut down and rebooted through Proxmox, with the action
- * token of its Proxmox server, so it works even while the agent is offline.
+ * How IBRAMENU reaches this server's power. A server that is a Proxmox guest
+ * is started, shut down and rebooted through Proxmox, with the action token
+ * of its Proxmox server, so it works even while the agent is offline. Any
+ * other server is asked through its agent, which must be connected and
+ * allowed to manage the system.
  */
+export function powerWay(host: Host): "proxmox" | "agent" | undefined {
+  if (host.guest?.canAct) return "proxmox";
+  return host.connected && host.limits?.system === "manage" ? "agent" : undefined;
+}
+
+/** What IBRAMENU can do to this server right now. */
 export function powerActions(host: Host): PowerAction[] {
-  if (!host.guest?.canAct) return [];
-  if (host.guest.status === "running") return ["reboot", "shutdown"];
-  return host.guest.status === "stopped" ? ["start"] : [];
+  switch (powerWay(host)) {
+    case "proxmox":
+      if (host.guest?.status === "running") return ["reboot", "shutdown"];
+      return host.guest?.status === "stopped" ? ["start"] : [];
+    case "agent":
+      return ["reboot", "shutdown"];
+    default:
+      return [];
+  }
+}
+
+/** The changes that the tile follows for the server's agent. */
+interface AgentJobs {
+  jobs?: HostJob[];
+  busy: boolean;
+  started: (job: HostJob) => void;
 }
 
 /** Reboot, shut down and start for one server's tile: what is offered, the question and how it went. */
-export function usePower(host: Host, allowed: boolean, onChanged: () => void) {
+export function usePower(host: Host, allowed: boolean, agent: AgentJobs, onChanged: () => void) {
   const guest = host.guest;
+  const way = powerWay(host);
   const actions = allowed ? powerActions(host) : [];
   // The address can ask for the reboot question, such as /linux/3/reboot. Home's "needs a reboot" leads here.
   const [asking, setAsking] = useState<PowerAction | undefined>(() => {
@@ -61,12 +86,13 @@ export function usePower(host: Host, allowed: boolean, onChanged: () => void) {
   });
   const [job, setJob] = useState<{ action: PowerAction; job: Job }>();
   const [problem, setProblem] = useState("");
-  const running = job?.job.state === "running";
+  const following = job?.job.state === "running";
+  const running = following || (way === "agent" && agent.busy);
   const jobId = job?.job.id;
   const connection = guest?.connectionId;
 
   useEffect(() => {
-    if (!running || connection === undefined) return;
+    if (!following || connection === undefined) return;
     const controller = new AbortController();
     const timer = setInterval(async () => {
       try {
@@ -82,7 +108,7 @@ export function usePower(host: Host, allowed: boolean, onChanged: () => void) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [running, connection, jobId, onChanged]);
+  }, [following, connection, jobId, onChanged]);
 
   // The question opens at the foot of the tile, which can be a screen below the button on a phone.
   const box = useRef<HTMLDivElement>(null);
@@ -99,9 +125,13 @@ export function usePower(host: Host, allowed: boolean, onChanged: () => void) {
   async function act(action: PowerAction) {
     close();
     setProblem("");
-    if (!guest) return;
     try {
-      setJob({ action, job: await actOnGuest(guest.connectionId, guest.id, action) });
+      if (way === "agent" && action !== "start") {
+        // The tile's list of latest changes shows how it goes.
+        agent.started(await powerHost(host.id, action));
+      } else if (guest) {
+        setJob({ action, job: await actOnGuest(guest.connectionId, guest.id, action) });
+      }
     } catch (error) {
       setProblem(`${words[action].failed}: ${(error as Error).message}`);
     }
@@ -132,7 +162,8 @@ export function usePower(host: Host, allowed: boolean, onChanged: () => void) {
         </strong>{" "}
         {words[asking].warning}
       </p>
-      {host.self && <p className="bad">{words[asking].self}</p>}
+      {way === "agent" && asking === "shutdown" && !host.self && <p>You can't start it again from IBRAMENU.</p>}
+      {host.self && <p className="bad">{way === "agent" && asking === "shutdown" ? selfShutdown : words[asking].self}</p>}
       <div className="row">
         <button type="button" aria-label={`${words[asking].yes} ${host.name}`} onClick={() => void act(asking)}>
           {words[asking].yes}
@@ -165,7 +196,11 @@ export function usePower(host: Host, allowed: boolean, onChanged: () => void) {
   }
 
   // While a reboot runs and just after it, the server's last report is from before it.
-  const rebooting = job?.action === "reboot" && (running || (job.job.state === "ok" && Date.now() / 1000 - (job.job.finishedAt ?? 0) < doneFor));
+  const recent = (finishedAt?: number) => Date.now() / 1000 - (finishedAt ?? 0) < doneFor;
+  const asked = agent.jobs?.[0];
+  const rebooting =
+    (job?.action === "reboot" && (job.job.state === "running" || (job.job.state === "ok" && recent(job.job.finishedAt)))) ||
+    (asked?.action === "reboot" && (asked.state === "queued" || asked.state === "running" || (asked.state === "ok" && recent(asked.finishedAt))));
 
   return { actions, buttons, question, status, rebooting, busy: running, ask: (action: PowerAction) => !running && setAsking(action) };
 }

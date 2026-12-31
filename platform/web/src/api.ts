@@ -556,6 +556,8 @@ export interface HostJob {
     | "refresh-lists"
     | "restart-service"
     | "update-agent"
+    | "reboot"
+    | "shutdown"
     | "docker-start"
     | "docker-stop"
     | "docker-restart"
@@ -604,6 +606,9 @@ export const stopPatchRun = (id: number) => send<object>("POST", `/patch-runs/${
  * Asks a server's agent to replace itself with the release that IBRAMENU
  * hands out. The agent takes it only if the project signed it and it is newer.
  */
+/** Reboots a Linux server or shuts it down, through its agent. */
+export const powerHost = (id: number, action: "reboot" | "shutdown") => send<HostJob>("POST", `/hosts/${id}/power`, { action });
+
 export const updateAgent = (id: number) => send<HostJob>("POST", `/hosts/${id}/agent/update`, {});
 
 /** What a Linux server's Docker service is. */

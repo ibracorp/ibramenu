@@ -19,7 +19,7 @@ The command ends with what the server allows: `--system read-only --services rea
 read-only`. Change a word to `off` before you run it, and IBRAMENU cannot even look at that part.
 A log can hold what a service printed by mistake, such as a password. If that worries you for a
 server, set its `services` to `off`.
-`manage` allows changes: for `system`, installing updates that you approve, for `services`,
+`manage` allows changes: for `system`, installing updates that you approve and rebooting or shutting down the server, for `services`,
 restarting a service, and for `docker`, starting, stopping and updating containers. Afterwards only root on that server can change it, in
 `/etc/ibramenu-agent/policy.json`, and a change counts at once. `ibramenu-agent status` shows it.
 
@@ -32,20 +32,26 @@ must be updated first.
 
 ## Reboot, shut down and start a server
 
-A server that is a guest of a connected Proxmox server has a **Power** menu on its tile, with
-**Reboot** and **Shut down**. Both ask first. A server that is shut down has **Start** instead.
-When a server needs a reboot to finish an update, a **Reboot now** button stands beside that
-message, and the same line on the Home page has a **Reboot** link that opens the question.
+A server's tile has a **Power** menu with **Reboot** and **Shut down**. Both ask first. When a
+server needs a reboot to finish an update, a **Reboot now** button stands beside that message,
+and the same line on the Home page has a **Reboot** link that opens the question. It needs the
+operator or administrator role.
 
-IBRAMENU asks Proxmox to do it, so it also works while the server's agent is offline, and it is
-listed under the guest's latest actions on the Proxmox page and on the Activity page. It needs
-[actions turned on](proxmox.md) for that Proxmox server, and the operator or administrator role.
-Stop, which is like pulling the power cord, stays on the Proxmox page.
+How IBRAMENU does it depends on the server:
 
-If IBRAMENU itself runs on the server, the question says so: a reboot takes IBRAMENU offline
-until the server is back, and after a shutdown you can only start it again from Proxmox.
+- **A guest of a connected Proxmox server** is rebooted, shut down and started through Proxmox,
+  if [actions are turned on](proxmox.md) for that Proxmox server. This also works while the
+  server's agent is offline, a server that is shut down has **Start** on its tile, and it is
+  listed under the guest's latest actions on the Proxmox page. Stop, which is like pulling the
+  power cord, stays on the Proxmox page.
+- **Any other server**, such as a physical machine, is asked through its agent. That needs
+  `system` set to `manage` on the server and a connected agent. The server goes down a few
+  seconds after it answers. IBRAMENU can't start it again after a shutdown, and the question
+  says so. The agent won't do it while the package manager is in use, and an agent from before
+  this version must be updated first.
 
-A server that isn't a Proxmox guest, such as a physical machine, has no Power menu yet.
+If IBRAMENU itself appears to run on the server, the question says so: a reboot takes IBRAMENU
+offline until the server is back. IBRAMENU can't always tell, so don't rely on the warning.
 
 ## Install updates and restart a service
 

@@ -9,6 +9,8 @@ export const hostActionWords: Record<HostJob["action"], string> = {
   "refresh-lists": "Refresh package lists",
   "restart-service": "Restart",
   "update-agent": "Update agent",
+  reboot: "Reboot",
+  shutdown: "Shut down",
   "docker-start": "Start container",
   "docker-stop": "Stop container",
   "docker-restart": "Restart container",

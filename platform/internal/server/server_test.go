@@ -575,15 +575,20 @@ func TestLinuxServers(t *testing.T) {
 	for _, call := range [][2]string{
 		{"GET", "/api/v1/hosts/7/updates"}, {"GET", "/api/v1/hosts/7/jobs"}, {"POST", "/api/v1/hosts/7/updates/fetch"},
 		{"POST", "/api/v1/hosts/7/updates/install"}, {"POST", "/api/v1/hosts/7/services/cron.service/restart"},
-		{"POST", "/api/v1/hosts/7/agent/update"},
+		{"POST", "/api/v1/hosts/7/agent/update"}, {"POST", "/api/v1/hosts/7/power"},
 	} {
 		s.expect(s.send(call[0], call[1], `{"packages":[{"name":"nginx","version":"1.2"}]}`), 401, `{"error":"Sign in first."}`)
 		if call[1] == "/api/v1/hosts/7/jobs" {
 			s.expect(s.send(call[0], call[1], "", signedIn), 200, `{"jobs":[]}`)
 			continue
 		}
-		s.expect(s.send(call[0], call[1], `{"packages":[{"name":"nginx","version":"1.2"}]}`, signedIn), 404, gone)
+		body := `{"packages":[{"name":"nginx","version":"1.2"}]}`
+		if strings.HasSuffix(call[1], "/power") {
+			body = `{"action":"reboot"}`
+		}
+		s.expect(s.send(call[0], call[1], body, signedIn), 404, gone)
 	}
+	s.expect(s.send("POST", "/api/v1/hosts/7/power", `{"action":"halt"}`, signedIn), 422, `{"error":"Choose reboot or shutdown."}`)
 	choose := `{"error":"Choose at least one update, with the versions exactly as listed."}`
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[]}`, signedIn), 422, choose)
 	s.expect(s.send("POST", "/api/v1/hosts/7/updates/install", `{"packages":[{"name":"--reinstall","version":"1"}]}`, signedIn), 422, choose)
