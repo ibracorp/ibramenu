@@ -216,13 +216,14 @@ func TestDemo(t *testing.T) {
 		t.Errorf("the services of media after the restart: %s", answer)
 	}
 
-	// A workflow runs against the stand-ins: a snapshot of dns in the made-up
-	// Proxmox server, then a check. It asks for the password like an installation.
+	// A workflow runs against the stand-ins: dns can't be snapshotted in the
+	// made-up Proxmox server, so it is backed up there, then checked. It asks for the password like an installation.
 	if _, answer := call("GET", "/schedules", ""); !strings.Contains(answer, `"name":"Safe update night","kind":"workflow","enabled":false`) ||
-		!strings.Contains(answer, `"name":"dns","canPatch":true,"guest":"dns (200)"`) {
+		!strings.Contains(answer, `"name":"dns","canPatch":true,"guest":"dns (200)","noSnapshot":"Proxmox can't take snapshots of this container.`) ||
+		!strings.Contains(answer, `"backupStorages":["backups"`) {
 		t.Errorf("the demo's workflow: %s", answer)
 	}
-	flow := `{"name":"Snapshot dns","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"UTC","checks":["health"],"allServers":false,"servers":[3],"steps":["snapshot","check"],"keepSnapshots":1}`
+	flow := `{"name":"Snapshot dns","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"UTC","checks":["health"],"allServers":false,"servers":[3],"steps":["snapshot","check"],"keepSnapshots":1,"protect":"either","backupStorage":"backups"}`
 	if code, answer := call("POST", "/schedules", flow); code != 200 || !strings.Contains(answer, `"id":4`) {
 		t.Fatalf("add a workflow: %d %s", code, answer)
 	}
@@ -233,9 +234,12 @@ func TestDemo(t *testing.T) {
 		t.Fatalf("run a workflow: %d %s", code, answer)
 	}
 	until("/schedules", `"scheduleName":"Snapshot dns","kind":"workflow","startedBy":"demo"`)
-	until("/schedules", `"detail":"1 snapshot taken."`)
-	if _, answer := call("GET", "/proxmox/1/guests/200/snapshots", ""); !strings.Contains(answer, `"name":"ibramenu-wf4-run`) {
+	until("/schedules", `"detail":"1 backup made."`)
+	if _, answer := call("GET", "/proxmox/1/guests/200/snapshots", ""); !strings.Contains(answer, `"unavailable":"Proxmox can't take snapshots of this container.`) {
 		t.Errorf("the snapshots of dns: %s", answer)
+	}
+	if _, answer := call("GET", "/proxmox/1/guests/200/backups", ""); !strings.Contains(answer, `"storage":"backups"`) {
+		t.Errorf("the backups of dns: %s", answer)
 	}
 	inventory := until("/proxmox/1/inventory", `"id":103,"name":"windows-lab","kind":"vm","node":"pve1","status":"running"`)
 	if strings.Contains(inventory, "127.0.0.1") {

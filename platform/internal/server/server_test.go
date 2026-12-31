@@ -610,7 +610,7 @@ func TestSchedules(t *testing.T) {
 	s.expect(s.send("POST", "/api/v1/schedules", "{}"), 401, `{"error":"Sign in first."}`)
 	cookie := s.setUp()
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
-	s.expect(s.send("GET", "/api/v1/schedules", "", signedIn), 200, `{"runs":[],"schedules":[],"servers":[]}`)
+	s.expect(s.send("GET", "/api/v1/schedules", "", signedIn), 200, `{"backupStorages":[],"runs":[],"schedules":[],"servers":[]}`)
 
 	check := `{"name":"Nightly","kind":"check","enabled":false,"days":[1,3],"time":"03:30","zone":"Australia/Sydney","checks":["proxmox"],"allServers":false,"servers":[]}`
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(check, "03:30", "3.30", 1), signedIn), 422,
@@ -701,11 +701,11 @@ func TestAWorkflowNeedsThePasswordToRunAndToBeTurnedOn(t *testing.T) {
 	s := newSite(t, site)
 	cookie := s.setUp()
 	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
-	flow := `{"name":"Safe updates","kind":"workflow","enabled":true,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2}`
+	flow := `{"name":"Safe updates","kind":"workflow","enabled":true,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2,"protect":"snapshot"}`
 	s.expect(s.send("POST", "/api/v1/schedules", strings.Replace(flow, `["snapshot","patch","check"]`, `["patch"]`, 1), signedIn), 422,
 		`{"error":"Choose at least two steps. For a single step, add a scheduled check or a patch window."}`)
 	// Asking for "on" while saving does not turn it on.
-	saved := `{"id":1,"name":"Safe updates","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2}`
+	saved := `{"id":1,"name":"Safe updates","kind":"workflow","enabled":false,"days":[0],"time":"03:00","zone":"Australia/Sydney","checks":["health"],"allServers":true,"servers":[],"securityOnly":true,"steps":["snapshot","patch","check"],"keepSnapshots":2,"protect":"snapshot"}`
 	s.expect(s.send("POST", "/api/v1/schedules", flow, signedIn), 200, saved)
 
 	// Neither an open browser nor a guess is enough to change servers.

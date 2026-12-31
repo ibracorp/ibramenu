@@ -99,6 +99,12 @@ type Server struct {
 	// TaskTime is how long a task runs before it ends with "OK" by itself.
 	// With 0, a task runs until Finish is called.
 	TaskTime time.Duration
+	// NoSnapshots are the guests, by ID, whose storage cannot take a snapshot.
+	// Proxmox says so when it is asked, and a snapshot task for one fails.
+	NoSnapshots map[int]bool
+	// NoFeatureCheck makes the server refuse the question whether a guest
+	// can take a snapshot, as a token without the privilege for it sees.
+	NoFeatureCheck bool
 	// Snapshots are the snapshots of each guest, by its ID. Tasks that end
 	// with "OK" change them.
 	Snapshots map[int][]Snapshot
@@ -282,6 +288,9 @@ func New() *Server {
 				Snapshot: r.PathValue("snapshot"), Description: r.PostFormValue("description")}
 			if action == "snapshot" {
 				task.Snapshot = r.PostFormValue("snapname")
+				if s.NoSnapshots[id] {
+					task.Exit = "snapshot feature is not available"
+				}
 			}
 			// The form of the names that Proxmox gives its tasks.
 			task.UPID = fmt.Sprintf("UPID:%s:%08X:%08X:%08X:%s:%d:%s:", task.Node, 4000+len(s.tasks), 123456, task.started.Unix(),
@@ -358,6 +367,23 @@ func New() *Server {
 			return
 		}
 		send(w, config)
+	})
+	mux.HandleFunc("GET "+guest+"/feature", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.NoFeatureCheck || r.URL.Query().Get("feature") != "snapshot" {
+			http.Error(w, "Permission check failed", http.StatusForbidden)
+			return
+		}
+		has := 1
+		if s.NoSnapshots[id] {
+			has = 0
+		}
+		send(w, map[string]any{"hasFeature": has, "nodes": []string{}})
 	})
 	mux.HandleFunc("GET "+guest+"/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) != "read" {

@@ -631,3 +631,41 @@ func TestRestore(t *testing.T) {
 		}
 	}
 }
+
+func TestAGuestThatCannotHaveASnapshot(t *testing.T) {
+	f := newFixture(t)
+	id := f.connect(t, true)
+	f.fake.NoSnapshots = map[int]bool{201: true}
+
+	// Asked beforehand, Proxmox says no, and IBRAMENU explains.
+	problem := f.service.SnapshotProblem(t.Context(), id, 201)
+	if !errors.As(problem, new(proxmox.CantSnapshot)) || !strings.Contains(problem.Error(), "Proxmox can't take snapshots of this container.") ||
+		!strings.Contains(problem.Error(), "bind mount") || !proxmox.ForPerson(problem) {
+		t.Errorf("a container that cannot have a snapshot: %v", problem)
+	}
+	if problem := f.service.SnapshotProblem(t.Context(), id, 100); problem != nil {
+		t.Errorf("a guest that can have a snapshot: %v", problem)
+	}
+	// No task is started for it.
+	before := len(f.fake.Tasks())
+	if _, err := f.service.Act(t.Context(), id, 201, proxmox.Order{Action: "snapshot", Snapshot: "before"}, "Ada"); !errors.As(err, new(proxmox.CantSnapshot)) {
+		t.Errorf("a snapshot of it: %v", err)
+	}
+	if got := len(f.fake.Tasks()); got != before {
+		t.Errorf("%d tasks were started", got-before)
+	}
+
+	// A Proxmox server that does not answer the question is not taken for a
+	// no: the task runs, and its failure is explained all the same.
+	f.fake.NoFeatureCheck = true
+	f.fake.NoSnapshots[100] = true
+	job, err := f.service.Act(t.Context(), id, 100, proxmox.Order{Action: "snapshot", Snapshot: "before"}, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.CheckJobs(t.Context())
+	job, err = f.service.JobByID(t.Context(), job.ID)
+	if err != nil || job.State != "failed" || !proxmox.IsCantSnapshot(job.Detail) || strings.Contains(job.Detail, "feature is not available") {
+		t.Errorf("the failed snapshot: %+v, %v", job, err)
+	}
+}

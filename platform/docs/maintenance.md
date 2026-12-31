@@ -98,8 +98,8 @@ A workflow chains steps on each of its Linux servers and ends with one report. A
 **Maintenance** page with **Add a workflow**, and choose at least two of these steps. They always
 run in this order:
 
-1. **Snapshot**: a snapshot in Proxmox of each server that is a guest there, taken before anything
-   is changed. It is a snapshot like the ones on the Proxmox page: without the memory of a running
+1. **Snapshot or backup**: a snapshot in Proxmox of each server that is a guest there, taken before
+   anything is changed, or a backup where you choose one (see below). It is a snapshot like the ones on the Proxmox page: without the memory of a running
    virtual machine. Its name starts with `ibramenu-wf`.
 2. **Install updates**: the pending updates of the servers, security updates only or all of them,
    as one [patch run](linux-servers.md#patch-several-servers-in-a-row): one server at a time, each checked
@@ -112,6 +112,24 @@ The chain holds for each server by itself:
 - A server whose **snapshot could not be taken gets no updates**. The other servers carry on, and
   the report says why: the server is not a guest of a connected Proxmox server, the action token
   lacks `VM.Snapshot`, the storage cannot take snapshots, or the task failed in Proxmox.
+- **A guest that Proxmox cannot snapshot** is named before anything runs: the form and the
+  workflow's card say which servers will be skipped, why, and what to do. It is usually a
+  container whose disk is on storage without snapshot support (a directory or plain LVM) or that
+  has a bind mount, or a virtual machine with a raw disk on such storage. Move the disk to ZFS,
+  LVM-thin, Btrfs or Ceph storage, or have the workflow take a backup instead (next point).
+  IBRAMENU asks Proxmox whether a snapshot is possible; if Proxmox does not say, the report
+  explains it after the run.
+- **A backup instead of a snapshot**: under "Before anything is changed, take", choose a
+  snapshot, a backup, or a snapshot with a backup where Proxmox can't take one. A backup goes to
+  the storage you choose, which can be any storage in Proxmox that allows backups, such as a
+  Proxmox Backup Server. The same rule holds: a server whose backup fails gets no updates.
+  - A backup is a full copy, so it takes far longer than a snapshot, and the workflow waits for it.
+  - The guest keeps running. A container that can't be snapshotted is paused for a moment while
+    Proxmox copies it, and bind mounts are never part of a container's backup.
+  - The action token needs `VM.Backup`, and `Datastore.AllocateSpace` on the storage, which
+    "Control guests" includes.
+  - **IBRAMENU never deletes a backup**, so every run adds one for each server. Let a backup job
+    in Proxmox, or a prune job on the Proxmox Backup Server, clear out old ones.
 - A workflow **never rolls a server back** and never restarts one. The report names each snapshot.
   If the updates broke something, roll back on the Proxmox page, where it asks for your password.
 - **Snapshots to keep**: snapshots take up space as a server changes, so a workflow deletes its own

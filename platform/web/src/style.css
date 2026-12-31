@@ -1188,6 +1188,25 @@ tbody tr.target {
   overflow-wrap: anywhere;
 }
 
+/* Something to know before going on, with what to do about it. */
+.heads-up {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.9rem;
+  color: var(--bad);
+  background: var(--bad-soft);
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  border-radius: var(--round-small);
+  overflow-wrap: anywhere;
+}
+
+.heads-up p {
+  margin: 0;
+}
+
+.heads-up p + p {
+  margin-top: 0.4rem;
+}
+
 .confirm {
   margin: 1rem 0 0;
   padding: 0.25rem 1rem 1rem;

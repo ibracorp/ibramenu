@@ -266,6 +266,7 @@ test("adds a workflow, which needs the password to run and to be turned on", asy
       securityOnly: true,
       steps: ["snapshot", "patch", "check"],
       keepSnapshots: 3,
+      protect: "snapshot",
     },
   ]);
   expect(screen.getByText(/It keeps its latest 3 snapshots of each server and deletes its older ones\./)).toBeTruthy();
@@ -436,4 +437,49 @@ test("says when and what in words", () => {
   expect(keepText(1)).toBe("It keeps its latest snapshot of each server and deletes its older ones.");
   expect(windowText(120)).toBe("2 hours");
   expect(windowText(45)).toBe("45 minutes");
+});
+
+test("warns before anything runs about a server that can't be snapshotted", async () => {
+  const why = "Proxmox can't take snapshots of this container. Move its disk, or remove the bind mount.";
+  const data = {
+    ...empty,
+    schedules: [safe],
+    servers: [{ ...servers[0], guest: "alpha-ct (1002)", noSnapshot: why }, servers[1]],
+  };
+  window.history.pushState(null, "", "/maintenance");
+  serverAnswers([200, signedIn], [200, data]);
+  render(<App />);
+  // On the workflow's card, with the reason and the way out.
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toContain("alpha can't be snapshotted, so this workflow will skip it and install nothing there.");
+  expect(note.textContent).toContain(why);
+  expect(note.textContent).toContain("Or change this workflow to take a backup where Proxmox can't take a snapshot");
+});
+
+test("offers a backup for servers that can't be snapshotted", async () => {
+  window.history.pushState(null, "", "/maintenance");
+  const data = {
+    ...empty,
+    backupStorages: ["backups", "pbs"],
+    servers: [{ ...servers[0], guest: "alpha-ct (1002)", noSnapshot: "Proxmox can't take snapshots of this container." }, servers[1]],
+  };
+  const backedUp: Schedule = { ...safe, allServers: true, servers: [], protect: "either", backupStorage: "pbs" };
+  const fetch = serverAnswers([200, signedIn], [200, data], [200, backedUp], [200, { ...data, schedules: [backedUp] }]);
+  render(<App />);
+  await screen.findByRole("button", { name: "Add a workflow" });
+  press("Add a workflow");
+  type("Name", "Safe updates");
+  // With snapshots only, it warns that alpha would be skipped, and points at the way out.
+  expect(screen.getByRole("note").textContent).toContain("alpha can't be snapshotted, so this workflow will skip it");
+  expect(screen.queryByLabelText("Storage for the backups")).toBeNull();
+  type("Before anything is changed, take", "either");
+  expect(screen.queryByRole("note")).toBeNull();
+  expect(screen.getByText(/IBRAMENU never deletes a backup, so every run adds one for each server\./)).toBeTruthy();
+  type("Storage for the backups", "pbs");
+  press("Add workflow");
+  await screen.findByText(/takes a snapshot in Proxmox \(or a backup to pbs where it can't\)/);
+  expect(sent(fetch, 2)[2]).toMatchObject({ protect: "either", backupStorage: "pbs", keepSnapshots: 2 });
+  const chain = within(screen.getAllByRole("list", { name: "Steps" })[0] as HTMLElement).getAllByRole("listitem").map((item) => item.textContent);
+  expect(chain).toEqual(["Snapshot or backup", "Install updates", "Check", "Report"]);
+  expect(screen.getByText(/It never deletes a backup\./)).toBeTruthy();
 });

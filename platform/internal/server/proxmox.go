@@ -287,7 +287,12 @@ func (s *server) guestSnapshots(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshots})
+	answer := map[string]any{"snapshots": snapshots}
+	// Said before anyone tries: Proxmox cannot take a snapshot of this guest.
+	if problem := s.proxmox.SnapshotProblem(r.Context(), id, guest); problem != nil {
+		answer["unavailable"] = problem.Error()
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (s *server) guestBackups(w http.ResponseWriter, r *http.Request) {

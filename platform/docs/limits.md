@@ -14,8 +14,8 @@
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service or restart a server, also not on a schedule.
   A patch window takes no snapshot in Proxmox before it starts, but a [workflow](maintenance.md#workflows) does.
-  A workflow's steps are fixed (snapshot, updates, check): it cannot yet back up a guest, update
-  apps or restart a server, and it never rolls back by itself. A patch run always follows the order of the list.
+  A workflow's steps are fixed (snapshot or backup, updates, check): it cannot yet update
+  apps or restart a server, it never deletes a backup, and it never rolls back by itself. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - Going back after a failed update of an app has only run against a stand-in for Docker.
