@@ -324,6 +324,9 @@ func (s *Service) advanceSet(ctx context.Context, id int64) error {
 			}
 			return nil // the next look ends the set
 		}
+		if s.reconnecting(ctx, set.HostID) {
+			return nil // IBRAMENU has just started, and the server has not found it again yet
+		}
 		return s.setInstall(ctx, set, item)
 	}
 	var state, detail string

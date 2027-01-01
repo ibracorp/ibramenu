@@ -149,6 +149,9 @@ type Service struct {
 	answer time.Duration
 	// How long a patch run lets a server settle, and wait for its health check.
 	settle, health time.Duration
+	// started is when this Service was made, which is when IBRAMENU
+	// started. See reconnecting.
+	started time.Time
 
 	mu sync.Mutex
 	// failures are the wrong codes of the last minute, with who sent each.
@@ -172,6 +175,7 @@ type Service struct {
 func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
 	s := &Service{db: db, box: box, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait, agentTrial: agentTrial,
 		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}}
+	s.started = s.now()
 	var saved string
 	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)
 	switch {
@@ -463,6 +467,49 @@ func cut(text string, max int) string {
 // away is how long an agent may stay silent before its server counts as
 // not connected.
 func (s *Service) away() time.Duration { return 2*s.pollWait + s.grace }
+
+// agentPause is the longest that an agent waits before it calls again
+// after IBRAMENU didn't answer (internal/agent/link).
+const agentPause = 5 * time.Minute
+
+// startingUp reports whether IBRAMENU started so recently that agents may
+// not have found it again yet.
+func (s *Service) startingUp() bool {
+	return !s.started.IsZero() && s.now().Sub(s.started) < s.away()+agentPause
+}
+
+// reconnecting reports whether a server should be given more time instead
+// of being judged: IBRAMENU started a moment ago and the server's agent has
+// not called since. What the database says about the server is then as old
+// as the time IBRAMENU was off, so "offline" only means "not back yet".
+// Everything that moves along by itself asks this before it fails a step
+// for a server that doesn't answer.
+func (s *Service) reconnecting(ctx context.Context, id int64) bool {
+	if !s.startingUp() {
+		return false
+	}
+	var lastSeen int64
+	if err := s.db.QueryRowContext(ctx, "SELECT last_seen FROM linux_hosts WHERE id = ?", id).Scan(&lastSeen); err != nil {
+		return false // removed, or unreadable: the usual rules say so
+	}
+	return lastSeen < s.started.Unix()
+}
+
+// Reconnecting reports whether IBRAMENU started a moment ago and a server
+// that it knows has not called since. Until then a look at the servers
+// would find them offline, whatever state they are in. Scheduled runs wait
+// for it to be false. It is false at the latest five and a half minutes
+// after the start.
+func (s *Service) Reconnecting(ctx context.Context) bool {
+	if !s.startingUp() {
+		return false
+	}
+	var waiting int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM linux_hosts WHERE last_seen < ?", s.started.Unix()).Scan(&waiting); err != nil {
+		return false
+	}
+	return waiting > 0
+}
 
 // ask sends one request to a server's agent and waits for its answer.
 func (s *Service) ask(ctx context.Context, id int64, req ops.Request) (ops.Result, error) {

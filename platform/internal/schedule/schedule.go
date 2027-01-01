@@ -214,7 +214,17 @@ type Service struct {
 	stop context.Context
 	// ended is told how every run ended, with its report. Nil: nobody asks.
 	ended func(context.Context, Run)
+	// wait says that no run should start or go on yet. Nil: never.
+	wait func(context.Context) bool
+	// crashes counts, for each run, how often working on it crashed.
+	crashes map[int64]int
 }
+
+// WaitWhile names what the schedules wait for before they start or pick up
+// a run: while it reports true, nothing runs by itself. IBRAMENU uses it
+// right after a start, until the Linux servers have found it again. A run
+// that a person starts does not wait. Call it before Watch.
+func (s *Service) WaitWhile(busy func(context.Context) bool) { s.wait = busy }
 
 // OnEnd names who is told how each run ended: one that finished, with its
 // report, and one that was missed. Call it before Watch.
@@ -222,7 +232,7 @@ func (s *Service) OnEnd(tell func(context.Context, Run)) { s.ended = tell }
 
 // New returns a Service.
 func New(db *sql.DB, linux Linux, servers Servers) *Service {
-	return &Service{db: db, hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}}
+	return &Service{db: db, hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}, crashes: map[int64]int{}}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {

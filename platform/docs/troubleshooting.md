@@ -100,6 +100,10 @@ recent alerts on the same page shows what was sent and what was not. See [Alerts
 - **Activity** in the menu shows every change IBRAMENU made and how it ended, and the audit log
   shows who asked for it.
 - The log of IBRAMENU itself: `docker compose logs ibramenu`, or `sudo journalctl -u ibramenu`.
+- A line in that log that says **"a background task crashed"** is a fault in IBRAMENU, not in your
+  setup. IBRAMENU carries on: the web interface stays up and the task is started again after a
+  pause, which grows to five minutes if it keeps crashing. A scheduled run that crashes three
+  times is ended as "Failed". Please [report it](#report-a-problem) with those log lines.
 
 ## Report a problem
 

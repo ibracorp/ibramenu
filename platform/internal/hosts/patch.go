@@ -266,6 +266,11 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 	if step == nil {
 		return s.endPatchRun(ctx, run, "ok", "")
 	}
+	if step.State != "installing" && s.reconnecting(ctx, step.HostID) {
+		// IBRAMENU has just started: the server gets time to find it again
+		// before its checks count.
+		return nil
+	}
 	switch step.State {
 	case "waiting":
 		if run.State == "stopping" {

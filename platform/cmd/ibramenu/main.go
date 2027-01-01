@@ -30,6 +30,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/demo"
 	"github.com/ibracorp/ibramenu/platform/internal/demosite"
 	"github.com/ibracorp/ibramenu/platform/internal/diagnostics"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
@@ -194,7 +195,7 @@ func run(ctx context.Context, args []string) error {
 	if err := proxmoxService.Resume(ctx); err != nil {
 		return fmt.Errorf("pick up the jobs: %w", err)
 	}
-	go proxmoxService.Watch(ctx)
+	go guard.Keep(ctx, "following the jobs in Proxmox", proxmoxService.Watch)
 
 	// Creates new guests step by step, and picks up where it was.
 	createService := provision.NewService(db, proxmoxService)
@@ -217,7 +218,7 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	// Gives up the changes that an agent never fetched or never answered.
-	go hostService.Watch(ctx)
+	go guard.Keep(ctx, "following the changes on Linux servers", hostService.Watch)
 
 	// Starts the scheduled checks when their time comes, and picks up the
 	// ones that a restart interrupted.
@@ -232,7 +233,9 @@ func run(ctx context.Context, args []string) error {
 			alertService.Raise(ctx, event)
 		}
 	})
-	go schedules.Watch(ctx)
+	// Right after a start the servers need a moment to find IBRAMENU again.
+	schedules.WaitWhile(hostService.Reconnecting)
+	go guard.Keep(ctx, "running the schedules", schedules.Watch)
 	alertService.Summarise(overview.New(hostService, proxmoxService, schedules))
 	if certificates != nil {
 		alertService.WatchCertificate(func() (time.Time, bool) {
@@ -240,14 +243,16 @@ func run(ctx context.Context, args []string) error {
 			return info.NotAfter, info.Own
 		})
 	}
-	go alertService.Watch(ctx, hostService, proxmoxService)
+	go guard.Keep(ctx, "watching for alerts", func(ctx context.Context) { alertService.Watch(ctx, hostService, proxmoxService) })
 
 	usageService := usage.New(db)
 
 	// Clears the finished jobs, runs and audit log lines that are older
 	// than the settings keep. A demo is gone before any of it is old.
 	if !demoMode {
-		go store.KeepTrimmed(ctx, db, store.Keep{History: cfg.KeepHistory, Audit: cfg.KeepAudit})
+		go guard.Keep(ctx, "clearing old history", func(ctx context.Context) {
+			store.KeepTrimmed(ctx, db, store.Keep{History: cfg.KeepHistory, Audit: cfg.KeepAudit})
+		})
 	}
 
 	failed := make(chan error, 2)
@@ -286,7 +291,7 @@ func run(ctx context.Context, args []string) error {
 	if agentPort != "" && !demoMode {
 		createService.EnableSetup(box, hostService, agentPort)
 	}
-	go createService.Watch(ctx)
+	go guard.Keep(ctx, "creating guests", createService.Watch)
 
 	// The reverse proxies in front of the web interface, if any. Only what
 	// they say about where a request came from is believed.
@@ -320,7 +325,7 @@ func run(ctx context.Context, args []string) error {
 				Lines: []string{reason, "No new backup of IBRAMENU was saved. Open Settings, then Backup, and press Back up now once it's fixed."}})
 		})
 		options = append(options, server.WithScheduledBackups(scheduled))
-		go scheduled.Watch(ctx)
+		go guard.Keep(ctx, "backing up IBRAMENU on its schedule", scheduled.Watch)
 	}
 	// Looks once a day whether a newer IBRAMENU has been released, and
 	// only tells the administrators. A demo never asks anyone anything.
@@ -331,7 +336,7 @@ func run(ctx context.Context, args []string) error {
 			newer, found := checker.Newer()
 			return alerts.Release{Version: newer.Version, URL: newer.URL}, found
 		})
-		go checker.Run(ctx)
+		go guard.Keep(ctx, "looking for a newer IBRAMENU", checker.Run)
 	}
 	// What the diagnostics file says about the settings: switches, never values.
 	about := diagnostics.Setup{HTTPS: "off", HTTPSAlways: cfg.HTTPSAlways, TrustedProxies: len(proxies) > 0,
@@ -363,7 +368,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	// Writes down every five minutes how busy the servers are, for the
 	// graphs, and keeps a week of it. A demo has filled in its week by now.
-	go usageService.Run(ctx, hostService, proxmoxService)
+	go guard.Keep(ctx, "recording usage for the graphs", func(ctx context.Context) { usageService.Run(ctx, hostService, proxmoxService) })
 	handler = server.BehindProxies(handler, proxies)
 	scheme := "http"
 	if certificates != nil {

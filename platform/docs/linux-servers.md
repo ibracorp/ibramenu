@@ -169,6 +169,13 @@ leaves the others alone. One patch run goes at a time, and it carries on after a
 IBRAMENU. A server that keeps its services to itself (`"services": "off"`) is patched without the
 check of its services, and the run says so. Put a server that matters less first.
 
+After IBRAMENU starts, for example after an update of IBRAMENU or a reboot of its machine, its
+servers need a moment to find it again: usually seconds, at most about five minutes. Until a
+server has called in, a patch run, an app install or an update of the agents waits for it
+instead of calling it offline, and scheduled checks, patch windows and workflows start once
+every server is back or that time has passed. A server that is still away after that is
+reported as before.
+
 For a server that is a guest of a connected Proxmox server, the plan says when the guest was last
 backed up, and points out a backup that is older than a day or missing. Before you start, you can
 tick **Take a snapshot … in Proxmox first**. IBRAMENU then takes a snapshot of each of those guests,

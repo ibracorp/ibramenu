@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
 // How long the hardware addresses of a connection's guests are remembered.
@@ -66,6 +68,7 @@ func (c *Client) guestNets(ctx context.Context, guests []Guest) map[int][]string
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer guard.Recover("reading a guest's network cards", nil)
 			turn <- struct{}{}
 			defer func() { <-turn }()
 			var config map[string]any

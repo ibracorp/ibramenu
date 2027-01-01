@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
@@ -266,6 +267,7 @@ func (s *Service) work(run Run, step Step) {
 	s.jobs.Add(1)
 	go func() {
 		defer s.jobs.Done()
+		defer guard.Recover("a step on a new server", nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		note, err := s.onServer(ctx, run, step)

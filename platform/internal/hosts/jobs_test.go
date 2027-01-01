@@ -448,6 +448,9 @@ func between(text, from, to string) string {
 
 func TestChangesThatAreNeverFetchedOrAnswered(t *testing.T) {
 	st := newSite(t)
+	// IBRAMENU has been running for a while: right after a start it waits
+	// longer, see restart_test.go.
+	st.s.started = time.Now().Add(-time.Hour)
 	ctx := t.Context()
 	hold := make(chan struct{})
 	defer close(hold)
