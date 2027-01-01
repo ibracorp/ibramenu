@@ -64,6 +64,12 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   a healthy server, and a change that a server had finished was marked "never reported". Servers
   now get up to about five minutes to find IBRAMENU again before anything is judged, and
   scheduled runs wait for them. [Patch runs](docs/linux-servers.md#patch-several-servers-in-a-row)
+- **IBRAMENU no longer carries on with old work after a long time off or a restore.** A workflow
+  or patch run that was under way when IBRAMENU stopped used to go on whenever it started again,
+  also days later, and also after a backup from that moment was restored. Now, after more than
+  an hour off, or after any restore, what was running is ended and says why. Home lists it for
+  three days, and the audit log has a line for each and for the restore itself.
+  [When IBRAMENU itself was off](docs/maintenance.md#when-ibramenu-itself-was-off)
 - **One fault in a background task no longer stops IBRAMENU.** A crash in, say, the usage graphs
   or a scheduled run ended the whole program, and could do so again at every start. It is now
   written to the log, and everything else carries on.

@@ -55,6 +55,9 @@ const (
 	previousDir  = "before-restore"
 	startedName  = "started"
 	restoredName = "restored"
+	// byName holds the name of who asked for the restore. The restored
+	// data doesn't know it, and gets a line in its audit log from it.
+	byName = "restored-by"
 )
 
 // These errors are written for the person.
@@ -443,7 +446,10 @@ func ApplyPending(paths Paths) (bool, error) {
 		return false, err
 	}
 
-	if err := os.WriteFile(filepath.Join(paths.DataDir, restoredName), nil, 0o600); err != nil {
+	// The note of who asked travels on in the file that says a restore
+	// was made, because the folder it waits in is removed below.
+	by, _ := os.ReadFile(filepath.Join(pending, byName))
+	if err := os.WriteFile(filepath.Join(paths.DataDir, restoredName), by, 0o600); err != nil {
 		return false, err
 	}
 	// The key goes first and the database last: the database is what says
@@ -475,6 +481,21 @@ func ApplyPending(paths Paths) (bool, error) {
 		}
 	}
 	return true, os.RemoveAll(pending)
+}
+
+// By notes who asked for the restore that Stage has just prepared.
+func By(paths Paths, name string) error {
+	return os.WriteFile(filepath.Join(paths.DataDir, pendingDir, byName), []byte(name), 0o600)
+}
+
+// RestoredBy returns who asked for the restore that ApplyPending has put
+// in place, or "" if that isn't known. It must be read before Finish.
+func RestoredBy(paths Paths) string {
+	name, err := os.ReadFile(filepath.Join(paths.DataDir, restoredName))
+	if err != nil || len(name) > 256 {
+		return ""
+	}
+	return string(name)
 }
 
 // Finish records that everything that follows a restore is done.

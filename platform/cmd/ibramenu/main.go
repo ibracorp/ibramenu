@@ -163,6 +163,20 @@ func run(ctx context.Context, args []string) error {
 		if _, err := db.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
 			return fmt.Errorf("end the sessions of the restored backup: %w", err)
 		}
+	}
+	if len(args) == 0 {
+		// Before anything picks work up: what was under way when a backup
+		// was made, or before IBRAMENU was off for a long time, ends here.
+		ended, err := store.AtStart(ctx, db, time.Now(), restored, backup.RestoredBy(paths))
+		if err != nil {
+			return fmt.Errorf("end what was under way before this start: %w", err)
+		}
+		if len(ended.Ended) > 0 {
+			slog.Warn("IBRAMENU did not go on with what was under way before this start. The audit log and Home say what was ended",
+				"after a restore", ended.Restored, "ended", len(ended.Ended))
+		}
+	}
+	if restored {
 		if err := backup.Finish(paths); err != nil {
 			return err
 		}
@@ -253,6 +267,12 @@ func run(ctx context.Context, args []string) error {
 		go guard.Keep(ctx, "clearing old history", func(ctx context.Context) {
 			store.KeepTrimmed(ctx, db, store.Keep{History: cfg.KeepHistory, Audit: cfg.KeepAudit})
 		})
+	}
+
+	// Notes once a minute that IBRAMENU is running, so that the next start
+	// knows how long it was off.
+	if len(args) == 0 {
+		go guard.Keep(ctx, "noting that IBRAMENU is running", func(ctx context.Context) { store.KeepAlive(ctx, db) })
 	}
 
 	failed := make(chan error, 2)

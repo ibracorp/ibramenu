@@ -63,6 +63,23 @@ named it, and the audit log says so. Schedules for "every server" need no change
 - If a run still finds that a chosen server is gone, for example after an older backup of
   IBRAMENU was restored, its result is "Needs attention" and says how many servers are missing.
 
+### When IBRAMENU itself was off
+
+A restart or an update takes seconds, and a run that was under way simply carries on. If
+IBRAMENU was **off for more than an hour**, it doesn't: the time you chose for changes to your
+servers is over, so a workflow, a patch window or a patch run that was running is ended where it
+stood, and so is an install of several apps or a guest that was being created. Nothing is asked
+of any server for it.
+
+- A scheduled run ends as "Failed" with the reason, and keeps the report it had so far. In a
+  patch run, the server that was being updated is marked as unknown, because IBRAMENU didn't see
+  how it went, and the servers after it are skipped.
+- Home says for three days what was ended, and the audit log has a line for each.
+- Check the servers it names, then use **Run now** or wait for the next planned time.
+
+The same happens after [a backup of IBRAMENU is restored](backup.md#back-up-and-restore-from-the-web-page),
+however short the time was.
+
 You read the report on the page, or save it as a file. To be told when a check finds a problem,
 add a place on the [Alerts](alerts.md#alerts) page.
 

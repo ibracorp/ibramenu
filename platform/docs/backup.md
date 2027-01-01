@@ -24,6 +24,13 @@ their data are not in it. IBRAMENU keeps running meanwhile.
 3. IBRAMENU restarts by itself, which takes a few seconds, and everyone has to sign in again
    with the account from the backup.
 
+**What was running when the backup was made is not picked up again.** A backup can hold a
+workflow, a patch run or a single change that was still under way at that moment. After a
+restore IBRAMENU ends all of them instead of carrying on, because that moment is long over: a
+scheduled run ends as "Failed" and says why, the servers a patch run hadn't begun are skipped,
+and alerts that were waiting are not sent. Home lists what was ended for three days, and the
+audit log has a line for each and one for the restore itself, with who asked for it.
+
 The data from before the restore is kept in the folder `before-restore` of the data folder
 until the next restore, in case you picked the wrong file. To go back to it, stop IBRAMENU, move
 those files back to where they were, and start it again. Delete the folder once you're happy.

@@ -1940,6 +1940,11 @@ export interface Overview {
   linux: OverviewLinux[];
   proxmox: OverviewProxmox[];
   lastCheck?: { runId: number; name: string; finishedAt: number; attention: number };
+  /**
+   * What the last start ended instead of going on with it: after a backup was restored, or after
+   * IBRAMENU was off for over an hour (from is when it last ran). Missing after three days.
+   */
+  interrupted?: { at: number; from?: number; restored?: boolean; ended: string[] };
 }
 
 export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);
