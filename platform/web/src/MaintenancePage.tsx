@@ -168,14 +168,14 @@ export function scopeText(schedule: ScheduleRequest, servers: Maintenance["serve
     if (steps.includes("check")) parts.push(`checks ${schedule.checks.map((name) => checkWords[name]?.[0].toLowerCase() ?? name).join(", ")}`);
     const chain = parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")}, then ${parts.at(-1)}`;
     const names = schedule.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "a server that was removed");
-    const where = schedule.allServers ? "every Linux server" : names.join(", then ");
+    const where = schedule.allServers ? "every Linux server" : names.join(", then ") || "no server";
     return `On ${where}: ${chain}`;
   }
   if (schedule.kind === "patch") {
     const what = schedule.securityOnly ? "security updates" : "all pending updates";
     if (schedule.allServers) return `Installs ${what} on every Linux server that allows changes, in alphabetical order`;
     const names = schedule.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "a server that was removed");
-    return `Installs ${what} on ${names.join(", then ")}`;
+    return `Installs ${what} on ${names.join(", then ") || "no server"}`;
   }
   const what = schedule.checks.map((name) => checkWords[name]?.[0].toLowerCase() ?? name);
   const linux = schedule.checks.some((name) => name !== "proxmox");
@@ -184,7 +184,7 @@ export function scopeText(schedule: ScheduleRequest, servers: Maintenance["serve
     where = " on every Linux server";
   } else if (linux) {
     const names = schedule.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "a server that was removed");
-    where = ` on ${names.join(", ")}`;
+    where = ` on ${names.join(", ") || "no server"}`;
   }
   return `Checks ${what.join(", ")}${where}`;
 }
@@ -453,6 +453,10 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
       </p>
       {schedule.enabled && schedule.nextDue ? (
         <p className="good">On. Next run: {formatTime(schedule.nextDue)}, your local time.</p>
+      ) : schedule.noServers ? (
+        <p className="heads-up" role="note">
+          Off. The servers chosen for it were removed from IBRAMENU, so it has nothing to run on.{can.admin && " Press Change to choose its servers, then turn it on again."}
+        </p>
       ) : patch ? (
         <p className="muted">Off. Nothing is installed until you turn it on.</p>
       ) : (

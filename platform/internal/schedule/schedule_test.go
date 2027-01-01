@@ -76,7 +76,9 @@ type fakeProxmox struct {
 	updatesErr error
 
 	// For the snapshots of a workflow: see workflow_test.go.
-	mu        sync.Mutex
+	mu sync.Mutex
+	// now is the clock of the Proxmox server.
+	now       func() time.Time
 	guests    []proxmox.GuestAddresses
 	snapshots map[int][]proxmox.Snapshot
 	jobs      []*proxmox.Job
@@ -187,6 +189,7 @@ func newSite(t *testing.T) *site {
 	patcher := &fakePatcher{db: db, now: c.now, runs: map[int64]*hosts.PatchRun{}, jobs: map[int64]hosts.Job{}}
 	s := New(db, fakeLinux{linux, patcher}, pve)
 	s.now, s.poll = c.now, 5*time.Millisecond
+	pve.now = c.now
 	return &site{t, s, db, linux, patcher, pve, c}
 }
 

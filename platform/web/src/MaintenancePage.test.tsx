@@ -507,3 +507,15 @@ test("offers a backup for servers that can't be snapshotted", async () => {
   expect(chain).toEqual(["Snapshot or backup", "Install updates", "Check", "Report"]);
   expect(screen.getByText(/It never deletes a backup\./)).toBeTruthy();
 });
+
+test("says when a schedule's chosen servers were all removed", async () => {
+  const orphan: Schedule = { ...nightly, enabled: false, servers: [], nextDue: undefined, noServers: true };
+  window.history.pushState(null, "", "/maintenance");
+  serverAnswers([200, signedIn], [200, { ...empty, schedules: [orphan] }]);
+  render(<App />);
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toBe(
+    "Off. The servers chosen for it were removed from IBRAMENU, so it has nothing to run on. Press Change to choose its servers, then turn it on again.",
+  );
+  expect(screen.getByText(/Checks health, updates on no server\./)).toBeTruthy();
+});

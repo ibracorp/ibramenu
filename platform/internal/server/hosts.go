@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -72,7 +73,14 @@ func (s *server) removeHost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	s.record(r, signedInUser(r).Name, "remove Linux server", name, "ok")
+	user := signedInUser(r).Name
+	s.record(r, user, "remove Linux server", name, "ok")
+	// The server leaves the schedules that named it, and one that is left
+	// with no server is turned off. The server is gone either way: if this
+	// fails, a run of such a schedule says that a chosen server was removed.
+	if err := s.schedules.ServerRemoved(r.Context(), id, name, user); err != nil {
+		slog.Error("a removed server could not be taken out of its schedules", "server", name, "error", err)
+	}
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 

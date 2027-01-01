@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -160,6 +161,9 @@ type flowServer struct {
 	// Out means that the chain has ended for this server: no later step
 	// changes it. The report says why.
 	Out bool `json:"out,omitempty"`
+	// Gone marks the entry that stands for the chosen servers that were
+	// removed from IBRAMENU before the run. It is always Out.
+	Gone bool `json:"gone,omitempty"`
 	// The guest in Proxmox that this server is, once it was found.
 	Connection int64  `json:"connection,omitempty"`
 	Guest      int    `json:"guest,omitempty"`
@@ -352,6 +356,12 @@ func (s *Service) flowChoose(ctx context.Context, w *flowRun) error {
 			}
 		}
 		w.flow.Servers = append(w.flow.Servers, server)
+		w.report.Systems = append(w.report.Systems, sys)
+	}
+	// The report's systems stay in the order of the servers, so the chosen
+	// servers that are gone get an entry in both.
+	if sys, ok := removedServers(w.sch, list, first); ok {
+		w.flow.Servers = append(w.flow.Servers, flowServer{Name: sys.Name, Out: true, Gone: true})
 		w.report.Systems = append(w.report.Systems, sys)
 	}
 	w.flow.Chosen = true
@@ -645,8 +655,38 @@ func snapshotWords(name string) string {
 	return name
 }
 
+// snapshotSlack is how far the clocks of IBRAMENU and of a Proxmox server
+// may differ before a snapshot no longer counts as taken during a run.
+const snapshotSlack = 15 * time.Minute
+
+// tookSnapshot reports whether this workflow took a snapshot that has its
+// prefix. The name alone can't tell: before numbers were given out only
+// once, a removed workflow's number went to the next one, and after a
+// restore of an older backup of IBRAMENU numbers repeat too. So the
+// snapshot also needs a run of this workflow with the number in its name,
+// started after the workflow was added and not after the snapshot was taken.
+func (s *Service) tookSnapshot(ctx context.Context, w *flowRun, snapshot proxmox.Snapshot) (bool, error) {
+	run, err := strconv.ParseInt(strings.TrimPrefix(snapshot.Name, snapshotPrefix(w.sch.ID)+"run"), 10, 64)
+	if err != nil || run <= 0 {
+		return false, nil
+	}
+	var started int64
+	err = s.db.QueryRowContext(ctx, "SELECT started_at FROM schedule_runs WHERE id = ? AND schedule_id = ? AND kind = ?", run, w.sch.ID, Workflow).Scan(&started)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if started < w.sch.CreatedAt {
+		return false, nil
+	}
+	return snapshot.Time == 0 || snapshot.Time >= started-int64(snapshotSlack.Seconds()), nil
+}
+
 // flowPrune deletes the older snapshots that this workflow took of a guest,
-// so that they don't pile up. It never touches a snapshot of another name.
+// so that they don't pile up. It never touches a snapshot of another name,
+// or one that it can't show to be its own.
 func (s *Service) flowPrune(ctx context.Context, w *flowRun, server *flowServer, sys *System) error {
 	server.Pruned = true
 	if w.sch.KeepSnapshots == 0 {
@@ -661,10 +701,29 @@ func (s *Service) flowPrune(ctx context.Context, w *flowRun, server *flowServer,
 		return nil
 	}
 	// Oldest first.
-	var own []string
+	var own, others []string
 	for _, snapshot := range snapshots {
-		if strings.HasPrefix(snapshot.Name, snapshotPrefix(w.sch.ID)) {
+		if !strings.HasPrefix(snapshot.Name, snapshotPrefix(w.sch.ID)) {
+			continue
+		}
+		mine, err := s.tookSnapshot(ctx, w, snapshot)
+		if err != nil {
+			if ctx.Err() != nil {
+				return errStop
+			}
+			return err
+		}
+		if mine {
 			own = append(own, snapshot.Name)
+		} else {
+			others = append(others, snapshot.Name)
+		}
+	}
+	if len(others) > 0 {
+		if len(others) == 1 {
+			sys.add(Info, Snapshotting, "Left the snapshot %s alone: it's named like this workflow's, but IBRAMENU has no record of taking it. Delete it on the Proxmox page if you don't need it.", others[0])
+		} else {
+			sys.add(Info, Snapshotting, "Left %d snapshots alone (%s): they're named like this workflow's, but IBRAMENU has no record of taking them. Delete them on the Proxmox page if you don't need them.", len(others), named(others))
 		}
 	}
 	deleted := 0
@@ -869,6 +928,9 @@ func (s *Service) flowCheck(ctx context.Context, w *flowRun) error {
 		sys := &w.report.Systems[i]
 		if limited.Err() != nil {
 			break
+		}
+		if server.Gone {
+			continue
 		}
 		at := slices.IndexFunc(list, func(host hosts.Host) bool { return host.ID == server.HostID })
 		if at < 0 {
