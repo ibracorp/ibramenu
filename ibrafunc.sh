@@ -85,7 +85,7 @@ msgbox() {
   else
     box_hor=$3
   fi
-  # checking if vertical charater is specified
+  # checking if vertical character is specified
   if [[ -z $4 ]]; then
     box_vert="|"
   else
