@@ -8,6 +8,8 @@
 # Options for installing (each has a default, shown before anything is created):
 #   --id ID           the container's ID          (default: the next free one)
 #   --storage NAME    where its disk goes         (default: the first storage that holds containers)
+#   --template-storage NAME  where the Debian template is kept  (default: a storage that has it
+#                     already, then "local", then the first storage that holds templates)
 #   --bridge NAME     the network it joins        (default: vmbr0)
 #   --address CIDR --gateway ADDRESS              (default: DHCP), such as 192.168.1.50/24 and 192.168.1.1
 #   --hostname NAME                               (default: ibramenu)
@@ -40,12 +42,17 @@ say() { printf '%s\n' "$*"; }
 stop() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 
 id="" storage="" bridge=vmbr0 address="" gateway="" hostname=ibramenu
-version="" package="" yes=no keep=no update=""
+version="" package="" yes=no keep=no update="" templates=""
 while [ $# -gt 0 ]; do
     case "$1" in
     --yes) yes=yes ;;
     --keep) keep=yes ;;
     -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    --template-storage)
+        [ $# -ge 2 ] || stop "$1 needs a value. Run it with --help to see the options."
+        templates="$2"
+        shift
+        ;;
     --id | --storage | --bridge | --address | --gateway | --hostname | --version | --package | --update)
         [ $# -ge 2 ] || stop "$1 needs a value. Run it with --help to see the options."
         declare "${1#--}=$2"
@@ -177,8 +184,26 @@ else
     storage="$(first_storage rootdir)"
     [ -n "$storage" ] || stop "found no storage that holds containers. See your storages with: pvesm status"
 fi
-templates="$(first_storage vztmpl)"
-[ -n "$templates" ] || stop "found no storage that holds container templates. Allow \"Container template\" on one under Datacenter, Storage."
+# newest_template STORAGE prints the newest Debian 13 template that the storage holds.
+newest_template() { pveam list "$1" 2>/dev/null | awk '{ print $1 }' | grep -E '/debian-13-standard_[^/]*_amd64\.tar\.' | sort -V | tail -n 1 || true; }
+template_storages="$(pvesm status --content vztmpl 2>/dev/null | awk 'NR > 1 && $3 == "active" { print $1 }')"
+[ -n "$template_storages" ] || stop "found no storage that holds container templates. Allow \"Container template\" on one under Datacenter, Storage."
+template=""
+if [ -n "$templates" ]; then
+    printf '%s\n' "$template_storages" | grep -qxF "$templates" ||
+        stop "the storage \"$templates\" isn't active or doesn't hold container templates. See them with: pvesm status --content vztmpl"
+    template="$(newest_template "$templates")"
+else
+    # A storage that has the template already saves the download. Otherwise the node's own
+    # "local" comes before a network share, which the first name on the list can be.
+    for name in $template_storages; do
+        template="$(newest_template "$name")"
+        [ -z "$template" ] || { templates="$name"; break; }
+    done
+    if [ -z "$templates" ]; then
+        templates="$(printf '%s\n' "$template_storages" | grep -xF local || printf '%s\n' "$template_storages" | head -n 1)"
+    fi
+fi
 ip link show "$bridge" >/dev/null 2>&1 || stop "there is no network named $bridge on this node. Name yours with --bridge."
 [[ "$hostname" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || stop "\"$hostname\" can't be a hostname. Use lowercase letters, digits and hyphens."
 network="name=eth0,bridge=$bridge,ip=dhcp"
@@ -187,7 +212,6 @@ if [ -n "$address" ] || [ -n "$gateway" ]; then
     [[ "$gateway" =~ ^[0-9.]+$ ]] || stop "--address needs --gateway too, such as 192.168.1.1."
     network="name=eth0,bridge=$bridge,ip=$address,gw=$gateway"
 fi
-template="$(pveam list "$templates" 2>/dev/null | awk '{ print $1 }' | grep -E '/debian-13-standard_[^/]*_amd64\.tar\.' | sort -V | tail -n 1 || true)"
 
 say "This creates one new container on this node and installs IBRAMENU in it:"
 say ""

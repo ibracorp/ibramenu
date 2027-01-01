@@ -116,6 +116,9 @@ it shows the address to open and the setup code. This takes about a minute.
 
 - **Your own choices:** `--id 120`, `--storage NAME`, `--bridge vmbr1`, `--hostname NAME`,
   `--version 3.0.0-preview.2`. `bash proxmox-install.sh --help` lists them all.
+- **Where the Debian template goes:** a storage that has it already is used as it is. Otherwise
+  it is downloaded to `local`, or to the first storage that holds templates when there is no
+  `local`. `--template-storage NAME` chooses another.
 - **No DHCP on that network:** give it a fixed address, such as
   `--address 192.168.1.50/24 --gateway 192.168.1.1`.
 - **What it leaves alone:** every guest that exists. The ID must be free. If a step fails, it
