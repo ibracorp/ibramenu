@@ -189,6 +189,8 @@ export function OverviewPage() {
 
       <GettingStarted />
 
+      {overview.interrupted && <Interrupted last={overview.interrupted} />}
+
       {overview.agents && (
         <p className="agents-notice">
           <span className="note">Agents</span> {plural(overview.agents.outdated, "agent is", "agents are")} out of date: {overview.agents.version}{" "}
@@ -432,5 +434,37 @@ export function OverviewPage() {
         </section>
       )}
     </div>
+  );
+}
+
+/** How long IBRAMENU was off, in words: "3 days and 11 hours". */
+function offFor(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  const parts: [number, string][] = [
+    [Math.floor(minutes / 1440), "day"],
+    [Math.floor(minutes / 60) % 24, "hour"],
+    [minutes % 60, "minute"],
+  ];
+  const first = parts.findIndex(([count]) => count > 0);
+  if (first < 0) return "a moment";
+  return parts
+    .slice(first, first + 2)
+    .filter(([count]) => count > 0)
+    .map(([count, unit]) => `${count} ${unit}${count === 1 ? "" : "s"}`)
+    .join(" and ");
+}
+
+/** What the last start ended instead of carrying on with it late. */
+function Interrupted({ last }: { last: NonNullable<Overview["interrupted"]> }) {
+  const shown = last.ended.slice(0, 4);
+  const more = last.ended.length - shown.length;
+  return (
+    <p className="heads-up" role="note">
+      {last.restored
+        ? `A backup of IBRAMENU was restored on ${formatTime(last.at)}. What was still under way when the backup was made was ended, and nothing more was done: `
+        : `IBRAMENU was off for ${last.from ? offFor(last.at - last.from) : "a while"} until ${formatTime(last.at)}. It ended what was running then instead of carrying on late: `}
+      {shown.join(", ")}
+      {more > 0 && ` and ${more} more`}. Check those servers before you run it again. <PageLink to="/activity">See the audit log</PageLink>
+    </p>
   );
 }

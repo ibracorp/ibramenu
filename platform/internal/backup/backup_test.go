@@ -165,6 +165,9 @@ func TestApplyCarriesOnAfterAnInterruption(t *testing.T) {
 	if _, err := Stage(bytes.NewReader(file), passphrase, fresh); err != nil {
 		t.Fatal(err)
 	}
+	if err := By(fresh, "Grace"); err != nil {
+		t.Fatal(err)
+	}
 	freshDB.Close()
 
 	// As if the start stopped right after the key was moved.
@@ -180,6 +183,16 @@ func TestApplyCarriesOnAfterAnInterruption(t *testing.T) {
 	}
 	if got := userOf(t, fresh.DataDir); got != "Ada" {
 		t.Errorf("user = %q, want Ada", got)
+	}
+	// Who asked for it is still known, also at a start after this one.
+	if got := RestoredBy(fresh); got != "Grace" {
+		t.Errorf("RestoredBy = %q, want Grace", got)
+	}
+	if restored, err := ApplyPending(fresh); err != nil || !restored || RestoredBy(fresh) != "Grace" {
+		t.Errorf("at the next start: ApplyPending = %v, %v, RestoredBy = %q", restored, err, RestoredBy(fresh))
+	}
+	if err := Finish(fresh); err != nil || RestoredBy(fresh) != "" {
+		t.Errorf("after Finish: %v, RestoredBy = %q", err, RestoredBy(fresh))
 	}
 	if read(t, fresh.KeyFile) != read(t, old.KeyFile) || read(t, filepath.Join(previous, "secret.key")) != freshKey {
 		t.Error("the keys are not where they belong")

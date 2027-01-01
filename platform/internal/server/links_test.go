@@ -2,11 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
+	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
 
 // addHost saves a Linux server the way an agent's first call leaves it.
@@ -194,5 +197,31 @@ func TestARemovedServerLeavesItsSchedulesAndItsNumberIsNotUsedAgain(t *testing.T
 	read()
 	if sch := list.Schedules[1]; sch.Enabled || len(sch.Servers) != 0 {
 		t.Errorf("after a new server was added: %+v", sch)
+	}
+}
+
+// What the last start ended is on Home.
+func TestHomeSaysWhatTheLastStartEnded(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	if w := s.send("GET", "/api/v1/overview", "", signedIn); w.Code != 200 || strings.Contains(w.Body.String(), "interrupted") {
+		t.Fatalf("before: %d %s", w.Code, w.Body)
+	}
+	now := time.Now()
+	if _, err := s.db.Exec(`INSERT INTO schedule_runs (schedule_id, schedule_name, kind, started_by, due_at, started_at, state)
+		VALUES (1, 'Safe update night', 'workflow', 'schedule', 1, 1, 'running')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAlive(t.Context(), s.db, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AtStart(t.Context(), s.db, now, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	w := s.send("GET", "/api/v1/overview", "", signedIn)
+	want := fmt.Sprintf(`"interrupted":{"at":%d,"from":%d,"ended":["the workflow Safe update night"]}`, now.Unix(), now.Add(-2*time.Hour).Unix())
+	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, want) {
+		t.Errorf("got %d %s\nwant it to hold %s", w.Code, got, want)
 	}
 }
