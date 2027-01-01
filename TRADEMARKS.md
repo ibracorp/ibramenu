@@ -13,7 +13,8 @@ share a name of its own.**
 - The IBRAMENU logo and the IBRACORP logo, in any size or colour, including the tiles and the
   icon of the web interface.
 
-They are trademarks of IBRACORP. The GPL gives you rights to the code. As its sections 7(c) and
+IBRACORP is a registered trademark, and IBRAMENU is a trademark, of the owner of this project,
+[Sycotix](https://github.com/ibracorp-sycotix). The GPL gives you rights to the code. As its sections 7(c) and
 7(e) allow, it does not give rights to these names and logos, and it asks that a changed version
 is marked as different from the original.
 
