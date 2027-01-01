@@ -14,7 +14,7 @@ jobs:
   regression:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Traefik settings stay private
         run: ./tests/test-traefik-env-isolation.sh
       - name: Docker API stays off the network
@@ -35,12 +35,22 @@ jobs:
         run: ./tests/test-saved-secrets.sh
       - name: A blank network name does not break apps
         run: ./tests/test-network-name.sh
+      - name: Owner approval asks when it should
+        run: ./tests/test-owner-approval.sh
+      - name: A failed download leaves the menu in place
+        run: ./tests/test-update-keeps-menu.sh
+      - name: Docker Compose comes from Docker's package
+        run: ./tests/test-old-compose.sh
+      - name: Benchmarks download over HTTPS only
+        run: ./tests/test-benchmark-download.sh
+      - name: The menu says that Watchtower is no longer maintained
+        run: ./tests/test-watchtower-notice.sh
 
   live-apps:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Real apps work with AppArmor active
         run: ./tests/test-apparmor-live.sh
       - name: Traefik starts and serves an app
@@ -49,6 +59,9 @@ jobs:
       - name: Linkwarden starts and keeps its data
         if: ${{ !cancelled() }}
         run: ./tests/test-linkwarden-live.sh
+      - name: The benchmark script arrives over HTTPS
+        if: ${{ !cancelled() }}
+        run: ./tests/test-benchmark-download-live.sh
 
   docker-install:
     runs-on: ubuntu-latest
@@ -59,6 +72,25 @@ jobs:
         image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "debian:13"]
         installer: [main, menu]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Docker in a clean container
         run: ./tests/test-docker-install-live.sh ${{ matrix.image }} ${{ matrix.installer }}
+
+  # The one result that the branch rules require before a merge into main.
+  # It always runs, and passes when every job above passed.
+  result:
+    name: Menu checks
+    if: always()
+    needs: [regression, live-apps, docker-install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          if ! jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null; then
+            echo "::error::A check failed or was stopped. Open it above to see which."
+            exit 1
+          fi

@@ -7,6 +7,35 @@ The newest version is at the top. This page covers **IBRAMENU 2**, the menu in y
 Every published version also has a page under
 [Releases](https://github.com/ibracorp/ibramenu/releases).
 
+## 2.5.1
+
+January 2027. A small security and reliability release. It adds no new apps.
+
+Update with `ibraupdate`. This one time it still asks for the Docker network: type `ibranet`, or your
+own network name if you changed it. Updating does not restart or change apps you already installed.
+
+### Security
+
+- The benchmarks download their script over HTTPS only. Before, the download could be changed on
+  the way by someone on the same network, and it ran as root.
+
+### Fixed
+
+- "Install Docker Compose" and "All Steps in One" use Docker's own Compose package. They no
+  longer download Docker Compose 2.2.3 from January 2022, which was used in place of the current
+  one. **If you ran one of them before,** the menu tells you when the old one is still there:
+  open Basic Install Steps and choose Install Docker Compose once. Your apps keep running.
+- `ibraupdate` downloads the new version first and swaps it in after. If the download fails, the
+  menu you have stays as it is. Before, a failed download removed the menu.
+- `ibraupdate` keeps your Docker network and only asks for a name when none is saved.
+
+### Changed
+
+- Watchtower is no longer maintained: its makers closed the project in December 2025. The menu
+  says so and asks before it installs or runs it. If you move to IBRAMENU 3, remove Watchtower
+  first, because it would update IBRAMENU 3 by itself at 3 am:
+  `cd /opt/appdata/watchtower && sudo docker compose down`
+
 ## 2.5
 
 28 December 2026. A security and reliability release. It adds no new apps.
