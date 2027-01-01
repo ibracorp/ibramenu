@@ -1,0 +1,1 @@
+{"manifest":"{\"version\":\"3.0.0-preview.2\",\"arch\":\"arm64\",\"sha256\":\"35a4ca6b021580c5c6e4d453fc3645c11adc72c8f01a1e384402dc879afd3509\",\"size\":8257660}","signature":"BHGcJwpxUmwOQAxbUgGViDzFrLu8jf4rrp0M+rh78UQZCyfpOObC1ALGeXku8feMmYvG7z7oK8Uj76dqJiQgBQ=="}
