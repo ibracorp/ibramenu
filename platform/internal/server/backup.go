@@ -250,6 +250,10 @@ func (s *server) restoreFrom(w http.ResponseWriter, r *http.Request, who string,
 		writeError(w, r, err)
 		return
 	}
+	// The restored data gets a line about this in its own audit log.
+	if err := backup.By(s.backupPaths, who); err != nil {
+		slog.Warn("could not note who restored the backup", "error", err)
+	}
 	// The last line the current data gets. The restored data has a log of its own.
 	s.record(r, who, "restore a backup", "IBRAMENU", "ok, restarting")
 	slog.Info("a backup is ready to be restored, so IBRAMENU restarts", "made by version", manifest.Version,

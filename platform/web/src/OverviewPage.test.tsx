@@ -177,6 +177,32 @@ test("keeps the last reading when a refresh fails", async () => {
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+test("says what was ended after IBRAMENU was off for long, or a backup was restored", async () => {
+  const at = 1_800_298_800;
+  const ended = ["the workflow Safe update night", "a patch run (started by ada)"];
+  serverAnswers([200, signedIn], [200, { ...overview, interrupted: { at, from: at - 3 * 86_400 - 11 * 3600, ended } }]);
+  render(<App />);
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toContain("IBRAMENU was off for 3 days and 11 hours until ");
+  expect(note.textContent).toContain(
+    "It ended what was running then instead of carrying on late: the workflow Safe update night, a patch run (started by ada). Check those servers before you run it again.",
+  );
+  expect(screen.getByRole("link", { name: "See the audit log" }).getAttribute("href")).toBe("/activity");
+  cleanup();
+  const many = ["a", "b", "c", "d", "e", "f"];
+  serverAnswers([200, signedIn], [200, { ...overview, interrupted: { at, restored: true, ended: many } }]);
+  render(<App />);
+  expect((await screen.findByRole("note")).textContent).toMatch(
+    /^A backup of IBRAMENU was restored on .+\. What was still under way when the backup was made was ended, and nothing more was done: a, b, c, d and 2 more\. /,
+  );
+  cleanup();
+  // Nothing is said when nothing was ended.
+  serverAnswers([200, signedIn], [200, overview]);
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "media" });
+  expect(screen.queryByRole("note")).toBeNull();
+});
+
 test("says when agents are out of date, with a link to update them", async () => {
   serverAnswers([200, signedIn], [200, { ...overview, agents: { outdated: 3, ready: 2, version: "3.0.0-preview.2" } }]);
   render(<App />);
