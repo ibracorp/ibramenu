@@ -43,6 +43,8 @@ type AppSetItem struct {
 	// Detail is why an app wasn't installed, or what to know about one that was.
 	Detail     string `json:"detail,omitempty"`
 	FinishedAt int64  `json:"finishedAt,omitempty"`
+	// FirstRun is what to know straight after installing the app.
+	FirstRun string `json:"firstRun,omitempty"`
 
 	id       int64
 	position int
@@ -204,6 +206,9 @@ func (s *Service) AppSetByID(ctx context.Context, id int64) (AppSet, error) {
 		var item AppSetItem
 		if err := rows.Scan(&item.id, &item.position, &item.App, &item.Name, &item.recipe, &item.State, &item.Detail, &item.jobID, &item.FinishedAt); err != nil {
 			return AppSet{}, err
+		}
+		if known, ok := catalogueApp(item.App); ok {
+			item.FirstRun = known.FirstRun
 		}
 		set.Items = append(set.Items, item)
 	}

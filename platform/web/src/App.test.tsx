@@ -120,7 +120,7 @@ const inventory = {
   ],
   guests: [
     { id: 100, name: "docker", kind: "vm", node: "pve1", status: "running", template: false, cpu: 0.125, cpus: 4, memory: 5 * gib, maxMemory: 8 * gib, uptime: 3600, noBackup: false },
-    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0, noBackup: true },
+    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0, noBackup: true, backupOff: true },
     { id: 201, name: "pihole", kind: "container", node: "pve1", status: "running", template: false, cpu: 0.004, cpus: 1, memory: 96 * 2 ** 20, maxMemory: 512 * 2 ** 20, uptime: 60, noBackup: false },
     { id: 9000, name: "debian", kind: "vm", node: "pve1", status: "stopped", template: true, cpu: 0, cpus: 2, memory: 0, maxMemory: 2 * gib, uptime: 0, noBackup: true },
   ],
@@ -187,7 +187,7 @@ test("shows what a Proxmox server holds", async () => {
   expect(cells("pve1")).toEqual(["pve1", "Online", "7% of 8 CPUs", "12.0 GiB of 32.0 GiB (38%)", "40 days"]);
   expect(cells("pve2")).toEqual(["pve2", "Offline", "", "", ""]);
   expect(cells("docker")).toEqual(["100", "docker", "VM", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)", "In a backup job"]);
-  expect(cells("windows-test")).toEqual(["101", "windows-test", "VM", "pve1", "Stopped", "", "", "No backup job"]);
+  expect(cells("windows-test")).toEqual(["101", "windows-test", "VM", "pve1", "Stopped", "", "", "Backup job is off"]);
   expect(cells("pihole")).toEqual(["201", "pihole", "Container", "pve1", "Running", "under 1% of 1 CPU", "96 MiB of 512 MiB (19%)", "In a backup job"]);
   expect(cells("debian")[4]).toBe("Template");
   expect(cells("All guests except 101")).toEqual(["All guests except 101", "02:30", "backups", "On", ""]);
@@ -199,7 +199,7 @@ test("shows what a Proxmox server holds", async () => {
     "Node pve2 is offline.",
     "Storage local on pve1 is 93% full.",
     "Storage local on pve2 is unavailable.",
-    "No backup job covers windows-test (101).",
+    "The only backup job for windows-test (101) is turned off. Turn it on in Proxmox, under Datacenter, Backup.",
   ]);
   expect(cells("backups")).toEqual(["backups", "All nodes", "nfs", "Available", "700 GiB of 2.0 TiB (35%)"]);
 });
@@ -1175,4 +1175,57 @@ test("says so when the person was signed out for doing nothing, and tells the se
   expect((await screen.findByRole("status")).textContent).toBe(
     "You were signed out after 5 minutes without activity. Sign in again to pick up where you left off.",
   );
+});
+
+test("marks the guest that IBRAMENU runs in, warns before it is shut down, and leaves out what would stop IBRAMENU halfway", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  const own = {
+    ...inventory,
+    guests: inventory.guests.map((guest) => (guest.id === 201 ? { ...guest, self: true } : guest)),
+    storage: inventory.storage.map((place) => ({ ...place, backups: place.name === "backups" })),
+  };
+  serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [connection] }],
+    "GET /proxmox/3/inventory": () => [200, own],
+    "GET /proxmox/3/jobs": () => [200, { jobs: [] }],
+    "GET /proxmox/3/guests/201/snapshots": () => [200, { snapshots: [{ name: "clean-install", description: "", time: 1790000000, memory: false }] }],
+    "GET /proxmox/3/guests/100/snapshots": () => [200, { snapshots: [{ name: "clean-install", description: "", time: 1790000000, memory: false }] }],
+    "GET /proxmox/3/guests/201/backups": () => [200, { backups: [] }],
+  });
+  render(<App />);
+  // Only that guest is marked.
+  expect(await screen.findByRole("rowheader", { name: /^pihole/ })).toBeTruthy();
+  expect(screen.getAllByText("IBRAMENU runs here")).toHaveLength(1);
+  expect(screen.getByRole("rowheader", { name: /^pihole/ }).textContent).toContain("IBRAMENU runs here");
+
+  // Each question says what it means for IBRAMENU. Another guest's question doesn't.
+  press("Shut down pihole");
+  expect(screen.getByText("IBRAMENU runs in this guest. Once it's shut down, you can only start it again from Proxmox.")).toBeTruthy();
+  press("Cancel");
+  press("Stop pihole");
+  expect(screen.getByText("IBRAMENU runs in this guest. Once it's stopped, you can only start it again from Proxmox.")).toBeTruthy();
+  press("Cancel");
+  press("Restart pihole");
+  expect(screen.getByText("IBRAMENU runs in this guest, so it goes offline too until the guest is back.")).toBeTruthy();
+  press("Cancel");
+  press("Shut down docker");
+  expect(screen.queryByText(/IBRAMENU runs in this guest/)).toBeNull();
+  press("Cancel");
+
+  // No Roll back for it, and the reason instead. Delete stays.
+  press("Snapshots of pihole");
+  expect(await screen.findByRole("button", { name: "Delete clean-install" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Roll back to clean-install" })).toBeNull();
+  expect(screen.getByText(/so it can't roll it back/)).toBeTruthy();
+  press("Snapshots of docker");
+  expect(await screen.findByRole("button", { name: "Roll back to clean-install" })).toBeTruthy();
+  expect(screen.queryByText(/so it can't roll it back/)).toBeNull();
+
+  // A backup of it is only offered while it keeps running.
+  press("Backups of pihole");
+  await screen.findByLabelText("Backup mode");
+  const modes = Array.from(screen.getByLabelText("Backup mode").querySelectorAll("option")).map((option) => option.textContent);
+  expect(modes).toEqual(["Snapshot (keeps running)"]);
+  expect(screen.getByText(/only Snapshot is offered/)).toBeTruthy();
 });

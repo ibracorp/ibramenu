@@ -66,7 +66,11 @@ For people who want to know what IBRAMENU does under the bonnet before they trus
   `/cluster/backup` and `/cluster/backup-info/not-backed-up`), repeated every 30 seconds while the
   page is visible. Nothing from it is saved.
 - "Needs attention" lists nodes that are offline, storage that is not available or at least 90% full,
-  and guests that no backup job covers. Templates are not counted.
+  and guests that no backup job covers. Templates are not counted. Proxmox's own list counts a
+  backup job that is turned off, so IBRAMENU also looks at the jobs themselves: a guest that is
+  only in turned-off jobs is shown as "Backup job is off" and counts as not backed up. A job is
+  read the way Proxmox reads it: by pool if it names one, otherwise by its list of guests,
+  otherwise all guests except the excluded ones, and only on its node if it names one.
 - The home page and the scheduled check also ask each node that is online for its pending updates
   (`/nodes/NODE/apt/update`), with the read-only token. That request only reads the node's own
   list. See [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself).

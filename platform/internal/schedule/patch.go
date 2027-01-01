@@ -195,6 +195,9 @@ func (s *Service) plan(ctx context.Context, sch Schedule, end time.Time) (Report
 		}
 		report.Systems = append(report.Systems, sys)
 	}
+	if sys, ok := removedServers(sch, list, Patching); ok {
+		report.Systems = append(report.Systems, sys)
+	}
 	return report, targets, nil
 }
 

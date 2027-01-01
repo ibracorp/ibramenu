@@ -50,6 +50,8 @@ type server struct {
 	// guests remembers the guests of all Proxmox servers, to say which
 	// Linux server is which guest.
 	guests guestIndex
+	// self reads the machine that IBRAMENU runs on. Nil: the real one.
+	self func() machine
 	// backupPaths is where this installation keeps its data, and restart
 	// starts IBRAMENU again after a restore. Without restart there are no backups.
 	backupPaths backup.Paths
@@ -87,6 +89,9 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	// Reading the history only needs the database. What writes it runs beside the server.
 	s.usage = usage.New(db)
 	s.overview = overview.New(hostService, proxmoxService, schedules)
+	// A rollback or a stop-mode backup of the guest that IBRAMENU runs in is
+	// refused wherever it is asked for, also by a workflow.
+	proxmoxService.OwnGuest = s.ownGuest
 	for _, option := range options {
 		option(s)
 	}

@@ -1,5 +1,6 @@
 import { AppPicker, memoryWords, whyNotInSet } from "./AppPicker";
 import { SetItems } from "./AppsPage";
+import { ReachNote } from "./Reach";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import {
@@ -771,6 +772,18 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
                 {setup.apps.map((id) => known?.apps.find((app) => app.id === id)?.name ?? id).join(", ")}. If one fails, the others still go ahead, and the run says which
                 one and why.
               </p>
+            )}
+            {setup.apps && setup.apps.length > 0 && known && (
+              <ReachNote
+                address={spec.address === "dhcp" ? undefined : spec.address.replace(/\/.*$/, "")}
+                noAddress={
+                  spec.address === "dhcp"
+                    ? `${spec.name} gets its address from your network, so IBRAMENU can't tell yet whether it can be reached from the internet. If it can, so can these apps, as soon as they start.`
+                    : undefined
+                }
+                hostName={spec.name}
+                apps={known.apps.filter((app) => setup.apps?.includes(app.id))}
+              />
             )}
             {spec.kind === "vm" && spec.address === "dhcp" && (
               <p>

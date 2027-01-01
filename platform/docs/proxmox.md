@@ -131,7 +131,16 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 - "Latest actions" shows who did what and how it ended. If IBRAMENU restarts while Proxmox is still
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
-- Do not shut down the guest that IBRAMENU itself runs in, unless you can start it again from Proxmox.
+- **The guest that IBRAMENU itself runs in** is marked "IBRAMENU runs here", which is the case
+  after the [one-command install on a node](install.md#on-proxmox-with-one-command). Shut down, Stop and Restart warn that
+  IBRAMENU goes offline with it, and that only Proxmox can start it again. Rolling it back and
+  backing it up with the guest stopped are refused, because IBRAMENU would stop halfway, and a
+  rollback would also undo what IBRAMENU saved since the snapshot. Do those in Proxmox itself. A
+  backup in snapshot mode works as usual.
+- IBRAMENU recognises its own guest by the network card's address. It can't tell when it runs in
+  Docker with a network of its own inside a guest whose agent isn't added under Linux servers.
+  Then no guest is marked and nothing is refused: do not shut that guest down unless you can
+  start it again from Proxmox.
 
 ## Pending updates of Proxmox itself
 

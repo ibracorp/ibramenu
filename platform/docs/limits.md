@@ -50,6 +50,10 @@
   high-availability moves are untested. A disk alert covers a Linux server's root file system
   and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
   for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
+- Two things about Proxmox have only run against a stand-in: a backup job that is turned off
+  shown as "Backup job is off", and the mark, warnings and refusals for the guest that IBRAMENU
+  itself runs in. IBRAMENU can't recognise its own guest when it runs in Docker with a network
+  of its own inside a guest whose agent isn't added.
 - Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
   mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
   email), and scheduled backups have only run in the tests so far, not on a real server.
@@ -65,6 +69,10 @@
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
+- An app's port is opened on every address of its server, and IBRAMENU can't limit it to one
+  yet. The warning before an install goes by one IPv4 address of the server: it doesn't see
+  IPv6 addresses, a router that forwards a port, or a firewall in front of the server.
+  [Who can reach an app](apps.md#who-can-reach-an-app)
 - Installing several apps at once, choosing apps while creating a server, and installing Docker
   with the command that adds a server are not yet tried on a real server. Apps in a set get
   their default settings only, and an app that needs a setting from you or special access is

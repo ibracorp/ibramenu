@@ -85,7 +85,6 @@ func cluster(s *proxmoxtest.Server) {
 		{"id": "backup-0a1f3c2d-77e4", "type": "vzdump", "schedule": "02:30", "storage": "backups", "mode": "snapshot",
 			"all": 1, "exclude": "103", "next-run": night + day, "notes-template": "{{guestname}}"},
 	}
-	s.NotBackedUp = []map[string]any{{"vmid": 103, "name": "windows-lab", "type": "qemu"}}
 	s.Configs[100] = map[string]any{"name": "web", "net0": "virtio=" + mac(100) + ",bridge=vmbr0,firewall=1"}
 	s.Configs[101] = map[string]any{"name": "media", "net0": "virtio=" + mac(101) + ",bridge=vmbr0,firewall=1"}
 	s.Configs[102] = map[string]any{"name": "home-assistant", "net0": "virtio=" + mac(102) + ",bridge=vmbr0"}

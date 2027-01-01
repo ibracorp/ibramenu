@@ -270,11 +270,15 @@ export interface Guest {
   uptime: number;
   /** The tags the guest has in Proxmox, sorted. Left out when it has none. */
   tags?: string[];
-  /** True if no backup job covers the guest. */
+  /** True if no backup job that is turned on covers the guest. */
   noBackup: boolean;
+  /** True as well if a job covers it, but every such job is turned off. */
+  backupOff?: boolean;
   /** The Linux server that this guest is, if its agent was added. */
   hostId?: number;
   hostName?: string;
+  /** True if IBRAMENU itself appears to run in this guest. A best guess, for warnings. */
+  self?: boolean;
 }
 
 export interface BackupJob {
@@ -1119,6 +1123,15 @@ export interface CatalogueApp {
   untested?: boolean;
   backupFirst?: boolean;
   upgradeNotes?: string;
+  /** True if the app opens a port on the server, on every address the server has. */
+  published?: boolean;
+  /**
+   * What someone who reaches a new install finds: no sign-in, a setup that makes the first
+   * visitor the administrator, a password anyone can look up, or open sign-ups.
+   */
+  start?: "open" | "setup" | "password" | "signup";
+  /** What to know straight after installing. */
+  firstRun?: string;
   /** IBRAMENU 2 had this app, so an existing install can be taken over. */
   version2?: boolean;
   version2Notes?: string;
@@ -1149,6 +1162,8 @@ export interface AppSetItem {
   state: "waiting" | "installing" | "ok" | "failed" | "skipped";
   /** Why it wasn't installed, or what to know about one that was. */
   detail?: string;
+  /** What to do straight after installing it. */
+  firstRun?: string;
 }
 
 /** Several apps installed on one server, one after the other. One that fails doesn't stop the others. */
@@ -1318,6 +1333,8 @@ export interface Schedule extends ScheduleRequest {
   id: number;
   /** Unix time of the next run. Left out while the schedule is off. */
   nextDue?: number;
+  /** True when it names its servers and all of them were removed from IBRAMENU. It is off until servers are chosen. */
+  noServers?: boolean;
   lastRun?: ScheduleRun;
 }
 

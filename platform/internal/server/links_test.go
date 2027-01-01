@@ -123,3 +123,76 @@ func TestALinuxServerIsLinkedToItsProxmoxGuest(t *testing.T) {
 		t.Errorf("with Proxmox off: got %v", got)
 	}
 }
+
+// The bug this guards against: a patch window named server 2, server 2 was
+// removed, and the next server that was added got number 2 and was patched
+// by a window that nobody chose it for.
+func TestARemovedServerLeavesItsSchedulesAndItsNumberIsNotUsedAgain(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.addHost("web", "pin-1", `{"hostname":"web"}`)
+	s.addHost("dns", "pin-2", `{"hostname":"dns"}`)
+
+	patch := `{"name":"DNS patch","kind":"patch","days":[0],"time":"03:00","zone":"UTC","checks":[],"allServers":false,"servers":[2],"windowMinutes":120,"securityOnly":true}`
+	if w := s.send("POST", "/api/v1/schedules", patch, signedIn); w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	both := strings.NewReplacer("DNS patch", "Both", "[2]", "[2,1]").Replace(patch)
+	if w := s.send("POST", "/api/v1/schedules", both, signedIn); w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	on := `{"enabled":true,"password":"correct horse battery"}`
+	for _, id := range []string{"1", "2"} {
+		if w := s.send("POST", "/api/v1/schedules/"+id+"/enabled", on, signedIn); w.Code != 200 {
+			t.Fatalf("got %d %s", w.Code, w.Body)
+		}
+	}
+
+	s.expect(s.send("DELETE", "/api/v1/hosts/2", "", signedIn), 200, `{}`)
+
+	var list struct {
+		Schedules []struct {
+			Name      string
+			Enabled   bool
+			Servers   []int64
+			NoServers bool
+			NextDue   int64
+		}
+	}
+	read := func() {
+		t.Helper()
+		w := s.send("GET", "/api/v1/schedules", "", signedIn)
+		list.Schedules = nil
+		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.Schedules) != 2 {
+			t.Fatalf("got %d %s", w.Code, w.Body)
+		}
+	}
+	read()
+	if sch := list.Schedules[0]; sch.Name != "Both" || !sch.Enabled || len(sch.Servers) != 1 || sch.Servers[0] != 1 || sch.NoServers || sch.NextDue == 0 {
+		t.Errorf("the window with a server left: %+v", sch)
+	}
+	if sch := list.Schedules[1]; sch.Name != "DNS patch" || sch.Enabled || len(sch.Servers) != 0 || !sch.NoServers || sch.NextDue != 0 {
+		t.Errorf("the window with no server left: %+v", sch)
+	}
+	var lines string
+	if err := s.db.QueryRow("SELECT group_concat(action || ' ' || target || ' ' || result, '; ') FROM (SELECT * FROM audit_log ORDER BY id DESC LIMIT 4)").Scan(&lines); err != nil ||
+		!strings.Contains(lines, "turn off schedule DNS patch ok: none of the servers chosen for it are left in IBRAMENU") ||
+		!strings.Contains(lines, "change schedule Both ok: dns was removed from IBRAMENU, so it was taken out of this schedule") ||
+		!strings.Contains(lines, "remove Linux server dns ok") {
+		t.Errorf("audit log: %q %v", lines, err)
+	}
+	s.expect(s.send("POST", "/api/v1/schedules/1/enabled", on, signedIn), 422,
+		`{"error":"None of the servers chosen for this schedule are left in IBRAMENU. Edit it and choose its servers first."}`)
+
+	// The next server gets a new number, so no schedule and no history means it.
+	s.addHost("dns-new", "pin-3", `{"hostname":"dns-new"}`)
+	var id int64
+	if err := s.db.QueryRow("SELECT id FROM linux_hosts WHERE name = 'dns-new'").Scan(&id); err != nil || id != 3 {
+		t.Errorf("the new server got number %d (error %v), want 3", id, err)
+	}
+	read()
+	if sch := list.Schedules[1]; sch.Enabled || len(sch.Servers) != 0 {
+		t.Errorf("after a new server was added: %+v", sch)
+	}
+}

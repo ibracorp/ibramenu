@@ -61,12 +61,18 @@ type Guest struct {
 	Uptime    int64   `json:"uptime"`
 	// Tags are the tags the guest has in Proxmox, sorted.
 	Tags []string `json:"tags,omitempty"`
-	// NoBackup is true if no backup job covers the guest.
-	NoBackup bool `json:"noBackup"`
+	// NoBackup is true if no backup job that is turned on covers the guest.
+	// BackupOff is true as well if a job covers it, but every such job is
+	// turned off, so that nothing backs it up either.
+	NoBackup  bool `json:"noBackup"`
+	BackupOff bool `json:"backupOff,omitempty"`
 	// HostID and HostName name the Linux server that runs IBRAMENU's agent
 	// inside this guest, if there is one.
 	HostID   int64  `json:"hostId,omitempty"`
 	HostName string `json:"hostName,omitempty"`
+	// Self is true if IBRAMENU itself appears to run in this guest, so that
+	// the page can warn before it is shut down. It is a best guess.
+	Self bool `json:"self,omitempty"`
 }
 
 // Storage is a place for disks, backups and images.
@@ -97,7 +103,7 @@ func (n *number) UnmarshalJSON(text []byte) error {
 // resource is one line of Proxmox's list of everything in a cluster.
 type resource struct {
 	Type, Node, Name, Status, Storage, PluginType, Content string
-	Tags                                                   string
+	Tags, Pool                                             string
 	VMID, CPU, MaxCPU, Mem, MaxMem, Disk, MaxDisk          number
 	Uptime, Template, Shared                               number
 }
@@ -148,8 +154,13 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 	// Empty lists, not null, so the web interface can count on them.
 	inventory := Inventory{Nodes: []Node{}, Guests: []Guest{}, Storage: []Storage{}, BackupJobs: []BackupJob{}}
 	shared := map[string]bool{}
+	// What the backup jobs go by: each guest's pool, and the pools that the
+	// token may see.
+	placed := places{pool: map[int]string{}, pools: map[string]bool{}}
 	for _, r := range resources {
 		switch r.Type {
+		case "pool":
+			placed.pools[r.Pool] = true
 		case "node":
 			inventory.Nodes = append(inventory.Nodes, Node{
 				Name: r.Node, Online: r.Status == "online", CPU: float64(r.CPU), CPUs: int(r.MaxCPU),
@@ -157,6 +168,7 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 			})
 		case "qemu", "lxc":
 			inventory.Guests = append(inventory.Guests, r.guest())
+			placed.pool[int(r.VMID)] = r.Pool
 		case "storage":
 			node := r.Node
 			if r.Shared != 0 {
@@ -178,46 +190,104 @@ func (c *Client) Inventory(ctx context.Context) (Inventory, error) {
 	slices.SortFunc(inventory.Storage, func(a, b Storage) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Node, b.Node))
 	})
-	if err := c.backups(ctx, &inventory); err != nil {
+	if err := c.backups(ctx, &inventory, placed); err != nil {
 		// The rest of the inventory is still worth showing.
 		inventory.BackupProblem = "Couldn't read the backup jobs. " + err.Error()
 	}
 	return inventory, nil
 }
 
-// backups adds the backup jobs, and marks the guests that none of them covers.
-func (c *Client) backups(ctx context.Context, inventory *Inventory) error {
-	var jobs []struct {
-		ID, Schedule, Storage, VMID, Exclude, Pool string
-		All                                        number
-		Enabled                                    *number // left out means enabled
-		NextRun                                    number  `json:"next-run"`
+// BackupOffLine says that guests are only in backup jobs that are turned off.
+// names is their list in words.
+func BackupOffLine(guests int, names string) string {
+	if guests == 1 {
+		return "The only backup job for " + names + " is turned off. Turn it on in Proxmox, under Datacenter, Backup."
 	}
+	return "The only backup jobs for " + strconv.Itoa(guests) + " guests are turned off: " + names + ". Turn them on in Proxmox, under Datacenter, Backup."
+}
+
+// places is where the guests are, as far as a backup job cares.
+type places struct {
+	// pool is the resource pool of each guest that is in one.
+	pool map[int]string
+	// pools are the pools that the token may see. A guest's pool is only
+	// reported for those.
+	pools map[string]bool
+}
+
+// backupJob is a scheduled backup as Proxmox lists it.
+type backupJob struct {
+	ID, Schedule, Storage, VMID, Exclude, Pool, Node string
+	All                                              number
+	Enabled                                          *number // left out means enabled
+	NextRun                                          number  `json:"next-run"`
+}
+
+func (j backupJob) enabled() bool { return j.Enabled == nil || *j.Enabled != 0 }
+
+// ids reads a list of guests such as "100, 101".
+func ids(list string) []string {
+	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' })
+}
+
+// includes reports whether the job backs up a guest, the way Proxmox chooses
+// them (get_included_guests in PVE/VZDump.pm): by pool if the job names one,
+// otherwise by its list of guests, otherwise all guests except the excluded
+// ones. A job for one node leaves out the guests of the others. sure is false
+// if the job goes by a pool whose guests the token may not see.
+func (j backupJob) includes(guest Guest, placed places) (included, sure bool) {
+	if j.Node != "" && j.Node != guest.Node {
+		return false, true
+	}
+	id := strconv.Itoa(guest.ID)
+	switch {
+	case j.Pool != "":
+		if !placed.pools[j.Pool] {
+			return false, false
+		}
+		return placed.pool[guest.ID] == j.Pool, true
+	case j.VMID != "":
+		return slices.Contains(ids(j.VMID), id), true
+	case j.All != 0:
+		return !slices.Contains(ids(j.Exclude), id), true
+	}
+	return false, true
+}
+
+// backups adds the backup jobs, and marks the guests that none of them backs
+// up: those that no job covers, and those that only a turned-off job covers.
+func (c *Client) backups(ctx context.Context, inventory *Inventory, placed places) error {
+	var jobs []backupJob
 	if err := c.get(ctx, "/cluster/backup", &jobs); err != nil {
 		return err
 	}
 	// Proxmox works this out itself, including pools and excluded guests.
+	// It counts every job, also one that is turned off.
 	var uncovered []struct{ VMID number }
 	if err := c.get(ctx, "/cluster/backup-info/not-backed-up", &uncovered); err != nil {
 		return err
 	}
+	anyOff := false
 	for _, job := range jobs {
-		list := func(ids string) string {
-			return strings.Join(strings.FieldsFunc(ids, func(r rune) bool { return r == ',' || r == ' ' }), ", ")
-		}
+		list := func(text string) string { return strings.Join(ids(text), ", ") }
+		// In the order in which Proxmox itself reads a job.
 		covers := "Nothing"
 		switch {
-		case job.All != 0 && job.Exclude != "":
-			covers = "All guests except " + list(job.Exclude)
-		case job.All != 0:
-			covers = "All guests"
 		case job.Pool != "":
 			covers = "Pool " + job.Pool
 		case job.VMID != "":
 			covers = "Guests " + list(job.VMID)
+		case job.All != 0 && job.Exclude != "":
+			covers = "All guests except " + list(job.Exclude)
+		case job.All != 0:
+			covers = "All guests"
 		}
+		if job.Node != "" && covers != "Nothing" {
+			covers += " on node " + clean(job.Node)
+		}
+		anyOff = anyOff || !job.enabled()
 		inventory.BackupJobs = append(inventory.BackupJobs, BackupJob{
-			ID: job.ID, Enabled: job.Enabled == nil || *job.Enabled != 0, Schedule: job.Schedule,
+			ID: job.ID, Enabled: job.enabled(), Schedule: job.Schedule,
 			Storage: job.Storage, Covers: covers, NextRun: int64(job.NextRun),
 		})
 	}
@@ -225,6 +295,30 @@ func (c *Client) backups(ctx context.Context, inventory *Inventory) error {
 	for _, guest := range uncovered {
 		if i, found := slices.BinarySearchFunc(inventory.Guests, int(guest.VMID), func(g Guest, id int) int { return cmp.Compare(g.ID, id) }); found {
 			inventory.Guests[i].NoBackup = true
+		}
+	}
+	if !anyOff {
+		return nil
+	}
+	// The guests that are left are in some job. With a job turned off, that
+	// may be the only one: look for a job that is on and includes the guest.
+	// Where that can't be told, Proxmox's answer stands.
+	for i, guest := range inventory.Guests {
+		if guest.NoBackup {
+			continue
+		}
+		on := false
+		for _, job := range jobs {
+			if !job.enabled() {
+				continue
+			}
+			if included, sure := job.includes(guest, placed); included || !sure {
+				on = true
+				break
+			}
+		}
+		if !on {
+			inventory.Guests[i].NoBackup, inventory.Guests[i].BackupOff = true, true
 		}
 	}
 	return nil

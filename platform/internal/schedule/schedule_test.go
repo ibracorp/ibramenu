@@ -76,7 +76,9 @@ type fakeProxmox struct {
 	updatesErr error
 
 	// For the snapshots of a workflow: see workflow_test.go.
-	mu        sync.Mutex
+	mu sync.Mutex
+	// now is the clock of the Proxmox server.
+	now       func() time.Time
 	guests    []proxmox.GuestAddresses
 	snapshots map[int][]proxmox.Snapshot
 	jobs      []*proxmox.Job
@@ -177,7 +179,7 @@ func newSite(t *testing.T) *site {
 	pve := &fakeProxmox{inventory: proxmox.Inventory{
 		Nodes:   []proxmox.Node{{Name: "pve1", Online: true}},
 		Storage: []proxmox.Storage{{Name: "local", Node: "pve1", Active: true, Used: 95, Total: 100}},
-		Guests:  []proxmox.Guest{{ID: 100, Name: "web", NoBackup: true}, {ID: 101, Name: "db"}, {ID: 900, Template: true, NoBackup: true}},
+		Guests:  []proxmox.Guest{{ID: 100, Name: "web", NoBackup: true}, {ID: 101, Name: "db", NoBackup: true, BackupOff: true}, {ID: 102, Name: "cache", NoBackup: true, BackupOff: true}, {ID: 900, Template: true, NoBackup: true}},
 	}, updates: []proxmox.NodeUpdates{
 		{Node: "pve1", State: proxmox.UpdatesRead, Count: 4},
 		{Node: "pve2", State: proxmox.UpdatesRead},
@@ -187,6 +189,7 @@ func newSite(t *testing.T) *site {
 	patcher := &fakePatcher{db: db, now: c.now, runs: map[int64]*hosts.PatchRun{}, jobs: map[int64]hosts.Job{}}
 	s := New(db, fakeLinux{linux, patcher}, pve)
 	s.now, s.poll = c.now, 5*time.Millisecond
+	pve.now = c.now
 	return &site{t, s, db, linux, patcher, pve, c}
 }
 
@@ -340,7 +343,7 @@ func TestACheckRunsWhenItIsDueAndReportsWhatNeedsAttention(t *testing.T) {
 	st.tick()
 	st.tick() // a second look starts nothing new
 	runs := st.runs()
-	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Attention != 7 || runs[0].Detail != "7 things need attention." ||
+	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Attention != 8 || runs[0].Detail != "8 things need attention." ||
 		runs[0].StartedBy != "schedule" || runs[0].DueAt != monday.Add(time.Hour).Unix() {
 		t.Fatalf("runs: %+v", runs)
 	}
@@ -366,6 +369,7 @@ beta: attention: 2 updates are pending, 1 of them a security update.
 pve.example:8006: ok: 1 node is online.
 pve.example:8006: attention: Storage local on pve1 is 95% full.
 pve.example:8006: attention: No backup job covers 1 guest: web (100).
+pve.example:8006: attention: The only backup jobs for 2 guests are turned off: db (101), cache (102). Turn them on in Proxmox, under Datacenter, Backup.
 pve.example:8006: info: 4 updates are pending on node pve1. Install them from that node's Updates page in Proxmox.
 pve.example:8006: ok: No pending updates on node pve2.
 pve.example:8006: info: Can't see pending updates on node pve3. Proxmox VE older than 9.2.31 doesn't show them to a read-only account. Update Proxmox on that node, and they'll show here.`
@@ -380,7 +384,7 @@ pve.example:8006: info: Can't see pending updates on node pve3. Proxmox VE older
 	if len(list) != 1 || list[0].NextDue != monday.Add(25*time.Hour).Unix() || list[0].LastRun == nil || list[0].LastRun.ID != run.ID {
 		t.Errorf("list: %+v", list)
 	}
-	if log := st.audit(); !strings.Contains(log, "schedule: Daily check | scheduled check | Daily check | attention: 7 things need attention.") {
+	if log := st.audit(); !strings.Contains(log, "schedule: Daily check | scheduled check | Daily check | attention: 8 things need attention.") {
 		t.Errorf("audit log:\n%s", log)
 	}
 }
@@ -552,7 +556,7 @@ func TestARestartInTheMiddleStartsTheCheckAgain(t *testing.T) {
 	again.Tick(t.Context())
 	again.working.Wait()
 	runs := st.runs()
-	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Attention != 7 {
+	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Attention != 8 {
 		t.Fatalf("after the restart: %+v", runs)
 	}
 }

@@ -23,6 +23,42 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   have no label, so Watchtower may have brought you to this version by itself. From here on it
   no longer does. [Update](docs/update.md#if-you-run-watchtower)
 
+### Fixed
+
+- **A schedule can no longer change a server that nobody chose for it.** When the newest Linux
+  server was removed, the next server that was added got its number, and with it a place in the
+  patch windows, workflows and checks that had named the removed one. Numbers of servers,
+  schedules and Proxmox connections are now given out only once, and removing a server takes it
+  out of its schedules. A schedule that is left with no server is turned off and says so on its
+  card. The update does the same for servers that were removed earlier, and lists what it changed
+  in the audit log. [When a server is removed](docs/maintenance.md#when-a-server-is-removed)
+- **A workflow only deletes snapshots that it took itself.** A new workflow could get the number
+  of a removed one and then delete that one's snapshots down to its own "keep" count. A snapshot
+  that is only named like a workflow's is now left alone and named in the report.
+  [Workflows](docs/maintenance.md#workflows)
+- **A schedule whose chosen servers are gone no longer ends as "OK".** Its result is "Needs
+  attention" and says how many servers are missing, so an alert is sent.
+- **A backup job that is turned off no longer counts as cover.** Proxmox counts a guest as
+  covered when any backup job lists it, also a job that is turned off. IBRAMENU now shows such a
+  guest as "Backup job is off" on the Proxmox page, and counts it as not backed up on Home, in
+  the scheduled check and when a new guest is created.
+- **The guest that IBRAMENU itself runs in is protected.** The Proxmox page marks it "IBRAMENU
+  runs here". Shut down, Stop and Restart warn that IBRAMENU goes offline with it. Rolling it
+  back, or backing it up with the guest stopped, is refused, because IBRAMENU would stop halfway.
+  [Proxmox](docs/proxmox.md)
+- **Installing an app now tells you what to do first.** Starting passwords, "the first person
+  to open it becomes its administrator" and where to find a generated password used to show
+  only before an update, or not at all. They now show on the install form, and under each app
+  when several are installed in one go.
+- **A warning before an app is opened to the internet.** Docker opens an app's port on every
+  address of the server. When the server's address is one on the internet, the check before an
+  install now says so in red, and says when the app has no sign-in or lets the first visitor
+  become its administrator. On a private address it says who on your network can reach such an
+  app. IBRAMENU only knows one IPv4 address of the server and can't see a router or firewall in
+  front of it, so it never says that an app can't be reached. The same warning shows before
+  several apps or a bundle are installed, and in the review of a new server with apps.
+  [Who can reach an app](docs/apps.md#who-can-reach-an-app)
+
 ### Changed
 
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built

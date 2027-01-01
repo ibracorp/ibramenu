@@ -27,8 +27,8 @@ const app = (id: string, name: string, more: object = {}) => ({
 });
 const catalogue = {
   apps: [
-    app("jellyfin", "Jellyfin", { memoryMb: 2048 }),
-    app("sonarr", "Sonarr"),
+    app("jellyfin", "Jellyfin", { memoryMb: 2048, published: true, start: "setup" }),
+    app("sonarr", "Sonarr", { published: true, start: "setup" }),
     app("portainer", "Portainer", { access: [{ type: "docker-socket", reason: "It manages Docker." }] }),
     app("unpackerr", "Unpackerr", { inputs: [{ name: "SONARR_API_KEY", type: "password", label: "Sonarr API key", required: true }] }),
   ],
@@ -247,6 +247,23 @@ test("sets up the new server when the agent port is open", async () => {
   expect(screen.getByText(/The agent connects to https:\/\/ibramenu.lan:8443\./)).toBeTruthy();
   expect(screen.getByText("Docker in a container needs one setting that only root on the node can change.")).toBeTruthy();
   expect(screen.getByText(/installs these 2 apps with default settings, one after the other: Jellyfin, Sonarr\./)).toBeTruthy();
+  // The new server's address comes from the network, so nobody knows yet who can reach its apps.
+  const reach = screen.getByRole("note", { name: "Who can reach this" });
+  expect(reach.textContent).toContain("media-1 gets its address from your network, so IBRAMENU can't tell yet whether it can be reached from the internet.");
+  expect(reach.textContent).toContain("First visitor becomes the administrator: Jellyfin, Sonarr");
+  // With a public address typed, the review warns in red.
+  press("Back");
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "fixed" } });
+  type("IP address (CIDR)", "203.0.114.7/24");
+  type("Gateway", "203.0.114.1");
+  press("Review");
+  const warning = await screen.findByRole("note", { name: "Who can reach this" });
+  expect(warning.className).toBe("reach bad");
+  expect(warning.textContent).toContain("203.0.114.7 is an address on the internet, so anyone can reach these apps as soon as they start");
+  press("Back");
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "dhcp" } });
+  press("Review");
+  await screen.findByText("Create the container media-1 with ID 105 on pve1?");
   press("Yes, create this container");
   await screen.findByText("docker-2 (virtual machine 105)");
   const sent = fetch.mock.calls.find(([path, options]) => path === "/api/v1/create-runs" && options?.method === "POST");

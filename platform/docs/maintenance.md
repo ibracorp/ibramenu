@@ -51,6 +51,18 @@ What happens in the awkward cases:
   clocks go back and it comes twice: it runs once.
 - A check that is not done after 15 minutes is given up, with what it had found.
 
+### When a server is removed
+
+Removing a Linux server from IBRAMENU takes it out of every check, patch window and workflow that
+named it, and the audit log says so. Schedules for "every server" need no change.
+
+- A schedule that is left with **no server at all is turned off**, because it could only run and do
+  nothing. Its card says so. Press **Change**, choose its servers and turn it on again.
+- A server that you add later is never put into such a schedule by itself, also when it is the
+  same machine added again: its number in IBRAMENU is new, and numbers are never used twice.
+- If a run still finds that a chosen server is gone, for example after an older backup of
+  IBRAMENU was restored, its result is "Needs attention" and says how many servers are missing.
+
 You read the report on the page, or save it as a file. To be told when a check finds a problem,
 add a place on the [Alerts](alerts.md#alerts) page.
 
@@ -140,6 +152,12 @@ The chain holds for each server by itself:
 - **Snapshots to keep**: snapshots take up space as a server changes, so a workflow deletes its own
   older ones on each guest and keeps the latest ones, two unless you choose otherwise. It never
   deletes a snapshot that it did not take. You can also have it keep them all.
+  A snapshot counts as its own when its name has the number of one of this workflow's runs and it
+  was taken during that run. One that is only named like them is left alone, and the report names
+  it, so that you can delete it on the Proxmox page. That can happen with snapshots of a workflow
+  that was removed in a version before 3.0.0-preview.3, and after an older backup of IBRAMENU
+  was restored. If the clocks of IBRAMENU and of the Proxmox server differ by more than 15
+  minutes, a workflow can't tell its snapshots apart and leaves them all.
 
 Like a patch window, a workflow changes servers, so:
 
