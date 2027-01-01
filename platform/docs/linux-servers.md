@@ -23,6 +23,21 @@ server, set its `services` to `off`.
 restarting a service, and for `docker`, starting, stopping and updating containers. Afterwards only root on that server can change it, in
 `/etc/ibramenu-agent/policy.json`, and a change counts at once. `ibramenu-agent status` shows it.
 
+### Install Docker with the agent
+
+Tick **Also install Docker, ready for apps** before you copy the command. The command then ends
+with `--docker manage --with-docker`: after the agent, it installs Docker Engine and the Compose
+plugin from Docker's own package source, on Debian and Ubuntu, and lets IBRAMENU manage Docker on
+that server, so that you can install apps on it from the [Apps](apps.md) page. A server that has
+Docker already keeps it as it is. If Docker can't be installed, the agent stays installed and the
+command says why.
+
+A server that was added without Docker shows a command under **Docker** that installs it later.
+It ends with `--only-docker` and does nothing else. To install apps from IBRAMENU afterwards, the
+server's `/etc/ibramenu-agent/policy.json` must also say `"docker": "manage"`.
+
+Both ways are not yet tried on a real server.
+
 A Linux server that is a virtual machine or container of a connected Proxmox server says so: "This
 is VM 100 on Proxmox node pve1", and the guest's line on the Proxmox page links to its Linux server.
 IBRAMENU knows the two as one machine by the hardware address of a network interface, which the

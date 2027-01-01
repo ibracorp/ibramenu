@@ -314,6 +314,30 @@ test("leaves out what a workflow's missing steps would need", async () => {
   expect(sent(fetch, 2)[2]).toMatchObject({ steps: ["snapshot", "check"], securityOnly: false, keepSnapshots: 2, checks: ["health", "updates", "docker"] });
 });
 
+test("app updates can be a step, or a workflow of their own", async () => {
+  window.history.pushState(null, "", "/maintenance");
+  const apps: Schedule = { ...safe, id: 12, name: "App updates", steps: ["apps"], checks: [], allServers: true, servers: [], securityOnly: false, keepSnapshots: 0 };
+  const fetch = serverAnswers([200, signedIn], [200, empty], [200, apps], [200, { ...empty, schedules: [apps] }]);
+  render(<App />);
+  await screen.findByRole("button", { name: "Add a workflow" });
+  press("Add a workflow");
+  // A new workflow doesn't update apps until that is chosen.
+  const chain = () => within(screen.getAllByRole("list", { name: "Steps" })[0] as HTMLElement).getAllByRole("listitem").map((item) => item.textContent);
+  expect((screen.getByLabelText(/^Update apps/) as HTMLInputElement).checked).toBe(false);
+  expect(screen.getByText(/An app update saves a restore point first, so you can undo it on the Apps page\./)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/^Update apps/));
+  expect(chain()).toEqual(["Snapshot", "Install updates", "Update apps", "Check", "Report"]);
+  // Alone, it needs nothing of the other steps.
+  for (const step of [/^Snapshot or backup/, /^Install updates/, /^Check \(/]) fireEvent.click(screen.getByLabelText(step));
+  expect(chain()).toEqual(["Update apps", "Report"]);
+  expect(screen.queryByLabelText("Security updates only")).toBeNull();
+  type("Name", "App updates");
+  press("Add workflow");
+  await screen.findByText(/^On every Linux server: updates apps\. Sunday at 03:00/);
+  expect(sent(fetch, 2)[2]).toMatchObject({ kind: "workflow", steps: ["apps"], checks: [], securityOnly: false, keepSnapshots: 0, enabled: false });
+  expect(sent(fetch, 2)[2]).not.toHaveProperty("protect");
+});
+
 test("runs a check now and shows its report", async () => {
   window.history.pushState(null, "", "/maintenance");
   const withRun = { ...empty, schedules: [{ ...nightly, lastRun: run }], runs: [run] };

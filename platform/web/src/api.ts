@@ -20,6 +20,8 @@ export type Session = (
       tour?: "new" | "guide";
       /** A newer version of IBRAMENU that has been released. Only administrators are told. */
       update?: { version: string; url: string };
+      /** After how many minutes without the person doing anything they are signed out. Left out when that is off. */
+      signOutAfter?: number;
     }
 ) & {
   /** Set when this IBRAMENU runs as a demo: its servers are made up. */
@@ -35,14 +37,49 @@ export class Problem extends Error {}
  */
 export const signedOutEvent = "ibramenu:signed-out";
 
+/**
+ * When the person last clicked, typed, scrolled or moved the pointer, and
+ * whether the server has been told since. The pages ask the server by
+ * themselves every few seconds, so a request alone doesn't show that anyone
+ * is there. The server signs out someone who did nothing for the time in
+ * IBRAMENU_SIGN_OUT_AFTER_MINUTES, and goes by this mark. Opening the page counts.
+ */
+let lastInput = Date.now();
+let unreported = true;
+let lastReport = 0;
+/** What a person does on a page. */
+export const inputEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
+if (typeof window !== "undefined") {
+  const touched = () => {
+    lastInput = Date.now();
+    unreported = true;
+  };
+  for (const event of inputEvents) window.addEventListener(event, touched, { capture: true, passive: true });
+}
+
+/** True if the person did something that the server has not heard of yet. */
+export const hasNews = () => unreported;
+
+/** How long ago the server was last told that the person is there, in seconds. */
+export const toldSecondsAgo = () => (Date.now() - lastReport) / 1000;
+
+/** How long ago the person last did something, in minutes. */
+export const quietMinutes = () => (Date.now() - lastInput) / 60_000;
+
 async function send<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   let response: Response;
   let answer: unknown;
+  const headers: Record<string, string> = body ? { "Content-Type": "application/json" } : {};
+  if (unreported) {
+    headers["X-Ibramenu-Active"] = "1";
+    unreported = false;
+    lastReport = Date.now();
+  }
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
       signal,
-      headers: body && { "Content-Type": "application/json" },
+      headers,
       body: body && JSON.stringify(body),
     });
     answer = await response.json();
@@ -925,6 +962,7 @@ export interface CreateStep {
     | "agent"
     | "docker"
     | "key"
+    | "apps"
     | "backup"
     | "stop"
     | "delete";
@@ -940,6 +978,8 @@ export interface CreateSetup {
   docker: boolean;
   /** The address of this IBRAMENU as the new server reaches it. */
   server: string;
+  /** The IDs of the apps to install once Docker is there, each with its default settings. */
+  apps?: string[];
 }
 
 /** One request to create a guest, and how far it got. */
@@ -962,6 +1002,10 @@ export interface CreateRun {
   consolePassword?: boolean;
   /** The person may have to say where the new server is, and can correct it. */
   asksAddress?: boolean;
+  /** The Linux server that the new guest became, once its agent is installed. */
+  hostId?: number;
+  /** How installing the chosen apps went. */
+  appSet?: AppSet;
   startedAt: number;
   finishedAt?: number;
   steps: CreateStep[];
@@ -1041,6 +1085,54 @@ export interface CatalogueApp {
 export const getCatalogue = async (signal?: AbortSignal) =>
   (await send<{ apps: CatalogueApp[] }>("GET", "/catalogue", undefined, signal)).apps;
 
+/** A group of apps that go well together, to choose them in one go. */
+export interface Bundle {
+  id: string;
+  name: string;
+  summary: string;
+  /** The IDs of its apps. */
+  apps: string[];
+}
+
+/** The apps, and the bundles made of them. */
+export const getCatalogueAndBundles = async (signal?: AbortSignal) => {
+  const answer = await send<{ apps: CatalogueApp[]; bundles?: Bundle[] }>("GET", "/catalogue", undefined, signal);
+  return { apps: answer.apps, bundles: answer.bundles ?? [] };
+};
+
+/** One app's turn when several are installed in one go. */
+export interface AppSetItem {
+  app: string;
+  name: string;
+  state: "waiting" | "installing" | "ok" | "failed" | "skipped";
+  /** Why it wasn't installed, or what to know about one that was. */
+  detail?: string;
+}
+
+/** Several apps installed on one server, one after the other. One that fails doesn't stop the others. */
+export interface AppSet {
+  id: number;
+  hostId: number;
+  hostName: string;
+  user: string;
+  /** "partly" means that some apps were installed and some weren't. */
+  state: "running" | "stopping" | "ok" | "partly" | "failed" | "stopped";
+  detail?: string;
+  startedAt: number;
+  finishedAt?: number;
+  items: AppSetItem[];
+}
+
+/** The newest set of a server, if it ever had one. */
+export const getHostAppSet = async (id: number, signal?: AbortSignal) =>
+  (await send<{ set: AppSet | null }>("GET", `/hosts/${id}/app-sets`, undefined, signal)).set ?? undefined;
+
+/** Installs these apps with their default settings, from the recipes that were shown. */
+export const startAppSet = (id: number, apps: { id: string; recipe: string }[]) => send<AppSet>("POST", `/hosts/${id}/app-sets`, { apps });
+
+/** Lets the app that is being installed finish, and leaves the rest. */
+export const stopAppSet = (id: number, set: number) => send<object>("POST", `/hosts/${id}/app-sets/${set}/stop`);
+
 /** An app on a Linux server. */
 export interface HostApp {
   id: string;
@@ -1057,6 +1149,8 @@ export interface HostApp {
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
   updateReady?: boolean;
+  // An update exists, and the server's agent must be updated before it can be installed.
+  updateWaits?: boolean;
   /** Its restore points, newest first. */
   points?: AppPoint[];
 }
@@ -1144,7 +1238,7 @@ export const getAppProgress = (id: number) => send<AppProgress>("GET", `/hosts/$
 export type CheckName = "health" | "updates" | "docker" | "proxmox";
 
 /** A step of a workflow. They always run in this order. */
-export type StepName = "snapshot" | "patch" | "check";
+export type StepName = "snapshot" | "patch" | "apps" | "check";
 
 /** What a person enters for a schedule. */
 export interface ScheduleRequest {
@@ -1187,7 +1281,7 @@ export interface Schedule extends ScheduleRequest {
 
 export interface Finding {
   level: "attention" | "info" | "ok";
-  check: CheckName | "patch" | "snapshot";
+  check: CheckName | "patch" | "snapshot" | "apps";
   text: string;
 }
 
@@ -1764,6 +1858,10 @@ export interface OverviewProxmox {
   /** When the latest backup that worked ended. */
   lastBackup?: number;
   failedBackups: number;
+  /** Pending updates of Proxmox itself on its nodes. Left out when none could be read, which isn't "none". */
+  updates?: number;
+  /** For each node whose updates Proxmox doesn't show to IBRAMENU: why, and what to do. */
+  updateNotes: string[];
   issues: OverviewIssue[];
 }
 

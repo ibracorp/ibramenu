@@ -71,6 +71,9 @@ func (f *fakeHosts) DockerImageCheck(_ context.Context, id int64) (ops.ImageChec
 type fakeProxmox struct {
 	inventory proxmox.Inventory
 	err       error
+	// updates and updatesErr are what the nodes say about their pending updates.
+	updates    []proxmox.NodeUpdates
+	updatesErr error
 
 	// For the snapshots of a workflow: see workflow_test.go.
 	mu        sync.Mutex
@@ -93,6 +96,10 @@ func (f *fakeProxmox) List(context.Context) ([]proxmox.Connection, error) {
 
 func (f *fakeProxmox) Inventory(context.Context, int64) (proxmox.Inventory, error) {
 	return f.inventory, f.err
+}
+
+func (f *fakeProxmox) NodeUpdates(context.Context, int64) ([]proxmox.NodeUpdates, error) {
+	return f.updates, f.updatesErr
 }
 
 // clock is a time that a test moves.
@@ -171,6 +178,10 @@ func newSite(t *testing.T) *site {
 		Nodes:   []proxmox.Node{{Name: "pve1", Online: true}},
 		Storage: []proxmox.Storage{{Name: "local", Node: "pve1", Active: true, Used: 95, Total: 100}},
 		Guests:  []proxmox.Guest{{ID: 100, Name: "web", NoBackup: true}, {ID: 101, Name: "db"}, {ID: 900, Template: true, NoBackup: true}},
+	}, updates: []proxmox.NodeUpdates{
+		{Node: "pve1", State: proxmox.UpdatesRead, Count: 4},
+		{Node: "pve2", State: proxmox.UpdatesRead},
+		{Node: "pve3", State: proxmox.UpdatesHidden, Problem: "Proxmox VE older than 9.2.31 doesn't show them to a read-only account. Update Proxmox on that node, and they'll show here."},
 	}}
 	c := &clock{t: monday}
 	patcher := &fakePatcher{db: db, now: c.now, runs: map[int64]*hosts.PatchRun{}, jobs: map[int64]hosts.Job{}}
@@ -354,7 +365,10 @@ beta: attention: 1 service has failed: nginx.service.
 beta: attention: 2 updates are pending, 1 of them a security update.
 pve.example:8006: ok: 1 node is online.
 pve.example:8006: attention: Storage local on pve1 is 95% full.
-pve.example:8006: attention: No backup job covers 1 guest: web (100).`
+pve.example:8006: attention: No backup job covers 1 guest: web (100).
+pve.example:8006: info: 4 updates are pending on node pve1. Install them from that node's Updates page in Proxmox.
+pve.example:8006: ok: No pending updates on node pve2.
+pve.example:8006: info: Can't see pending updates on node pve3. Proxmox VE older than 9.2.31 doesn't show them to a read-only account. Update Proxmox on that node, and they'll show here.`
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("report:\n%s\nwant:\n%s", got, want)
 	}

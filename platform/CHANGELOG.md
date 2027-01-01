@@ -14,11 +14,38 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Set up a server with its apps in one go.** When you create a server and have Docker
+  installed, you can pick a bundle, such as a media server, or single apps, and IBRAMENU installs
+  them once Docker is ready. **Install several apps** on the Apps page does the same on a server
+  you already have. Apps are installed one after the other with their default settings. If one
+  fails, the others still go ahead, and the page says which one failed and why. Not yet tried on
+  a real Proxmox server. [Apps](docs/apps.md#install-several-apps-at-once),
+  [Create](docs/create.md#install-apps-on-the-new-server)
+- **Docker for a server you add yourself.** Tick **Also install Docker** when you add a Linux
+  server, and the same command installs Docker and lets IBRAMENU manage it. A server that was
+  added without Docker shows the command to install it, under **Docker**.
+  [Linux servers](docs/linux-servers.md#install-docker-with-the-agent)
+
+- **Light or dark, your choice.** A button in the bar at the top, and on the sign-in page,
+  switches between **Light**, **Dark** and **Match my device**. Each browser remembers its own
+  choice, so a phone can be dark while a PC stays light.
+  [Light or dark](docs/first-setup.md#light-or-dark)
+- **Update apps on a schedule.** A workflow has a new step, **Update apps**, which can also run
+  alone: it updates every catalogue app that has an update ready, one at a time, each with a
+  restore point first, and the report names what changed. Undo an update on the Apps page.
+  [App updates on a schedule](docs/maintenance.md#app-updates-on-a-schedule)
+- **An app update that waits for the agent says so.** The app's card used to show nothing when
+  IBRAMENU had a newer version of an app and the server's agent did not. It now says "update
+  available once the agent is updated".
 - **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
   keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
   tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
   `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
   [Scheduled backups](docs/backup.md#scheduled-backups)
+- **Pending updates of Proxmox itself.** Home and the scheduled check show how many updates are
+  pending on each Proxmox node. IBRAMENU only shows them: you install them in Proxmox. On Proxmox
+  VE older than 9.2.31 it says that it can't see them, because those versions hide the list from
+  a read-only account. [Pending updates of Proxmox itself](docs/proxmox.md#pending-updates-of-proxmox-itself)
 - **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
   or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
@@ -112,6 +139,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 - **Made for phones too:** a menu at the bottom of the screen and tables as cards. Servers and
   reports have addresses of their own.
+- **24 more apps in the catalogue,** chosen from what people who run a homelab use most. Photos,
+  files and documents: Immich, Nextcloud, Paperless-ngx, Syncthing. Media: Audiobookshelf,
+  Navidrome, Kavita, Calibre-Web, Bazarr, FlareSolverr, Tdarr, MeTube. Home: Home Assistant,
+  Mealie, Actual Budget. Tools: Homepage, Stirling PDF, Gitea, SearXNG, ntfy, Grafana,
+  Changedetection. AI on your own server: Ollama and Open WebUI. [Apps](docs/apps.md)
+- **Request an app.** The catalogue has a link to ask for an app that is missing, also when a
+  search finds nothing, and to vote for apps others asked for. [Apps](docs/apps.md#an-app-is-missing)
 
 ### Changed
 
@@ -131,6 +165,12 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 - Browsers can be told to always use HTTPS (`IBRAMENU_HTTPS_ALWAYS`), with your own certificate.
 - Three small fixes from a security check of the new features.
+- **Sign out after a quiet period.** `IBRAMENU_SIGN_OUT_AFTER_MINUTES=30` signs people out after
+  30 minutes without a click or a key, even while a page stays open. It is off unless you set it.
+  [Settings](docs/settings.md)
+- **Wrong passwords are on the Activity page,** in the audit log, with the address they came from.
+- A second security check, of everything added since the first, found nothing serious. The
+  public demo now counts an IPv6 network as one visitor, and only starts a demo from its own page.
 
 ### Update notes
 

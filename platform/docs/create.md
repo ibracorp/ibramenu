@@ -127,3 +127,24 @@ pveum role modify IbramenuCreate --append 1 --privs Datastore.AllocateTemplate
 The setup command sets the role to exactly what you tick, so tick "Download container templates"
 under "Create guests" when you run it again, or the privilege is taken away. Without the
 privilege, download templates in Proxmox as before: open a storage, CT Templates, Templates.
+
+## Install apps on the new server
+
+With **Install Docker, ready for apps** ticked, the form shows **Apps to install**. Pick a
+bundle, such as "Media server", or open **All apps** and tick single ones. The review lists them
+before anything is created. This is the quick way from nothing to a working server: one form,
+one run.
+
+- The apps are installed after Docker and after the temporary key is gone, through the new
+  server's agent, exactly as [Install several apps](apps.md#install-several-apps-at-once) on the
+  Apps page does: one after the other, with default settings.
+- **If one app fails, the others still go ahead and the run still finishes.** The step "Install
+  the apps" then says "Needs attention" and lists each app as installed or not installed, with
+  the reason. The server itself is ready. Install the missing apps from the Apps page.
+- Apps that need special access, such as Portainer or Plex, and apps that need a setting from you
+  can't be chosen here, because a new server allows no special access yet. Add them from the Apps
+  page afterwards.
+- The form adds up the memory the apps recommend. Give the server at least that much.
+- Open each new app straight away and set up its first account.
+
+Not yet tried on a real Proxmox server: so far it has run against the tests' stand-in for Proxmox.

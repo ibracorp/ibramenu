@@ -58,6 +58,8 @@ type server struct {
 	// updates knows whether a newer IBRAMENU has been released. Nil: the
 	// owner turned the check off, or this is a demo.
 	updates *updates.Checker
+	// wrongSignIns keeps wrong passwords from filling the audit log.
+	wrongSignIns wrongSignIns
 	// routes is every address of the API that needs a signed-in user, with
 	// the least role that may use it.
 	routes []route
@@ -176,6 +178,9 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "POST /api/v1/hosts/{id}/apps/{app}/remove", s.removeHostApp)
 	s.route(private, auth.Operator, "POST /api/v1/hosts/{id}/apps/{app}/undo", s.undoHostApp)
 	s.route(private, auth.Admin, "POST /api/v1/hosts/{id}/apps/{app}/points/{point}/remove", s.removeHostAppPoint)
+	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/app-sets", s.hostAppSet)
+	s.route(private, auth.Admin, "POST /api/v1/hosts/{id}/app-sets", s.startHostAppSet)
+	s.route(private, auth.Admin, "POST /api/v1/hosts/{id}/app-sets/{set}/stop", s.stopHostAppSet)
 	s.route(private, auth.Viewer, "GET /api/v1/patch-runs", s.patchRuns)
 	s.route(private, auth.Operator, "POST /api/v1/patch-runs", s.startPatchRun)
 	s.route(private, auth.Operator, "POST /api/v1/patch-runs/{id}/stop", s.stopPatchRun)

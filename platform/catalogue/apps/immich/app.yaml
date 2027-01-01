@@ -1,0 +1,51 @@
+recipe: 1
+id: immich
+name: Immich
+summary: Backs up the photos and videos from your phone and lets you browse and search them.
+category: media
+website: https://immich.app
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 6144
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 2283
+  PHOTOS_PATH:
+    type: path
+    label: Folder for your photos and videos
+    help: Everything you upload is kept here, so pick a disk with room and include the folder in your backups.
+    default: /mnt/photos
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  DB_PASSWORD:
+    label: Database password
+    length: 48
+
+storage:
+  DATABASE_DIR:
+    label: Database with albums, people and settings
+    folder: ./postgres
+    backup: true
+  MODEL_CACHE:
+    label: Downloaded models for face and object search
+    volume: model-cache
+    backup: false
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/server/ping
+  start_seconds: 300
+
+upgrade:
+  backup_first: true
+  notes: >-
+    Read Immich's release notes before a new major version. Your photos are
+    only safe with a backup of both the photo folder and the database.

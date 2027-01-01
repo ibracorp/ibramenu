@@ -1,0 +1,45 @@
+recipe: 1
+id: searxng
+name: SearXNG
+summary: A private search page that asks many search engines for you and does not track you.
+category: productivity
+website: https://docs.searxng.org
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8888
+  WEB_ADDRESS:
+    type: url
+    label: Address people open SearXNG at
+    help: Change it if you put SearXNG behind a reverse proxy.
+    default: http://${HOST_ADDRESS}:${WEB_PORT}/
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  SECRET_KEY:
+    label: Key that protects the search page
+    length: 64
+    characters: hex
+
+storage:
+  CONFIG_DIR:
+    label: Settings
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /healthz
+  start_seconds: 90
+
+upgrade:
+  backup_first: false

@@ -65,7 +65,12 @@ const overview: Overview = {
       unprotected: 2,
       lastBackup: 1798400000,
       failedBackups: 1,
-      issues: [{ level: "attention", area: "backups", text: "No backup job covers 2 guests: db (101), test (105)." }],
+      updates: 5,
+      updateNotes: [],
+      issues: [
+        { level: "attention", area: "backups", text: "No backup job covers 2 guests: db (101), test (105)." },
+        { level: "info", area: "updates", text: "5 updates are pending on node pve1. Install them from that node's Updates page in Proxmox." },
+      ],
     },
   ],
   lastCheck: { runId: 7, name: "Morning check", finishedAt: 1798420000, attention: 3 },
@@ -83,7 +88,7 @@ test("shows health, pending updates and backups at a glance", async () => {
   const tile = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent?.replace(/\s+/g, " ").trim();
   expect(tile("Need attention")).toBe("3 of 5 servers");
   expect(tile("Online")).toBe("4 of 5");
-  expect(tile("Pending updates")).toBe("10 2 security");
+  expect(tile("Pending updates")).toBe("15 2 security");
   expect(tile("Guests without a backup job")).toBe("2");
   expect(tile("Failed backups")).toBe("1");
 
@@ -116,13 +121,34 @@ test("shows health, pending updates and backups at a glance", async () => {
   expect(linux.getAllByRole("rowheader")).toHaveLength(1);
 
   const proxmox = within(screen.getByRole("region", { name: "Proxmox and backups" }));
-  expect(proxmox.getAllByRole("cell").map((cell) => cell.textContent).slice(0, 4)).toEqual(["1 issue", "2 of 2", "7 of 9", "1"]);
+  expect(proxmox.getAllByRole("cell").map((cell) => cell.textContent).slice(0, 5)).toEqual(["1 issue", "2 of 2", "7 of 9", "5", "1"]);
   expect(proxmox.getByText("2 guests")).toBeTruthy();
 
   // A server's name leads to its page.
   fireEvent.click(proxmox.getByRole("link", { name: "pve.example.com:8006" }));
   expect(window.location.pathname).toBe("/proxmox/1");
   expect(await screen.findByRole("heading", { name: "Proxmox servers" })).toBeTruthy();
+});
+
+test("says that a Proxmox node's updates can't be seen, instead of showing none", async () => {
+  const note =
+    "Can't see pending updates on node pve1. Proxmox VE older than 9.2.31 doesn't show them to a read-only account. Update Proxmox on that node, and they'll show here.";
+  const pve = { ...overview.proxmox[0]!, level: "info" as const, updates: undefined, updateNotes: [note], issues: [{ level: "info" as const, area: "updates" as const, text: note }] };
+  serverAnswers([200, signedIn], [200, { at: 1798430000, linux: [], proxmox: [pve] }]);
+  render(<App />);
+  const proxmox = within(await screen.findByRole("region", { name: "Proxmox and backups" }));
+  expect(proxmox.getAllByRole("cell").map((cell) => cell.textContent)[3]).toBe("Can't see");
+  expect(proxmox.getByText(note)).toBeTruthy();
+  // Nothing is known, so no number is shown for it either.
+  expect(screen.queryByText("Pending updates", { selector: "dt" })).toBeNull();
+  cleanup();
+  window.history.replaceState(null, "", "/");
+
+  // Two nodes, one of them hidden: the number of the other, and the same warning.
+  serverAnswers([200, signedIn], [200, { at: 1798430000, linux: [], proxmox: [{ ...pve, updates: 0 }] }]);
+  render(<App />);
+  const again = within(await screen.findByRole("region", { name: "Proxmox and backups" }));
+  expect(again.getAllByRole("cell").map((cell) => cell.textContent)[3]).toBe("None Partial");
 });
 
 test("says so when everything is fine", async () => {

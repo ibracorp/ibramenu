@@ -336,3 +336,22 @@ func TestUndoAnAppUpdate(t *testing.T) {
 		t.Errorf("%v %+v", err, view)
 	}
 }
+
+func TestAnUpdateThatWaitsForTheAgentIsNotHidden(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, c := range []struct {
+		state, installed, known string
+		behind, ready, waits    bool
+	}{
+		{ops.AppInstalled, a, a, false, false, false}, // up to date
+		{ops.AppInstalled, a, b, false, true, false},  // the agent has the newer recipe too
+		{ops.AppInstalled, a, b, true, false, true},   // only this IBRAMENU has it: the agent must be updated first
+		{ops.AppInstalled, a, a, true, false, false},  // the agent is the one that is newer
+		{ops.AppFailed, a, b, false, false, false},
+		{ops.AppRemoved, a, b, true, false, false},
+	} {
+		if ready, waits := updateState(c.state, c.installed, c.known, c.behind); ready != c.ready || waits != c.waits {
+			t.Errorf("%+v: ready %v, waits %v", c, ready, waits)
+		}
+	}
+}

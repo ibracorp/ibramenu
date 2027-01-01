@@ -1,6 +1,9 @@
+import { AppPicker, memoryWords, whyNotInSet } from "./AppPicker";
+import { SetItems } from "./AppsPage";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import {
+  getCatalogueAndBundles,
   getCreateOptions,
   addressCreateRun,
   getCreateRuns,
@@ -11,6 +14,8 @@ import {
   retryCreateRun,
   setCreateToken,
   startCreateRun,
+  type Bundle,
+  type CatalogueApp,
   type Connection,
   type CreateNode,
   type CreateOptions,
@@ -360,6 +365,8 @@ interface Typed {
   /** What to do on the server once it runs. */
   setup: "none" | CreateSetup["level"];
   docker: boolean;
+  /** The IDs of the apps to install once Docker is there. */
+  apps: string[];
   server: string;
 }
 
@@ -402,6 +409,18 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [keyHelp, setKeyHelp] = useState(false);
   const [templateHelp, setTemplateHelp] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // The apps that can be installed on the new server. Without them the form works as before.
+  const [known, setKnown] = useState<{ apps: CatalogueApp[]; bundles: Bundle[] }>();
+  // They are fetched once Docker is ticked, which is when they can be chosen.
+  const wantsApps = Boolean(typed?.docker);
+  useEffect(() => {
+    if (!wantsApps) return;
+    const controller = new AbortController();
+    getCatalogueAndBundles(controller.signal)
+      .then((answer) => !controller.signal.aborted && setKnown(answer))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [wantsApps]);
   const field = (name: string) => `create-${name}-${connection.id}`;
 
   useEffect(() => {
@@ -434,6 +453,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           onBoot: true,
           setup: setupPort ? "manage" : "none",
           docker: false,
+          apps: [],
           server: window.location.hostname,
         });
       } catch (error) {
@@ -551,7 +571,10 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           "Enter the address of this IBRAMENU as seen from the new server: a hostname or IP address, such as 192.0.2.10.",
         );
       }
-      setup = { level: typed!.setup, docker: typed!.setup === "manage" && typed!.docker, server };
+      const docker = typed!.setup === "manage" && typed!.docker;
+      // Only apps that a new server can take, in the catalogue's order.
+      const apps = docker ? (known?.apps ?? []).filter((app) => typed!.apps.includes(app.id) && !whyNotInSet(app)).map((app) => app.id) : [];
+      setup = { level: typed!.setup, docker, server, ...(apps.length > 0 ? { apps } : {}) };
     }
     setReview({ spec, setup });
   }
@@ -605,6 +628,13 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
               {setup.docker ? ", and Docker with Compose from Docker's official repository" : ""}. The agent connects to {setup.server}. At the end the key is removed from the server and destroyed, and IBRAMENU checks whether a
               backup job covers the new server.
             </p>
+            {setup.apps && setup.apps.length > 0 && (
+              <p>
+                Once Docker is ready, IBRAMENU installs {setup.apps.length === 1 ? "this app" : `these ${setup.apps.length} apps`} with default settings, one after the other:{" "}
+                {setup.apps.map((id) => known?.apps.find((app) => app.id === id)?.name ?? id).join(", ")}. If one fails, the others still go ahead, and the run says which
+                one and why.
+              </p>
+            )}
             {spec.kind === "vm" && spec.address === "dhcp" && (
               <p>
                 <strong>You may be asked for the machine's address.</strong> Proxmox can't tell IBRAMENU which address DHCP gave a virtual machine unless the template has the QEMU guest agent. Without it, the run pauses once the machine has started and asks you. Setting a static address under Network avoids that.
@@ -873,6 +903,36 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
                   Docker in a container is advanced: it needs a setting only root on the node can change, so the run pauses and shows you a command to run there. For most people a virtual machine suits Docker better.
                 </p>
               )}
+              {typed.docker && known && (
+                <fieldset className="apps-choice">
+                  <legend>Apps to install (optional)</legend>
+                  <p className="muted">
+                    Pick a bundle or single apps. They're installed with default settings once Docker is ready. Apps that need extra access or settings from you can be
+                    added on the Apps page afterwards.
+                  </p>
+                  <AppPicker
+                    name={field("app")}
+                    catalogue={known.apps}
+                    bundles={known.bundles}
+                    chosen={typed.apps}
+                    onChange={(apps) => set({ apps })}
+                    blocked={(app) => whyNotInSet(app)}
+                    folded
+                  />
+                  {(() => {
+                    const chosen = known.apps.filter((app) => typed.apps.includes(app.id) && !whyNotInSet(app));
+                    const needed = chosen.reduce((sum, app) => sum + (app.memoryMb ?? 0), 0);
+                    if (chosen.length === 0) return null;
+                    return (
+                      <p className={needed > Number(typed.memory) ? "bad" : "muted"}>
+                        {chosen.length === 1 ? "1 app chosen" : `${chosen.length} apps chosen`}
+                        {needed > 0 ? `. Together they recommend about ${memoryWords(chosen)} of memory, and this server gets ${typed.memory} MB` : ""}.
+                        {needed > Number(typed.memory) ? " Give it more memory above, or choose fewer apps." : ""}
+                      </p>
+                    );
+                  })()}
+                </fieldset>
+              )}
             </>
           )}
         </>
@@ -896,6 +956,7 @@ const stepWords: Record<CreateStep["name"], string> = {
   address: "Find it on the network",
   agent: "Install the IBRAMENU agent",
   docker: "Install Docker",
+  apps: "Install the apps",
   key: "Remove the temporary key",
   backup: "Check that it's backed up",
   stop: "Stop it",
@@ -1003,6 +1064,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
               </span>
             </p>
             {step.detail && step.state !== "asking" && <p className="wrap">{step.detail}</p>}
+            {step.name === "apps" && run.appSet && <SetItems set={run.appSet} />}
           </li>
         ))}
       </ul>
@@ -1037,10 +1099,16 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
             under <PageLink to="/linux">Linux servers</PageLink>, and its power, snapshots and backups on the{" "}
             <PageLink to="/proxmox">Proxmox</PageLink> page.
           </p>
-          {run.setup.docker && (
+          {run.setup.docker && !run.setup.apps?.length && (
             <p>
               Docker is installed, so the server is ready for apps: <PageLink to="/apps">install one on the Apps page</PageLink>.
               Its containers show up with the server under Linux servers.
+            </p>
+          )}
+          {run.setup.docker && Boolean(run.setup.apps?.length) && (
+            <p>
+              Docker is installed, and your apps are on the <PageLink to="/apps">Apps page</PageLink>, each with a link to open it. Open each new app now and set up its
+              first account, before someone else on your network does.
             </p>
           )}
         </>

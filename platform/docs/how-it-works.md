@@ -5,6 +5,15 @@ For people who want to know what IBRAMENU does under the bonnet before they trus
 ## How sign-in works
 
 - Passwords are saved as Argon2id hashes, and sessions as SHA-256 hashes. A session lasts seven days.
+- With `IBRAMENU_SIGN_OUT_AFTER_MINUTES`, a session also ends when its person has done nothing
+  for that long, for example on a computer they walked away from. Clicks, keys, touches and
+  changes count. What an open page asks the server by itself every few seconds doesn't. It is off
+  unless you set it, because a page that you leave open on purpose, such as Home on a wall
+  screen, would sign out too. The server decides, so the session is gone for good, in every tab.
+- A wrong password at sign-in is listed under **Activity**, in the audit log, with the address it
+  came from. The name is only kept if it is an account's: people type their password into the
+  wrong box. Past 30 in ten minutes, one line says that more follow and the rest is in the
+  server's log, so that a stranger can't fill the audit log.
 - After five wrong attempts, an address waits a minute, and then longer each time, up to 15 minutes.
 - A new password is only accepted together with the current one, with the same limit on wrong
   attempts. It ends every other session, so a device that was signed in with the old password is
@@ -58,6 +67,9 @@ For people who want to know what IBRAMENU does under the bonnet before they trus
   page is visible. Nothing from it is saved.
 - "Needs attention" lists nodes that are offline, storage that is not available or at least 90% full,
   and guests that no backup job covers. Templates are not counted.
+- The home page and the scheduled check also ask each node that is online for its pending updates
+  (`/nodes/NODE/apt/update`), with the read-only token. That request only reads the node's own
+  list. See [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself).
 - The `audit_log` table records who signed in, who connected or removed a server, who turned actions
   on or off, and every action on a guest: when it was asked for or refused, and how it ended.
 

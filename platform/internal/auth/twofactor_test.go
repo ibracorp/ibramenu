@@ -42,7 +42,7 @@ func newTwoFactor(t *testing.T) *twoFactor {
 	s, _ := newService(t)
 	f := &twoFactor{t: t, s: s, token: setUp(t, s), now: time.Now()}
 	s.now = func() time.Time { return f.now }
-	f.user, _, _ = s.Session(t.Context(), f.token)
+	f.user, _, _ = s.Session(t.Context(), f.token, false)
 	setup, err := s.StartTwoFactor(t.Context(), here, f.user, goodPassword)
 	if err != nil {
 		t.Fatal(err)
@@ -124,10 +124,10 @@ func TestTurnOnTwoFactor(t *testing.T) {
 	if account, err := s.Account(t.Context(), user); err != nil || !account.TwoFactor || account.RecoveryCodesLeft != recoveryCodes {
 		t.Errorf("account: %+v, %v", account, err)
 	}
-	if _, ok, _ := s.Session(t.Context(), token); !ok {
+	if _, ok, _ := s.Session(t.Context(), token, false); !ok {
 		t.Error("the session that turned it on ended")
 	}
-	if _, ok, _ := s.Session(t.Context(), elsewhere); ok {
+	if _, ok, _ := s.Session(t.Context(), elsewhere, false); ok {
 		t.Error("a session from before two-factor codes still works")
 	}
 	if _, err := s.StartTwoFactor(t.Context(), here, user, goodPassword); !errors.Is(err, ErrTwoFactorOn) {

@@ -207,6 +207,10 @@ func Catalogue() []CatalogueApp {
 	return catalogueApps
 }
 
+// CatalogueEntry returns one app of the catalogue that is built into this
+// IBRAMENU.
+func CatalogueEntry(id string) (CatalogueApp, bool) { return catalogueApp(id) }
+
 func catalogueApp(id string) (CatalogueApp, bool) {
 	for _, app := range Catalogue() {
 		if app.ID == id {
@@ -225,6 +229,10 @@ type HostApp struct {
 	// UpdateReady is true if this IBRAMENU and the server's agent have a
 	// newer recipe than the one the app was installed from.
 	UpdateReady bool `json:"updateReady,omitempty"`
+	// UpdateWaits is true if this IBRAMENU has another recipe than the one
+	// the app was installed from, and the server's agent does not have that
+	// recipe. The update can be installed once both are of the same version.
+	UpdateWaits bool `json:"updateWaits,omitempty"`
 }
 
 // HostApps is what a Linux server says about its apps.
@@ -292,11 +300,20 @@ func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
 		}
 		if ops.ValidFingerprint(app.Recipe) {
 			item.Recipe = app.Recipe
-			item.UpdateReady = app.State == ops.AppInstalled && app.Recipe != known.Recipe && !slices.Contains(out.Outdated, app.ID)
+			item.UpdateReady, item.UpdateWaits = updateState(app.State, app.Recipe, known.Recipe, slices.Contains(out.Outdated, app.ID))
 		}
 		out.Apps = append(out.Apps, item)
 	}
 	return out, nil
+}
+
+// updateState says whether an app can be updated now, or has an update that
+// waits for the server's agent. installed is the recipe the app was
+// installed from, known the one in this IBRAMENU, and behind is true if the
+// agent's copy of the recipe is not the one in this IBRAMENU.
+func updateState(state, installed, known string, behind bool) (ready, waits bool) {
+	newer := state == ops.AppInstalled && installed != known
+	return newer && !behind, newer && behind
 }
 
 func appRequest(app, mode, recipe string, values map[string]string, skipData bool) (ops.AppRequest, CatalogueApp, error) {

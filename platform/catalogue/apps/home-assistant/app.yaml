@@ -1,0 +1,37 @@
+recipe: 1
+id: home-assistant
+name: Home Assistant
+summary: Runs your smart home from one place, with automations that stay on your own network.
+category: home-automation
+website: https://www.home-assistant.io
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+storage:
+  CONFIG_DIR:
+    label: Settings, automations and history
+    folder: ./config
+    backup: true
+
+# Home Assistant is on the server's own network, so its port cannot be changed here.
+web:
+  port: 8123
+  path: /
+health:
+  port: 8123
+  path: /manifest.json
+  start_seconds: 300
+
+# Shown to the person before they install the app.
+access:
+  - type: host-network
+    reason: Home Assistant finds the devices in your home by listening on the server's own network.
+
+upgrade:
+  backup_first: true
+  notes: >-
+    This is Home Assistant Container. It has no add-on store: install add-ons
+    such as an MQTT broker as apps of their own. Bluetooth and USB sticks for
+    Zigbee or Z-Wave are not passed through.

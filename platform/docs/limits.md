@@ -22,8 +22,9 @@
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service or restart a server, also not on a schedule.
   A patch window takes no snapshot in Proxmox before it starts, but a [workflow](maintenance.md#workflows) does.
-  A workflow's steps are fixed (snapshot or backup, updates, check): it cannot yet update
-  apps or restart a server, it never deletes a backup, and it never rolls back by itself. A patch run always follows the order of the list.
+  A workflow's steps are fixed (snapshot or backup, updates, app updates, check): it cannot yet
+  restart a server, it never deletes a backup, and it never rolls back or undoes an app update by itself.
+  [App updates on a schedule](maintenance.md#app-updates-on-a-schedule) have not been tried on a real server yet. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - Going back after a failed update of an app has only run against a stand-in for Docker.
@@ -56,6 +57,10 @@
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
+- Installing several apps at once, choosing apps while creating a server, and installing Docker
+  with the command that adds a server are not yet tried on a real server. Apps in a set get
+  their default settings only, and an app that needs a setting from you or special access is
+  installed on its own.
 - [Installing IBRAMENU on a phone](first-setup.md#install-it-on-your-phone) has not been tried on a
   real iPhone or Android phone yet, and neither have the two set-ups in
   [Reach IBRAMENU away from home](away-from-home.md). Every page is checked automatically in the
@@ -65,6 +70,10 @@
   tried on a real Proxmox node yet, only against stand-ins for Proxmox's commands. It needs a
   release with a package, so it works from `3.0.0-preview.2` on. It is made for Proxmox VE 9
   and one node's own storage and network: no VLAN, no IPv6 address, no arm64.
+- [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) have only run
+  in the tests so far, not against a real node. IBRAMENU shows them and can't install them, it
+  can't tell which of them are security updates, and on Proxmox VE older than 9.2.31 it can't see
+  them at all.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 - The [search](first-setup.md#search-everything) finds things by name, place and state. It does

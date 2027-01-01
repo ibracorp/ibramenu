@@ -325,6 +325,39 @@ func (m *machine) installApp(id string, values map[string]string) error {
 	return nil
 }
 
+// older makes an installed app look as if it was installed from the recipe
+// of an earlier IBRAMENU, so that the demo has an update to show. tag is
+// the version it is said to run.
+func older(root, id, tag string) error {
+	state := filepath.Join(root, apps.StateDir, id)
+	record, err := os.ReadFile(filepath.Join(state, "app.json"))
+	if err != nil {
+		return err
+	}
+	var saved struct {
+		Recipe string `json:"recipe"`
+	}
+	if err := json.Unmarshal(record, &saved); err != nil || saved.Recipe == "" {
+		return fmt.Errorf("what the demo's agent saved about %s cannot be read", id)
+	}
+	record = []byte(strings.Replace(string(record), saved.Recipe, strings.Repeat("0", len(saved.Recipe)), 1))
+	if err := os.WriteFile(filepath.Join(state, "app.json"), record, 0o600); err != nil {
+		return err
+	}
+	compose, err := os.ReadFile(filepath.Join(state, "compose.yaml"))
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(compose), "\n")
+	for i, line := range lines {
+		if at := strings.LastIndex(line, ":"); strings.HasPrefix(strings.TrimSpace(line), "image: ") && at > strings.Index(line, "image: ")+6 {
+			lines[i] = line[:at+1] + tag
+			break
+		}
+	}
+	return os.WriteFile(filepath.Join(state, "compose.yaml"), []byte(strings.Join(lines, "\n")), 0o600)
+}
+
 // age makes every container look as if it has run for some days.
 func (m *machine) age(days int) {
 	m.docker.mu.Lock()

@@ -1,0 +1,21 @@
+name: changedetection
+
+services:
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:0.71.5
+    container_name: changedetection
+    hostname: changedetection
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/datastore"
+    ports:
+      - "${WEB_PORT}:5000"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

@@ -30,6 +30,10 @@ each step as it runs and says plainly which step succeeded and which failed.
   with, and a copy of its data. The new images are downloaded first, then the app is stopped for
   the copy, so it is down no longer than the copy takes. If the new version does not answer
   afterwards, the old version, settings and data are put back and the app is started as it was.
+- **Update apps on a schedule** with a workflow on the Maintenance page:
+  [App updates on a schedule](maintenance.md#app-updates-on-a-schedule). An app whose update
+  needs a newer agent says "update available once the agent is updated": update the agent on the
+  Linux servers page first.
 - **Undo update** appears on an app that has a restore point. It stops the app, saves what the app
   has now as a restore point of its own, puts the earlier data, version and settings back and
   starts the app. Everything the app saved after the update is replaced, which is why it asks for
@@ -57,5 +61,42 @@ each step as it runs and says plainly which step succeeded and which failed.
   library, are not carried over by themselves: compare the folders in the check with what the app
   used before. Read the app's note about its version first, and make a backup if it says so.
 
+## Install several apps at once
+
+**Install several apps**, beside the Catalogue heading, installs a whole set on the chosen
+server. Pick a **bundle**, such as "Media server", tick single apps, or both, then press
+**Install**. It is for administrators.
+
+- The apps are installed one after the other, each with its **default settings**: its usual port,
+  `/mnt/media` as the media folder, and so on. To change a setting afterwards, press **Change**
+  on the app.
+- Before each app, the server runs the same check as for a single install. **If one app fails or
+  is stopped by the check, the others still go ahead.** At the end the page lists every app as
+  installed or not installed, with the reason, such as a port that is in use. **Choose the
+  missing apps again** opens the form with those apps ticked, once you have dealt with the reason.
+- Some apps can't be ticked: one that needs a setting only you know, such as an API key ("needs
+  settings"), one that needs special access the server doesn't allow yet ("needs access"), and
+  one that is on the server already. Install those on their own, from their tile.
+- **Stop after this app** lets the app that is being installed finish and leaves the rest alone.
+- The form adds up the memory the chosen apps recommend and shows it beside the server's memory.
+- Open each new app straight away and set up its first account. Several apps let the first
+  visitor become the administrator.
+
+A bundle is only a list of apps that go well together. Each app is still installed from its own
+recipe, exactly as if you had chosen it yourself. The same choice is offered when you
+[create a server](create.md#install-apps-on-the-new-server).
+
+Not yet tried on a real server: so far it has run in the tests and in the demo.
+
 The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
 has a newer catalogue than a server, the page says so, and that server needs a newer agent first.
+
+## An app is missing
+
+Press **Request an app** beside the catalogue's heading, or search for the app: when nothing
+matches, the page offers the same link with the app's name filled in. It opens a short form on
+GitHub, so you need a GitHub account. Look through
+[what others asked for](https://github.com/ibracorp/ibramenu/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22app%20request%22%20sort%3Areactions-%2B1-desc)
+first and give a thumbs-up to an app you want too: the most wanted apps are added first. An app is
+two small files, so you can also write it yourself:
+[the catalogue guide](../catalogue/README.md) explains how.

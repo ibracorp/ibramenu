@@ -1,0 +1,66 @@
+name: paperless-ngx
+
+# Follows the Compose file of Paperless-ngx for PostgreSQL.
+services:
+  broker:
+    image: valkey/valkey:9-alpine
+    container_name: paperless-ngx-broker
+    networks:
+      - default
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18
+    container_name: paperless-ngx-postgres
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - "${DATABASE_DIR}:/var/lib/postgresql"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d paperless -U paperless"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+    restart: unless-stopped
+
+  paperless-ngx:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
+    container_name: paperless-ngx
+    depends_on:
+      postgres:
+        condition: service_healthy
+      broker:
+        condition: service_started
+    environment:
+      PAPERLESS_REDIS: redis://paperless-ngx-broker:6379
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: paperless-ngx-postgres
+      PAPERLESS_DBPASS: ${POSTGRES_PASSWORD}
+      PAPERLESS_SECRET_KEY: ${SECRET_KEY}
+      PAPERLESS_URL: ${WEB_ADDRESS}
+      PAPERLESS_BIND_ADDR: 0.0.0.0
+      PAPERLESS_OCR_LANGUAGE: ${OCR_LANGUAGE}
+      PAPERLESS_TIME_ZONE: ${TZ}
+      USERMAP_UID: ${PUID}
+      USERMAP_GID: ${PGID}
+    volumes:
+      - "${DATA_DIR}:/usr/src/paperless/data"
+      - "${MEDIA_DIR}:/usr/src/paperless/media"
+      - "${EXPORT_DIR}:/usr/src/paperless/export"
+      - "${CONSUME_DIR}:/usr/src/paperless/consume"
+    ports:
+      - "${WEB_PORT}:8000"
+    networks:
+      - default
+      - shared
+    restart: unless-stopped
+
+networks:
+  default:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

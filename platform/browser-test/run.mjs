@@ -175,8 +175,34 @@ for (const engine of chosen) {
       check(width >= 180, `${engine}: the app icon ${src} is a picture (${width} px wide)`);
     }
     check((manifest.icons ?? []).some((icon) => icon.purpose === "maskable"), `${engine}: one icon suits the shape an Android phone cuts out`);
+    // Light or dark: the choice is made before signing in, on a device set to dark, and outlasts a reload.
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const dark = await background();
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("menuitemradio", { name: "Light" }).click();
+    const light = await background();
+    check(light !== dark, `${engine}: choosing Light changes the colours (${dark} became ${light})`);
+    // The script that applies the choice runs before anything else, so the page is never drawn in the wrong colours.
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        window.themeBeforeTheApp = document.documentElement.dataset.theme ?? "none";
+      });
+    });
+    const errors = [];
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.reload();
+    await page.getByRole("button", { name: "Appearance" }).waitFor();
+    check((await page.evaluate(() => window.themeBeforeTheApp)) === "light", `${engine}: the chosen colours are set before the page is drawn`);
+    check((await background()) === light, `${engine}: the choice of Light outlasts a reload`);
+    check(errors.length === 0, `${engine}: the security policy lets the choice be applied (${errors.join(" | ")})`);
+    const bars = await page.evaluate(() => Array.from(document.querySelectorAll('meta[name="theme-color"]'), (colour) => colour.content));
+    check(bars.every((colour) => colour === "#ffffff"), `${engine}: the bar above the page is light as well (${bars.join(", ")})`);
     await signIn(page);
     await closeTour(page);
+    check((await background()) === light, `${engine}: the choice of Light is kept after signing in`);
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("menuitemradio", { name: "Match my device" }).click();
+    check((await background()) === dark, `${engine}: Match my device follows the device again`);
     await page.goto(site + "/apps");
     await settled(page);
     const menu = page.getByRole("navigation", { name: "Pages" });
@@ -218,8 +244,8 @@ for (const engine of chosen) {
     await settled(page);
     check(new URL(page.url()).pathname === left && left !== "/", `${engine}: signing in again returns to the same page (${left})`);
 
-    // The scripts arrive compressed.
-    const script = await page.evaluate(() => document.querySelector("script[src]")?.getAttribute("src"));
+    // The scripts arrive compressed. The first one in the page is the few lines of theme.js, sent as they are.
+    const script = await page.evaluate(() => document.querySelector("script[type=module][src]")?.getAttribute("src"));
     const answer = await context.request.get(site + script, { headers: { "Accept-Encoding": "gzip" } });
     check(answer.headers()["content-encoding"] === "gzip", `${engine}: the script is sent compressed`);
     await context.close();
