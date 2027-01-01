@@ -512,8 +512,8 @@ footer a {
   transition: color var(--quick);
 }
 
-/* The licence line: quieter than the brand link above it. */
-footer .legal a {
+/* The link to the licences: quieter than the brand link above it. */
+footer a.legal {
   font-weight: 400;
   letter-spacing: 0;
   color: inherit;
@@ -522,7 +522,7 @@ footer .legal a {
 }
 
 footer a:hover,
-footer .legal a:hover {
+footer a.legal:hover {
   color: var(--accent);
 }
 

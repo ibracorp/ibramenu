@@ -116,8 +116,8 @@ IBRAMENU is free software under the
 You may use it, change it and share it. If you share a changed version, share its code under
 the same licence.
 
-- **The parts it is built with** have licences of their own. Every copy carries them: the foot
-  of each page links to them, `ibramenu licences` prints them, and each package holds
+- **The parts it is built with** have licences of their own. Every copy carries them: "Licences" at
+  the foot of each page opens them, `ibramenu licences` prints them, and each package holds
   `THIRD-PARTY-LICENSES.txt`.
 - **The names and logos** of IBRAMENU and IBRACORP are not part of the licence. A changed version
   that you share needs a name of its own:

@@ -125,10 +125,11 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 ### Changed
 
 - The browser's tab shows IBRAMENU's icon. It was missing before.
-- **Every copy of IBRAMENU now carries its licences.** The foot of each page links to the GPL
-  (version 3 or later), to the licences of the parts IBRAMENU is built with, and to the rules for
-  the IBRAMENU and IBRACORP names and logos. `ibramenu licences` prints them, and the packages
-  hold them as files. The image's label now says "GPL-3.0-or-later", like the code always has.
+- **Every copy of IBRAMENU now carries its licences.** "Licences" at the foot of each page opens
+  the licences of the parts IBRAMENU is built with, and names the GPL (version 3 or later) and the
+  rules for the IBRAMENU and IBRACORP names and logos. `ibramenu licences` prints them, and the
+  packages hold them as files. The image's label now says "GPL-3.0-or-later", like the code
+  always has.
   [Licence](README.md#licence)
 - The menu has seven entries. Create and Backup Server are tabs under Proxmox, and Alerts and
   Backup are tabs under Settings.
