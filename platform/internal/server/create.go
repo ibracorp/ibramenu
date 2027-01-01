@@ -71,6 +71,42 @@ func (s *server) createOptions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, options)
 }
 
+// templateCatalogue lists the container templates that a node can download,
+// and whether the create token may download them. It only reads.
+func (s *server) templateCatalogue(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	catalogue, err := s.proxmox.TemplateCatalogue(r.Context(), id, r.PathValue("node"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, catalogue)
+}
+
+// downloadTemplate asks a node to download a container template. The audit
+// log is written in the proxmox package, where the request is checked.
+func (s *server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	var in struct{ Storage, Template string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	job, err := s.proxmox.DownloadTemplate(r.Context(), id, r.PathValue("node"), in.Storage, in.Template, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
 func (s *server) createRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := s.create.Runs(r.Context())
 	if err != nil {

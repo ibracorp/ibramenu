@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,65 @@ func Creator() map[string]map[string]int {
 		"/storage":   {"Datastore.AllocateSpace": 1, "Datastore.Audit": 1},
 		"/sdn/zones": {"SDN.Use": 1},
 	}
+}
+
+// Appliances is a short piece of the list of container templates that Proxmox
+// offers for download, in the form of /nodes/{node}/aplinfo.
+func Appliances() []map[string]any {
+	one := func(section, os, version, file, headline string) map[string]any {
+		return map[string]any{"template": file, "type": "lxc", "package": strings.SplitN(file, "_", 2)[0], "os": os, "version": version,
+			"section": section, "headline": headline, "architecture": "amd64", "source": "https://www.proxmox.com",
+			"location": "http://download.proxmox.com/images/" + section + "/" + file, "sha512sum": strings.Repeat("0", 128)}
+	}
+	return []map[string]any{
+		one("turnkeylinux", "debian-12", "18.1-1", "debian-12-turnkey-nextcloud_18.1-1_amd64.tar.gz", "TurnKey Nextcloud"),
+		one("system", "ubuntu-24.04", "24.04-2", "ubuntu-24.04-standard_24.04-2_amd64.tar.zst", "Ubuntu 24.04 Noble (standard)"),
+		one("system", "debian-13", "13.1-2", "debian-13-standard_13.1-2_amd64.tar.zst", "Debian 13 Trixie (standard)"),
+		one("system", "debian-12", "12.12-1", "debian-12-standard_12.12-1_amd64.tar.zst", "Debian 12 Bookworm (standard)"),
+		one("system", "alpine-3.22", "20250617", "alpine-3.22-default_20250617_amd64.tar.xz", "LXC default image for alpine 3.22 (20250617)"),
+		one("system", "rockylinux-10", "20251001", "rockylinux-10-default_20251001_amd64.tar.xz", "LXC default image for rockylinux 10 (20251001)"),
+		one("mail", "debian-12", "9.0-1", "proxmox-mail-gateway-9.0-standard_9.0-1_amd64.tar.zst", "Proxmox Mail Gateway 9.0"),
+		{"template": "pve-web-news", "type": "news", "package": "pve-web-news"},
+	}
+}
+
+// WithTemplateDownload gives the create token the privilege to download
+// container templates, as the setup command does when asked.
+func (s *Server) WithTemplateDownload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rights := Creator()
+	rights["/storage"]["Datastore.AllocateTemplate"] = 1
+	s.CreateRights = rights
+}
+
+// applyPending makes the settings that waited for a restart the settings of
+// a guest, and shows them in its line of the list of everything. Callers
+// hold s.mu.
+func (s *Server) applyPending(id int, resource map[string]any) {
+	waiting := s.Pending[id]
+	if len(waiting) == 0 {
+		return
+	}
+	delete(s.Pending, id)
+	config := maps.Clone(s.Configs[id])
+	maps.Copy(config, waiting)
+	s.Configs[id] = config
+	if cores, err := strconv.Atoi(fmt.Sprint(waiting["cores"])); err == nil {
+		resource["maxcpu"] = cores
+	}
+	if memory, err := strconv.Atoi(fmt.Sprint(waiting["memory"])); err == nil {
+		resource["maxmem"] = int64(memory) << 20
+	}
+}
+
+// Settings returns the changes to the processor and memory of guests that
+// the server was asked for, oldest first. They are not tasks: Proxmox makes
+// them at once.
+func (s *Server) Settings() []Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.settings)
 }
 
 // createTokenMay reports whether CreateRights has a right on any path.
@@ -89,6 +149,7 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 	}
 	s.Configs[9000] = templateConfig()
 
+	s.Appliances = Appliances()
 	// refuse answers like Proxmox when a right is missing.
 	refuse := func(w http.ResponseWriter, path, right string) {
 		w.WriteHeader(http.StatusForbidden)
@@ -144,6 +205,30 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 			}
 		}
 		send(w, strconv.Itoa(id)) // Proxmox answers with text
+	})
+	// Every user of Proxmox may read what can be downloaded.
+	mux.HandleFunc("GET /api2/json/nodes/{node}/aplinfo", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		send(w, s.Appliances)
+	})
+	mux.HandleFunc("POST /api2/json/nodes/{node}/aplinfo", func(w http.ResponseWriter, r *http.Request) {
+		if !begin(w, r, "/storage/"+r.PostFormValue("storage"), "Datastore.AllocateTemplate") {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, appliance := range s.Appliances {
+			if appliance["template"] == r.PostFormValue("template") && appliance["type"] == "lxc" {
+				start(w, r, "", "download", 0)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": map[string]string{"template": "no such template"}})
 	})
 	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) != "read" {
@@ -315,6 +400,67 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 			return
 		}
 		start(w, r, r.PathValue("kind"), "config", id)
+	})
+	// The change that Proxmox makes at once. A running virtual machine keeps
+	// its processor and memory until it is restarted, a container does not.
+	mux.HandleFunc("PUT "+guest+"/config", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		r.ParseForm()
+		for name := range r.PostForm {
+			right, known := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory"}[name]
+			if !known {
+				decline(w, "Parameter verification failed. ("+name+")")
+				return
+			}
+			if !begin(w, r, "/vms/"+r.PathValue("id"), right) {
+				return
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		at, resource := s.guestOf(id)
+		if s.Configs[id] == nil || resource == nil {
+			decline(w, "Configuration file does not exist")
+			return
+		}
+		s.settings = append(s.settings, Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: "set", GuestID: id,
+			Parameters: map[string]string{"cores": r.PostFormValue("cores"), "memory": r.PostFormValue("memory")}})
+		values := map[string]any{}
+		for name := range r.PostForm {
+			values[name] = r.PostFormValue(name)
+		}
+		if r.PathValue("kind") == "qemu" && resource["status"] == "running" {
+			waiting := maps.Clone(s.Pending[id])
+			if waiting == nil {
+				waiting = map[string]any{}
+			}
+			maps.Copy(waiting, values)
+			s.Pending[id] = waiting
+		} else {
+			s.Pending[id] = values
+			changed := maps.Clone(resource)
+			s.applyPending(id, changed)
+			resources := s.Resources.([]map[string]any)
+			s.Resources = append(append(append([]map[string]any{}, resources[:at]...), changed), resources[at+1:]...)
+		}
+		send(w, nil)
+	})
+	mux.HandleFunc("GET "+guest+"/pending", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) != "read" {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := []map[string]any{}
+		for name, value := range s.Configs[id] {
+			entry := map[string]any{"key": name, "value": value}
+			if waiting, found := s.Pending[id][name]; found {
+				entry["pending"] = waiting
+			}
+			list = append(list, entry)
+		}
+		send(w, list)
 	})
 	mux.HandleFunc("PUT "+guest+"/resize", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))

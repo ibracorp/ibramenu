@@ -2,12 +2,20 @@
 
 - It cannot restore a backup over a guest that exists, restore a backup of a guest that is no
   longer there, or restore a privileged container (Proxmox keeps that for root). It cannot delete
-  backups, change backup jobs, or change guests that exist. That comes in later milestones.
+  backups or change backup jobs. That comes in later milestones.
+- Resizing a guest has only run in the tests so far, not on a real server. It changes CPU cores,
+  memory and the disk the guest starts from, nothing else: not other disks, the network, or a
+  virtual machine with more than one CPU socket. It can't make a disk smaller, and it doesn't
+  grow the partition or file system inside a virtual machine.
+- Tags and the links into the Proxmox web interface have only run in the tests so far, not on a
+  real server. IBRAMENU can't change a guest's tags.
 - Restoring a backup as a new guest has only run in the tests so far, not on a real server.
 - Everything on these pages has had one full test on a real server: one node with Proxmox VE 9.
   That is one server, so try a new kind of action on a guest or a server that does not matter
   first. Proxmox VE 8, clusters, a node that is off and ARM servers have only run in the tests.
-- When it creates a guest, it does not download container templates or make templates for virtual
+- Downloading a container template has only run in the tests so far, not on a real server. It
+  offers Proxmox's own list only, not a file from another address, and it can't remove a template.
+- When it creates a guest, it does not make templates for virtual
   machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
   container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
   page. Create runs are not on the Activity page yet, but they are in the audit log.

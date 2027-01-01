@@ -12,6 +12,7 @@ the network, and it only uses Proxmox's own `pveum`.
 | See everything (always) | `ibramenu@pve` with the role `PVEAuditor` on `/` | Read. It cannot change anything. |
 | Control guests | `ibramenu-actions@pve` with the role `IbramenuPower` on `/vms` and `/storage` | Start and stop guests, snapshots, backups. |
 | Create guests | `ibramenu-create@pve` with the role `IbramenuCreate` on `/vms`, `/storage` and `/sdn/zones` | Make new guests, and restore a backup as a new guest. Proxmox's right to create also allows deleting. |
+| Download container templates (under Create guests) | The same account, with `Datastore.AllocateTemplate` added to its role | Download templates from the Create page. The privilege also allows adding and removing templates and ISO images on that storage. See [Download a container template](create.md#download-a-container-template). |
 
 Each account gets its own API token, named `setup`, and IBRAMENU uses each token only for its own
 part. Looking at a server never uses a token that can change it.
@@ -34,6 +35,42 @@ part. Looking at a server never uses a token that can change it.
 
 You can still make every token by hand: press "Enter a token manually instead". The sections below
 show the commands for that.
+
+## Tags and the link to Proxmox
+
+The tags you give a guest in Proxmox are shown after its name. Press a tag, or pick one from
+"Any tag" above the table, to see only the guests that have it. Press the tag again to see all
+guests. The search box finds tags too. Tags are set in Proxmox: IBRAMENU only reads them, and it
+shows them without the colours they have there.
+
+A guest's ID and a node's name are links, marked with an arrow. They open that guest or node in
+the Proxmox web interface in a new tab, at the address you connected the server with. Sign in to
+Proxmox first if the link shows its sign-in page. The demo has no links, because there's no
+Proxmox behind it.
+
+## Resize a guest
+
+"Resize" on a guest changes its CPU cores and memory, and grows its disk. It is there for an
+admin once "Create guests" is turned on for the server, because it uses that token: the
+`IbramenuCreate` role already holds the privileges it needs (`VM.Config.CPU`, `VM.Config.Memory`,
+`VM.Config.Disk` and `Datastore.AllocateSpace`). See [Create guests](create.md).
+
+- **A container** gets its new processor and memory straight away, without a restart.
+- **A running virtual machine** keeps what it has until it's next restarted from IBRAMENU or
+  from Proxmox. A reboot from inside the virtual machine isn't enough. Until then the panel shows
+  what is waiting, such as "After the next restart: 8192 MB memory".
+- **A stopped virtual machine** starts with the new values.
+- **The disk** is the one the guest starts from: the boot disk of a virtual machine, the root
+  disk of a container. It grows straight away, also while the guest runs.
+
+A disk can only grow. Proxmox can't make one smaller again, so growing can't be undone, and
+IBRAMENU asks you to type the guest's name and your password first. A container's file system
+grows with its disk. Inside a virtual machine the partition and file system have to grow too:
+most cloud images do that at the next boot, otherwise do it inside the virtual machine.
+
+IBRAMENU doesn't let you give a guest more cores or memory than its node has. A virtual machine
+with more than one CPU socket keeps its processor: change that one in Proxmox. Every resize is
+in "Latest actions" and in the audit log, with the old and new disk size.
 
 ## Start, stop, snapshot and back up guests
 

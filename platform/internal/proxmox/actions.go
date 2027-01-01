@@ -72,22 +72,35 @@ type action struct {
 	// restore says that the action restores a backup as a new guest. It has
 	// its own way in, Restore, and uses the create token.
 	restore bool
+	// template says that the action downloads a container template to a
+	// node. It is about no guest, has its own way in, DownloadTemplate, and
+	// uses the create token.
+	template bool
+	// resize says that the action changes the processor, memory or disk of
+	// a guest. It has its own way in, Resize, and uses the create token.
+	resize bool
 	// risky actions cannot be undone. The person types the name of the guest,
 	// and the server asks for their password again.
 	risky bool
 }
 
 var actions = map[string]action{
-	"start":           {audit: "start guest", right: "VM.PowerMgmt", state: "stopped"},
-	"shutdown":        {audit: "shut down guest", right: "VM.PowerMgmt", state: "running"},
-	"reboot":          {audit: "restart guest", right: "VM.PowerMgmt", state: "running"},
-	"stop":            {audit: "stop guest", right: "VM.PowerMgmt", state: "running"},
-	"snapshot":        {audit: "take snapshot", right: "VM.Snapshot", snapshot: true},
-	"rollback":        {audit: "roll back to snapshot", right: "VM.Snapshot.Rollback", snapshot: true, exists: true, risky: true},
-	"delete-snapshot": {audit: "delete snapshot", right: "VM.Snapshot", snapshot: true, exists: true, risky: true},
-	"backup":          {audit: "back up guest", right: "VM.Backup", backup: true},
-	"restore":         {audit: "restore backup", right: "VM.Allocate", restore: true},
+	"start":             {audit: "start guest", right: "VM.PowerMgmt", state: "stopped"},
+	"shutdown":          {audit: "shut down guest", right: "VM.PowerMgmt", state: "running"},
+	"reboot":            {audit: "restart guest", right: "VM.PowerMgmt", state: "running"},
+	"stop":              {audit: "stop guest", right: "VM.PowerMgmt", state: "running"},
+	"snapshot":          {audit: "take snapshot", right: "VM.Snapshot", snapshot: true},
+	"rollback":          {audit: "roll back to snapshot", right: "VM.Snapshot.Rollback", snapshot: true, exists: true, risky: true},
+	"delete-snapshot":   {audit: "delete snapshot", right: "VM.Snapshot", snapshot: true, exists: true, risky: true},
+	"backup":            {audit: "back up guest", right: "VM.Backup", backup: true},
+	"restore":           {audit: "restore backup", right: "VM.Allocate", restore: true},
+	"download-template": {audit: "download template", right: templateRight, template: true},
+	"resize":            {audit: "resize guest", right: "VM.Config.Disk", resize: true},
 }
+
+// byCreateToken reports whether the create token starts the action, and so
+// is the one that may read how its task ended.
+func (a action) byCreateToken() bool { return a.restore || a.template || a.resize }
 
 // Risky reports whether an action cannot be undone.
 func Risky(name string) bool { return actions[name].risky }
@@ -122,8 +135,11 @@ type Job struct {
 	// Address is the server, which stays known when the connection is removed.
 	Address string `json:"address,omitempty"`
 	User    string `json:"user"`
-	// Action is one of the actions of Order, or "restore". Subject is the
-	// snapshot, the storage of a backup, or the ID of a restored guest.
+	// Action is one of the actions of Order, "restore", "resize" or
+	// "download-template".
+	// Subject is the snapshot, the storage of a backup, the ID of a restored
+	// guest, the new size, or a template and its storage. A template download has no guest:
+	// its GuestID is 0.
 	Action    string `json:"action"`
 	Subject   string `json:"subject,omitempty"`
 	GuestID   int    `json:"guestId"`
@@ -239,7 +255,7 @@ func (s *Service) actionClient(ctx context.Context, id int64) (*Client, error) {
 // Watch, also after a restart of IBRAMENU.
 func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, user string) (Job, error) {
 	kind, known := actions[order.Action]
-	if !known || kind.restore {
+	if !known || kind.byCreateToken() {
 		return Job{}, ErrAction
 	}
 	snapshot := ""
@@ -454,6 +470,9 @@ func (c *Client) backupStorage(ctx context.Context, name, node string) error {
 // targetText is how the audit log names what an action was about. kind is
 // "guest" as long as nothing is known about the guest but its ID.
 func targetText(address, kind string, id int, name, action, subject string) string {
+	if actions[action].template {
+		return address + ", " + subject // no guest: the template and its storage
+	}
 	text := fmt.Sprintf("%s %s %d", address, kind, id)
 	if kind != "guest" {
 		text += " (" + name + ")"
@@ -464,6 +483,8 @@ func targetText(address, kind string, id int, name, action, subject string) stri
 		text += " to storage " + subject
 	case actions[action].restore:
 		text += " as new guest " + subject
+	case actions[action].resize:
+		text += " " + subject
 	default:
 		text += " snapshot " + subject
 	}
@@ -786,11 +807,11 @@ func (s *Service) CheckJobs(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		key := by{j.connection, actions[j.action].restore}
+		key := by{j.connection, actions[j.action].byCreateToken()}
 		client, tried := clients[key]
 		if !tried {
 			// The token that made the task may read it: the create token for a
-			// restore, the action token for everything else.
+			// restore or a template, the action token for everything else.
 			if key.create {
 				client, err = s.createClient(ctx, j.connection)
 			} else {

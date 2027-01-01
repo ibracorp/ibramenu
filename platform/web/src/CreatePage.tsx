@@ -28,6 +28,7 @@ import { Field, Form } from "./Form";
 import { formatBytes, formatTime } from "./format";
 import { agentAddress } from "./LinuxPage";
 import { PageLink } from "./PageLink";
+import { TemplateDownload } from "./TemplateDownload";
 
 const checkEvery = 2_000; // milliseconds, while a run is under way
 
@@ -407,6 +408,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [sending, setSending] = useState(false);
   const [keyHelp, setKeyHelp] = useState(false);
   const [templateHelp, setTemplateHelp] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   // The apps that can be installed on the new server. Without them the form works as before.
   const [known, setKnown] = useState<{ apps: CatalogueApp[]; bundles: Bundle[] }>();
   // They are fetched once Docker is ticked, which is when they can be chosen.
@@ -556,7 +558,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       throw new Error(
         spec.kind === "vm"
           ? "This node has no virtual machine template. Create one first: the steps are under \"How do I create a template?\"."
-          : "This node has no container template. Download one in Proxmox first: open a storage, CT Templates, Templates.",
+          : "This node has no container template. Download one first, with \"Download a template\" under Template.",
       );
     }
     if (!spec.storage) throw new Error("No storage on this node can hold disks for this type of guest.");
@@ -698,7 +700,31 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         ),
         typed.kind === "vm"
           ? "A virtual machine prepared once and cloned from then on. It needs a Cloud-Init drive, which gives each clone its name, address and key."
-          : "Download templates in Proxmox: open a storage, CT Templates, Templates.",
+          : undefined,
+      )}
+      {typed.kind === "container" && node && (
+        <>
+          <button type="button" className="quiet" aria-expanded={downloading} onClick={() => setDownloading(!downloading)}>
+            Download a template
+          </button>
+          {downloading && (
+            <TemplateDownload
+              key={node.name}
+              id={connection.id}
+              node={node.name}
+              have={node.containerTemplates.map((t) => t.name)}
+              onDone={async (volume) => {
+                // The new template is in Proxmox's list now: read it again and select it.
+                try {
+                  setOptions(await getCreateOptions(connection.id));
+                  setTyped((before) => (before && before.kind === "container" && before.node === node.name ? { ...before, template: volume } : before));
+                } catch {
+                  // The list above stays as it was. Opening the form again reads it.
+                }
+              }}
+            />
+          )}
+        </>
       )}
       {typed.kind === "vm" && (
         <>

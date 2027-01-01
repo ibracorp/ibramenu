@@ -258,6 +258,69 @@ func (s *server) actOnGuest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, job)
 }
 
+// guestSize reads the processor, memory and disk of a guest. It only reads.
+func (s *server) guestSize(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	guest, err := strconv.Atoi(r.PathValue("guest"))
+	if err != nil || guest <= 0 {
+		writeError(w, r, proxmox.ErrNoGuest)
+		return
+	}
+	size, err := s.proxmox.GuestSize(r.Context(), id, guest)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, size)
+}
+
+// resizeGuest changes the processor, memory and disk of a guest. A disk only
+// grows and that cannot be undone, so growing one needs the password again
+// and the name of the guest. The audit log is written where the guest is
+// looked up, in the proxmox package.
+func (s *server) resizeGuest(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	guest, err := strconv.Atoi(r.PathValue("guest"))
+	if err != nil || guest <= 0 {
+		writeError(w, r, proxmox.ErrNoGuest)
+		return
+	}
+	var in struct {
+		Cores, MemoryMB, DiskGB int
+		Confirm, Password       string
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user := signedInUser(r)
+	order := proxmox.SizeOrder{Cores: in.Cores, MemoryMB: in.MemoryMB, DiskGB: in.DiskGB, Confirm: in.Confirm}
+	if order.GrowsDisk() {
+		if err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, in.Password); err != nil {
+			// Someone at an open browser who guesses the password leaves a trace.
+			if errors.Is(err, auth.ErrNotConfirmed) {
+				s.record(r, user.Name, "confirm with password", "guest "+strconv.Itoa(guest), "refused: "+err.Error())
+			}
+			writeError(w, r, err)
+			return
+		}
+	}
+	job, err := s.proxmox.Resize(r.Context(), id, guest, order, user.Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	s.forgetGuests() // the list of Linux servers shows the guest's new size
+	writeJSON(w, http.StatusAccepted, job)
+}
+
 func (s *server) proxmoxJobs(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

@@ -217,6 +217,8 @@ export interface SetupChoice {
   look?: boolean;
   control?: boolean;
   create?: boolean;
+  /** With create: also let it download container templates. */
+  templates?: boolean;
   /** Control only these guests. Left out, it is every guest. */
   guests?: number[];
   /** Use only these storages. Left out, it is every storage. */
@@ -266,6 +268,8 @@ export interface Guest {
   memory: number;
   maxMemory: number;
   uptime: number;
+  /** The tags the guest has in Proxmox, sorted. Left out when it has none. */
+  tags?: string[];
   /** True if no backup job covers the guest. */
   noBackup: boolean;
   /** The Linux server that this guest is, if its agent was added. */
@@ -318,7 +322,18 @@ export const setActionToken = (id: number, tokenId: string, secret: string, allo
 
 export const removeActionToken = (id: number) => send<object>("DELETE", `/proxmox/${id}/action-token`);
 
-export type Action = "start" | "shutdown" | "reboot" | "stop" | "snapshot" | "rollback" | "delete-snapshot" | "backup" | "restore";
+export type Action =
+  | "start"
+  | "shutdown"
+  | "reboot"
+  | "stop"
+  | "snapshot"
+  | "rollback"
+  | "delete-snapshot"
+  | "backup"
+  | "restore"
+  | "resize"
+  | "download-template";
 
 /** What goes with an action about a snapshot. The risky ones need the guest's name and the password. */
 export interface ActionDetails {
@@ -368,6 +383,37 @@ export interface Snapshot {
 /** A guest's snapshots. `unavailable` says why Proxmox can't take one of this guest, when it can't. */
 export const getSnapshots = (id: number, guest: number, signal?: AbortSignal) =>
   send<{ snapshots: Snapshot[]; unavailable?: string }>("GET", `/proxmox/${id}/guests/${guest}/snapshots`, undefined, signal);
+
+/** How large a guest is, and how large its node lets it be. */
+export interface GuestSize {
+  kind: "vm" | "container";
+  running: boolean;
+  cores: number;
+  memoryMb: number;
+  /** The disk the guest starts from, such as scsi0 or rootfs. Empty if IBRAMENU couldn't tell. */
+  disk: string;
+  diskStorage: string;
+  diskGb: number;
+  /** More than 1 for a virtual machine whose processor is changed in Proxmox. */
+  sockets: number;
+  maxCores: number;
+  maxMemoryMb: number;
+  /** What Proxmox holds back until the virtual machine is restarted. */
+  pendingCores?: number;
+  pendingMemoryMb?: number;
+  /** What to type before the disk grows: the guest's name. */
+  confirm: string;
+}
+
+export const getGuestSize = (id: number, guest: number, signal?: AbortSignal) =>
+  send<GuestSize>("GET", `/proxmox/${id}/guests/${guest}/size`, undefined, signal);
+
+/** Changes the processor, memory or disk of a guest. A larger disk needs the guest's name and the password. */
+export const resizeGuest = (
+  id: number,
+  guest: number,
+  order: { cores?: number; memoryMb?: number; diskGb?: number; confirm?: string; password?: string },
+) => send<Job>("POST", `/proxmox/${id}/guests/${guest}/size`, order);
 
 /** An action that IBRAMENU asked a Proxmox server for. */
 export interface Job {
@@ -849,6 +895,35 @@ export interface CreateOptions {
 
 export const getCreateOptions = (id: number, signal?: AbortSignal) =>
   send<CreateOptions>("GET", `/proxmox/${id}/create-options`, undefined, signal);
+
+/** A container template that Proxmox offers for download. */
+export interface Appliance {
+  /** The name of its file, such as debian-13-standard_13.1-2_amd64.tar.zst. */
+  template: string;
+  os: string;
+  version: string;
+  /** "system" for plain operating systems, "turnkeylinux" or "mail" for images with an application. */
+  section: string;
+  headline: string;
+}
+
+/** What a node can download, and where to. */
+export interface TemplateCatalogue {
+  /** False while the create token lacks the privilege to download. */
+  canDownload: boolean;
+  /** The command that adds the privilege, for the shell of a Proxmox node. */
+  command: string;
+  /** The storages of the node that can hold templates. */
+  storage: string[];
+  templates: Appliance[];
+}
+
+export const getTemplateCatalogue = (id: number, node: string, signal?: AbortSignal) =>
+  send<TemplateCatalogue>("GET", `/proxmox/${id}/nodes/${encodeURIComponent(node)}/templates`, undefined, signal);
+
+/** Asks a node to download a container template. The job it returns is among the server's jobs until it ends. */
+export const downloadTemplate = (id: number, node: string, storage: string, template: string) =>
+  send<Job>("POST", `/proxmox/${id}/nodes/${encodeURIComponent(node)}/templates`, { storage, template });
 
 /** The guest that a person asks for. */
 export interface GuestSpec {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
@@ -74,6 +75,12 @@ func cluster(s *proxmoxtest.Server) {
 		storage("pve1", "backups", "nfs", "backup", 1, 1310, 4000),
 		storage("pve2", "backups", "nfs", "backup", 1, 1310, 4000),
 	}
+	// Tags, as people set them in Proxmox.
+	for _, resource := range s.Resources.([]map[string]any) {
+		if tags, ok := map[any]string{100: "apps;prod", 101: "apps;media;prod", 102: "home;prod", 103: "lab", 200: "network;prod", 201: "network;prod"}[resource["vmid"]]; ok {
+			resource["tags"] = tags
+		}
+	}
 	s.BackupJobs = []map[string]any{
 		{"id": "backup-0a1f3c2d-77e4", "type": "vzdump", "schedule": "02:30", "storage": "backups", "mode": "snapshot",
 			"all": 1, "exclude": "103", "next-run": night + day, "notes-template": "{{guestname}}"},
@@ -85,6 +92,16 @@ func cluster(s *proxmoxtest.Server) {
 	s.Configs[103] = map[string]any{"name": "windows-lab", "net0": "e1000=" + mac(103) + ",bridge=vmbr0"}
 	s.Configs[200] = map[string]any{"hostname": "dns", "net0": "name=eth0,bridge=vmbr0,hwaddr=" + mac(200) + ",ip=dhcp,type=veth"}
 	s.Configs[201] = map[string]any{"hostname": "proxy", "net0": "name=eth0,bridge=vmbr0,hwaddr=" + mac(201) + ",ip=dhcp,type=veth"}
+	// The sizes that the Proxmox page lets an administrator change.
+	for id, size := range map[int][3]int{100: {4, 8192, 64}, 101: {6, 16384, 120}, 102: {2, 4096, 32}, 103: {4, 8192, 80}} {
+		s.Configs[id]["cores"], s.Configs[id]["sockets"], s.Configs[id]["memory"] = size[0], 1, strconv.Itoa(size[1])
+		s.Configs[id]["scsi0"] = fmt.Sprintf("tank:vm-%d-disk-0,iothread=1,size=%dG", id, size[2])
+		s.Configs[id]["boot"] = "order=scsi0"
+	}
+	for id, memory := range map[int]int{200: 512, 201: 1024} {
+		s.Configs[id]["cores"], s.Configs[id]["memory"], s.Configs[id]["swap"] = 1, memory, 512
+		s.Configs[id]["rootfs"] = fmt.Sprintf("tank:subvol-%d-disk-0,size=8G", id)
+	}
 	s.Snapshots = map[int][]proxmoxtest.Snapshot{
 		100: {{Name: "before-upgrade", Description: "Before Docker 29", Time: now.Unix() - 9*day}, {Name: "clean-install", Time: now.Unix() - 120*day}},
 		101: {{Name: "before-library-move", Description: "Films moved to the new disk", Time: now.Unix() - 30*day}},

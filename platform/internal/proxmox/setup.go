@@ -50,6 +50,9 @@ var (
 // SetupChoice is what a person picks before running the setup command.
 type SetupChoice struct {
 	Look, Control, Create bool
+	// Templates adds the privilege to download container templates to the
+	// role for creating. It means nothing without Create.
+	Templates bool
 	// Guests limits control to these guests. Empty means every guest.
 	Guests []int
 	// Storages limits control and creating to these storages. Empty means
@@ -120,6 +123,10 @@ func SetupCommand(choice SetupChoice) (string, error) {
 		line("#  - Create guests: the user %s gets the role %s on:", createUser, createRole)
 		line("#      %s", createPaths)
 		line("#    Proxmox has one privilege for creating and deleting, so this role can also delete.")
+		if choice.Templates {
+			line("#    It can also download container templates, with the privilege %s,", templateRight)
+			line("#    which lets it add and remove templates and ISO images on that storage.")
+		}
 	}
 	line("#  - Each of these users gets one API token named %q. Users and roles that already", setupToken)
 	line("#    exist are reused, and tokens that you created yourself are kept. A %q token from an", setupToken)
@@ -167,7 +174,11 @@ func SetupCommand(choice SetupChoice) (string, error) {
 		}
 	}
 	if choice.Create {
-		line(`account %s %s %s "%s" %s`, LevelCreate, createUser, createRole, strings.Join(createRoleRights, " "), createPaths)
+		rights := slices.Clone(createRoleRights)
+		if choice.Templates {
+			rights = append(rights, templateRight)
+		}
+		line(`account %s %s %s "%s" %s`, LevelCreate, createUser, createRole, strings.Join(rights, " "), createPaths)
 		if len(storages) > 0 {
 			line(`pveum acl delete /storage --users %s --roles %s 2>/dev/null || true`, createUser, createRole)
 		}

@@ -59,6 +59,8 @@ type Guest struct {
 	Memory    int64   `json:"memory"`
 	MaxMemory int64   `json:"maxMemory"`
 	Uptime    int64   `json:"uptime"`
+	// Tags are the tags the guest has in Proxmox, sorted.
+	Tags []string `json:"tags,omitempty"`
 	// NoBackup is true if no backup job covers the guest.
 	NoBackup bool `json:"noBackup"`
 	// HostID and HostName name the Linux server that runs IBRAMENU's agent
@@ -95,6 +97,7 @@ func (n *number) UnmarshalJSON(text []byte) error {
 // resource is one line of Proxmox's list of everything in a cluster.
 type resource struct {
 	Type, Node, Name, Status, Storage, PluginType, Content string
+	Tags                                                   string
 	VMID, CPU, MaxCPU, Mem, MaxMem, Disk, MaxDisk          number
 	Uptime, Template, Shared                               number
 }
@@ -112,7 +115,28 @@ func (r resource) guest() Guest {
 	return Guest{
 		ID: int(r.VMID), Name: r.Name, Kind: kind, Node: r.Node, Status: r.Status, Template: r.Template != 0,
 		CPU: float64(r.CPU), CPUs: int(r.MaxCPU), Memory: int64(r.Mem), MaxMemory: int64(r.MaxMem), Uptime: int64(r.Uptime),
+		Tags: tags(r.Tags),
 	}
+}
+
+// The most tags of one guest that are passed on, and the longest tag. Proxmox
+// allows far fewer of both.
+const (
+	maxTags   = 30
+	maxTagLen = 60
+)
+
+// tags splits the tags of a guest, which Proxmox writes as "media;prod".
+// Older versions also accepted commas and spaces between them.
+func tags(text string) []string {
+	var list []string
+	for _, tag := range strings.FieldsFunc(text, func(r rune) bool { return r == ';' || r == ',' || r == ' ' }) {
+		if tag = clean(tag); tag != "" && len(tag) <= maxTagLen && !slices.Contains(list, tag) && len(list) < maxTags {
+			list = append(list, tag)
+		}
+	}
+	slices.Sort(list)
+	return list
 }
 
 // Inventory reads the nodes, guests and storage with one request.

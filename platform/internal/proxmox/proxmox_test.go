@@ -265,9 +265,9 @@ func TestInventory(t *testing.T) {
 			{Name: "pve2"},
 		},
 		Guests: []proxmox.Guest{
-			{ID: 100, Name: "docker", Kind: "vm", Node: "pve1", Status: "running", CPU: 0.125, CPUs: 4, Memory: 5 * gib, MaxMemory: 8 * gib, Uptime: 3600 * 30},
+			{ID: 100, Name: "docker", Kind: "vm", Node: "pve1", Status: "running", CPU: 0.125, CPUs: 4, Memory: 5 * gib, MaxMemory: 8 * gib, Uptime: 3600 * 30, Tags: []string{"apps", "prod"}},
 			{ID: 101, Name: "windows-test", Kind: "vm", Node: "pve1", Status: "stopped", CPUs: 2, MaxMemory: 4 * gib, NoBackup: true},
-			{ID: 201, Name: "pihole", Kind: "container", Node: "pve1", Status: "running", CPU: 0.004, CPUs: 1, Memory: 96 << 20, MaxMemory: 512 << 20, Uptime: 86400 * 12},
+			{ID: 201, Name: "pihole", Kind: "container", Node: "pve1", Status: "running", CPU: 0.004, CPUs: 1, Memory: 96 << 20, MaxMemory: 512 << 20, Uptime: 86400 * 12, Tags: []string{"network"}},
 			{ID: 202, Kind: "container", Node: "pve2", Status: "unknown", NoBackup: true},
 			{ID: 9000, Name: "debian-13-template", Kind: "vm", Node: "pve1", Status: "stopped", Template: true, CPUs: 2, MaxMemory: 2 * gib},
 		},
@@ -286,9 +286,11 @@ func TestInventory(t *testing.T) {
 	}
 
 	// Numbers as text, missing or impossible values, and an empty cluster.
-	f.fake.Resources = []map[string]any{{"type": "qemu", "vmid": "105", "node": "pve1", "status": "running", "cpu": "NaN", "maxmem": "-5", "mem": nil, "template": "1"}}
+	f.fake.Resources = []map[string]any{{"type": "qemu", "vmid": "105", "node": "pve1", "status": "running", "cpu": "NaN", "maxmem": "-5", "mem": nil, "template": "1",
+		"tags": "media;prod,media  lab;\u0007;" + strings.Repeat("x", 61)}}
 	got, err = f.service.Inventory(t.Context(), added.ID)
-	if want := (proxmox.Guest{ID: 105, Kind: "vm", Node: "pve1", Status: "running", Template: true}); err != nil || len(got.Guests) != 1 || got.Guests[0] != want {
+	if want := (proxmox.Guest{ID: 105, Kind: "vm", Node: "pve1", Status: "running", Template: true,
+		Tags: []string{"lab", "media", "prod"}}); err != nil || len(got.Guests) != 1 || !reflect.DeepEqual(got.Guests[0], want) {
 		t.Errorf("odd numbers gave %+v, %v", got.Guests, err)
 	}
 	// Jobs for a pool, for everything and for nothing, and a guest that is gone.

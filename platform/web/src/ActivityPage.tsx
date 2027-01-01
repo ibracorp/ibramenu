@@ -149,7 +149,7 @@ export function ActivityPage() {
                         {actionWords[job.action]?.done ?? job.action}
                         {job.subject && ` ${job.subject}`}
                       </td>
-                      <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId}</th>
+                      <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId || "No guest"}</th>
                       <td>{job.user}</td>
                       <td className={job.state === "ok" || job.state === "running" ? "" : "bad wrap"}>{result(job)}</td>
                     </tr>
