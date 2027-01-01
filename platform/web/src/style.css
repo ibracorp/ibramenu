@@ -20,6 +20,7 @@
     [aria-expanded]      a button that opens a panel; it is marked while open
     .cards.apps          cards beside each other, for the app catalogue
     ul.plain             a short list of facts inside a panel
+    .reach               who can reach apps that are about to be installed; .bad for a public address
     label.choice         a tick box with its words, one per line
     pre.script           a command of many lines, with a limited height
     .views               buttons that choose between views of the same thing
@@ -1357,6 +1358,33 @@ ul.plain li + li,
 
 .confirm details {
   margin: 0.75rem 0;
+}
+
+/* Who can reach apps that are about to be installed. Only the first words are red, so that the rest stays easy to read. */
+.reach {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--round-small);
+}
+
+.reach.bad {
+  background: var(--bad-soft);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+}
+
+.reach.bad > p > strong {
+  color: var(--bad);
+}
+
+.reach > p {
+  margin: 0;
+}
+
+.reach > ul.plain {
+  margin: 0.375rem 0 0;
 }
 
 .confirm details .field {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ReachNote } from "./Reach";
 import { useCan } from "./Role";
 import { applyApp, planApp, type AppMode, type AppPlan, type CatalogueApp, type CatalogueInput, type HostApp, type HostJob } from "./api";
 
@@ -190,6 +191,9 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     );
   };
 
+  // The address the server itself reports, not one typed into the form: apps are
+  // opened on every address the server has, whatever the links are built from.
+  const address = usual?.HOST_ADDRESS ?? plan?.values.find((value) => value.name === "HOST_ADDRESS" && value.from === "default")?.value;
   const basic = inputs.filter((input) => !input.advanced);
   const advanced = inputs.filter((input) => input.advanced);
   const missing = app.access.filter((access) => !allowed.includes(access.type) && !allowed.includes(`${access.type}:${access.value ?? ""}`));
@@ -235,6 +239,11 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
         </p>
       )}
       {mode === "update" && app.upgradeNotes && <p>{app.upgradeNotes}</p>}
+      {mode !== "update" && app.firstRun && (
+        <p role="note">
+          <strong>After installing.</strong> {app.firstRun}
+        </p>
+      )}
 
       <h4>Access to the server</h4>
       {app.access.length === 0 ? (
@@ -339,6 +348,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
               </li>
             ))}
           </ul>
+          {mode !== "update" && <ReachNote address={address} hostName={hostName} apps={[app]} />}
           {(plan.images ?? []).length > 0 && (
             <p>
               Versions: <code className="wrap">{plan.images?.join(", ")}</code>

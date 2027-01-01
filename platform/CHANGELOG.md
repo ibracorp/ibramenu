@@ -33,6 +33,18 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   runs here". Shut down, Stop and Restart warn that IBRAMENU goes offline with it. Rolling it
   back, or backing it up with the guest stopped, is refused, because IBRAMENU would stop halfway.
   [Proxmox](docs/proxmox.md)
+- **Installing an app now tells you what to do first.** Starting passwords, "the first person
+  to open it becomes its administrator" and where to find a generated password used to show
+  only before an update, or not at all. They now show on the install form, and under each app
+  when several are installed in one go.
+- **A warning before an app is opened to the internet.** Docker opens an app's port on every
+  address of the server. When the server's address is one on the internet, the check before an
+  install now says so in red, and says when the app has no sign-in or lets the first visitor
+  become its administrator. On a private address it says who on your network can reach such an
+  app. IBRAMENU only knows one IPv4 address of the server and can't see a router or firewall in
+  front of it, so it never says that an app can't be reached. The same warning shows before
+  several apps or a bundle are installed, and in the review of a new server with apps.
+  [Who can reach an app](docs/apps.md#who-can-reach-an-app)
 
 - **A patch run no longer fails right after IBRAMENU starts.** After an update of IBRAMENU or a
   reboot of its machine, the first look called every server offline, so a patch run stopped at

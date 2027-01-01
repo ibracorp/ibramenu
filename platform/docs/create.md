@@ -147,6 +147,11 @@ one run.
   can't be chosen here, because a new server allows no special access yet. Add them from the Apps
   page afterwards.
 - The form adds up the memory the apps recommend. Give the server at least that much.
-- Open each new app straight away and set up its first account.
+- The review says [who can reach the apps](apps.md#who-can-reach-an-app), going by the static
+  address you typed, and names the ones that have no sign-in or let the first visitor become
+  the administrator. With an address from DHCP it can't know yet and says so. If the server gets
+  an address on the internet, its apps are open to everyone as soon as they start.
+- Open each new app straight away and set up its first account. The step "Install the apps"
+  says under each installed app what to do first.
 
 Not yet tried on a real Proxmox server: so far it has run against the tests' stand-in for Proxmox.
