@@ -100,6 +100,16 @@ for Proxmox guests, the Linux servers on the home page, Docker containers, image
 volumes, pending updates and services. On a phone, where a table is shown as cards, "Sort by" is
 beside the search box of the guests, containers and pending updates.
 
+## Light or dark
+
+IBRAMENU follows your device: dark when it is set to dark, light when it is set to light. To
+choose yourself, press the round button with the sun, moon or screen in the bar at the top (it
+is also in the corner of the sign-in page) and pick **Light**, **Dark** or **Match my device**.
+
+Each browser remembers its own choice, so your phone can be dark while your PC stays light. The
+choice stays in that browser and is not part of your account: a new browser, or one whose site
+data was cleared, follows the device again.
+
 ## The home page
 
 After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, and changes nothing:

@@ -19,6 +19,7 @@ import { ProxmoxPage } from "./ProxmoxPage";
 import { roleWords, RoleContext, type Role } from "./Role";
 import { forgetAll } from "./remember";
 import { forgetSearch, Search, searchKeys } from "./Search";
+import { ThemeSwitch } from "./ThemeSwitch";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
 import { TourContext, useTour, Walkthrough } from "./Tour";
@@ -378,6 +379,7 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
             <span>Search</span>
             <kbd>{searchKeys()}</kbd>
           </button>
+          <ThemeSwitch />
           <span className="name">
             {name}
             {role !== "admin" && <span className="note">{roleWords[role]}</span>}

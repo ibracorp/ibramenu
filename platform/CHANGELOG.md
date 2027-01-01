@@ -14,6 +14,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Light or dark, your choice.** A button in the bar at the top, and on the sign-in page,
+  switches between **Light**, **Dark** and **Match my device**. Each browser remembers its own
+  choice, so a phone can be dark while a PC stays light.
+  [Light or dark](docs/first-setup.md#light-or-dark)
 - **Update apps on a schedule.** A workflow has a new step, **Update apps**, which can also run
   alone: it updates every catalogue app that has an update ready, one at a time, each with a
   restore point first, and the report names what changed. Undo an update on the Apps page.
