@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getGuestSize, resizeGuest, type Guest, type GuestSize, type Job } from "./api";
 import { Field, Form } from "./Form";
 
@@ -20,7 +20,10 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
   const [size, setSize] = useState<GuestSize>();
   const [problem, setProblem] = useState("");
   const [typed, setTyped] = useState({ cores: "", memory: "", disk: "" });
-  const [done, setDone] = useState("");
+  // What came of the last change, said once Proxmox has been read again.
+  const [result, setResult] = useState<{ good: boolean; text: string }>();
+  // The sizes that were asked for, until that reading.
+  const asked = useRef<{ cores: number; memoryMb: number; diskGb: number } | undefined>(undefined);
   // Counts up to read the size again after a change.
   const [round, setRound] = useState(0);
   const label = guest.name ? `${guest.name} (${guest.id})` : String(guest.id);
@@ -37,6 +40,22 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
         setSize(answer);
         setTyped({ cores: String(answer.cores), memory: String(answer.memoryMb), disk: String(answer.diskGb) });
         setProblem("");
+        const wanted = asked.current;
+        if (!wanted) return;
+        asked.current = undefined;
+        const waits = Boolean(answer.pendingCores || answer.pendingMemoryMb);
+        const has = { cores: answer.pendingCores || answer.cores, memoryMb: answer.pendingMemoryMb || answer.memoryMb };
+        if (has.cores !== wanted.cores || has.memoryMb !== wanted.memoryMb || (answer.disk !== "" && answer.diskGb < wanted.diskGb)) {
+          setResult({ good: false, text: "Proxmox still shows the old size, so the change didn't go through. The reason is under Latest actions, further down this page." });
+          return;
+        }
+        const now = `${cores(answer.cores)}, ${answer.memoryMb} MB of memory${answer.disk !== "" ? ` and a disk of ${answer.diskGb} GB` : ""}`;
+        setResult({
+          good: true,
+          text: waits
+            ? "Saved. It takes effect when the VM is next restarted."
+            : `Done. ${label} now has ${now}.`,
+        });
       })
       .catch((error: Error) => {
         if (!controller.signal.aborted) setProblem(error.message);
@@ -49,7 +68,7 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
 
   async function send(values: FormData) {
     if (!size) return;
-    setDone("");
+    setResult(undefined);
     const wanted = { cores: Number(typed.cores), memoryMb: Number(typed.memory), diskGb: Number(typed.disk) };
     if (wanted.cores === size.cores && wanted.memoryMb === size.memoryMb && !(wanted.diskGb > size.diskGb)) {
       throw new Error("Nothing to change: these are the sizes it has now.");
@@ -61,11 +80,10 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
       ...(wanted.memoryMb !== size.memoryMb ? { memoryMb: wanted.memoryMb } : {}),
       ...(grows ? { diskGb: wanted.diskGb, confirm: String(values.get(field("confirm"))), password: String(values.get(field("password"))) } : {}),
     });
+    asked.current = wanted;
     onSent(job);
-    if (job.state === "ok") {
-      setDone(size.running && guest.kind === "vm" ? "Saved. It takes effect when the VM is next restarted." : "Done.");
-      setRound((n) => n + 1);
-    }
+    // A change that is already over is read back now. A growing disk is read back when it ends.
+    if (job.state !== "running") setRound((n) => n + 1);
   }
 
   // "8192" reads easier as 8 GB.
@@ -92,6 +110,11 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
         </p>
       )}
       {size && busy && <p role="status">Proxmox is growing the disk…</p>}
+      {result && !busy && (
+        <p role="status" className={result.good ? "good" : "bad"}>
+          {result.text}
+        </p>
+      )}
       {size && !busy && (
         <Form button="Resize" onSend={send}>
           <div className="sizes">
@@ -152,7 +175,6 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
               <Field name={field("password")} label="Your password" type="password" autoComplete="current-password" />
             </>
           )}
-          {done && <p className="good">{done}</p>}
         </Form>
       )}
     </div>

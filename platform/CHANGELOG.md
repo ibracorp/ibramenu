@@ -175,6 +175,8 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 - Setting up a new container needs a Debian or Ubuntu template. The form now says so for any
   other template, such as Alpine, where the run used to wait at "Install the IBRAMENU agent".
   While a run waits to sign in to a new server, that step now says what it's waiting for.
+- After a resize, the panel says what the guest has now, as Proxmox reports it, or that the
+  change didn't go through.
 
 - The browser's tab shows IBRAMENU's icon. It was missing before.
 - **Every copy of IBRAMENU now carries its licences.** "Licences" at the foot of each page opens
