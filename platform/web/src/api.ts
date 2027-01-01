@@ -1322,6 +1322,8 @@ export interface Schedule extends ScheduleRequest {
   id: number;
   /** Unix time of the next run. Left out while the schedule is off. */
   nextDue?: number;
+  /** True when it names its servers and all of them were removed from IBRAMENU. It is off until servers are chosen. */
+  noServers?: boolean;
   lastRun?: ScheduleRun;
 }
 

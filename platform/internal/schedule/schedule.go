@@ -124,6 +124,11 @@ type Schedule struct {
 	BackupStorage string `json:"backupStorage,omitempty"`
 	// NextDue is the Unix time of the next run. 0 while it is off.
 	NextDue int64 `json:"nextDue,omitempty"`
+	// NoServers is true when it needs chosen servers and none of them are
+	// left in IBRAMENU. It can't be turned on until servers are chosen.
+	NoServers bool `json:"noServers,omitempty"`
+	// CreatedAt is the Unix time at which it was added.
+	CreatedAt int64 `json:"-"`
 	// LastRun is how it went the last time.
 	LastRun *Run `json:"lastRun,omitempty"`
 }
@@ -370,14 +375,14 @@ func (s *Schedule) check() error {
 	return nil
 }
 
-const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due, window_minutes, security_only, steps, keep_snapshots, protect, backup_storage"
+const scheduleColumns = "id, name, kind, enabled, days, minute, zone, checks, all_servers, servers, next_due, window_minutes, security_only, steps, keep_snapshots, protect, backup_storage, created_at"
 
 func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
 	var sch Schedule
 	var days, minute int
 	var checks, servers, steps string
 	if err := row.Scan(&sch.ID, &sch.Name, &sch.Kind, &sch.Enabled, &days, &minute, &sch.Zone, &checks, &sch.AllServers, &servers, &sch.NextDue,
-		&sch.WindowMinutes, &sch.SecurityOnly, &steps, &sch.KeepSnapshots, &sch.Protect, &sch.BackupStorage); err != nil {
+		&sch.WindowMinutes, &sch.SecurityOnly, &steps, &sch.KeepSnapshots, &sch.Protect, &sch.BackupStorage, &sch.CreatedAt); err != nil {
 		return Schedule{}, err
 	}
 	if steps != "" {
@@ -390,7 +395,109 @@ func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
 	}
 	sch.Servers = []int64{}
 	json.Unmarshal([]byte(servers), &sch.Servers)
+	sch.NoServers = sch.noServers()
 	return sch, nil
+}
+
+// needsServers reports whether the schedule does anything on Linux servers.
+// A check of Proxmox alone does not.
+func (s Schedule) needsServers() bool {
+	return s.Kind != Check || !slices.Equal(s.Checks, []string{Proxmox})
+}
+
+// noServers reports whether the schedule names its servers and has none
+// left, so that a run of it could do nothing.
+func (s Schedule) noServers() bool {
+	return !s.AllServers && len(s.Servers) == 0 && s.needsServers()
+}
+
+// ErrNoServers is the answer to turning on a schedule that has no servers.
+var ErrNoServers = Invalid{"None of the servers chosen for this schedule are left in IBRAMENU. Edit it and choose its servers first."}
+
+// removedServers is the entry in a report for the chosen servers that are
+// no longer in IBRAMENU. A run must never end as "ok" when it did nothing
+// on a server that a person chose for it. ok is false if every chosen
+// server is still there.
+func removedServers(sch Schedule, list []hosts.Host, check string) (sys System, ok bool) {
+	if sch.AllServers || !sch.needsServers() {
+		return System{}, false
+	}
+	gone := 0
+	for _, id := range sch.Servers {
+		if !slices.ContainsFunc(list, func(host hosts.Host) bool { return host.ID == id }) {
+			gone++
+		}
+	}
+	sys = System{Kind: "linux", Name: "Removed servers", Findings: []Finding{}}
+	switch {
+	case len(sch.Servers) == 0:
+		sys.add(Attention, check, "None of the servers chosen for this schedule are left in IBRAMENU, so it did nothing. Edit the schedule and choose its servers.")
+	case gone == len(sch.Servers):
+		sys.add(Attention, check, "All of the servers chosen for this schedule were removed from IBRAMENU, so it did nothing. Edit the schedule and choose its servers.")
+	case gone > 0:
+		sys.add(Attention, check, "%s chosen for this schedule %s removed from IBRAMENU. Edit the schedule to choose its servers again.",
+			count(gone, "server", "servers"), map[bool]string{true: "was", false: "were"}[gone == 1])
+	default:
+		return System{}, false
+	}
+	return sys, true
+}
+
+// ServerRemoved takes a Linux server that was removed from IBRAMENU out of
+// every schedule that names it. A schedule that is left with no server is
+// turned off, because it could only run and do nothing, and the audit log
+// says so. name is what the server was called.
+func (s *Service) ServerRemoved(ctx context.Context, id int64, name, user string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, "SELECT "+scheduleColumns+" FROM schedules WHERE all_servers = 0 ORDER BY id")
+	if err != nil {
+		return err
+	}
+	var changed []Schedule
+	for rows.Next() {
+		sch, err := scanSchedule(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		if slices.Contains(sch.Servers, id) {
+			changed = append(changed, sch)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var off []string
+	for i := range changed {
+		sch := &changed[i]
+		sch.Servers = slices.DeleteFunc(sch.Servers, func(server int64) bool { return server == id })
+		servers, err := json.Marshal(sch.Servers)
+		if err != nil {
+			return err
+		}
+		if sch.noServers() && sch.Enabled {
+			sch.Enabled, sch.NextDue = false, 0
+			off = append(off, sch.Name)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE schedules SET servers = ?, enabled = ?, next_due = ? WHERE id = ?", string(servers), sch.Enabled, sch.NextDue, sch.ID); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, sch := range changed {
+		s.audit(ctx, user, "change schedule", sch.Name, "ok: "+name+" was removed from IBRAMENU, so it was taken out of this schedule")
+	}
+	for _, schedule := range off {
+		s.audit(ctx, user, "turn off schedule", schedule, "ok: none of the servers chosen for it are left in IBRAMENU")
+	}
+	return nil
 }
 
 func (s *Service) schedule(ctx context.Context, id int64) (Schedule, error) {
@@ -489,6 +596,7 @@ func (s *Service) Save(ctx context.Context, user string, in Schedule) (Schedule,
 		if in.ID, err = result.LastInsertId(); err != nil {
 			return Schedule{}, err
 		}
+		in.CreatedAt = s.now().Unix()
 	} else {
 		// The kind stays: what a schedule may do never changes under its name.
 		result, err := tx.ExecContext(ctx, `UPDATE schedules SET name = ?, enabled = ?, days = ?, minute = ?, zone = ?, checks = ?, all_servers = ?,
@@ -553,6 +661,9 @@ func (s *Service) SetEnabled(ctx context.Context, id int64, user string, on bool
 	sch, err := s.schedule(ctx, id)
 	if err != nil {
 		return Schedule{}, err
+	}
+	if on && sch.noServers() {
+		return Schedule{}, ErrNoServers
 	}
 	sch.Enabled = on
 	sch.NextDue = s.due(sch)

@@ -77,7 +77,11 @@ func (f *fakeProxmox) JobByID(_ context.Context, id int64) (proxmox.Job, error) 
 		case job.State != "ok", job.Action == "backup":
 		case job.Action == "snapshot":
 			f.taken++
-			f.snapshots[job.GuestID] = append(f.snapshots[job.GuestID], proxmox.Snapshot{Name: job.Subject, Time: int64(1000 + f.taken)})
+			taken := int64(1000 + f.taken)
+			if f.now != nil {
+				taken = f.now().Unix()
+			}
+			f.snapshots[job.GuestID] = append(f.snapshots[job.GuestID], proxmox.Snapshot{Name: job.Subject, Time: taken})
 		default:
 			f.snapshots[job.GuestID] = slices.DeleteFunc(f.snapshots[job.GuestID], func(s proxmox.Snapshot) bool { return s.Name == job.Subject })
 		}
@@ -279,22 +283,28 @@ func TestAServerWithoutASnapshotGetsNoUpdates(t *testing.T) {
 
 func TestAWorkflowDeletesOnlyItsOwnOlderSnapshots(t *testing.T) {
 	st := flowSite(t)
-	st.pve.snapshots[100] = []proxmox.Snapshot{
-		{Name: "ibramenu-wf1-run3", Time: 30}, {Name: "before-upgrade", Time: 40}, {Name: "ibramenu-wf1-run7", Time: 70},
-		{Name: "ibramenu-wf2-run8", Time: 80}, {Name: "ibramenu-wf1-run9", Time: 90},
-	}
 	sch := chain()
 	sch.Steps = []string{StepSnapshot, StepCheck}
 	saved := st.save(sch)
+	// Three earlier runs of this workflow took a snapshot of alpha each.
+	at := func(minutes int) int64 { return st.clock.now().Add(time.Duration(minutes) * time.Minute).Unix() }
+	st.pve.snapshots[100] = []proxmox.Snapshot{
+		{Name: "ibramenu-wf1-run3", Time: at(30)}, {Name: "before-upgrade", Time: at(40)}, {Name: "ibramenu-wf1-run7", Time: at(70)},
+		{Name: "ibramenu-wf2-run8", Time: at(80)}, {Name: "ibramenu-wf1-run9", Time: at(90)},
+	}
+	for run, minutes := range map[int]int{3: 30, 7: 70, 9: 90} {
+		st.earlierRun(saved, int64(run), at(minutes))
+	}
+	st.clock.set(st.clock.now().Add(2 * time.Hour))
 	// A person runs it, with the schedule off.
 	if _, err := st.s.RunNow(t.Context(), saved.ID, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	st.s.working.Wait()
-	if got, want := st.pve.names(100), "before-upgrade ibramenu-wf2-run8 ibramenu-wf1-run9 ibramenu-wf1-run1"; got != want {
+	if got, want := st.pve.names(100), "before-upgrade ibramenu-wf2-run8 ibramenu-wf1-run9 ibramenu-wf1-run10"; got != want {
 		t.Errorf("snapshots of 100: %s, want %s", got, want)
 	}
-	if got := st.pve.names(101); got != "ibramenu-wf1-run1" {
+	if got := st.pve.names(101); got != "ibramenu-wf1-run10" {
 		t.Errorf("snapshots of 101: %s", got)
 	}
 	runs := st.runs()
@@ -312,7 +322,7 @@ func TestAWorkflowDeletesOnlyItsOwnOlderSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.s.working.Wait()
-	if got := st.pve.names(101); got != "ibramenu-wf1-run1 ibramenu-wf1-run2" {
+	if got := st.pve.names(101); got != "ibramenu-wf1-run10 ibramenu-wf1-run11" {
 		t.Errorf("snapshots of 101: %s", got)
 	}
 }
@@ -547,6 +557,62 @@ func TestAWorkflowThatOnlyBacksUp(t *testing.T) {
 		change(&other)
 		if _, err := st.s.Save(t.Context(), "admin", other); !errors.As(err, new(Invalid)) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// earlierRun saves a finished run of a workflow with a number of its own.
+func (st *site) earlierRun(sch Schedule, id, started int64) {
+	st.t.Helper()
+	_, err := st.db.Exec(`INSERT INTO schedule_runs (id, schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state)
+		VALUES (?, ?, ?, 'workflow', 'schedule', ?, ?, ?, 'ok')`, id, sch.ID, sch.Name, started, started, started+60)
+	if err != nil {
+		st.t.Fatal(err)
+	}
+}
+
+// Before numbers were given out only once, a new workflow could get the
+// number of a removed one, and with it the removed one's snapshots. They
+// are still on people's guests, under the name that the new workflow uses.
+func TestAWorkflowLeavesTheSnapshotsOfARemovedWorkflowWithItsNumber(t *testing.T) {
+	st := flowSite(t)
+	at := func(minutes int) int64 { return st.clock.now().Add(time.Duration(minutes) * time.Minute).Unix() }
+	// A workflow that kept all its snapshots ran twice and was removed.
+	old := chain()
+	old.Name, old.KeepSnapshots = "Keep everything", 0
+	st.earlierRun(Schedule{ID: 1, Name: old.Name}, 1, at(-3000))
+	st.earlierRun(Schedule{ID: 1, Name: old.Name}, 2, at(-2000))
+	st.pve.snapshots[100] = []proxmox.Snapshot{{Name: "ibramenu-wf1-run1", Time: at(-3000)}, {Name: "ibramenu-wf1-run2", Time: at(-2000)}}
+	// A snapshot with a number that no run has, and one that is older than its run.
+	st.pve.snapshots[101] = []proxmox.Snapshot{{Name: "ibramenu-wf1-run77", Time: at(-500)}, {Name: "ibramenu-wf1-run3", Time: at(-400)}}
+
+	// The new workflow has the same number and keeps one snapshot.
+	sch := chain()
+	sch.Steps, sch.KeepSnapshots = []string{StepSnapshot, StepCheck}, 1
+	saved := st.save(sch)
+	if saved.ID != 1 {
+		t.Fatalf("the workflow got number %d, and this test needs 1", saved.ID)
+	}
+	for i := 0; i < 2; i++ {
+		st.clock.set(st.clock.now().Add(time.Hour))
+		if _, err := st.s.RunNow(t.Context(), saved.ID, "admin"); err != nil {
+			t.Fatal(err)
+		}
+		st.s.working.Wait()
+	}
+	if got, want := st.pve.names(100), "ibramenu-wf1-run1 ibramenu-wf1-run2 ibramenu-wf1-run4"; got != want {
+		t.Errorf("snapshots of 100: %s, want %s", got, want)
+	}
+	if got, want := st.pve.names(101), "ibramenu-wf1-run77 ibramenu-wf1-run3 ibramenu-wf1-run4"; got != want {
+		t.Errorf("snapshots of 101: %s, want %s", got, want)
+	}
+	report := st.report(st.runs()[0].ID)
+	for _, want := range []string{
+		"alpha: ok: Deleted 1 older snapshot that this workflow took earlier. It keeps the latest 1.",
+		"alpha: info: Left 2 snapshots alone (ibramenu-wf1-run1, ibramenu-wf1-run2): they're named like this workflow's, but IBRAMENU has no record of taking them. Delete them on the Proxmox page if you don't need them.",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report lacks %q:\n%s", want, report)
 		}
 	}
 }

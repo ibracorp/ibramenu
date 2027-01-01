@@ -116,6 +116,9 @@ func (s *Service) check(ctx context.Context, sch Schedule) Report {
 				report.Systems = append(report.Systems, s.checkHost(ctx, sch, host))
 			}
 		}
+		if sys, ok := removedServers(sch, list, Health); ok && err == nil {
+			report.Systems = append(report.Systems, sys)
+		}
 	}
 	if slices.Contains(sch.Checks, Proxmox) && ctx.Err() == nil {
 		report.Systems = append(report.Systems, s.checkProxmox(ctx, sch)...)

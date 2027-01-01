@@ -12,6 +12,19 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ### Fixed
 
+- **A schedule can no longer change a server that nobody chose for it.** When the newest Linux
+  server was removed, the next server that was added got its number, and with it a place in the
+  patch windows, workflows and checks that had named the removed one. Numbers of servers,
+  schedules and Proxmox connections are now given out only once, and removing a server takes it
+  out of its schedules. A schedule that is left with no server is turned off and says so on its
+  card. The update does the same for servers that were removed earlier, and lists what it changed
+  in the audit log. [When a server is removed](docs/maintenance.md#when-a-server-is-removed)
+- **A workflow only deletes snapshots that it took itself.** A new workflow could get the number
+  of a removed one and then delete that one's snapshots down to its own "keep" count. A snapshot
+  that is only named like a workflow's is now left alone and named in the report.
+  [Workflows](docs/maintenance.md#workflows)
+- **A schedule whose chosen servers are gone no longer ends as "OK".** Its result is "Needs
+  attention" and says how many servers are missing, so an alert is sent.
 - **A backup job that is turned off no longer counts as cover.** Proxmox counts a guest as
   covered when any backup job lists it, also a job that is turned off. IBRAMENU now shows such a
   guest as "Backup job is off" on the Proxmox page, and counts it as not backed up on Home, in
