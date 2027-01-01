@@ -35,6 +35,14 @@ jobs:
         run: ./tests/test-network-name.sh
       - name: Owner approval asks when it should
         run: ./tests/test-owner-approval.sh
+      - name: A failed download leaves the menu in place
+        run: ./tests/test-update-keeps-menu.sh
+      - name: Docker Compose comes from Docker's package
+        run: ./tests/test-old-compose.sh
+      - name: Benchmarks download over HTTPS only
+        run: ./tests/test-benchmark-download.sh
+      - name: The menu says that Watchtower is no longer maintained
+        run: ./tests/test-watchtower-notice.sh
 
   live-apps:
     runs-on: ubuntu-latest
@@ -49,6 +57,9 @@ jobs:
       - name: Linkwarden starts and keeps its data
         if: ${{ !cancelled() }}
         run: ./tests/test-linkwarden-live.sh
+      - name: The benchmark script arrives over HTTPS
+        if: ${{ !cancelled() }}
+        run: ./tests/test-benchmark-download-live.sh
 
   docker-install:
     runs-on: ubuntu-latest
