@@ -60,7 +60,9 @@ export function App() {
   useEffect(() => {
     const signedOut = () => {
       forget();
-      setEnded(signOutAfter !== undefined && quietMinutes() >= signOutAfter ? signOutAfter : true);
+      // A page's request that was still under way says the same a moment later: the first word stands.
+      const why = signOutAfter !== undefined && quietMinutes() >= signOutAfter ? signOutAfter : true;
+      setEnded((before) => (before === false ? why : before));
       setSession((now) => (now?.state === "signed-in" ? { state: "signed-out", demo: now.demo } : now));
     };
     window.addEventListener(signedOutEvent, signedOut);

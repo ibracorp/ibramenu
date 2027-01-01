@@ -1168,6 +1168,10 @@ test("says so when the person was signed out for doing nothing, and tells the se
     window.dispatchEvent(new Event(signedOutEvent));
   });
   clock.mockRestore();
+  // A request of the page that was still under way hears the same a moment later.
+  await act(async () => {
+    window.dispatchEvent(new Event(signedOutEvent));
+  });
   expect((await screen.findByRole("status")).textContent).toBe(
     "You were signed out after 5 minutes without activity. Sign in again to pick up where you left off.",
   );
