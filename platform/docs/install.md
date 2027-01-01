@@ -156,7 +156,7 @@ docker compose logs ibramenu    # shows the setup code
 Its data is in the volume `platform_ibramenu-data`. [The preview notes](../PREVIEW.md) say how to
 move from this to the image and keep that data.
 
-**Without Docker**, you need Go 1.27, Node.js 24 and `make` to build it, on any computer. The
+**Without Docker**, you need Go 1.27, Node.js 26 and `make` to build it, on any computer. The
 server itself only needs the finished program. The same script installs what you built:
 
 ```bash

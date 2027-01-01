@@ -1,6 +1,6 @@
 # Work on IBRAMENU
 
-You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <https://127.0.0.1:8090> (plain `http://` also works from the machine itself).
+You need Go 1.27, Node.js 26 and `make`. `make run` builds and starts it on <https://127.0.0.1:8090> (plain `http://` also works from the machine itself).
 
 | Command | What it does |
 |---|---|

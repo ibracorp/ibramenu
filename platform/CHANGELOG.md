@@ -10,7 +10,11 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
-Nothing yet.
+### Changed
+
+- Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
+  with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
+  build the web interface.
 
 ## 3.0.0-preview.2
 
