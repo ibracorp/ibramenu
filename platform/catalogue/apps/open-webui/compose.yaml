@@ -1,0 +1,21 @@
+name: open-webui
+
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.3
+    container_name: open-webui
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_URL}
+      WEBUI_SECRET_KEY: ${SECRET_KEY}
+    volumes:
+      - "${DATA_DIR}:/app/backend/data"
+    ports:
+      - "${WEB_PORT}:8080"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

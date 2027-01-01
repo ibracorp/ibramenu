@@ -1,0 +1,31 @@
+recipe: 1
+id: ollama
+name: Ollama
+summary: Runs AI language models on your own server, for apps such as Open WebUI.
+category: other
+website: https://ollama.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 8192
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Port that other apps connect to
+    default: 11434
+
+storage:
+  MODELS_DIR:
+    label: Downloaded models
+    folder: ./models
+    backup: false
+
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 90
+
+upgrade:
+  backup_first: false
+  notes: Models run on the processor. A graphics card is not passed through, so large models answer slowly. Ollama has no password, so keep its port inside your network.

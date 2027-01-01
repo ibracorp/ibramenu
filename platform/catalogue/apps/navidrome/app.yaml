@@ -1,0 +1,38 @@
+recipe: 1
+id: navidrome
+name: Navidrome
+summary: Streams your music collection to any device, like your own music service.
+category: media
+website: https://www.navidrome.org
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 4533
+  MUSIC_PATH:
+    type: path
+    label: Music folder
+    help: The folder on the server that holds your music. Navidrome only reads it.
+    default: /mnt/media/music
+
+storage:
+  DATA_DIR:
+    label: Settings, users and playlists
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /ping
+  start_seconds: 90
+
+upgrade:
+  backup_first: true

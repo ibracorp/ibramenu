@@ -1,0 +1,39 @@
+recipe: 1
+id: calibre-web
+name: Calibre-Web
+summary: Browse, read and download the e-books of your Calibre library in the browser.
+category: media
+website: https://github.com/janeczku/calibre-web
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8083
+  BOOKS_PATH:
+    type: path
+    label: Calibre library folder
+    help: The folder on the server that holds your Calibre library, with its metadata.db file.
+    default: /mnt/media/books
+
+storage:
+  CONFIG_DIR:
+    label: Settings and users
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /login
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+  notes: Calibre-Web starts with the account admin and the password admin123. Change the password straight after installing.

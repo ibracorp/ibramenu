@@ -1,0 +1,70 @@
+name: immich
+
+# Follows Immich's own Compose file for this version.
+services:
+  server:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+    container_name: immich-server
+    depends_on:
+      - redis
+      - database
+    environment:
+      TZ: ${TZ}
+      DB_HOSTNAME: immich-postgres
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE_NAME: immich
+      REDIS_HOSTNAME: immich-redis
+      IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning:3003
+    volumes:
+      - "${PHOTOS_PATH}:/data"
+    ports:
+      - "${WEB_PORT}:2283"
+    networks:
+      - default
+      - shared
+    restart: unless-stopped
+
+  machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+    container_name: immich-machine-learning
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "model-cache:/cache"
+    networks:
+      - default
+    restart: unless-stopped
+
+  redis:
+    image: valkey/valkey:9
+    container_name: immich-redis
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG || exit 1"]
+    networks:
+      - default
+    restart: unless-stopped
+
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    container_name: immich-postgres
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - "${DATABASE_DIR}:/var/lib/postgresql/data"
+    shm_size: 128mb
+    networks:
+      - default
+    restart: unless-stopped
+
+volumes:
+  model-cache:
+
+networks:
+  default:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

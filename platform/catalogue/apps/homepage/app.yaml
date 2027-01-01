@@ -1,0 +1,42 @@
+recipe: 1
+id: homepage
+name: Homepage
+summary: A start page with links to all your apps and live figures from them.
+category: productivity
+website: https://gethomepage.dev
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 3000
+  ALLOWED_HOSTS:
+    type: text
+    label: Addresses people open Homepage at
+    help: >-
+      Homepage only answers at the addresses listed here, without http:// in
+      front. Separate several with a comma, and add your domain if you put
+      Homepage behind a reverse proxy.
+    default: ${HOST_ADDRESS}:${WEB_PORT}
+
+storage:
+  CONFIG_DIR:
+    label: Your links, widgets and settings
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/healthcheck
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+  notes: You set Homepage up by editing the files in its settings folder. It is not given the Docker socket, so it cannot show your containers by itself.
