@@ -19,6 +19,8 @@ type linuxAnswer struct {
 	AgentPort *hosts.AgentPort `json:"agentPort,omitempty"`
 	// PatchRun is the newest patch run, if there ever was one.
 	PatchRun *hosts.PatchRun `json:"patchRun,omitempty"`
+	// AgentRun is the newest update of several agents since IBRAMENU started.
+	AgentRun *hosts.AgentRun `json:"agentRun,omitempty"`
 }
 
 func (s *server) listHosts(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +40,7 @@ func (s *server) listHosts(w http.ResponseWriter, r *http.Request) {
 	if len(runs) > 0 {
 		answer.PatchRun = &runs[0]
 	}
+	answer.AgentRun = s.hosts.AgentRun()
 	if s.agentPort != "" {
 		port := s.hosts.Port(s.agentPort)
 		answer.AgentPort = &port
@@ -249,4 +252,22 @@ func (s *server) stopPatchRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) updateHostAgent(w http.ResponseWriter, r *http.Request) {
 	s.changeHost(w, r, func(id int64, user string) (any, error) { return s.hosts.UpdateAgent(r.Context(), id, user) })
+}
+
+// updateAgents updates every agent that can be updated, one server at a time.
+func (s *server) updateAgents(w http.ResponseWriter, r *http.Request) {
+	run, err := s.hosts.StartAgentRun(r.Context(), signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (s *server) stopAgentUpdates(w http.ResponseWriter, r *http.Request) {
+	if err := s.hosts.StopAgentRun(r.Context(), signedInUser(r).Name); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
 }

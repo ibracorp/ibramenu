@@ -508,6 +508,8 @@ export interface Host {
   agentVersion?: string;
   /** How the agent's last update of itself went, if it was undone. */
   agentNote?: string;
+  /** Set when this IBRAMENU hands out a newer signed agent than the server runs. */
+  agentUpdate?: AgentUpdate;
   limits?: Limits;
   facts?: SystemFacts;
   /** Why the facts could not be read. */
@@ -566,12 +568,46 @@ export interface PatchRun {
   steps: PatchStep[];
 }
 
+/**
+ * A newer agent for a server, and how the server gets it: "button" from here, "policy" when the
+ * server's system access isn't set to manage, "by-hand" for an agent built from the code.
+ */
+export interface AgentUpdate {
+  version: string;
+  way: "button" | "policy" | "by-hand";
+}
+
+/** One server in an update of several agents. "skipped" means the run ended before its turn. */
+export interface AgentStep {
+  hostId: number;
+  hostName: string;
+  from: string;
+  to: string;
+  state: "waiting" | "updating" | "ok" | "failed" | "skipped";
+  detail?: string;
+}
+
+/** An update of several agents, one server at a time. It stops at the first that fails. */
+export interface AgentRun {
+  user: string;
+  state: "running" | "stopping" | "ok" | "failed" | "stopped";
+  detail?: string;
+  /** Unix times. */
+  startedAt: number;
+  finishedAt?: number;
+  steps: AgentStep[];
+  /** Servers with an older agent that the run left alone, and why. */
+  skipped: { hostId: number; hostName: string; reason: "offline" | "policy" | "by-hand" }[];
+}
+
 export interface LinuxServers {
   hosts: Host[];
   /** Missing when the agent port is turned off. */
   agentPort?: AgentPort;
   /** The newest patch run, if there ever was one. */
   patchRun?: PatchRun;
+  /** The newest update of several agents since IBRAMENU started. */
+  agentRun?: AgentRun;
 }
 
 export const listHosts = (signal?: AbortSignal) => send<LinuxServers>("GET", "/hosts", undefined, signal);
@@ -695,6 +731,12 @@ export const stopPatchRun = (id: number) => send<object>("POST", `/patch-runs/${
 export const powerHost = (id: number, action: "reboot" | "shutdown") => send<HostJob>("POST", `/hosts/${id}/power`, { action });
 
 export const updateAgent = (id: number) => send<HostJob>("POST", `/hosts/${id}/agent/update`, {});
+
+/** Updates every agent that can be updated from here, one server at a time. */
+export const updateAllAgents = () => send<AgentRun>("POST", "/hosts/agent-updates", {});
+
+/** Lets the agent that is being updated finish, and leaves the rest alone. */
+export const stopAgentUpdates = () => send<object>("POST", "/hosts/agent-updates/stop", {});
 
 /** What a Linux server's Docker service is. */
 export interface DockerFacts {
@@ -1867,6 +1909,8 @@ export interface OverviewProxmox {
 
 /** Everything the home page shows. */
 export interface Overview {
+  /** Missing while every agent is up to date. ready counts those that can be updated from the Linux servers page now. */
+  agents?: { outdated: number; ready: number; version: string };
   at: number;
   linux: OverviewLinux[];
   proxmox: OverviewProxmox[];

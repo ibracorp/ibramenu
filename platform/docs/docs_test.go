@@ -176,3 +176,31 @@ func TestLinksFromTheProgram(t *testing.T) {
 		t.Errorf("found only %d links from the program into the guide: has the way they are written changed?", seen)
 	}
 }
+
+// The Linux servers page shows the command that replaces an agent by hand,
+// and test-agent-machine.sh runs the guide's copy on a real machine. This
+// keeps the two the same.
+func TestTheReplaceCommandOnThePageIsTheGuides(t *testing.T) {
+	guide, err := os.ReadFile("linux-servers.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile("../web/src/AgentUpdates.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(guide), "<!-- replace-agent -->\n```bash\n")
+	inGuide, _, closed := strings.Cut(rest, "\n```\n<!-- /replace-agent -->")
+	if !found || !closed {
+		t.Fatal("linux-servers.md has no command between the replace-agent marks")
+	}
+	_, rest, found = strings.Cut(string(page), "export const replaceCommand = `")
+	onPage, _, closed := strings.Cut(rest, "`;")
+	if !found || !closed {
+		t.Fatal("AgentUpdates.tsx has no replaceCommand")
+	}
+	// In the page's source every backslash is written twice.
+	if onPage = strings.ReplaceAll(onPage, `\\`, `\`); onPage != inGuide {
+		t.Errorf("the page shows:\n%s\n\nthe guide says:\n%s", onPage, inGuide)
+	}
+}

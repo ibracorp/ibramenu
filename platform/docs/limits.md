@@ -27,6 +27,9 @@
   [App updates on a schedule](maintenance.md#app-updates-on-a-schedule) have not been tried on a real server yet. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
+- **Update all agents** has only run against stand-in agents, not yet against real servers. Its
+  progress is kept in memory: after a restart of IBRAMENU the servers that were not reached yet
+  are not started, and the panel is gone.
 - Going back after a failed update of an app has only run against a stand-in for Docker.
   Traefik, SWAG and Cloudflare Tunnel have not run with a real domain.
   An app whose record on the server was lost cannot be attached again from the web interface, and

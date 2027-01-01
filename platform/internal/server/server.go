@@ -160,6 +160,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/jobs", s.hostJobs)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/usage", s.hostUsage)
 	s.route(private, auth.Admin, "POST /api/v1/hosts/{id}/agent/update", s.updateHostAgent)
+	s.route(private, auth.Admin, "POST /api/v1/hosts/agent-updates", s.updateAgents)
+	s.route(private, auth.Admin, "POST /api/v1/hosts/agent-updates/stop", s.stopAgentUpdates)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/docker", s.hostDocker)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/docker/images", s.hostDockerImages)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/docker/networks", s.hostDockerNetworks)

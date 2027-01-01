@@ -72,15 +72,17 @@ sudo sh packaging/install.sh --from .
 
 ## Then update the agents
 
-After an update, the card of a Linux server says when a newer agent is ready for it. **Update the
-agent** works on servers whose system is set to `manage`. The agent only accepts a program that
-the project signed, and undoes the update by itself if the new one can't reach IBRAMENU.
+After an update, Home and the Linux servers page say when a newer agent is ready. **Update all
+agents** on the Linux servers page updates one server at a time and stops if one fails; **Update
+agent** on a card updates one server. Both work on servers whose system is set to `manage`.
+Agents never update by themselves. The agent only accepts a program that the project signed, and
+undoes the update by itself if the new one can't reach IBRAMENU.
 [Linux servers](linux-servers.md#update-the-agent) has the details.
 
-Agents that came from a build of the code are not signed, so they never update themselves. To
-get an agent that does, remove the server once and add it again: run
-`/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` on it as root, then use **Show the
-command** on the Linux servers page. Apps and Docker on that server are not touched by this.
+Agents that came from a build of the code never accept a release, so the page lists them as
+skipped. Replace each of them once with the command under
+[Replace an agent by hand](linux-servers.md#replace-an-agent-by-hand): the server stays in the
+list, and apps and Docker on it are not touched.
 
 ## Go back to the version before
 

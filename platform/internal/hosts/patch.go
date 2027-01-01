@@ -89,6 +89,9 @@ func (s *Service) StartPatchRunWith(ctx context.Context, user string, targets []
 		}
 		seen[target.HostID] = true
 	}
+	if agentRunActive(s.AgentRun()) {
+		return PatchRun{}, ErrPatchAgents
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return PatchRun{}, err
