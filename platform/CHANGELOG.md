@@ -55,6 +55,15 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
 - **A guide for reaching IBRAMENU away from home,** with Tailscale or behind a reverse proxy.
   [Reach IBRAMENU away from home](docs/away-from-home.md)
+- **A Help page,** under Settings and at the foot of every page: links to report a problem,
+  suggest an idea, request an app and ask on Discord, and a new guide page for the common
+  problems. [When something goes wrong](docs/troubleshooting.md)
+- **A diagnostics file for problem reports.** It holds versions, counts and states, and no names,
+  addresses, tokens, passwords or logs, so it is safe to post. You see the whole file before
+  you download it, and IBRAMENU sends it nowhere.
+  [The diagnostics file](docs/troubleshooting.md#the-diagnostics-file)
+- **Proxmox VE 9 is the supported version.** Proxmox VE 8 has reached its end of life and is not
+  tested any more.
 - **Search everything from one place.** Ctrl+K (⌘K on a Mac), "/" or the magnifying glass in the
   bar opens one box that finds every guest, server, Docker container, app and page, and starts
   common actions such as "Create a VM or container", "Pending updates on media" or "Open Sonarr".

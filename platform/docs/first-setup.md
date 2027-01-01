@@ -34,7 +34,9 @@ again under **Settings**, **Account**, "Take the tour".
 
 The menu has seven entries: Home, Proxmox, Linux servers, Apps, Maintenance, Activity and
 Settings. Pages that belong together share an entry and are tabs under the bar: **Proxmox** has
-Servers, Create and Backup Server, and **Settings** has Account, Alerts and Backup.
+Servers, Create and Backup Server, and **Settings** has Account, Alerts, Backup and Help. **Help**
+is also at the foot of every page: it leads to [When something goes wrong](troubleshooting.md),
+to the forms for a problem, an idea or an app you miss, and to the diagnostics file.
 
 On a phone or a tablet the menu is a bar at the bottom of the screen, within reach of a thumb. A
 phone shows Home, Proxmox, Linux servers and Apps there, and **More** opens the rest. Tables turn

@@ -44,6 +44,7 @@
     .cards.servers       servers as tiles beside each other; a tile with an open panel takes the full width
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
+    .sections            short sections beside each other, as on Account and Help
     section.agent-updates  the panel above the server tiles that says agents are out of date
     .app-picker          bundles to choose in one go, and a tick box for every app; see AppPicker.tsx
     .search              the quick search over the page; .search-button opens it from the bar; see Search.tsx
@@ -1262,6 +1263,7 @@ tbody tr.target {
 }
 
 .scroll + .row,
+pre + .row,
 .scroll + .actions {
   margin-top: 0.75rem;
 }

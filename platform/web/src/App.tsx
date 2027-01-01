@@ -10,6 +10,7 @@ import { BackupPage } from "./BackupPage";
 import { BackupServerPage } from "./BackupServerPage";
 import { getSession, hasNews, inputEvents, quietMinutes, signedOutEvent, signOut, toldSecondsAgo, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
+import { HelpPage } from "./HelpPage";
 import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
 import { OverviewPage } from "./OverviewPage";
@@ -213,6 +214,7 @@ export const sections: Section[] = [
       { to: "/account", name: "Account" },
       { to: "/alerts", name: "Alerts" },
       { to: "/backup", name: "Backup" },
+      { to: "/help", name: "Help" },
     ],
   },
 ];
@@ -424,6 +426,8 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
               <MaintenancePage />
             ) : page === "/backup" ? (
               <BackupPage />
+            ) : page === "/help" ? (
+              <HelpPage version={version} />
             ) : page === "/alerts" ? (
               <AlertsPage />
             ) : page === "/account" ? (
@@ -439,7 +443,7 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
         </main>
         {searching && <Search pages={searchPages} onClose={() => setSearching(false)} onSignOut={() => void leave()} />}
         {tourState === "new" && <Walkthrough name={name} role={role} onShow={goTo} onMark={setPointed} />}
-        <Footer version={version} />
+        <Footer version={version} onHelp={(event) => go(event, "/help")} />
       </TourContext>
     </DemoContext>
   );
@@ -458,4 +462,5 @@ const pageNames: Record<string, string> = {
   "/activity": "Activity",
   "/account": "Account",
   "/backup": "Backup",
+  "/help": "Help",
 };

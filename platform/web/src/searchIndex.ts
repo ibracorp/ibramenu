@@ -86,6 +86,7 @@ export function fixedEntries(pages: PageEntry[], role: Role): Found[] {
   found.push(
     action("Change your password", "/account", "account security"),
     action("Set up two-factor sign-in", "/account", "2fa totp authenticator security recovery codes"),
+    action("Report a problem or send feedback", "/help", "bug issue idea request an app support troubleshooting diagnostics file discord something goes wrong"),
     { key: "action sign out", group: "actions", title: "Sign out", words: "log out leave", signOut: true },
   );
   return found;

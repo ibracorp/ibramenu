@@ -1386,6 +1386,12 @@ export const runSchedule = (id: number, password?: string) => send<ScheduleRun>(
 
 export const getScheduleRun = (id: number, signal?: AbortSignal) => send<ScheduleRun>("GET", `/schedule-runs/${id}`, undefined, signal);
 
+/**
+ * The diagnostics file for a problem report: versions, counts and states, and nothing that
+ * names this installation. The page shows it as it is, so its shape isn't spelled out here.
+ */
+export const getDiagnostics = (signal?: AbortSignal) => send<object>("GET", "/diagnostics", undefined, signal);
+
 /** When IBRAMENU backs itself up to its backup folder, and how many backups it keeps there. */
 export interface BackupPlan {
   enabled: boolean;

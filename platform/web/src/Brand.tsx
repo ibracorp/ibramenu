@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 /** The small IBRAMENU mark: the first tile of the logo. */
@@ -52,7 +52,7 @@ function stage(version: string) {
 }
 
 /** The foot of every page. */
-export function Footer({ version }: { version?: string }) {
+export function Footer({ version, onHelp }: { version?: string; onHelp?: (event: MouseEvent) => void }) {
   return (
     <footer>
       <p>
@@ -68,6 +68,14 @@ export function Footer({ version }: { version?: string }) {
           <a className="legal" href="/third-party-licenses.txt" target="_blank" rel="noreferrer">
             Licences
           </a>
+          {onHelp && (
+            <>
+              {" · "}
+              <a className="legal" href="/help" onClick={onHelp}>
+                Help and feedback
+              </a>
+            </>
+          )}
         </p>
       )}
     </footer>

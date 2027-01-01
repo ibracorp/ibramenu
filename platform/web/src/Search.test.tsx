@@ -79,7 +79,7 @@ test("Ctrl+K opens the search with the common actions and every page, and Escape
   expect(document.activeElement).toBe(box);
   expect(options()).toEqual([
     "Create a VM or container", "Install an app", "Add a Linux server",
-    "Home", "Proxmox servers", "Create", "Backup Server", "Linux servers", "Apps", "Maintenance", "Activity", "Account", "Alerts", "Backup",
+    "Home", "Proxmox servers", "Create", "Backup Server", "Linux servers", "Apps", "Maintenance", "Activity", "Account", "Alerts", "Backup", "Help",
   ]);
   fireEvent.keyDown(box, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -153,7 +153,7 @@ test("a viewer finds things, but no action that changes a server and no page for
   site("viewer");
   render(<App />);
   const box = await openSearch();
-  expect(options()).toEqual(["Home", "Proxmox servers", "Backup Server", "Linux servers", "Apps", "Maintenance", "Activity", "Account", "Alerts", "Backup"]);
+  expect(options()).toEqual(["Home", "Proxmox servers", "Backup Server", "Linux servers", "Apps", "Maintenance", "Activity", "Account", "Alerts", "Backup", "Help"]);
   typeIn(box, "plex");
   expect(options()).toEqual(["plex", "Plex", "Backups of plex", "Snapshots of plex"]);
   typeIn(box, "reboot");
@@ -179,7 +179,7 @@ test("the best match comes first, and each group shows six at most", () => {
   expect(found[1]?.entries.map((one) => one.title)).toEqual(["web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]);
   // Every word must be found, in the name or in what is said about it.
   expect(results(all, "start web").flatMap((one) => one.entries.map((item) => item.title))).toEqual(["Homarr"]);
-  expect(fixedEntries([], "operator").map((one) => one.title)).toEqual(["Change your password", "Set up two-factor sign-in", "Sign out"]);
+  expect(fixedEntries([], "operator").map((one) => one.title)).toEqual(["Change your password", "Set up two-factor sign-in", "Report a problem or send feedback", "Sign out"]);
 });
 
 test("the filter and the sorting of a table are still there after a look at another page", async () => {

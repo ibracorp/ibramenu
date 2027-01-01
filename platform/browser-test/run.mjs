@@ -28,6 +28,7 @@ const pages = [
   ["/activity", "Activity", "Activity"],
   ["/account", "Account", "Account"],
   ["/backup", "Backup", "Backup"],
+  ["/help", "Help", "Help"],
 ];
 
 /** The screens a page must work on. */
