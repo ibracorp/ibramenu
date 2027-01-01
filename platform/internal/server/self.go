@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,10 +81,49 @@ func (m machine) runsOn(host hosts.Host) bool {
 	return booted.Sub(m.bootedAt).Abs() <= sameBoot
 }
 
+// machine reads the machine that IBRAMENU runs on. A test sets its own.
+func (s *server) machine() machine {
+	if s.self != nil {
+		return s.self()
+	}
+	return thisMachine(time.Now())
+}
+
 // markSelf marks the Linux server that IBRAMENU itself runs on.
 func (s *server) markSelf(list []hosts.Host) {
-	m := thisMachine(time.Now())
+	m := s.machine()
 	for i := range list {
 		list[i].Self = m.runsOn(list[i])
 	}
+}
+
+// The Proxmox side of the same question: IBRAMENU can run in a guest of a
+// Proxmox server that it manages, which the one-command install on a node
+// sets up. Shutting that guest down stops IBRAMENU, and rolling it back
+// also takes IBRAMENU's own data back.
+
+// inGuest reports whether IBRAMENU appears to run in a guest with these
+// hardware addresses: it has one of them itself, or it runs on a Linux
+// server that has one (IBRAMENU in a container with a network of its own,
+// on a server whose agent was added). servers may be nil. Where neither
+// holds, IBRAMENU can't tell, and the guest is treated like any other.
+func (m machine) inGuest(macs []string, servers []hosts.Host) bool {
+	if slices.ContainsFunc(macs, func(mac string) bool { return slices.Contains(m.macs, mac) }) {
+		return true
+	}
+	return slices.ContainsFunc(servers, func(host hosts.Host) bool { return sharesMAC(host, macs) && m.runsOn(host) })
+}
+
+// ownGuest reports whether IBRAMENU appears to run in a guest of a Proxmox
+// server. It asks Proxmox for the guests' addresses if they are older than
+// a few seconds, because an action is refused by its answer.
+func (s *server) ownGuest(ctx context.Context, connection int64, guest int) bool {
+	m := s.machine()
+	servers, _ := s.hosts.List(ctx)
+	for _, g := range s.proxmox.GuestAddressesOf(ctx, connection, true) {
+		if g.Guest.ID == guest {
+			return m.inGuest(g.MACs, servers)
+		}
+	}
+	return false
 }

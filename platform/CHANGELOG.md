@@ -16,6 +16,10 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   covered when any backup job lists it, also a job that is turned off. IBRAMENU now shows such a
   guest as "Backup job is off" on the Proxmox page, and counts it as not backed up on Home, in
   the scheduled check and when a new guest is created.
+- **The guest that IBRAMENU itself runs in is protected.** The Proxmox page marks it "IBRAMENU
+  runs here". Shut down, Stop and Restart warn that IBRAMENU goes offline with it. Rolling it
+  back, or backing it up with the guest stopped, is refused, because IBRAMENU would stop halfway.
+  [Proxmox](docs/proxmox.md)
 
 ### Changed
 

@@ -148,15 +148,23 @@ func (s *Service) AllGuestAddresses(ctx context.Context, fresh bool) []GuestAddr
 	rows.Close()
 	var all []GuestAddresses
 	for _, id := range ids {
-		guests, err := s.guests(ctx, id)
-		if err != nil {
-			continue
-		}
-		macs := s.GuestMACs(ctx, id, guests, fresh)
-		for _, guest := range guests {
-			if len(macs[guest.ID]) > 0 {
-				all = append(all, GuestAddresses{Connection: id, Guest: guest, MACs: macs[guest.ID]})
-			}
+		all = append(all, s.GuestAddressesOf(ctx, id, fresh)...)
+	}
+	return all
+}
+
+// GuestAddressesOf returns the guests of one connection with their hardware
+// addresses, or nothing if it does not answer. fresh is as for GuestMACs.
+func (s *Service) GuestAddressesOf(ctx context.Context, id int64, fresh bool) []GuestAddresses {
+	guests, err := s.guests(ctx, id)
+	if err != nil {
+		return nil
+	}
+	macs := s.GuestMACs(ctx, id, guests, fresh)
+	var all []GuestAddresses
+	for _, guest := range guests {
+		if len(macs[guest.ID]) > 0 {
+			all = append(all, GuestAddresses{Connection: id, Guest: guest, MACs: macs[guest.ID]})
 		}
 	}
 	return all

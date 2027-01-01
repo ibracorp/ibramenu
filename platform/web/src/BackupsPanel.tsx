@@ -231,10 +231,12 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
             <label htmlFor={field("mode")}>Backup mode</label>
             <select id={field("mode")} name={field("mode")} aria-describedby={field("mode-hint")}>
               <option value="snapshot">Snapshot (keeps running)</option>
-              <option value="stop">Stop (shut down during the backup)</option>
+              {!guest.self && <option value="stop">Stop (shut down during the backup)</option>}
             </select>
             <p id={field("mode-hint")} className="muted">
-              Snapshot doesn't interrupt the guest. Stop gives the cleanest copy: the guest is shut down for the backup and started again after.
+              {guest.self
+                ? "IBRAMENU runs in this guest, so only Snapshot is offered: Stop would shut IBRAMENU down halfway."
+                : "Snapshot doesn't interrupt the guest. Stop gives the cleanest copy: the guest is shut down for the backup and started again after."}
             </p>
           </div>
         </Form>

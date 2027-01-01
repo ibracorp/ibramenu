@@ -305,7 +305,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, pbs.ErrNotFound), errors.Is(err, pbs.ErrNoStore):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning),
-		errors.Is(err, proxmox.ErrSnapshotExists), errors.As(err, new(proxmox.CantSnapshot)):
+		errors.Is(err, proxmox.ErrSnapshotExists), errors.As(err, new(proxmox.CantSnapshot)),
+		errors.Is(err, proxmox.ErrOwnRollback), errors.Is(err, proxmox.ErrOwnStopBackup):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	case errors.Is(err, hosts.ErrBusy), errors.Is(err, hosts.ErrPatchRunning), errors.Is(err, hosts.ErrPatchEnded),
 		errors.Is(err, hosts.ErrAgentRunning), errors.Is(err, hosts.ErrAgentNone), errors.Is(err, hosts.ErrAgentEnded), errors.Is(err, hosts.ErrAgentPatch),

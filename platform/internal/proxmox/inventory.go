@@ -70,6 +70,9 @@ type Guest struct {
 	// inside this guest, if there is one.
 	HostID   int64  `json:"hostId,omitempty"`
 	HostName string `json:"hostName,omitempty"`
+	// Self is true if IBRAMENU itself appears to run in this guest, so that
+	// the page can warn before it is shut down. It is a best guess.
+	Self bool `json:"self,omitempty"`
 }
 
 // Storage is a place for disks, backups and images.

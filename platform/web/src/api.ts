@@ -277,6 +277,8 @@ export interface Guest {
   /** The Linux server that this guest is, if its agent was added. */
   hostId?: number;
   hostName?: string;
+  /** True if IBRAMENU itself appears to run in this guest. A best guess, for warnings. */
+  self?: boolean;
 }
 
 export interface BackupJob {
