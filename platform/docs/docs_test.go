@@ -3,6 +3,7 @@
 package docs
 
 import (
+	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
@@ -202,5 +203,85 @@ func TestTheReplaceCommandOnThePageIsTheGuides(t *testing.T) {
 	// In the page's source every backslash is written twice.
 	if onPage = strings.ReplaceAll(onPage, `\\`, `\`); onPage != inGuide {
 		t.Errorf("the page shows:\n%s\n\nthe guide says:\n%s", onPage, inGuide)
+	}
+}
+
+var (
+	// A file of the platform fetched from GitHub as it is in a branch or at a tag.
+	fetched = regexp.MustCompile(`raw\.githubusercontent\.com/ibracorp/ibramenu/([^/\s]+)/platform/([A-Za-z0-9_./-]+)`)
+	// A file that is attached to a release.
+	attached = regexp.MustCompile(`github\.com/ibracorp/ibramenu/releases/download/([^/\s]+)/([A-Za-z0-9_.-]+)`)
+	released = regexp.MustCompile(`^## (3\.[0-9]+\.[0-9]+(?:-preview\.[1-9][0-9]*)?)\s*$`)
+)
+
+// The guide tells people to download install.sh, proxmox-install.sh and
+// compose.yaml and to run them, some as root. Those commands must name one
+// published version, never a branch: what is merged into v3 then reaches
+// nobody until it is released. release/name-in-guide.sh moves them on.
+func TestDownloadCommandsNameOneRelease(t *testing.T) {
+	raw, err := os.ReadFile("../CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var versions []string // newest first
+	for _, line := range strings.Split(string(raw), "\n") {
+		if m := released.FindStringSubmatch(line); m != nil {
+			versions = append(versions, m[1])
+		}
+	}
+	if len(versions) < 2 {
+		t.Fatalf("found %d released versions in CHANGELOG.md: has the way its headings are written changed?", len(versions))
+	}
+
+	named := map[string][]string{} // version -> where it is named
+	seen := 0
+	for _, page := range pages(t) {
+		text, err := os.ReadFile(filepath.Join(repository, page))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range fetched.FindAllStringSubmatch(string(text), -1) {
+			seen++
+			if !strings.HasPrefix(m[1], "v3.") {
+				t.Errorf("%s downloads platform/%s from %q, which can change under people. Name a release: run release/name-in-guide.sh", page, m[2], m[1])
+				continue
+			}
+			version := strings.TrimPrefix(m[1], "v")
+			named[version] = append(named[version], page)
+			if _, err := os.Stat(filepath.Join(repository, "platform", m[2])); err != nil {
+				t.Errorf("%s downloads platform/%s, which does not exist", page, m[2])
+			}
+		}
+		for _, m := range attached.FindAllStringSubmatch(string(text), -1) {
+			seen++
+			version := strings.TrimPrefix(m[1], "v")
+			named[version] = append(named[version], page)
+			switch {
+			case m[2] == "install.sh", m[2] == "proxmox-install.sh", m[2] == "compose.yaml", m[2] == "SHA256SUMS":
+				if version == "3.0.0-preview.1" || version == "3.0.0-preview.2" {
+					t.Errorf("%s downloads %s from the release %s, which has only the packages attached", page, m[2], version)
+				}
+			case strings.HasPrefix(m[2], "ibramenu-"+version+"-linux-") && strings.HasSuffix(m[2], ".tar.gz"):
+			default:
+				t.Errorf("%s downloads %s from a release, and no release has a file of that name", page, m[2])
+			}
+		}
+	}
+	if seen < 5 {
+		t.Errorf("found only %d download commands in the guide: has the way they are written changed?", seen)
+	}
+	if len(named) > 1 {
+		var all []string
+		for version, where := range named {
+			all = append(all, fmt.Sprintf("%s (%s)", version, strings.Join(where, ", ")))
+		}
+		t.Errorf("the download commands name more than one version: %s. Run release/name-in-guide.sh", strings.Join(all, "; "))
+	}
+	// The newest version in the changelog may not be published yet, so the
+	// one before it is fine too. Anything older was forgotten.
+	for version := range named {
+		if version != versions[0] && version != versions[1] {
+			t.Errorf("the download commands name %s, and the newest versions are %s and %s. Run release/name-in-guide.sh", version, versions[0], versions[1])
+		}
 	}
 }

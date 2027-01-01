@@ -49,7 +49,12 @@ LABEL org.opencontainers.image.title="IBRAMENU" \
       org.opencontainers.image.description="One web interface for your homelab: Proxmox VE, Linux servers, Docker and apps." \
       org.opencontainers.image.source="https://github.com/ibracorp/ibramenu" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.version="$VERSION"
+      org.opencontainers.image.version="$VERSION" \
+      com.centurylinklabs.watchtower.enable="false"
+# The last label tells Watchtower and tools like it to leave IBRAMENU alone,
+# also for people whose compose.yaml is older than that label. An update
+# changes the database, so people choose when it happens. The same label set
+# to "true" in a compose.yaml wins over this one.
 # Needed to check a Proxmox server that has a certificate from a public authority.
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /ibramenu /ibramenu

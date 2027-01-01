@@ -45,7 +45,7 @@ internal to the machine.
 
 ```bash
 mkdir ibramenu-demo && cd ibramenu-demo
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/packaging/public-demo/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/packaging/public-demo/compose.yaml
 docker compose pull && docker compose up -d
 curl -s http://172.31.250.2:8090/ | grep "Start the demo"
 ```

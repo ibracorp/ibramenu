@@ -110,6 +110,9 @@ see [Apps](apps.md).
 - **Watchtower.** IBRAMENU 3 tells you about image updates and you choose when to install them.
   Running Watchtower as well means two things update your apps. Once an app is taken over, let
   IBRAMENU 3 update it, so that there is a restore point to go back to.
+  Watchtower leaves IBRAMENU 3 itself alone: its image and its `compose.yaml` carry the label
+  that says so, because an update changes the database and should follow a backup.
+  [Update](update.md#if-you-run-watchtower) has the details.
 
 ## After you have moved
 

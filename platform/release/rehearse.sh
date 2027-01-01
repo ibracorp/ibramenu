@@ -60,6 +60,34 @@ done
 (cd "$work/programs" && sha256sum -c SHA256SUMS >/dev/null) || fail "the checksums do not fit the packages"
 echo "ok    the packages for installing without Docker hold the signed agents"
 
+# The files that people download first go on the release as they are in the
+# code, and the list of checksums names each of them once.
+for file in packaging/install.sh packaging/proxmox-install.sh release/compose.yaml; do
+    name="$(basename "$file")"
+    cmp -s "$file" "$work/programs/$name" || fail "$name beside the packages is not the one in the code"
+    [ "$(grep -c " $name\$" "$work/programs/SHA256SUMS")" = 1 ] || fail "the checksums do not name $name once"
+done
+[ "$(wc -l <"$work/programs/SHA256SUMS")" = 5 ] || fail "the list of checksums does not have five lines"
+echo "ok    the installers and the Compose file go on the release, with their checksums"
+
+# After a release, the guide's download commands are pointed at it. That is
+# refused while the release has no files, and leaves no command on a branch.
+mkdir -p "$work/served/v$version"
+if IBRAMENU_DOWNLOADS="file://$work/served" release/name-in-guide.sh "$version" >"$work/log" 2>&1; then
+    fail "the guide was pointed at a release that has no files yet"
+fi
+cp "$work/programs/SHA256SUMS" "$work/served/v$version/"
+IBRAMENU_DOWNLOADS="file://$work/served" release/name-in-guide.sh "$version" >"$work/log" 2>&1 ||
+    { cat "$work/log"; fail "the guide could not be pointed at the release"; }
+for name in install.sh proxmox-install.sh compose.yaml; do
+    grep -q "https://github.com/ibracorp/ibramenu/releases/download/v$version/$name" docs/install.md ||
+        fail "the install page does not download $name from the release"
+done
+if grep -rn "raw.githubusercontent.com/ibracorp/ibramenu/v3" ./*.md docs/*.md | grep -v "/v$version/"; then
+    fail "a download command of the guide names something else than the release"
+fi
+echo "ok    the guide's download commands can be pointed at a release, and only at one that has its files"
+
 # A signature for a program that then changed must stop the build.
 sed -i 's/use: ibramenu-agent enrol/use: ibramenu-agent changed enrol/' cmd/ibramenu-agent/main.go
 grep -q "ibramenu-agent changed enrol" cmd/ibramenu-agent/main.go || fail "this rehearsal no longer changes the agent's code"

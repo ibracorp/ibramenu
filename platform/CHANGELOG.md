@@ -10,6 +10,19 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
+### Security
+
+- **The install commands download from a release.** The guide's commands for `install.sh`,
+  `proxmox-install.sh` and `compose.yaml` used to fetch the newest code of the `v3` branch. They
+  now name a published version, and from this version on the three files are attached to each
+  release and listed in its `SHA256SUMS`. A change to them reaches you only with a release.
+  [Install](docs/install.md)
+- **Watchtower leaves IBRAMENU alone.** On a server where Watchtower runs, which IBRAMENU 2
+  could install, a new preview used to install itself in the night, without a backup. The image
+  and `compose.yaml` now carry the label that tells Watchtower to skip IBRAMENU. Older previews
+  have no label, so Watchtower may have brought you to this version by itself. From here on it
+  no longer does. [Update](docs/update.md#if-you-run-watchtower)
+
 ### Changed
 
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
