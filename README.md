@@ -40,7 +40,7 @@
 | **What it does** | Installs about 40 apps on one server | Manages Proxmox, Linux servers, Docker and apps in one place |
 | **Status** | Stable | Early preview, for testing |
 | **Choose it if** | You want something to rely on today | You want to try what is next and help shape it |
-| **Get it** | [Install 2.5](#install) | [**Try the preview**](#try-the-preview) |
+| **Get it** | [Install 2.5](#install) | [**Try the preview**](#try-the-preview), or the [live demo](https://demo.ibramenu.io) |
 
 The two are separate. Trying 3.0 does not change a 2.x install.
 
@@ -168,6 +168,9 @@ Running a homelab usually means jumping between Proxmox, SSH, a Docker tool, a m
 
 The [second early preview](https://github.com/ibracorp/ibramenu/releases/tag/v3.0.0-preview.2) is out, and everyone is welcome to try it.
 
+**[Try the live demo at demo.ibramenu.io](https://demo.ibramenu.io)**, with nothing to install. You get a private copy with
+made-up servers, so try anything. It resets after 30 minutes.
+
 <table>
 <tr>
 <td width="50%"><a href="docs/images/preview-proxmox.webp"><img src="docs/images/preview-proxmox.webp" alt="A Proxmox server with its nodes, storage and guests, and buttons to shut down, restart, snapshot, back up and resize each guest"></a><br><b>Run Proxmox.</b> Nodes, storage and guests, with power, snapshots, backups and restores.</td>
@@ -199,7 +202,8 @@ docker compose logs ibramenu    # shows the setup code
 Open `https://<address of the machine>:8090`. Your browser warns once about the certificate that IBRAMENU made for itself.
 Enter the setup code and create your account. It starts read-only, and you choose what it may change.
 
-Only want a look? The demo runs the real interface with made-up servers, and nothing in it reaches a real machine:
+Only want a look? Open the [live demo](https://demo.ibramenu.io), or run the same demo on your own machine. It is the real
+interface with made-up servers, and nothing in it reaches a real machine:
 
 ```bash
 docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo
