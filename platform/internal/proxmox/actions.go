@@ -34,6 +34,8 @@ var (
 	ErrSnapshotExists = errors.New("This guest already has a snapshot with this name.")
 	ErrConfirm        = errors.New("To confirm, type the guest's name exactly as shown.")
 	ErrNoStorage      = errors.New("This storage can't hold a backup of this guest. Choose one that allows backups and is available on the guest's node.")
+	ErrOwnRollback    = errors.New("IBRAMENU runs in this guest. Rolling it back would stop IBRAMENU and undo everything it saved since the snapshot. If you mean to, roll it back in Proxmox itself.")
+	ErrOwnStopBackup  = errors.New("IBRAMENU runs in this guest, so a backup that shuts it down would stop IBRAMENU halfway. Choose the snapshot mode, or back it up in Proxmox itself.")
 	ErrBackupMode     = errors.New("Choose a backup mode: snapshot (the guest keeps running) or stop.")
 	ErrNodeOff        = errors.New("This guest's node isn't responding, so nothing can be done with it right now.")
 )
@@ -319,6 +321,19 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 		return refuse(ErrRunning)
 	case kind.risky && !order.Confirmed && order.Confirm != confirmName(guest):
 		return refuse(ErrConfirm)
+	}
+	// IBRAMENU would stop in the middle, and a rollback would also take its
+	// own data back to the snapshot. Asked after the checks above, which
+	// cost nothing.
+	var own error
+	switch {
+	case order.Action == "rollback":
+		own = ErrOwnRollback
+	case kind.backup && order.Mode == "stop":
+		own = ErrOwnStopBackup
+	}
+	if own != nil && s.OwnGuest != nil && s.OwnGuest(ctx, id, guest.ID) {
+		return refuse(own)
 	}
 	api := "/nodes/" + url.PathEscape(guest.Node) + "/qemu/" + strconv.Itoa(guest.ID)
 	if guest.Kind == "container" {

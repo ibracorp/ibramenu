@@ -50,6 +50,10 @@
   high-availability moves are untested. A disk alert covers a Linux server's root file system
   and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
   for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
+- Two things about Proxmox have only run against a stand-in: a backup job that is turned off
+  shown as "Backup job is off", and the mark, warnings and refusals for the guest that IBRAMENU
+  itself runs in. IBRAMENU can't recognise its own guest when it runs in Docker with a network
+  of its own inside a guest whose agent isn't added.
 - Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
   mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
   email), and scheduled backups have only run in the tests so far, not on a real server.

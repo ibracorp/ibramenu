@@ -3235,3 +3235,10 @@ kbd {
 .scheduled-backups .scroll {
   margin-top: 1rem;
 }
+
+/* "IBRAMENU runs here", after the name of the guest that IBRAMENU itself runs in. */
+th .note.own {
+  margin-left: 0.5rem;
+  font-weight: 400;
+  vertical-align: middle;
+}
