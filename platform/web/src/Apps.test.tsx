@@ -510,3 +510,54 @@ test("notes about moving to a newer version aren't shown at install", async () =
   expect(install.getByText(/keep its port inside your network/)).toBeTruthy();
   expect(install.queryByText("Only for updates.")).toBeNull();
 });
+
+test("before several apps are installed, says who can reach them and which ones let a stranger in", async () => {
+  const open = { published: true, start: "setup" };
+  const fetch = serverAt({
+    ...base("manage"),
+    "GET /catalogue": [200, { apps: [dozzle, ollama, { ...radarr, ...open }, { ...sonarr, ...open }], bundles }],
+    "POST /hosts/4/apps/ollama/plan": [200, plan(at("203.0.114.7"), { app: "ollama" })],
+    "POST /hosts/4/apps/radarr/plan": [200, plan(at("203.0.114.7"), { app: "radarr" })],
+  });
+  await openApps();
+  press("Install several apps");
+  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  expect(form.queryByRole("note", { name: "Who can reach this" })).toBeNull(); // nothing is ticked yet
+  fireEvent.click(form.getByRole("button", { name: /Media server/ }));
+  fireEvent.click(form.getByLabelText(/Ollama/));
+  const note = await form.findByRole("note", { name: "Who can reach this" });
+  expect(note.className).toBe("reach bad");
+  expect(note.textContent).toContain("203.0.114.7 is an address on the internet, so anyone can reach these apps as soon as they start, unless a firewall in front of media blocks their ports.");
+  expect(note.textContent).toContain("No sign-in: Ollama");
+  expect(note.textContent).toContain("First visitor becomes the administrator: Radarr, Sonarr");
+  // The server is asked once, with a check that changes nothing.
+  expect(fetch.mock.calls.filter(([path]) => String(path).endsWith("/plan")).length).toBe(1);
+});
+
+test("a set's form says so when it couldn't read the server's address, and each installed app says what to do first", async () => {
+  serverAt({
+    ...base("manage"),
+    "GET /catalogue": [200, { apps: [ollama, radarr, sonarr], bundles }],
+    "GET /hosts/4/app-sets": [
+      200,
+      {
+        set: appSet("partly", [
+          { app: "ollama", name: "Ollama", state: "ok", firstRun: "Ollama has no password, so keep its port inside your network." },
+          { app: "radarr", name: "Radarr", state: "failed", detail: "Port 7878 is in use.", firstRun: "The first person to open Radarr sets it up." },
+        ], { finishedAt: Math.floor(Date.now() / 1000) - 5 }),
+      },
+    ],
+  });
+  await openApps();
+  const panel = within(await screen.findByRole("group", { name: "Apps installed together" }));
+  expect(panel.getByText("Ollama has no password, so keep its port inside your network.")).toBeTruthy();
+  expect(panel.queryByText("The first person to open Radarr sets it up.")).toBeNull(); // it wasn't installed
+
+  fireEvent.click(panel.getByRole("button", { name: "Choose the missing apps again" }));
+  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  fireEvent.click(form.getByLabelText(/Ollama/));
+  // The check of Ollama has no answer here, as when the server doesn't answer.
+  const note = await form.findByRole("note", { name: "Who can reach this" });
+  expect(note.className).toBe("reach");
+  expect(note.textContent).toContain("IBRAMENU couldn't read the address of media, so it can't tell whether the internet can reach it. If it can, so can Ollama.");
+});

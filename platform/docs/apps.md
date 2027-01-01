@@ -73,7 +73,10 @@ So the install form says two things:
   starting password to change, "the first person to open it becomes its administrator", or where
   to find a password that was generated on the server. When several apps are installed in one
   go, each app's line appears under it as soon as it is installed.
-- **Who can reach this**, with the result of the check: what the server's address says.
+- **Who can reach this**, with the result of the check: what the server's address says. The
+  form for several apps shows it above its Install button, and the review of a new server with
+  apps shows it too. A new server that gets its address from your network has none yet, so the
+  review says that IBRAMENU can't tell, and names the apps that let a stranger in.
 
 | The server's address | What the form says |
 |---|---|
@@ -119,8 +122,12 @@ server. Pick a **bundle**, such as "Media server", tick single apps, or both, th
   one that is on the server already. Install those on their own, from their tile.
 - **Stop after this app** lets the app that is being installed finish and leaves the rest alone.
 - The form adds up the memory the chosen apps recommend and shows it beside the server's memory.
-- Open each new app straight away and set up its first account. Several apps let the first
-  visitor become the administrator.
+- Before you press **Install**, the form says [who can reach the apps](#who-can-reach-an-app),
+  going by the server's address, and names the ones that have no sign-in or let the first
+  visitor become the administrator. In a set this matters more, because the apps start one
+  after the other while you aren't looking.
+- Open each new app straight away and set up its first account. Each installed app says under
+  its name what to do first.
 
 A bundle is only a list of apps that go well together. Each app is still installed from its own
 recipe, exactly as if you had chosen it yourself. The same choice is offered when you

@@ -98,7 +98,9 @@ export function ReachNote({ address, noAddress, hostName, apps }: Props) {
   } else if (reach === "private") {
     lead = `${address} is a private address, so ${them} ${one ? "is" : "are"} open to everyone on your network. The internet can reach ${one ? "it" : "them"} too if your router forwards ${port}, or if ${hostName} has a public IPv6 address, which IBRAMENU can't see yet.`;
   } else {
-    lead = noAddress ?? `IBRAMENU can't tell from ${address || "its address"} whether ${hostName} can be reached from the internet. If it can, so can ${them}.`;
+    lead = address
+      ? `IBRAMENU can't tell from ${address} whether ${hostName} can be reached from the internet. If it can, so can ${them}.`
+      : (noAddress ?? `IBRAMENU couldn't read the address of ${hostName}, so it can't tell whether the internet can reach it. If it can, so can ${them}.`);
   }
 
   return (

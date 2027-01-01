@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHead } from "./PageHead";
 import { useRemembered } from "./remember";
 import { useCan } from "./Role";
@@ -22,9 +22,11 @@ import {
   type Host,
   type HostApp,
   type HostApps,
+  planApp,
 } from "./api";
 import { AppChange } from "./AppChange";
 import { AppPicker, memoryWords, whyNotInSet } from "./AppPicker";
+import { ReachNote } from "./Reach";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatBytes, formatTime } from "./format";
 
@@ -291,6 +293,21 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
     onServer.has(app.id) ? "on this server" : view?.outdated.includes(app.id) ? "needs newer agent" : whyNotInSet(app, view?.access ?? []);
   const chosenApps = catalogue.filter((app) => picked.includes(app.id) && !blocked(app));
 
+  // The server's own address, to say who will be able to reach the apps of a set. The server
+  // reports it with the check of an app, so the first app ticked is checked once. Nothing
+  // changes on the server, and without an answer the form says that it can't tell.
+  const [reach, setReach] = useState<{ host: number; address?: string }>();
+  const askedReach = useRef(0);
+  const firstPicked = chosenApps[0]?.id;
+  useEffect(() => {
+    if (!picking || !id || !firstPicked || askedReach.current === id) return;
+    askedReach.current = id;
+    void planApp(id, firstPicked, "install", {})
+      .then((plan) => plan.values.find((value) => value.name === "HOST_ADDRESS" && value.from === "default")?.value)
+      .catch(() => undefined)
+      .then((address) => setReach({ host: id, address }));
+  }, [picking, id, firstPicked]);
+
   async function installSet(event: FormEvent) {
     event.preventDefault();
     if (starting || chosenApps.length === 0) return;
@@ -482,6 +499,7 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
               {host.facts?.memoryTotal ? `. ${host.name} has ${formatBytes(host.facts.memoryTotal)}` : ""}.
             </p>
           )}
+          {chosenApps.length > 0 && reach?.host === id && <ReachNote address={reach.address} hostName={host.name} apps={chosenApps} />}
           {installProblem && (
             <p role="alert" className="bad">
               {installProblem}

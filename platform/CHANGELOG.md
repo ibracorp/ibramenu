@@ -21,7 +21,8 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   install now says so in red, and says when the app has no sign-in or lets the first visitor
   become its administrator. On a private address it says who on your network can reach such an
   app. IBRAMENU only knows one IPv4 address of the server and can't see a router or firewall in
-  front of it, so it never says that an app can't be reached.
+  front of it, so it never says that an app can't be reached. The same warning shows before
+  several apps or a bundle are installed, and in the review of a new server with apps.
   [Who can reach an app](docs/apps.md#who-can-reach-an-app)
 
 ### Changed
