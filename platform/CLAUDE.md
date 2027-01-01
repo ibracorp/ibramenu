@@ -42,6 +42,11 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
   is missing or untested goes in `docs/limits.md`.
 - **Links from code into the guide** are written
   `https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/PAGE.md#heading`.
+- **Download commands in the guide** (`install.sh`, `proxmox-install.sh`, `compose.yaml`) name
+  one published version, never the `v3` branch. `go test ./docs` checks it, and
+  `release/name-in-guide.sh VERSION` moves them on after a release.
+- **GitHub's checks** end in one job, "Platform checks", which is the one a merge waits for. A
+  new job in `.github/workflows/platform.yml` must be added to its `needs`.
 - **A new setting** goes into `compose.yaml`, `release/compose.yaml` (GitHub compares the two)
   and `docs/settings.md`.
 - **Database.** Add the next numbered file in `internal/store/migrations`. Never edit one that

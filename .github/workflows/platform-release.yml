@@ -1,7 +1,8 @@
 name: Platform release
 
 # Publishes an IBRAMENU 3.0 preview: the container image, and the packages
-# for installing without Docker, which are attached to the release. It runs only
+# for installing without Docker, which are attached to the release together
+# with the installers and the Compose file that the guide links. It runs only
 # when someone makes a tag such as v3.0.0-preview.1, never when a pull
 # request is merged, and it has nothing to do with IBRAMENU 2.x.
 #
@@ -99,8 +100,10 @@ jobs:
           create-storage-record: false
 
   # The packages for installing without Docker (platform/packaging/install.sh
-  # downloads them). They are attached to the release that made the tag. This
-  # job stands by itself, so it can be run again without the image job.
+  # downloads them), and the three files people download first: install.sh,
+  # proxmox-install.sh and compose.yaml. They are attached to the release
+  # that made the tag, with one list of checksums. This job stands by
+  # itself, so it can be run again without the image job.
   programs:
     if: github.repository == 'ibracorp/ibramenu'
     runs-on: ubuntu-latest
@@ -148,24 +151,33 @@ jobs:
           sudo sh "$package/install.sh" --from "$package"
           curl -skf https://127.0.0.1:8090/api/v1/health
           sudo sh /usr/local/lib/ibramenu/install.sh --uninstall --delete-data
-      - name: Attach the packages to the release
+      - name: Attach the packages, the installers and the Compose file to the release
         run: |
           if ! names="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"; then
             echo "::error::There is no release for the tag $GITHUB_REF_NAME yet. Publish it on GitHub, then run this job again."
             exit 1
           fi
           # A version that was published is never replaced.
-          if grep -q '^ibramenu-.*\.tar\.gz$\|^SHA256SUMS$' <<<"$names"; then
-            echo "::error::The release $GITHUB_REF_NAME has its packages already. Choose the next number."
+          if grep -q '^ibramenu-.*\.tar\.gz$\|^SHA256SUMS$\|^install\.sh$\|^proxmox-install\.sh$\|^compose\.yaml$' <<<"$names"; then
+            echo "::error::The release $GITHUB_REF_NAME has its files already. Choose the next number."
             exit 1
           fi
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" /tmp/programs/ibramenu-*.tar.gz /tmp/programs/SHA256SUMS
-      # A signed statement that these packages were built by this workflow
+          (cd /tmp/programs && sha256sum -c SHA256SUMS)
+          # The list of checksums goes last: once it is there, everything it names is there.
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            /tmp/programs/ibramenu-*.tar.gz /tmp/programs/install.sh /tmp/programs/proxmox-install.sh /tmp/programs/compose.yaml
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" /tmp/programs/SHA256SUMS
+      # A signed statement that these files were built by this workflow
       # from this commit. Anyone can check a download:
       #   gh attestation verify ibramenu-VERSION-linux-amd64.tar.gz --owner ibracorp
-      # The packages are attached by now, so a problem here must not fail the release.
-      - name: Sign a statement of where the packages came from
+      #   gh attestation verify proxmox-install.sh --owner ibracorp
+      # The files are attached by now, so a problem here must not fail the release.
+      - name: Sign a statement of where the files came from
         continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: /tmp/programs/ibramenu-*.tar.gz
+          subject-path: |
+            /tmp/programs/ibramenu-*.tar.gz
+            /tmp/programs/install.sh
+            /tmp/programs/proxmox-install.sh
+            /tmp/programs/compose.yaml

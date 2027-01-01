@@ -19,12 +19,13 @@ Bash menu? See [Moving from IBRAMENU 2](moving-from-2.md).
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
 
-This runs the newest preview from the image `ghcr.io/ibracorp/ibramenu`, for Intel/AMD and ARM.
+The commands on this page download from a published version, never from code that is still
+changing. This runs the newest preview from the image `ghcr.io/ibracorp/ibramenu`, for Intel/AMD and ARM.
 The container runs without root, without any extra rights and with a read-only system. Its data is
 in the volume `ibramenu-data`. Settings go in a file named `.env` beside `compose.yaml`: see
 [Settings](settings.md).
@@ -35,7 +36,7 @@ For a machine with systemd, such as Debian or Ubuntu, on Intel/AMD or ARM (64-bi
 `curl` or `wget`, and nothing else: no Go, no Node.js, nothing to build.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/packaging/install.sh
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/packaging/install.sh
 less install.sh       # optional: read it before you run it
 sudo sh install.sh
 ```
@@ -76,7 +77,9 @@ in. It can write to its data folder and nowhere else.
   file on the way. Like the container image, it does not protect against someone who has taken
   over the project's GitHub account. From the preview after `3.0.0-preview.1`, each package
   also has a statement signed by GitHub that says which build made it:
-  [How it works](how-it-works.md#release-key) shows how to check one. The agents inside are a different matter: they carry
+  [How it works](how-it-works.md#release-key) shows how to check one. From `3.0.0-preview.3` on,
+  `install.sh`, `proxmox-install.sh` and `compose.yaml` are attached to each release too, and
+  listed in its `SHA256SUMS`. The agents inside are a different matter: they carry
   signatures made with a key that is never on GitHub, and Linux servers only accept those. See
   [Release key](how-it-works.md#release-key).
 
@@ -85,7 +88,7 @@ in. It can write to its data folder and nowhere else.
 For a Proxmox VE 9 node. In the node's shell (select the node in Proxmox, then **Shell**), as root:
 
 ```bash
-wget https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/packaging/proxmox-install.sh
+wget https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/packaging/proxmox-install.sh
 less proxmox-install.sh       # read it before you run it: it is short, and it runs as root on your node
 bash proxmox-install.sh
 ```

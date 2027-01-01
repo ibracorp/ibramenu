@@ -6,6 +6,11 @@ services:
     build: .
     image: ibramenu:dev
     restart: unless-stopped
+    labels:
+      # Watchtower and tools like it leave IBRAMENU alone, so that it never
+      # updates by itself in the night. An update changes the database: you
+      # choose when, after a backup. See "Update" in the guide.
+      com.centurylinklabs.watchtower.enable: "false"
     ports:
       # Every computer on your network can open it on port 8090, encrypted
       # with HTTPS. To keep others out, set IBRAMENU_BIND=127.0.0.1 in a file named .env beside this one.

@@ -31,8 +31,10 @@ IBRAMENU itself. What they cannot do is push a program to the servers that agent
 | `release/rehearse.sh` | Goes through a whole release with a throwaway key. Runs with every pull request |
 | `release/build-programs.sh` | Builds the packages for installing without Docker, with the signed agents inside |
 | `packaging/install.sh` | What people without Docker run. It downloads a package from the release and installs it |
-| `release/compose.yaml` | What testers download to run the image |
-| `.github/workflows/platform-release.yml` | Builds, checks and publishes the image when a tag is made, and attaches the packages to the release |
+| `packaging/proxmox-install.sh` | What people run in the shell of a Proxmox node. It creates a container and installs a package in it |
+| `release/compose.yaml` | What people download to run the image |
+| `release/name-in-guide.sh` | Points the guide's download commands at a release that was published |
+| `.github/workflows/platform-release.yml` | Builds, checks and publishes the image when a tag is made, and attaches the packages, both installers, `compose.yaml` and the checksums to the release |
 
 ## Once: make the release key
 
@@ -135,9 +137,17 @@ with a higher number, and later `3.0.0` itself, and never goes back.
      release only after that.
    - A second job, **programs**, builds the packages for installing without Docker and attaches
      them to the release you just published: `ibramenu-VERSION-linux-amd64.tar.gz`, the same
-     for `arm64`, and `SHA256SUMS`. If it says there is no release for the tag yet, the tag was
+     for `arm64`, `install.sh`, `proxmox-install.sh`, `compose.yaml` and `SHA256SUMS`, which
+     lists them all. If it says there is no release for the tag yet, the tag was
      made without a release: publish the release, then run that job again. It never replaces
-     packages that are already there.
+     files that are already there.
+   - When both jobs are green, point the guide at the new version:
+     `release/name-in-guide.sh 3.0.0-preview.3`, and open a pull request with what it changed.
+     The guide's commands download `install.sh`, `proxmox-install.sh` and `compose.yaml` from a
+     release, never from the `v3` branch, so a change to them reaches people only when you
+     publish. The script refuses while the release has no files. Until that pull request is
+     merged, the guide keeps downloading from the version before, which still works. Make the
+     same change to the `README.md` on `main`.
    - Move the lines under "Not released yet" in [CHANGELOG.md](../CHANGELOG.md) under the new
      version, in a pull request, and use them as the release notes.
 4. **The first time only,** make the image public: on the organisation's **Packages** page open

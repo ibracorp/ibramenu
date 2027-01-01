@@ -14,7 +14,7 @@ You need Go 1.27, Node.js 26 and `make`. `make run` builds and starts it on <htt
 | `sudo IBRAMENU_THROWAWAY_MACHINE=yes go test ./internal/agent/hostexec -run RealDocker -v` | Installs an older Vaultwarden with this machine's real Docker, updates it, undoes the update and removes it. Only for a throwaway machine |
 | `./test-proxmox-install.sh` | Tests `packaging/proxmox-install.sh` against stand-ins for Proxmox's commands. Changes nothing on this machine |
 | `sudo ./test-installer.sh` | Installs, updates and removes IBRAMENU with `packaging/install.sh` and systemd on this machine. Only for a throwaway machine |
-| `release/build-programs.sh VERSION FOLDER` | Builds the packages that people without Docker install |
+| `release/build-programs.sh VERSION FOLDER` | Builds the packages that people without Docker install, and puts the installers, `compose.yaml` and the checksums beside them |
 | `./test-image.sh` | Builds the container image and tests it |
 | `release/rehearse.sh` | Goes through a whole release with a throwaway key, and publishes nothing. Needs Docker |
 | `cd web && npm run dev` | Shows changes to the web interface at once. Keep `./bin/ibramenu` running beside it |

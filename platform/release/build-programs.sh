@@ -3,7 +3,11 @@
 # of processor:  release/build-programs.sh VERSION FOLDER
 #
 # Out come FOLDER/ibramenu-VERSION-linux-amd64.tar.gz, the same for arm64,
-# and FOLDER/SHA256SUMS. A package holds the server program with the web
+# the three files that people download first (install.sh, proxmox-install.sh
+# and compose.yaml), and FOLDER/SHA256SUMS, which lists all five. They are
+# attached to the release, so that what the guide tells people to download
+# and run belongs to a version, and does not change when the code does.
+# A package holds the server program with the web
 # interface inside, the agents that Linux servers download from it, the
 # service file, packaging/install.sh, which puts them in place, and the licences.
 #
@@ -46,6 +50,11 @@ for arch in amd64 arm64; do
     chmod 644 "$work/$name"/agents/*.sig 2>/dev/null || true
     tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$name"
 done
-(cd "$out" && sha256sum "ibramenu-$version-linux-amd64.tar.gz" "ibramenu-$version-linux-arm64.tar.gz" >SHA256SUMS)
+# What people download before they have a package: the two installers and the
+# Compose file for the image.
+cp packaging/install.sh packaging/proxmox-install.sh release/compose.yaml "$out/"
+chmod 644 "$out/install.sh" "$out/proxmox-install.sh" "$out/compose.yaml"
+(cd "$out" && sha256sum "ibramenu-$version-linux-amd64.tar.gz" "ibramenu-$version-linux-arm64.tar.gz" \
+    install.sh proxmox-install.sh compose.yaml >SHA256SUMS)
 echo "Built in $out:"
 ls -l "$out"

@@ -1,8 +1,12 @@
 name: Platform
 
+# The checks of IBRAMENU 3. They run for every pull request, so that GitHub
+# can require their result before a merge: the job "Platform checks" at the
+# end is the one to require. A pull request that changes nothing of the
+# platform skips the tests, and that job still reports that all is well.
+
 on:
   pull_request:
-    paths: ["platform/**", ".github/workflows/platform.yml"]
   push:
     branches: [v3]
     paths: ["platform/**", ".github/workflows/platform.yml"]
@@ -10,8 +14,40 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A new push to a pull request replaces the run of the push before it.
+  group: platform-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  # Decides whether the tests are needed: only when the platform or this file changed.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      platform: ${{ steps.look.outputs.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # For a pull request this is the merge with its target: the first parent is the target.
+          fetch-depth: 2
+      - name: Look at which files changed
+        id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          platform=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            if ! grep -q '^platform/\|^\.github/workflows/platform\.yml$' <<<"$files"; then platform=false; fi
+          fi
+          echo "platform=$platform" >>"$GITHUB_OUTPUT"
+          echo "Run the platform's tests: $platform"
+
+  # The server's and the web interface's own tests.
+  unit:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -28,14 +64,8 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: platform/web/package-lock.json
-      - name: Check and test
-        run: make test
-      - name: Look for data races
-        run: go test -race ./...
-      - name: Build
-        run: make build
-      - name: Test the finished program
-        run: ./test-app.sh
+      - name: Check and test, looking for data races
+        run: make test GOTESTFLAGS=-race
       - name: Check the signatures of a version that waits to be released
         run: |
           # A version whose tag exists was checked when it was published, and the code has moved on since.
@@ -48,6 +78,29 @@ jobs:
           done
       - name: Build for ARM servers
         run: CGO_ENABLED=0 GOARCH=arm64 go build -o /dev/null ./cmd/ibramenu
+
+  # The agent in containers, and app updates with real Docker.
+  agent:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
+      - name: Build
+        run: make build
       - name: Test the agent in Debian and Ubuntu containers
         run: ./test-agent.sh
       - name: Update an app and undo the update with this machine's real Docker
@@ -55,18 +108,67 @@ jobs:
         run: |
           go test -c -o /tmp/apps-live.test ./internal/agent/hostexec
           sudo IBRAMENU_THROWAWAY_MACHINE=yes /tmp/apps-live.test -test.run RealDocker -test.v
+
+  # The finished program, the agent and the installers on this machine, with the real systemd.
+  machine:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
+      - name: Build
+        run: make build
+      - name: Test the finished program
+        run: ./test-app.sh
       - name: Install the agent on this machine with the real systemd
         run: IBRAMENU_THROWAWAY_MACHINE=yes ./test-agent-machine.sh
       - name: Install IBRAMENU on this machine with the installer and the real systemd
         run: IBRAMENU_THROWAWAY_MACHINE=yes ./test-installer.sh
       - name: Test the one-command install for Proxmox against stand-ins
         run: ./test-proxmox-install.sh
+
+  # By itself, so that a problem found in something IBRAMENU is built with
+  # doesn't look like a failed test.
+  security:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
       - name: Look for known security problems
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@latest ./...
           cd web && npm audit
 
   browser:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -96,6 +198,8 @@ jobs:
         run: ./test-browser.sh
 
   image:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -117,10 +221,34 @@ jobs:
           cd platform/release
           docker compose config | grep 'image: ghcr.io/ibracorp/ibramenu:preview'
           docker compose config | grep 'name: ibramenu-data'
+          docker compose config | grep 'com.centurylinklabs.watchtower.enable: "false"'
           IBRAMENU_VERSION=3.0.0-preview.1 IBRAMENU_VOLUME=platform_ibramenu-data docker compose config | grep -c 'ibramenu:3.0.0-preview.1\|name: platform_ibramenu-data' | grep -x 2
           cd ..
           # Apart from where the image comes from and the volume's fixed name, both files run it the same way.
           diff <(docker compose config | grep -v '^name:\|image:\|build:\|context:\|dockerfile:\|name: ') \
                <(cd release && docker compose config | grep -v '^name:\|image:\|name: ')
           docker compose config | grep 'host_ip: 0.0.0.0'
-          IBRAMENU_BIND=127.0.0.1 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 127.0.0.1' | grep 'published: "9000"' 
+          IBRAMENU_BIND=127.0.0.1 IBRAMENU_PORT=9000 docker compose config | grep -A3 'host_ip: 127.0.0.1' | grep 'published: "9000"'
+
+  # The one result that GitHub is told to require before a merge. It always
+  # runs, and passes when every job above passed or was not needed.
+  result:
+    name: Platform checks
+    if: always()
+    needs: [changes, unit, agent, machine, security, browser, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check passed, or was not needed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          if [ "$(jq -r '.changes.result' <<<"$RESULTS")" != success ]; then
+            echo "::error::Couldn't work out which files changed, so nothing was tested."
+            exit 1
+          fi
+          if ! jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null; then
+            echo "::error::A check failed or was stopped. Open it above to see which."
+            exit 1
+          fi

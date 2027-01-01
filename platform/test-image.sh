@@ -34,6 +34,8 @@ grep -q 'Continue with HTTPS' <<<"$(curl -sf --noproxy 127.0.0.1 "http://127.0.0
 grep -q 'made by IBRAMENU' <<<"$(docker exec "$name" /ibramenu certificate 2>&1)" || fail "the certificate command does not run in the container"
 grep -q '"setup code"=' <<<"$(docker logs "$name" 2>&1)" || fail "the log has no setup code"
 [ "$(docker inspect -f '{{.Config.User}}' "$image")" = "65532:65532" ] || fail "the image runs as root"
+[ "$(docker inspect -f '{{index .Config.Labels "com.centurylinklabs.watchtower.enable"}}' "$image")" = false ] ||
+    fail "the image does not tell Watchtower to leave it alone"
 grep -q "no administrator yet" <<<"$(docker exec "$name" /ibramenu reset-password 2>&1 || true)" || fail "reset-password does not run in the container"
 ! docker exec "$name" /bin/sh -c true >/dev/null 2>&1 || fail "the image has a shell"
 # The agents that Linux servers download are in the image, for both kinds of processor.
