@@ -313,6 +313,21 @@ checkcompose() {
   fi
 }
 
+# Runs the benchmark script "yabs" with the given options. The script is only
+# accepted over HTTPS, also after a redirect, and only runs once all of it has
+# arrived.
+run_benchmark() {
+  local script
+  script="$(mktemp)"
+  if curl -fsSL --proto '=https' --proto-redir '=https' -o "$script" https://yabs.sh && [ -s "$script" ]; then
+    bash "$script" "$@"
+  else
+    echo "Couldn't download the benchmark script from https://yabs.sh, so nothing was run."
+    echo "Check the internet connection of this server and try again."
+  fi
+  rm -f "$script"
+}
+
 # IBRACORP motd
 ibramotd() {
   if [ -d /etc/update-motd.d ]; then

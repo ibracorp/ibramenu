@@ -11,4 +11,4 @@ source /opt/ibracorp/ibramenu/ibrafunc.sh
 
 ibralogo
 msgbox "Benchmark - System Performance (older Version)"
-curl -sL yabs.sh | bash -s -- -fi4
+run_benchmark -fi4
