@@ -120,7 +120,7 @@ const inventory = {
   ],
   guests: [
     { id: 100, name: "docker", kind: "vm", node: "pve1", status: "running", template: false, cpu: 0.125, cpus: 4, memory: 5 * gib, maxMemory: 8 * gib, uptime: 3600, noBackup: false },
-    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0, noBackup: true },
+    { id: 101, name: "windows-test", kind: "vm", node: "pve1", status: "stopped", template: false, cpu: 0, cpus: 2, memory: 0, maxMemory: 4 * gib, uptime: 0, noBackup: true, backupOff: true },
     { id: 201, name: "pihole", kind: "container", node: "pve1", status: "running", template: false, cpu: 0.004, cpus: 1, memory: 96 * 2 ** 20, maxMemory: 512 * 2 ** 20, uptime: 60, noBackup: false },
     { id: 9000, name: "debian", kind: "vm", node: "pve1", status: "stopped", template: true, cpu: 0, cpus: 2, memory: 0, maxMemory: 2 * gib, uptime: 0, noBackup: true },
   ],
@@ -187,7 +187,7 @@ test("shows what a Proxmox server holds", async () => {
   expect(cells("pve1")).toEqual(["pve1", "Online", "7% of 8 CPUs", "12.0 GiB of 32.0 GiB (38%)", "40 days"]);
   expect(cells("pve2")).toEqual(["pve2", "Offline", "", "", ""]);
   expect(cells("docker")).toEqual(["100", "docker", "VM", "pve1", "Running", "13% of 4 CPUs", "5.0 GiB of 8.0 GiB (63%)", "In a backup job"]);
-  expect(cells("windows-test")).toEqual(["101", "windows-test", "VM", "pve1", "Stopped", "", "", "No backup job"]);
+  expect(cells("windows-test")).toEqual(["101", "windows-test", "VM", "pve1", "Stopped", "", "", "Backup job is off"]);
   expect(cells("pihole")).toEqual(["201", "pihole", "Container", "pve1", "Running", "under 1% of 1 CPU", "96 MiB of 512 MiB (19%)", "In a backup job"]);
   expect(cells("debian")[4]).toBe("Template");
   expect(cells("All guests except 101")).toEqual(["All guests except 101", "02:30", "backups", "On", ""]);
@@ -199,7 +199,7 @@ test("shows what a Proxmox server holds", async () => {
     "Node pve2 is offline.",
     "Storage local on pve1 is 93% full.",
     "Storage local on pve2 is unavailable.",
-    "No backup job covers windows-test (101).",
+    "The only backup job for windows-test (101) is turned off. Turn it on in Proxmox, under Datacenter, Backup.",
   ]);
   expect(cells("backups")).toEqual(["backups", "All nodes", "nfs", "Available", "700 GiB of 2.0 TiB (35%)"]);
 });

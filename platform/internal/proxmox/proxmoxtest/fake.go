@@ -81,9 +81,11 @@ type Server struct {
 	Rights any
 	// Resources is the answer of /cluster/resources.
 	Resources any
-	// BackupJobs and NotBackedUp are the answers of /cluster/backup and
-	// /cluster/backup-info/not-backed-up. NoBackupRights makes both answer
-	// that the token may not read them.
+	// BackupJobs is the answer of /cluster/backup. NotBackedUp is the answer
+	// of /cluster/backup-info/not-backed-up: leave it nil, and the server
+	// works it out from Resources and BackupJobs the way Proxmox does, which
+	// counts a job that is turned off. NoBackupRights makes both answer that
+	// the token may not read them.
 	BackupJobs, NotBackedUp any
 	NoBackupRights          bool
 	// ClusterTasks is the answer of /cluster/tasks: the tasks that ended
@@ -196,12 +198,64 @@ func BackupJobs() []map[string]any {
 	}
 }
 
-// NotBackedUp are the guests of Cluster that no job covers, as Proxmox lists them.
-func NotBackedUp() []map[string]any {
-	return []map[string]any{
-		{"vmid": 101, "name": "windows-test", "type": "qemu"},
-		{"vmid": 202, "type": "lxc"},
+// notBackedUp lists the guests that no backup job includes, the way Proxmox
+// does (PVE/API2/Cluster/BackupInfo.pm and get_included_guests in
+// PVE/VZDump.pm). Proxmox never looks at "enabled" there, so a guest that is
+// only in a turned-off job is not listed. A job chooses its guests by pool
+// if it names one, otherwise by its list, otherwise all but the excluded
+// ones, and a job for one node leaves out the guests of the others.
+func notBackedUp(resources, backupJobs any) []map[string]any {
+	type entry struct {
+		Type, Node, Name, Pool string
+		VMID                   json.Number
 	}
+	type job struct {
+		VMID, Exclude, Pool, Node string
+		All                       json.Number
+	}
+	var guests []entry
+	var jobs []job
+	read := func(from, to any) {
+		text, _ := json.Marshal(from)
+		if err := json.Unmarshal(text, to); err != nil {
+			panic("proxmoxtest: can't work out the guests without a backup job: " + err.Error())
+		}
+	}
+	read(resources, &guests)
+	read(backupJobs, &jobs)
+	split := func(list string) []string {
+		return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' })
+	}
+	list := []map[string]any{}
+	for _, guest := range guests {
+		if guest.Type != "qemu" && guest.Type != "lxc" {
+			continue
+		}
+		id := guest.VMID.String()
+		included := false
+		for _, job := range jobs {
+			if job.Node != "" && job.Node != guest.Node {
+				continue
+			}
+			switch {
+			case job.Pool != "":
+				included = included || guest.Pool == job.Pool
+			case job.VMID != "":
+				included = included || slices.Contains(split(job.VMID), id)
+			case job.All.String() != "" && job.All.String() != "0":
+				included = included || !slices.Contains(split(job.Exclude), id)
+			}
+		}
+		if !included {
+			number, _ := guest.VMID.Int64()
+			line := map[string]any{"vmid": number, "type": guest.Type}
+			if guest.Name != "" {
+				line["name"] = guest.Name
+			}
+			list = append(list, line)
+		}
+	}
+	return list
 }
 
 // New starts a fake server. Stop it with Close.
@@ -212,7 +266,7 @@ func New() *Server {
 		{"backups", 100, 1798425000, 21 << 30, "docker"},
 		{"backups", 100, 1798338600, 20 << 30, "docker"},
 		{"backups", 201, 1798425000, 700 << 20, "pihole"},
-	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp(), Configs: map[int]map[string]any{
+	}, Resources: Cluster(), BackupJobs: BackupJobs(), Configs: map[int]map[string]any{
 		100: {"name": "docker", "net0": "virtio=BC:24:11:2E:C5:4A,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:2E:C5:4B,bridge=vmbr1",
 			"cores": 4, "sockets": 1, "memory": "8192", "scsi0": "local:100/vm-100-disk-0.qcow2,iothread=1,size=64G", "ide2": "none,media=cdrom",
 			"boot": "order=scsi0;ide2"},
@@ -273,7 +327,12 @@ func New() *Server {
 	})
 	answer("/cluster/resources", func(string) any { return s.Resources })
 	answer("/cluster/backup", func(string) any { return s.BackupJobs })
-	answer("/cluster/backup-info/not-backed-up", func(string) any { return s.NotBackedUp })
+	answer("/cluster/backup-info/not-backed-up", func(string) any {
+		if s.NotBackedUp == nil {
+			return notBackedUp(s.Resources, s.BackupJobs)
+		}
+		return s.NotBackedUp
+	})
 	answer("/cluster/tasks", func(string) any {
 		if s.ClusterTasks == nil {
 			return []map[string]any{}

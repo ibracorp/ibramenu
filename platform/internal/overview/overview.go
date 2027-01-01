@@ -110,7 +110,8 @@ type ProxmoxServer struct {
 	// Unix time of the next one, or 0 if Proxmox does not say.
 	BackupJobs int   `json:"backupJobs"`
 	NextBackup int64 `json:"nextBackup,omitempty"`
-	// Unprotected counts the guests that no backup job covers.
+	// Unprotected counts the guests that no backup job covers, or only one
+	// that is turned off.
 	Unprotected int `json:"unprotected"`
 	// LastBackup is the Unix time when the latest backup that worked
 	// ended, or 0 if Proxmox's list of recent tasks has none.
@@ -532,7 +533,7 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 
 	// A template can be made again, so it is not counted.
 	names := map[int]string{}
-	var bare []string
+	var bare, off []string
 	for _, guest := range inventory.Guests {
 		names[guest.ID] = guestName(guest)
 		if guest.Template {
@@ -542,7 +543,10 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 		if guest.Status == "running" {
 			server.GuestsRunning++
 		}
-		if guest.NoBackup {
+		switch {
+		case guest.BackupOff:
+			off = append(off, guestName(guest))
+		case guest.NoBackup:
 			bare = append(bare, guestName(guest))
 		}
 	}
@@ -550,7 +554,7 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 		add(Attention, Backups, "%s", inventory.BackupProblem)
 	} else {
 		server.BackupsKnown = true
-		server.Unprotected = len(bare)
+		server.Unprotected = len(bare) + len(off)
 		for _, job := range inventory.BackupJobs {
 			if !job.Enabled {
 				continue
@@ -562,6 +566,9 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 		}
 		if len(bare) > 0 {
 			add(Attention, Backups, "No backup job covers %s: %s.", count(len(bare), "guest", "guests"), named(bare))
+		}
+		if len(off) > 0 {
+			add(Attention, Backups, "%s", proxmox.BackupOffLine(len(off), named(off)))
 		}
 	}
 
