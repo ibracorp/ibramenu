@@ -15,6 +15,7 @@ const checkWords: Record<Finding["check"], string> = {
   // In the order a workflow goes through them.
   snapshot: "Snapshots and backups",
   patch: "Updates installed",
+  apps: "App updates",
   health: "Health",
   updates: "Updates",
   docker: "Docker",

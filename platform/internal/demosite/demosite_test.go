@@ -241,3 +241,41 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("addresses that are quiet are forgotten")
 	}
 }
+
+// One machine has a whole network of IPv6 addresses to call from. They
+// count as one visitor, or its owner could take every place.
+func TestAnIPv6NetworkCountsAsOneVisitor(t *testing.T) {
+	site := newSite(t, func(o *Options) { o.Places, o.PerAddress = 5, 1 })
+	start(t, site, "[2001:db8:1:2::10]")
+	w := ask(site, "POST", "/demo/start", "[2001:db8:1:2:aaaa:bbbb:cccc:dddd]", nil, "")
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "You already have 1 demos open") {
+		t.Fatalf("another address of the same network got %d: %s", w.Code, w.Body)
+	}
+	// The network next to it is someone else.
+	start(t, site, "[2001:db8:1:3::10]")
+}
+
+// Another website can't start demos in the name of its own visitors.
+func TestADemoIsOnlyStartedFromItsOwnPage(t *testing.T) {
+	site := newSite(t, nil)
+	for _, headers := range [][]string{
+		{"Sec-Fetch-Site", "cross-site"},
+		{"Sec-Fetch-Site", "same-site"},
+		{"Origin", "https://elsewhere.example"},
+		{"Origin", "null"},
+	} {
+		w := ask(site, "POST", "/demo/start", "203.0.113.5", nil, "", headers...)
+		if w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
+			t.Errorf("%v: got %d", headers, w.Code)
+		}
+	}
+	if taken, _ := site.state(time.Now()); taken != 0 {
+		t.Fatalf("%d demos were started from other websites", taken)
+	}
+	// The button of the start page, in a browser that says where it is, and in one that says nothing.
+	for _, headers := range [][]string{{"Sec-Fetch-Site", "same-origin", "Origin", "https://example.com"}, {"Origin", "http://example.com"}} {
+		if w := ask(site, "POST", "/demo/start", "203.0.113.5", nil, "", headers...); w.Code != http.StatusSeeOther {
+			t.Errorf("%v: got %d: %s", headers, w.Code, w.Body)
+		}
+	}
+}

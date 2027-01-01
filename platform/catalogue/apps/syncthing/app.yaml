@@ -1,0 +1,44 @@
+recipe: 1
+id: syncthing
+name: Syncthing
+summary: Keeps folders the same on your computers, phones and servers, without a cloud.
+category: productivity
+website: https://syncthing.net
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8384
+  SYNC_PORT:
+    type: port
+    label: Port your other devices connect to
+    default: 22000
+    advanced: true
+  DISCOVERY_PORT:
+    type: port
+    label: Port for finding devices on your network
+    default: 21027
+    advanced: true
+
+storage:
+  DATA_DIR:
+    label: Settings and the folders you sync
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /rest/noauth/health
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+  notes: Syncthing has no password until you set one. Open it straight after installing and set one under Actions, Settings, GUI.

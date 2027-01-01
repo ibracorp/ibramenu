@@ -1,0 +1,42 @@
+recipe: 1
+id: audiobookshelf
+name: Audiobookshelf
+summary: Streams your audiobooks and podcasts and remembers where you stopped.
+category: media
+website: https://www.audiobookshelf.org
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 13378
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your audiobooks and podcasts.
+    default: /mnt/media
+
+storage:
+  CONFIG_DIR:
+    label: Settings, users and listening progress
+    folder: ./config
+    backup: true
+  METADATA_DIR:
+    label: Covers and downloaded details
+    folder: ./metadata
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /healthcheck
+  start_seconds: 120
+
+upgrade:
+  backup_first: true

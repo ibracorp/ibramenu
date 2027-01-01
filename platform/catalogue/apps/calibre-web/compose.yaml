@@ -1,0 +1,23 @@
+name: calibre-web
+
+services:
+  calibre-web:
+    image: linuxserver/calibre-web:0.6.28
+    container_name: calibre-web
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+      - "${BOOKS_PATH}:/books"
+    ports:
+      - "${WEB_PORT}:8083"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

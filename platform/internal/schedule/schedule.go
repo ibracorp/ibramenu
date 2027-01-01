@@ -111,7 +111,7 @@ type Schedule struct {
 	// only security updates.
 	SecurityOnly bool `json:"securityOnly,omitempty"`
 	// Steps is what a workflow does on each server, in this order:
-	// "snapshot", "patch", "check".
+	// "snapshot", "patch", "apps", "check".
 	Steps []string `json:"steps,omitempty"`
 	// KeepSnapshots is how many of the snapshots that a workflow took are kept
 	// on each guest. Older ones are deleted. 0 keeps them all.
@@ -173,6 +173,7 @@ type Patcher interface {
 type Linux interface {
 	Hosts
 	Patcher
+	Apps
 }
 
 // Servers is what a schedule needs from the Proxmox connections. Checks only
@@ -192,6 +193,7 @@ type Service struct {
 	db      *sql.DB
 	hosts   Hosts
 	patcher Patcher
+	apps    Apps
 	proxmox Servers
 	now     func() time.Time
 	// poll is how often a patch window looks at what it waits for.
@@ -214,7 +216,7 @@ func (s *Service) OnEnd(tell func(context.Context, Run)) { s.ended = tell }
 
 // New returns a Service.
 func New(db *sql.DB, linux Linux, servers Servers) *Service {
-	return &Service{db: db, hosts: linux, patcher: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}}
+	return &Service{db: db, hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {

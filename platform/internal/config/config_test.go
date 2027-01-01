@@ -39,6 +39,12 @@ func TestLoad(t *testing.T) {
 			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", HTTPS: true, KeepHistory: 30 * day}, false},
 		{"a time to keep history that is no number is refused", map[string]string{"IBRAMENU_KEEP_HISTORY_DAYS": "a month"}, Config{}, true},
 		{"a negative time to keep the audit log is refused", map[string]string{"IBRAMENU_KEEP_AUDIT_DAYS": "-1"}, Config{}, true},
+		{"signing out after a quiet period can be turned on", map[string]string{"IBRAMENU_SIGN_OUT_AFTER_MINUTES": "30"},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", HTTPS: true, SignOutAfter: 30 * time.Minute}, false},
+		{"signing out after a quiet period can be named as off", map[string]string{"IBRAMENU_SIGN_OUT_AFTER_MINUTES": "0"},
+			Config{Listen: "127.0.0.1:8090", DataDir: "data", KeyFile: "data/secret.key", AgentListen: "0.0.0.0:8443", HTTPS: true}, false},
+		{"a quiet period too short to work in is refused", map[string]string{"IBRAMENU_SIGN_OUT_AFTER_MINUTES": "1"}, Config{}, true},
+		{"a quiet period that is no number is refused", map[string]string{"IBRAMENU_SIGN_OUT_AFTER_MINUTES": "half an hour"}, Config{}, true},
 		{"an address without a port is refused", map[string]string{"IBRAMENU_LISTEN": "localhost"}, Config{}, true},
 	}
 	for _, tt := range tests {

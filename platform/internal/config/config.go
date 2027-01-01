@@ -43,6 +43,9 @@ type Config struct {
 	// KeepHistory is how long finished jobs and runs are kept, and
 	// KeepAudit how long the audit log is. Zero keeps them forever.
 	KeepHistory, KeepAudit time.Duration
+	// SignOutAfter is after how long without the person doing anything
+	// they are signed out. Zero: only after the seven days of a sign-in.
+	SignOutAfter time.Duration
 }
 
 // Load reads the settings with getenv, normally os.Getenv.
@@ -95,6 +98,14 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.KeepAudit, err = days(getenv, "IBRAMENU_KEEP_AUDIT_DAYS", 365); err != nil {
 		return Config{}, err
+	}
+	if v := getenv("IBRAMENU_SIGN_OUT_AFTER_MINUTES"); v != "" {
+		// A sign-in ends after seven days anyway, which is 10080 minutes.
+		n, err := strconv.Atoi(v)
+		if err != nil || n != 0 && (n < 5 || n > 10080) {
+			return Config{}, fmt.Errorf("IBRAMENU_SIGN_OUT_AFTER_MINUTES must be a number of minutes from 5 to 10080, or 0 to turn it off, not %q", v)
+		}
+		cfg.SignOutAfter = time.Duration(n) * time.Minute
 	}
 	if (cfg.HTTPSCert == "") != (cfg.HTTPSKey == "") {
 		return Config{}, fmt.Errorf("IBRAMENU_HTTPS_CERT and IBRAMENU_HTTPS_KEY belong together: set both, or neither")

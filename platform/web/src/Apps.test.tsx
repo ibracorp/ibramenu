@@ -105,6 +105,17 @@ test("finds an app, shows what it needs, checks it on the server and installs it
   expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "install", recipe: "a".repeat(64), values: { WEB_PORT: "8990" } }]);
 });
 
+test("offers to request an app, with the search as its name when nothing matches", async () => {
+  serverAt(base("manage"));
+  await openApps();
+  const link = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
+  expect(link("Request an app")).toBe("https://github.com/ibracorp/ibramenu/issues/new?template=4-app-request.yml");
+  fireEvent.change(screen.getByLabelText("Search apps"), { target: { value: " pi hole " } });
+  expect(screen.getByText(/No apps match. Is one missing\?/)).toBeTruthy();
+  expect(link("Request it on GitHub")).toBe("https://github.com/ibracorp/ibramenu/issues/new?template=4-app-request.yml&title=%5BApp%5D%20pi%20hole");
+  expect(link("vote for an app others asked for")).toContain("label%3A%22app%20request%22");
+});
+
 test("a change of a setting needs a new check, and a check that stops offers no install", async () => {
   const stopped = plan(usual, { ok: false, checks: [{ state: "stop", text: "Web interface port: port 8989 is already in use on this host. Choose another." }] });
   serverAt({ ...base("manage"), "POST /hosts/4/apps/sonarr/plan": [200, stopped] });
@@ -233,6 +244,18 @@ test("an update to a newer version copies the data first, unless that is turned 
     { mode: "update", values: {}, skipData: true },
   ]);
   expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "update", recipe: "a".repeat(64), values: {}, skipData: true }]);
+});
+
+test("an update that waits for the server's agent says so", async () => {
+  serverAt({
+    ...base("manage", [onServer({ updateWaits: true })]),
+    "GET /hosts/4/apps": [200, { apps: [onServer({ updateWaits: true })], outdated: ["sonarr"], access: [], folders: ["/mnt"] }],
+  });
+  await openApps();
+  expect(await screen.findByText(/update available once the agent is updated/)).toBeTruthy();
+  expect(screen.getByText(/Update the agent on the Linux servers page, then those apps can be installed and updated\./)).toBeTruthy();
+  // The agent would refuse it, so the button doesn't offer it.
+  expect(screen.queryByRole("button", { name: "Update Sonarr" })).toBeNull();
 });
 
 test("a change of settings alone offers no copy of the data", async () => {

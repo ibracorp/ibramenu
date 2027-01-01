@@ -29,6 +29,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/demosite"
 	"github.com/ibracorp/ibramenu/platform/internal/diagnostics"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
+	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
@@ -182,6 +183,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	authService.SignOutAfter(cfg.SignOutAfter)
 
 	proxmoxService := proxmox.NewService(db, box)
 	if err := proxmoxService.Resume(ctx); err != nil {
@@ -226,6 +228,13 @@ func run(ctx context.Context, args []string) error {
 		}
 	})
 	go schedules.Watch(ctx)
+	alertService.Summarise(overview.New(hostService, proxmoxService, schedules))
+	if certificates != nil {
+		alertService.WatchCertificate(func() (time.Time, bool) {
+			info := certificates.Info()
+			return info.NotAfter, info.Own
+		})
+	}
 	go alertService.Watch(ctx, hostService, proxmoxService)
 
 	usageService := usage.New(db)
@@ -313,6 +322,10 @@ func run(ctx context.Context, args []string) error {
 	if cfg.UpdateCheck && !demoMode {
 		checker := updates.New(version)
 		options = append(options, server.WithUpdates(checker))
+		alertService.WatchVersion(func() (alerts.Release, bool) {
+			newer, found := checker.Newer()
+			return alerts.Release{Version: newer.Version, URL: newer.URL}, found
+		})
 		go checker.Run(ctx)
 	}
 	// What the diagnostics file says about the settings: switches, never values.

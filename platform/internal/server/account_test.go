@@ -122,7 +122,7 @@ func TestTwoFactor(t *testing.T) {
 	want := []string{
 		"turn on two-factor codes: refused: wrong password",
 		"turn on two-factor codes: ok",
-		"sign in: refused: wrong two-factor code",
+		"sign in: refused: wrong two-factor code, from 192.0.2.1",
 		"make new recovery codes: refused: wrong two-factor code",
 		"use recovery code: ok, 9 left",
 		"make new recovery codes: ok",
@@ -147,4 +147,92 @@ func appCode(t *testing.T, secret string, steps int64) string {
 	sum := mac.Sum(nil)
 	at := sum[len(sum)-1] & 0x0f
 	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[at:at+4])&0x7fffffff)%1_000_000)
+}
+
+// A wrong password at sign-in is on the Activity page, with where it came
+// from. What was typed as the name is kept only if it is an account.
+func TestWrongPasswordsAreInTheAuditLog(t *testing.T) {
+	s := newSite(t, site)
+	s.setUp()
+	wrong := `{"error":"Incorrect name or password."}`
+	s.expect(s.send("POST", "/api/v1/session", `{"name":"ada","password":"a guess"}`), 403, wrong)
+	s.expect(s.send("POST", "/api/v1/session", `{"name":"my-real-password-in-the-wrong-box","password":"Ada"}`), 403, wrong)
+	lines := func() string {
+		t.Helper()
+		rows, err := s.db.Query("SELECT user || ' | ' || action || ' | ' || result FROM audit_log WHERE result LIKE 'refused%' ORDER BY id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []string
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, line)
+		}
+		return strings.Join(got, "\n")
+	}
+	want := "Ada | sign in | refused: wrong password, from 192.0.2.1\n" +
+		"unknown | sign in | refused: no account has the name that was typed, from 192.0.2.1"
+	if got := lines(); got != want {
+		t.Errorf("audit log:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Strangers can't fill the log: past the limit one line says so.
+	var w wrongSignIns
+	now := time.Now()
+	listed, said := 0, 0
+	for range 100 {
+		l, first := w.next(now)
+		if l {
+			listed++
+		}
+		if first {
+			said++
+		}
+	}
+	if listed != wrongSignInsListed || said != 1 {
+		t.Errorf("of 100 wrong passwords %d were listed and %d lines said that more follow", listed, said)
+	}
+	if l, _ := w.next(now.Add(wrongSignInsEvery)); !l {
+		t.Error("after the time was up, a wrong password was still not listed")
+	}
+}
+
+// Only what a person does counts against the quiet period: a change, or a
+// request that the web interface marks.
+func TestWhatCountsAsThePersonActing(t *testing.T) {
+	for _, tt := range []struct {
+		method, header string
+		want           bool
+	}{
+		{"GET", "", false},
+		{"HEAD", "", false},
+		{"GET", "1", true},
+		{"GET", "yes", false},
+		{"POST", "", true},
+		{"DELETE", "", true},
+	} {
+		r := httptest.NewRequest(tt.method, "/api/v1/hosts", nil)
+		if tt.header != "" {
+			r.Header.Set(activeHeader, tt.header)
+		}
+		if got := personActed(r); got != tt.want {
+			t.Errorf("%s with %q: %v", tt.method, tt.header, got)
+		}
+	}
+
+	// Signed in with a limit, the session says so and ends by itself.
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.server.auth.SignOutAfter(15 * time.Minute)
+	s.expect(s.send("GET", "/api/v1/session", "", signedIn), 200, `{"state":"signed-in","name":"Ada","version":"9.9.9","role":"admin","tour":"new","signOutAfter":15}`)
+	if _, err := s.db.Exec("UPDATE sessions SET seen_at = seen_at - 16 * 60"); err != nil {
+		t.Fatal(err)
+	}
+	s.expect(s.send("GET", "/api/v1/hosts", "", signedIn), 401, `{"error":"Sign in first."}`)
+	s.expect(s.send("GET", "/api/v1/session", "", signedIn), 200, `{"state":"signed-out"}`)
 }

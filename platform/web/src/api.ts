@@ -20,6 +20,8 @@ export type Session = (
       tour?: "new" | "guide";
       /** A newer version of IBRAMENU that has been released. Only administrators are told. */
       update?: { version: string; url: string };
+      /** After how many minutes without the person doing anything they are signed out. Left out when that is off. */
+      signOutAfter?: number;
     }
 ) & {
   /** Set when this IBRAMENU runs as a demo: its servers are made up. */
@@ -35,14 +37,49 @@ export class Problem extends Error {}
  */
 export const signedOutEvent = "ibramenu:signed-out";
 
+/**
+ * When the person last clicked, typed, scrolled or moved the pointer, and
+ * whether the server has been told since. The pages ask the server by
+ * themselves every few seconds, so a request alone doesn't show that anyone
+ * is there. The server signs out someone who did nothing for the time in
+ * IBRAMENU_SIGN_OUT_AFTER_MINUTES, and goes by this mark. Opening the page counts.
+ */
+let lastInput = Date.now();
+let unreported = true;
+let lastReport = 0;
+/** What a person does on a page. */
+export const inputEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
+if (typeof window !== "undefined") {
+  const touched = () => {
+    lastInput = Date.now();
+    unreported = true;
+  };
+  for (const event of inputEvents) window.addEventListener(event, touched, { capture: true, passive: true });
+}
+
+/** True if the person did something that the server has not heard of yet. */
+export const hasNews = () => unreported;
+
+/** How long ago the server was last told that the person is there, in seconds. */
+export const toldSecondsAgo = () => (Date.now() - lastReport) / 1000;
+
+/** How long ago the person last did something, in minutes. */
+export const quietMinutes = () => (Date.now() - lastInput) / 60_000;
+
 async function send<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   let response: Response;
   let answer: unknown;
+  const headers: Record<string, string> = body ? { "Content-Type": "application/json" } : {};
+  if (unreported) {
+    headers["X-Ibramenu-Active"] = "1";
+    unreported = false;
+    lastReport = Date.now();
+  }
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
       signal,
-      headers: body && { "Content-Type": "application/json" },
+      headers,
       body: body && JSON.stringify(body),
     });
     answer = await response.json();
@@ -982,6 +1019,8 @@ export interface HostApp {
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
   updateReady?: boolean;
+  // An update exists, and the server's agent must be updated before it can be installed.
+  updateWaits?: boolean;
   /** Its restore points, newest first. */
   points?: AppPoint[];
 }
@@ -1069,7 +1108,7 @@ export const getAppProgress = (id: number) => send<AppProgress>("GET", `/hosts/$
 export type CheckName = "health" | "updates" | "docker" | "proxmox";
 
 /** A step of a workflow. They always run in this order. */
-export type StepName = "snapshot" | "patch" | "check";
+export type StepName = "snapshot" | "patch" | "apps" | "check";
 
 /** What a person enters for a schedule. */
 export interface ScheduleRequest {
@@ -1112,7 +1151,7 @@ export interface Schedule extends ScheduleRequest {
 
 export interface Finding {
   level: "attention" | "info" | "ok";
-  check: CheckName | "patch" | "snapshot";
+  check: CheckName | "patch" | "snapshot" | "apps";
   text: string;
 }
 
@@ -1328,7 +1367,7 @@ export async function serverIsUp() {
 }
 
 /** What an alert channel can be told about. */
-export type AlertEvent = "backup" | "linux" | "proxmox" | "check" | "patch";
+export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "certificate" | "version" | "summary";
 
 /** How email is sent. The password is never part of an answer. */
 export interface EmailSettings {
@@ -1375,6 +1414,8 @@ export interface AlertChannelRequest {
   token?: string;
   /** For Telegram: the chat that the bot writes to. */
   telegram?: { chat: string };
+  /** The browser's time zone, for the weekly summary until someone chooses one. */
+  zone?: string;
 }
 
 /** A place that alerts are sent to. What is secret about it is never part of an answer. */
@@ -1399,8 +1440,8 @@ export interface Alert {
   /** Unix time. */
   at: number;
   kind: AlertEvent;
-  /** "recovered" means that a problem is over. */
-  level: "problem" | "recovered";
+  /** "recovered" means that a problem is over, and "info" that nothing is wrong. */
+  level: "problem" | "recovered" | "info";
   title: string;
   lines: string[];
   deliveries: AlertDelivery[];
@@ -1410,7 +1451,24 @@ export interface Alert {
 export interface Alerts {
   channels: AlertChannel[];
   alerts: Alert[];
+  settings: AlertSettings;
 }
+
+/** What all alerts share. */
+export interface AlertSettings {
+  /** Where people open IBRAMENU, which alerts link back to. Empty: no link. */
+  address: string;
+  /** The day of the weekly summary, 0 for Sunday, and its time, such as "08:00". */
+  summaryDay: number;
+  summaryTime: string;
+  /** The time zone of that time. Empty: nobody chose one, and UTC is used. */
+  zone: string;
+}
+
+export const saveAlertSettings = (settings: AlertSettings) => send<AlertSettings>("PUT", "/alerts/settings", settings);
+
+/** Sends the weekly summary now, to the places that get it. */
+export const sendSummaryNow = () => send<object>("POST", "/alerts/summary", {});
 
 export const listAlerts = (signal?: AbortSignal) => send<Alerts>("GET", "/alerts", undefined, signal);
 

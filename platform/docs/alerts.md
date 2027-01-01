@@ -12,11 +12,28 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
   updates is over before that, so it sends nothing.
 - **A Proxmox server or node stops responding**: IBRAMENU cannot reach the server, or a node of
   the cluster is offline, for 3 minutes.
+- **A Proxmox guest stops by itself**: a virtual machine or container was running and is
+  stopped now, for 2 minutes, and Proxmox's list of recent tasks has no stop, shutdown, reboot,
+  migration or backup for it in the last 15 minutes. So a guest you stop in IBRAMENU or in
+  Proxmox sends nothing, and neither does one you shut down from its Linux server's tile, and one that crashed, ran out of memory or was shut down from inside
+  does. You are told again when it runs. Guests that stopped while IBRAMENU was off are not
+  reported.
+- **A disk is nearly full**: the root file system of a Linux server, or a storage of a Proxmox
+  server, is 90% full or more for 5 minutes. You are told again when it is below 85%.
 - **A scheduled check finds a problem**: the alert lists what needs attention. This is how you
   hear of a full disk, a failed service or security updates, so add a
   [scheduled check](maintenance.md#scheduled-checks) for them. A check that you start with Run now is reported too.
 - **A patch window or workflow has a problem**: it failed, was missed, or left a server that needs
   a reboot or other attention. One that went through without trouble sends nothing.
+
+- **IBRAMENU's HTTPS certificate is about to run out**: [your own certificate](https.md) ends
+  within 14 days, again within 3 days, and when it has ended. The certificate that IBRAMENU
+  makes for itself is renewed without your help and never alerts.
+- **A new IBRAMENU version is out**: once per version, with a link to what is new. This needs
+  the daily [look for a new version](update.md), which is on unless you turned it off.
+- **The weekly summary**: see below.
+
+A place you added before these existed keeps what it had: tick the new ones under **Change**.
 
 Each problem is sent once, not once a minute. When a server or node is back, you are told that as
 well, with how long it was away. IBRAMENU looks once a minute. After a restart of IBRAMENU it
@@ -71,6 +88,21 @@ together), `lines` (the details as a list), `level` (`problem`, `recovered` or `
 The address can hold a token, so it is encrypted with the key file, and the page only ever shows
 the server's name. IBRAMENU doesn't follow redirects, never shows what the other side answered,
 and refuses link-local addresses (169.254.x.x). For Discord, add a Discord channel instead.
+
+## The link back and the weekly summary
+
+Each alert carries a link to the page in IBRAMENU that shows more: a phone notification opens
+it when you tap it, a Discord title is the link, and an email and a Telegram message end with
+it. IBRAMENU can't know by itself which address you reach it at, so it takes the address of the
+browser that adds the first place. If that is not the address your phone uses, change it under
+**Link and weekly summary**, or empty the field to send no link. A webhook gets it as `link`.
+
+The **weekly summary** goes to the places that have it ticked, on Monday at 08:00 unless you
+choose another day and time there. The time is in the time zone of the browser that saved it.
+It lists what needs attention on each server, how many servers are connected, pending updates,
+running guests, the latest backup that worked and how many alerts the week had. It reads the
+same as the Home page. **Send a summary now** sends one right away, to see what it looks like.
+If IBRAMENU was off at the time, the summary is sent when it is back, up to a day late.
 
 **Send a test** sends a message now and says why if that fails. Do this once after adding a place.
 

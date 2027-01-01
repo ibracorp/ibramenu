@@ -1,0 +1,22 @@
+name: navidrome
+
+services:
+  navidrome:
+    image: deluan/navidrome:0.66.0
+    container_name: navidrome
+    user: "${PUID}:${PGID}"
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/data"
+      - "${MUSIC_PATH}:/music:ro"
+    ports:
+      - "${WEB_PORT}:4533"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

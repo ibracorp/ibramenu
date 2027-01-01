@@ -134,7 +134,7 @@ Tried on a real server with Proxmox VE 9:
   you approve, and patch runs over several servers that stop at the first failed health check.
 - **Docker:** Compose projects, containers and their logs, images, networks and volumes. Start,
   stop, restart and update containers.
-- **Apps:** install, change and remove the apps in the catalogue (33 so far), and take over apps that
+- **Apps:** install, change and remove the apps in the catalogue (57 so far), and take over apps that
   IBRAMENU 2 installed.
 - **Maintenance:** scheduled checks with a report, and patch windows.
 - **Sign-in:** one administrator, with optional two-factor codes and recovery codes.

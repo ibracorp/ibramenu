@@ -1,0 +1,22 @@
+name: searxng
+
+services:
+  searxng:
+    image: searxng/searxng:2026.12.29-520f91eae
+    container_name: searxng
+    environment:
+      SEARXNG_BASE_URL: ${WEB_ADDRESS}
+      SEARXNG_SECRET: ${SECRET_KEY}
+      GRANIAN_HOST: 0.0.0.0
+    volumes:
+      - "${CONFIG_DIR}:/etc/searxng"
+    ports:
+      - "${WEB_PORT}:8080"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true
