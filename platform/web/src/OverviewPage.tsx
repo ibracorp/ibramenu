@@ -39,6 +39,18 @@ function Updates({ server }: { server: OverviewLinux }) {
   return <>{server.updates}</>;
 }
 
+/** Pending updates of Proxmox itself. "Can't see" is never shown as none. */
+function NodeUpdates({ server }: { server: OverviewProxmox }) {
+  const hidden = server.updateNotes.length > 0 && <span className="note">{server.updates === undefined ? "Can't see" : "Partial"}</span>;
+  if (server.updates === undefined) return hidden || unknown;
+  return (
+    <>
+      {server.updates === 0 ? <span className="muted">None</span> : server.updates}
+      {hidden && <> {hidden}</>}
+    </>
+  );
+}
+
 function Containers({ server }: { server: OverviewLinux }) {
   if (server.containers === undefined) return unknown;
   if (server.troubled) {
@@ -145,7 +157,9 @@ export function OverviewPage() {
   const troubled = servers.filter((server) => server.level === "attention");
   const online = overview.linux.filter((server) => server.connected).length + overview.proxmox.filter((server) => server.reachable).length;
   const counted = overview.linux.filter((server) => server.updates !== undefined);
-  const updates = counted.reduce((sum, server) => sum + (server.updates ?? 0), 0);
+  const nodeUpdates = overview.proxmox.filter((server) => server.updates !== undefined);
+  const updates = [...counted, ...nodeUpdates].reduce((sum, server) => sum + (server.updates ?? 0), 0);
+  const hiddenUpdates = overview.proxmox.flatMap((server) => server.updateNotes.map((note) => ({ server, note })));
   const security = counted.reduce((sum, server) => sum + (server.security ?? 0), 0);
   const withBackups = overview.proxmox.filter((server) => server.reachable && server.backupsKnown);
   const unprotected = withBackups.reduce((sum, server) => sum + server.unprotected, 0);
@@ -188,7 +202,7 @@ export function OverviewPage() {
             {online} <small>of {servers.length}</small>
           </dd>
         </div>
-        {overview.linux.length > 0 && (
+        {(overview.linux.length > 0 || nodeUpdates.length > 0) && (
           <div>
             <dt>Pending updates</dt>
             <dd>
@@ -256,9 +270,10 @@ export function OverviewPage() {
                   <th scope="col">Status</th>
                   <th scope="col">Nodes online</th>
                   <th scope="col">Guests running</th>
+                  <th scope="col">Updates</th>
                   <th scope="col">Backup jobs</th>
                   <th scope="col">Next backup</th>
-                  <th scope="col">Last successful backup</th>
+                  <th scope="col">Last backup</th>
                   <th scope="col">Without a backup job</th>
                   <th scope="col">Failed backups</th>
                 </tr>
@@ -282,6 +297,9 @@ export function OverviewPage() {
                         <td>
                           {server.guestsRunning} of {server.guests}
                         </td>
+                        <td>
+                          <NodeUpdates server={server} />
+                        </td>
                         <td>{server.backupsKnown ? server.backupJobs || <span className="bad">None</span> : unknown}</td>
                         <td>{server.nextBackup ? formatTime(server.nextBackup) : unknown}</td>
                         <td>{server.lastBackup ? formatTime(server.lastBackup) : unknown}</td>
@@ -297,7 +315,7 @@ export function OverviewPage() {
                         <td>{server.failedBackups > 0 ? <span className="note bad">{server.failedBackups}</span> : <span className="muted">None</span>}</td>
                       </>
                     ) : (
-                      <td colSpan={7}>
+                      <td colSpan={8}>
                         <span className="muted">Nothing could be read.</span>
                       </td>
                     )}
@@ -306,6 +324,12 @@ export function OverviewPage() {
               </tbody>
             </table>
           </div>
+          {hiddenUpdates.map(({ server, note }) => (
+            <p key={`${server.id} ${note}`} className="muted">
+              {proxmox.length > 1 && <strong>{server.name}: </strong>}
+              {note}
+            </p>
+          ))}
         </section>
       )}
 

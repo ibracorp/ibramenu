@@ -95,3 +95,39 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
   working, the action carries on in Proxmox and IBRAMENU picks it up again.
 - "Turn off actions" makes IBRAMENU forget the second token. Then delete the token in Proxmox too.
 - Do not shut down the guest that IBRAMENU itself runs in, unless you can start it again from Proxmox.
+
+## Pending updates of Proxmox itself
+
+**Home** shows how many updates are pending on the nodes of each Proxmox server, in the column
+**Pending updates** under "Proxmox and backups", and a
+[scheduled check](maintenance.md#scheduled-checks) of Proxmox lists them for each node. These are
+the updates of Proxmox VE and of the Debian system under it, the same list as the node's
+**Updates** page in Proxmox.
+
+IBRAMENU only shows them. To install them, open the node in Proxmox, go to **Updates** and choose
+**Upgrade**, or run `apt update && apt full-upgrade` in the node's shell.
+
+- **The list is as fresh as the node's own.** Proxmox refreshes its package lists once a day.
+  IBRAMENU doesn't refresh them, because that takes a privilege that can also change the node.
+- **Security updates aren't marked.** Proxmox doesn't say which updates are security updates, so
+  pending updates on a node are shown as worth knowing, not as needing attention.
+- **A node that is offline isn't asked.** It is already listed as offline.
+
+### "Can't see pending updates"
+
+IBRAMENU reads the list with its read-only token. Proxmox VE 9.2.31 and later show the list to
+such a token. Older versions only show it to an account with the privilege `Sys.Modify`, which
+also lets that account change the node's network, time, repositories and other settings.
+IBRAMENU doesn't ask for that privilege. Instead, Home and the report say **Can't see pending
+updates on node ...**, which is not the same as no updates.
+
+To fix it, update Proxmox on that node once. From 9.2.31 on, the updates show by themselves, and
+nothing has to change in IBRAMENU or in the token.
+
+If a node on 9.2.31 or later still says this, the read-only token lacks Proxmox's read-only role.
+Run the setup command again from **Change permissions** on the Proxmox page, or give it the role
+in the node's shell:
+
+```
+pveum acl modify / --users ibramenu@pve --roles PVEAuditor
+```

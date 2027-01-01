@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 interface MenuProps {
-  /** What the button says. */
-  label: string;
+  /** What the button says, or its icon. */
+  label: ReactNode;
   /** The button's name for a screen reader, if the label alone doesn't say enough. */
   name?: string;
   /** What the list of choices is, for a screen reader. */
   listLabel: string;
   choices: [label: string, choose: () => void][];
+  /** For a list where one choice is in force, such as light or dark: the label of that one. */
+  current?: string;
   /** A lesser button, without a frame. */
   quiet?: boolean;
   /** True while nothing can be chosen. */
@@ -15,7 +17,7 @@ interface MenuProps {
 }
 
 /** One button that opens a short list of choices under it. */
-export function Menu({ label, name, listLabel, choices, quiet, disabled }: MenuProps) {
+export function Menu({ label, name, listLabel, choices, current, quiet, disabled }: MenuProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -55,7 +57,8 @@ export function Menu({ label, name, listLabel, choices, quiet, disabled }: MenuP
             <li key={choice} role="none">
               <button
                 type="button"
-                role="menuitem"
+                role={current === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={current === undefined ? undefined : choice === current}
                 onClick={() => {
                   setOpen(false);
                   choose();
