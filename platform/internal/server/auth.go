@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
@@ -42,6 +45,9 @@ type session struct {
 	// administrators: they are the ones who can install it. It is left out
 	// when there is none, or when the check is turned off.
 	Update *updates.Release `json:"update,omitempty"`
+	// SignOutAfter is after how many minutes without the person doing
+	// anything they are signed out. Left out when that is turned off.
+	SignOutAfter int `json:"signOutAfter,omitempty"`
 }
 
 // sessionOf is the answer for someone who is signed in.
@@ -53,6 +59,7 @@ func (s *server) sessionOf(r *http.Request, user auth.User) session {
 	} else if state != auth.TourDone {
 		answer.Tour = state
 	}
+	answer.SignOutAfter = int(s.auth.IdleLimit() / time.Minute)
 	if newer, ok := s.updates.Newer(); ok && user.Role.Allows(auth.Admin) {
 		answer.Update = &newer
 	}
@@ -98,6 +105,7 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, token, err := s.auth.SignIn(r.Context(), r.RemoteAddr, in.Name, in.Password, in.Code)
+	var wrong auth.WrongPassword
 	switch {
 	case errors.Is(err, auth.ErrCodeNeeded):
 		// The password was right. The web interface asks for the code and sends both again.
@@ -105,9 +113,64 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, auth.ErrWrongTwoFactor):
 		// Worth a trace: whoever tried this knows the password.
-		s.record(r, strings.TrimSpace(in.Name), "sign in", "IBRAMENU", "refused: wrong two-factor code")
+		s.record(r, strings.TrimSpace(in.Name), "sign in", "IBRAMENU", "refused: wrong two-factor code, from "+callerOf(r))
+	case errors.As(err, &wrong):
+		s.recordWrongPassword(r, wrong)
 	}
 	s.signedIn(w, r, user, token, err)
+}
+
+// callerOf is the address a request came from, without its port.
+func callerOf(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// wrongSignIns limits how many wrong passwords are written to the audit
+// log. Anyone who can open the sign-in page can cause such a line, and the
+// log is not theirs to fill: past the limit, one line says that more
+// follow, and the rest is only in the server's log until the time is up.
+type wrongSignIns struct {
+	mu    sync.Mutex
+	since time.Time
+	count int
+}
+
+const (
+	wrongSignInsListed = 30
+	wrongSignInsEvery  = 10 * time.Minute
+)
+
+// next reports whether the next wrong password is listed, and whether it
+// is the first one that is not.
+func (w *wrongSignIns) next(now time.Time) (listed, first bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if now.Sub(w.since) >= wrongSignInsEvery {
+		w.since, w.count = now, 0
+	}
+	w.count++
+	return w.count <= wrongSignInsListed, w.count == wrongSignInsListed+1
+}
+
+// recordWrongPassword puts a wrong password at sign-in into the audit log,
+// so that the Activity page shows that someone is guessing, and from where.
+// The name is the account's own. A name without an account is not kept:
+// people type their password into the wrong box.
+func (s *server) recordWrongPassword(r *http.Request, wrong auth.WrongPassword) {
+	listed, first := s.wrongSignIns.next(time.Now())
+	switch {
+	case listed && wrong.Account != "":
+		s.record(r, wrong.Account, "sign in", "IBRAMENU", "refused: wrong password, from "+callerOf(r))
+	case listed:
+		s.record(r, "unknown", "sign in", "IBRAMENU", "refused: no account has the name that was typed, from "+callerOf(r))
+	case first:
+		s.record(r, "unknown", "sign in", "IBRAMENU", fmt.Sprintf("refused: more than %d wrong passwords in %d minutes. The rest is in the server's log for now.",
+			wrongSignInsListed, int(wrongSignInsEvery/time.Minute)))
+	}
 }
 
 func (s *server) signedIn(w http.ResponseWriter, r *http.Request, user auth.User, token string, err error) {
@@ -168,7 +231,20 @@ func (s *server) user(r *http.Request) (auth.User, bool, error) {
 	if err != nil {
 		return auth.User{}, false, nil
 	}
-	return s.auth.Session(r.Context(), c.Value)
+	return s.auth.Session(r.Context(), c.Value, personActed(r))
+}
+
+// activeHeader is how the web interface says that the person clicked, typed
+// or moved since its last request.
+const activeHeader = "X-Ibramenu-Active"
+
+// personActed reports whether a request shows that a person is there. A
+// request that changes something does, and so does one that the web
+// interface marks. The pages also ask by themselves every few seconds, for
+// as long as they are open: those must not keep someone signed in who
+// walked away (IBRAMENU_SIGN_OUT_AFTER_MINUTES).
+func personActed(r *http.Request) bool {
+	return r.Method != http.MethodGet && r.Method != http.MethodHead || r.Header.Get(activeHeader) == "1"
 }
 
 func cookie(r *http.Request, value string, maxAge int) *http.Cookie {

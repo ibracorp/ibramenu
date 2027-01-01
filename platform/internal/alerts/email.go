@@ -235,6 +235,9 @@ func compose(e EmailSettings, m message, now time.Time) []byte {
 	for _, line := range m.Lines {
 		fmt.Fprintf(text, "- %s\n", line)
 	}
+	if m.Link != "" {
+		fmt.Fprintf(text, "\nOpen IBRAMENU: %s\n", m.Link)
+	}
 	fmt.Fprint(text, "\n-- \nSent by IBRAMENU. To change or stop these emails, open the Alerts page.\n")
 	text.Close()
 	return out.Bytes()

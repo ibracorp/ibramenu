@@ -14,8 +14,9 @@
 - On Linux servers it installs updates, alone or as a patch run over several servers, and restarts
   services. It cannot yet start or stop a service or restart a server, also not on a schedule.
   A patch window takes no snapshot in Proxmox before it starts, but a [workflow](maintenance.md#workflows) does.
-  A workflow's steps are fixed (snapshot or backup, updates, check): it cannot yet update
-  apps or restart a server, it never deletes a backup, and it never rolls back by itself. A patch run always follows the order of the list.
+  A workflow's steps are fixed (snapshot or backup, updates, app updates, check): it cannot yet
+  restart a server, it never deletes a backup, and it never rolls back or undoes an app update by itself.
+  [App updates on a schedule](maintenance.md#app-updates-on-a-schedule) have not been tried on a real server yet. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - **Update all agents** has only run against stand-in agents, not yet against real servers. Its
@@ -30,8 +31,12 @@
   the real service yet: Discord, a real mail provider, ntfy.sh, Telegram, Home Assistant, Gotify
   and Slack have only run against stand-ins in the tests, so use Send a test after adding one.
   A webhook sends one fixed JSON body: you can't shape it or add headers. ntfy and webhooks
-  don't go through an outgoing proxy. An alert has no link back to IBRAMENU, and there is no alert
-  yet for a guest that stops or for a certificate that runs out.
+  don't go through an outgoing proxy. The alert for a guest that stopped by itself needs the list of recent tasks from Proxmox to
+  tell it from a guest that someone stopped: if the token can't read it, nothing is sent. It
+  has only run against a stand-in, so a real crash, a real shutdown from inside a guest and
+  high-availability moves are untested. A disk alert covers a Linux server's root file system
+  and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
+  for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
 - Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
   mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
   email), and scheduled backups have only run in the tests so far, not on a real server.

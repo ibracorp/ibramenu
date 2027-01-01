@@ -1,0 +1,45 @@
+recipe: 1
+id: open-webui
+name: Open WebUI
+summary: A chat page for the AI models that run on your own server with Ollama.
+category: other
+website: https://openwebui.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 3080
+  OLLAMA_URL:
+    type: url
+    label: Address of Ollama
+    help: Install Ollama from the catalogue first, or point this at Ollama on another machine.
+    default: http://${HOST_ADDRESS}:11434
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  SECRET_KEY:
+    label: Key that protects sign-in sessions
+    length: 64
+
+storage:
+  DATA_DIR:
+    label: Chats, users and settings
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /health
+  start_seconds: 300
+
+upgrade:
+  backup_first: true
+  notes: The first account you create in the browser becomes the administrator, so open Open WebUI straight after installing.

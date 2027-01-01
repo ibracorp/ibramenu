@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,12 +31,21 @@ func TestDemo(t *testing.T) {
 	t.Setenv("IBRAMENU_AGENT_DIR", "")
 	t.Setenv("IBRAMENU_AGENT_LISTEN", "")
 	t.Setenv("TMPDIR", temporary)
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	// A free port below the ones that the system hands out by itself. The
+	// demo's stand-in servers start first and ask the system for a port
+	// each: one of them could otherwise get the port that was found free
+	// here a moment ago, and the web interface would find it taken.
+	address := ""
+	for try := 0; address == ""; try++ {
+		candidate := net.JoinHostPort("127.0.0.1", strconv.Itoa(20000+rand.IntN(10000)))
+		free, err := net.Listen("tcp", candidate)
+		if err == nil {
+			free.Close()
+			address = candidate
+		} else if try > 50 {
+			t.Fatal(err)
+		}
 	}
-	address := free.Addr().String()
-	free.Close()
 	t.Setenv("IBRAMENU_LISTEN", address)
 
 	ctx, stop := context.WithCancel(context.Background())

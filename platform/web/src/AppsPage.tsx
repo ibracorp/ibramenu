@@ -65,6 +65,16 @@ export function pointWords(point: AppPoint): string {
   return `${version}, ${why} ${formatTime(point.createdAt)}, ${point.data ? "with a copy of the data" : "without the data"} (${point.bytes < 2 ** 20 ? "less than 1 MiB" : formatBytes(point.bytes)})`;
 }
 
+/** The requests people made for new apps, with the most wanted first. */
+export const appRequests =
+  "https://github.com/ibracorp/ibramenu/issues?q=" + encodeURIComponent('is:issue is:open label:"app request" sort:reactions-+1-desc');
+
+/** The form on GitHub that asks for a new app, with what the person searched for as the app's name. */
+export function requestAppAddress(search: string): string {
+  const name = search.trim();
+  return "https://github.com/ibracorp/ibramenu/issues/new?template=4-app-request.yml" + (name ? "&title=" + encodeURIComponent(`[App] ${name}`) : "");
+}
+
 /** The catalogue, and the apps of one Linux server. */
 export function AppsPage() {
   const [catalogue, setCatalogue] = useState<CatalogueApp[]>();
@@ -270,6 +280,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                       <code className="wrap">{app.folder}</code>
                       {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
                       {app.updateReady ? " · update available" : ""}
+                      {app.updateWaits ? " · update available once the agent is updated" : ""}
                       {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
                     </p>
                     <div className="row foot">
@@ -317,7 +328,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           {view.outdated.length > 0 && (
             <p className="muted">
               The agent on {host.name} has a different version of {view.outdated.length === catalogue.length ? "the catalogue" : `${view.outdated.length} recipes`}{" "}
-              than this IBRAMENU. Those apps can be installed once the agent is updated.
+              than this IBRAMENU. Update the agent on the Linux servers page, then those apps can be installed and updated.
             </p>
           )}
           {progress && progress.steps.length > 0 && (busy || progress.running) && <Progress progress={progress} name={byId.get(progress.app ?? "")?.name} />}
@@ -368,9 +379,26 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
         />
       )}
 
-      <h2>Catalogue</h2>
+      <div className="row section-head">
+        <h2>Catalogue</h2>
+        <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
+          Request an app
+        </a>
+      </div>
       {filter}
-      {shown.length === 0 && <p className="empty">No apps match.</p>}
+      {shown.length === 0 && (
+        <p className="empty">
+          No apps match. Is one missing?{" "}
+          <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
+            Request it on GitHub
+          </a>
+          , or{" "}
+          <a href={appRequests} target="_blank" rel="noreferrer">
+            vote for an app others asked for
+          </a>
+          .
+        </p>
+      )}
       <ul className="cards apps">
         {shown.map((app) => {
           const here = onServer.get(app.id);

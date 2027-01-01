@@ -1,0 +1,34 @@
+recipe: 1
+id: changedetection
+name: Changedetection
+summary: Watches web pages and tells you when they change, such as a price or a stock notice.
+category: monitoring
+website: https://changedetection.io
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 5050
+
+storage:
+  DATA_DIR:
+    label: Watched pages and their history
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 90
+
+upgrade:
+  backup_first: true
+  notes: Changedetection has no password until you set one under Settings.

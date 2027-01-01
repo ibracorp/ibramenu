@@ -1,0 +1,31 @@
+recipe: 1
+id: metube
+name: MeTube
+summary: Downloads videos and audio from websites to your server, from a simple page.
+category: downloads
+website: https://github.com/alexta69/metube
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 256
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8082
+  DOWNLOADS_PATH:
+    type: path
+    label: Folder for downloads
+    default: /mnt/media/downloads
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 90
+
+upgrade:
+  backup_first: false

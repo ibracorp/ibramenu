@@ -1,0 +1,43 @@
+recipe: 1
+id: gitea
+name: Gitea
+summary: Hosts your Git repositories, with issues and pull requests, on your own server.
+category: development
+website: https://about.gitea.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 512
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 3002
+  SSH_PORT:
+    type: port
+    label: Port for Git over SSH
+    default: 2222
+  WEB_ADDRESS:
+    type: url
+    label: Address people open Gitea at
+    help: Change it if you put Gitea behind a reverse proxy.
+    default: http://${HOST_ADDRESS}:${WEB_PORT}/
+
+storage:
+  DATA_DIR:
+    label: Repositories, database and settings
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/healthz
+  start_seconds: 120
+
+upgrade:
+  backup_first: true
+  notes: The first account you register in the browser becomes the administrator, so open Gitea straight after installing.

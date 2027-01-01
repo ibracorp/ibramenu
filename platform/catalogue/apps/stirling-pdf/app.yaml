@@ -1,0 +1,33 @@
+recipe: 1
+id: stirling-pdf
+name: Stirling PDF
+summary: Merges, splits, converts, signs and compresses PDF files on your own server.
+category: productivity
+website: https://www.stirlingpdf.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8084
+
+storage:
+  CONFIG_DIR:
+    label: Settings
+    folder: ./config
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/v1/info/status
+  start_seconds: 300
+
+upgrade:
+  backup_first: false

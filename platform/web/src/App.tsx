@@ -8,7 +8,7 @@ import { DemoContext, DemoStrip } from "./Demo";
 import { AppsPage } from "./AppsPage";
 import { BackupPage } from "./BackupPage";
 import { BackupServerPage } from "./BackupServerPage";
-import { getSession, signedOutEvent, signOut, type Session } from "./api";
+import { getSession, hasNews, inputEvents, quietMinutes, signedOutEvent, signOut, toldSecondsAgo, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
@@ -33,8 +33,10 @@ function forget() {
 export function App() {
   const [session, setSession] = useState<Session>();
   const [problem, setProblem] = useState("");
-  // True when the session ended while the person was using a page.
-  const [ended, setEnded] = useState(false);
+  // True when the session ended while a page was open. A number: it ended
+  // because the person did nothing for that many minutes.
+  const [ended, setEnded] = useState<boolean | number>(false);
+  const signOutAfter = session?.state === "signed-in" ? session.signOutAfter : undefined;
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -56,12 +58,43 @@ export function App() {
   useEffect(() => {
     const signedOut = () => {
       forget();
-      setEnded(true);
+      setEnded(signOutAfter !== undefined && quietMinutes() >= signOutAfter ? signOutAfter : true);
       setSession((now) => (now?.state === "signed-in" ? { state: "signed-out", demo: now.demo } : now));
     };
     window.addEventListener(signedOutEvent, signedOut);
     return () => window.removeEventListener(signedOutEvent, signedOut);
-  }, []);
+  }, [signOutAfter]);
+
+  // With sign-out after a quiet period, the server has to hear that the
+  // person is still here, also on a page that asks it nothing by itself:
+  // a second after they do something, if it wasn't told in the last 20
+  // seconds, and otherwise every half minute. The same question notices
+  // that the session has ended.
+  useEffect(() => {
+    if (signOutAfter === undefined) return;
+    const ask = () =>
+      getSession().then(
+        (now) => now.state === "signed-in" || window.dispatchEvent(new Event(signedOutEvent)),
+        () => {}, // the server can't be reached: the page in front says so
+      );
+    let soon: number | undefined;
+    const touched = () => {
+      if (soon !== undefined || toldSecondsAgo() < 20) return;
+      soon = window.setTimeout(() => {
+        soon = undefined;
+        if (hasNews()) void ask();
+      }, 1000);
+    };
+    for (const event of inputEvents) window.addEventListener(event, touched, { passive: true });
+    const timer = window.setInterval(() => {
+      if (hasNews() || quietMinutes() >= signOutAfter) void ask();
+    }, 30_000);
+    return () => {
+      for (const event of inputEvents) window.removeEventListener(event, touched);
+      window.clearInterval(timer);
+      window.clearTimeout(soon);
+    };
+  }, [signOutAfter]);
 
   const signedIn = session?.state === "signed-in";
   useEffect(() => {

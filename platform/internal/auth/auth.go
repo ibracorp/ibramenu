@@ -36,6 +36,23 @@ var (
 	ErrSamePassword  = errors.New("The new password is the same as the old one.")
 )
 
+// WrongPassword is ErrWrongPassword with what the audit log needs. Its
+// words are the same for a name that has no account, so the answer to the
+// person who tried never tells whether the name exists.
+type WrongPassword struct {
+	// Account is the name of the account that was tried, as it is saved, or
+	// "" if there is no account of the name that was typed. What was typed
+	// is not kept: people type their password into the wrong box.
+	Account string
+}
+
+func (WrongPassword) Error() string { return ErrWrongPassword.Error() }
+func (WrongPassword) Unwrap() error { return ErrWrongPassword }
+
+// seenEvery is how exact a session's last use is kept. Writing it down at
+// every request would be a write to the database for every click.
+const seenEvery = 15 * time.Second
+
 // TooManyAttempts says how long an address has to wait before it may try again.
 type TooManyAttempts struct{ Wait time.Duration }
 
@@ -68,6 +85,10 @@ type Service struct {
 	now     func() time.Time
 	limiter limiter // wrong passwords for each address
 	codes   limiter // wrong two-factor codes for each account
+
+	// idle is after how long without the person doing anything a session
+	// ends. Zero: only when its seven days are over.
+	idle time.Duration
 
 	mu        sync.Mutex
 	setupCode string // empty once there is an administrator
@@ -192,14 +213,14 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 		}
 	}
 	if utf8.RuneCountInString(password) > maxPassword {
-		return User{}, "", ErrWrongPassword
+		return User{}, "", WrongPassword{user.Name}
 	}
 	matches, err := passwordMatches(password, hash)
 	if err != nil {
 		return User{}, "", err
 	}
 	if !matches || !exists {
-		return User{}, "", ErrWrongPassword
+		return User{}, "", WrongPassword{user.Name}
 	}
 	if sealed != nil {
 		if strings.TrimSpace(code) == "" {
@@ -272,16 +293,46 @@ func endOtherSessions(ctx context.Context, tx *sql.Tx, user User, token string) 
 	return err
 }
 
+// SignOutAfter makes sessions end once their person has done nothing for
+// this long. Zero turns that off. Call it before the first request.
+func (s *Service) SignOutAfter(idle time.Duration) { s.idle = idle }
+
+// IdleLimit is after how long without the person doing anything a session
+// ends, or zero if it only ends when its seven days are over.
+func (s *Service) IdleLimit() time.Duration { return s.idle }
+
 // Session returns the user a token belongs to, or false if it is not valid.
-func (s *Service) Session(ctx context.Context, token string) (User, bool, error) {
+//
+// active says that the person did something for this request: they clicked,
+// typed, or changed something. A page that is left open keeps asking the
+// server by itself, and those requests don't keep a session alive. A
+// session that was quiet for longer than the limit is deleted, so it stays
+// ended whatever comes later.
+func (s *Service) Session(ctx context.Context, token string, active bool) (User, bool, error) {
 	var user User
+	var seen int64
+	hash, now := tokenHash(token), s.now()
 	err := s.db.QueryRowContext(ctx,
-		"SELECT users.id, users.name, users.role FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?",
-		tokenHash(token), s.now().Unix()).Scan(&user.ID, &user.Name, &user.Role)
+		"SELECT users.id, users.name, users.role, sessions.seen_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?",
+		hash, now.Unix()).Scan(&user.ID, &user.Name, &user.Role, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, false, nil
+	} else if err != nil {
+		return User{}, false, err
 	}
-	return user, err == nil, err
+	quiet := now.Sub(time.Unix(seen, 0))
+	if s.idle > 0 && quiet > s.idle {
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", hash); err != nil {
+			return User{}, false, err
+		}
+		return User{}, false, nil
+	}
+	if active && quiet >= seenEvery {
+		if _, err := s.db.ExecContext(ctx, "UPDATE sessions SET seen_at = ? WHERE token_hash = ?", now.Unix(), hash); err != nil {
+			return User{}, false, err
+		}
+	}
+	return user, true, nil
 }
 
 // SignOut ends one session.
@@ -296,8 +347,8 @@ func (s *Service) startSession(ctx context.Context, user User) (string, error) {
 		return "", err
 	}
 	token := rand.Text()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-		tokenHash(token), user.ID, now.Add(SessionLength).Unix())
+	_, err := s.db.ExecContext(ctx, "INSERT INTO sessions (token_hash, user_id, expires_at, seen_at) VALUES (?, ?, ?, ?)",
+		tokenHash(token), user.ID, now.Add(SessionLength).Unix(), now.Unix())
 	return token, err
 }
 

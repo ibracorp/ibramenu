@@ -1,0 +1,12 @@
+name: home-assistant
+
+services:
+  home-assistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.4
+    container_name: home-assistant
+    network_mode: host
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${CONFIG_DIR}:/config"
+    restart: unless-stopped

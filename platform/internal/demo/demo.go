@@ -205,10 +205,11 @@ func Start(ctx context.Context, p Parts) (*Demo, error) {
 		return nil, fmt.Errorf("prepare the demo's schedules: %w", err)
 	}
 	// A workflow to try with Run now. Like every workflow, it is saved off.
+	// Its app updates find Radarr on media.
 	if _, err := p.Schedules.Save(ctx, Name, schedule.Schedule{Name: "Safe update night", Kind: schedule.Workflow,
 		Days: []int{6}, Time: "03:30", Zone: "UTC", AllServers: true, SecurityOnly: true, KeepSnapshots: 2,
 		Protect: schedule.ProtectEither, BackupStorage: "backups",
-		Steps: []string{schedule.StepSnapshot, schedule.StepPatch, schedule.StepCheck}, Checks: []string{"health", "updates", "docker"}}); err != nil {
+		Steps: []string{schedule.StepSnapshot, schedule.StepPatch, schedule.StepApps, schedule.StepCheck}, Checks: []string{"health", "updates", "docker"}}); err != nil {
 		return nil, fmt.Errorf("prepare the demo's schedules: %w", err)
 	}
 	// One finished check, so that the Maintenance page has a report to show.
@@ -262,7 +263,7 @@ var refusals = []refusal{
 	{"POST", regexp.MustCompile(`^/api/v1/account/`), noAccount},
 	{"", regexp.MustCompile(`^/api/v1/people(/.*)?$`), noAccount},
 	// Without a channel, nothing is ever sent.
-	{"", regexp.MustCompile(`^/api/v1/alerts/(channels(/.*)?|telegram-chats)$`), noAlerts},
+	{"", regexp.MustCompile(`^/api/v1/alerts/.+$`), noAlerts},
 	{"POST", regexp.MustCompile(`^/api/v1/setup(/restore)?$`), noAccount},
 	// The demo's data is made up, and a real backup must never come into it.
 	{"POST", regexp.MustCompile(`^/api/v1/(backup|restore)$`), noBackup},

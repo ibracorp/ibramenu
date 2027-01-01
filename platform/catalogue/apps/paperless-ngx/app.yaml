@@ -1,0 +1,70 @@
+recipe: 1
+id: paperless-ngx
+name: Paperless-ngx
+summary: Scans, reads and files your paper documents so that you can search them.
+category: productivity
+website: https://docs.paperless-ngx.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8000
+  WEB_ADDRESS:
+    type: url
+    label: Address people open Paperless-ngx at
+    help: Change it if you put Paperless-ngx behind a reverse proxy.
+    default: http://${HOST_ADDRESS}:${WEB_PORT}
+  OCR_LANGUAGE:
+    type: text
+    label: Language of your documents
+    help: A three-letter code such as eng, deu or fra. Join several with a plus sign, as in eng+deu.
+    default: eng
+    advanced: true
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  POSTGRES_PASSWORD:
+    label: Database password
+    length: 48
+  SECRET_KEY:
+    label: Key that protects sign-in sessions
+    length: 64
+
+storage:
+  DATA_DIR:
+    label: Search index and settings
+    folder: ./data
+    backup: true
+  MEDIA_DIR:
+    label: Your documents
+    folder: ./media
+    backup: true
+  CONSUME_DIR:
+    label: Inbox, where new files are picked up
+    folder: ./consume
+    backup: false
+  EXPORT_DIR:
+    label: Exports
+    folder: ./export
+    backup: false
+  DATABASE_DIR:
+    label: Database
+    folder: ./database
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /accounts/login/
+  start_seconds: 300
+
+upgrade:
+  backup_first: true
+  notes: You create the first account in the browser the first time you open Paperless-ngx, so open it straight after installing.

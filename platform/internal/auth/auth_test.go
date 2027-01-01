@@ -64,7 +64,7 @@ func TestSetUp(t *testing.T) {
 	if err != nil || user.Name != "Ada" {
 		t.Fatalf("got %+v, error %v", user, err)
 	}
-	if got, ok, err := s.Session(t.Context(), token); err != nil || !ok || got != user {
+	if got, ok, err := s.Session(t.Context(), token, false); err != nil || !ok || got != user {
 		t.Errorf("session belongs to %+v, %v, %v", got, ok, err)
 	}
 	if s.SetupCode() != "" {
@@ -111,10 +111,10 @@ func TestSignInAndOut(t *testing.T) {
 	if err := s.SignOut(t.Context(), first); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := s.Session(t.Context(), first); ok {
+	if _, ok, _ := s.Session(t.Context(), first, false); ok {
 		t.Error("the session still works after signing out")
 	}
-	if _, ok, _ := s.Session(t.Context(), second); !ok {
+	if _, ok, _ := s.Session(t.Context(), second, false); !ok {
 		t.Error("signing out ended another session")
 	}
 
@@ -128,7 +128,7 @@ func TestSignInAndOut(t *testing.T) {
 	}
 
 	s.now = func() time.Time { return time.Now().Add(SessionLength + time.Second) }
-	if _, ok, _ := s.Session(t.Context(), second); ok {
+	if _, ok, _ := s.Session(t.Context(), second, false); ok {
 		t.Error("the session does not expire")
 	}
 }
@@ -193,7 +193,7 @@ func TestResetPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := s.Session(t.Context(), token); ok {
+	if _, ok, _ := s.Session(t.Context(), token, false); ok {
 		t.Error("old sessions still work")
 	}
 	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:1", name, goodPassword, ""); !errors.Is(err, ErrWrongPassword) {
@@ -242,4 +242,76 @@ func testBox(t *testing.T) *secrets.Box {
 		t.Fatal(err)
 	}
 	return box
+}
+
+// Someone who walks away from an open page is signed out, although the page
+// keeps asking the server by itself.
+func TestASessionEndsAfterAQuietPeriod(t *testing.T) {
+	s, _ := newService(t)
+	token := setUp(t, s)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	signedIn := func(active bool) bool {
+		t.Helper()
+		_, ok, err := s.Session(t.Context(), token, active)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+
+	// Without the setting, a quiet session lasts its seven days.
+	now = now.Add(3 * 24 * time.Hour)
+	if !signedIn(false) {
+		t.Fatal("a session ended after three quiet days, with the setting off")
+	}
+
+	// Turned on later, it counts from when the person last did something.
+	s.SignOutAfter(30 * time.Minute)
+	if signedIn(true) {
+		t.Error("a session that was quiet for days was still good when the setting came on")
+	}
+	_, token, err := s.SignIn(t.Context(), "192.0.2.1:1", "Ada", goodPassword, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// What the person does keeps it alive.
+	for range 4 {
+		now = now.Add(20 * time.Minute)
+		if !signedIn(true) {
+			t.Fatal("a session ended while its person was at work")
+		}
+	}
+	// What the page asks by itself does not.
+	now = now.Add(20 * time.Minute)
+	if !signedIn(false) {
+		t.Fatal("a session ended after 20 quiet minutes, with a limit of 30")
+	}
+	now = now.Add(11 * time.Minute)
+	if signedIn(false) {
+		t.Error("a session was still good after 31 quiet minutes, with a limit of 30")
+	}
+	// It stays ended, whatever comes later.
+	s.SignOutAfter(0)
+	if signedIn(true) {
+		t.Error("a session that had ended was good again")
+	}
+}
+
+// The answer to the person is the same for a wrong password and a name
+// without an account. Only the audit log is told which it was.
+func TestAWrongPasswordNamesTheAccountForTheAuditLogOnly(t *testing.T) {
+	s, _ := newService(t)
+	setUp(t, s)
+	for _, tt := range []struct{ typed, password, account string }{
+		{"ada", "not the password", "Ada"},
+		{"correct horse battery staple", "x", ""},
+	} {
+		_, _, err := s.SignIn(t.Context(), "192.0.2.1:1", tt.typed, tt.password, "")
+		var wrong WrongPassword
+		if !errors.As(err, &wrong) || !errors.Is(err, ErrWrongPassword) || wrong.Account != tt.account || err.Error() != ErrWrongPassword.Error() {
+			t.Errorf("%q: got %#v", tt.typed, err)
+		}
+	}
 }
