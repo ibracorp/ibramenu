@@ -11,4 +11,4 @@ source /opt/ibracorp/ibramenu/ibrafunc.sh
 
 ibralogo
 msgbox "Benchmark - All Tests"
-curl -sL yabs.sh | bash
+run_benchmark

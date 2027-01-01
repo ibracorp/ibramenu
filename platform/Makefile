@@ -34,10 +34,12 @@ agents:
 		go run ./cmd/ibramenu-release attach release/public-key release/signatures "$(VERSION)" bin/agents; \
 	fi
 
+# GOTESTFLAGS adds to the Go tests, such as -race, which GitHub runs them with.
+GOTESTFLAGS ?=
 test: web/node_modules
 	test -z "$$(gofmt -l cmd internal web/*.go)"
 	go vet ./...
-	go test ./...
+	go test $(GOTESTFLAGS) ./...
 	cd web && npm run lint && npm test
 
 run: build

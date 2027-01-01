@@ -61,7 +61,7 @@ With Docker:
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
@@ -69,7 +69,7 @@ docker compose logs ibramenu    # shows the setup code
 Without Docker, on Debian or Ubuntu (packages are published from the second preview on):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/packaging/install.sh
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/packaging/install.sh
 less install.sh       # optional: read it before you run it
 sudo sh install.sh
 ```

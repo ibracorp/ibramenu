@@ -21,6 +21,21 @@ you, with the steps below.
   notice appears. Releases are also announced on [Discord](https://discord.gg/VWAG7rZ) and on
   the [releases page](https://github.com/ibracorp/ibramenu/releases).
 
+## If you run Watchtower
+
+Watchtower, which IBRAMENU 2 could install, updates every container it sees, by default in the
+night. It leaves IBRAMENU 3 alone: from `3.0.0-preview.3` on, the image and `compose.yaml` carry
+the label `com.centurylinklabs.watchtower.enable: "false"`.
+
+- **`3.0.0-preview.2` and older have no such label,** so Watchtower updates them by itself
+  once, to a version that has it. IBRAMENU keeps a copy of the database from before that update:
+  see [Before you update](#before-you-update). To stop even that one update, add the `labels`
+  lines of the newest
+  [`compose.yaml`](https://github.com/ibracorp/ibramenu/blob/v3/platform/release/compose.yaml)
+  to yours and run `docker compose up -d`.
+- **To let Watchtower update IBRAMENU anyway,** set that label to `"true"` in your
+  `compose.yaml`. Updates then happen without a backup first.
+
 ## Before you update
 
 Your data stays, and the database is updated at the next start. An older version refuses to open

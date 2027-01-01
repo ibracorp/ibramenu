@@ -11,4 +11,4 @@ source /opt/ibracorp/ibramenu/ibrafunc.sh
 
 ibralogo
 msgbox "Benchmark - Network Performance"
-curl -sL yabs.sh | bash -s -- -fg
+run_benchmark -fg

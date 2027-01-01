@@ -41,6 +41,34 @@ fits. The forms ask for what is needed to help you, such as the version and what
 
 Nothing is merged without a review by a maintainer and green checks.
 
+### How merges are guarded
+
+GitHub holds a pull request until these results are green:
+
+| Result | For | What it means |
+|---|---|---|
+| **Menu checks** | `main` | Every test of IBRAMENU 2 passed |
+| **Platform checks** | `v3` | Every test of IBRAMENU 3 passed, or the pull request changes nothing in `platform/` |
+| **Owner approval** | `main` and `v3` | The maintainer approved this exact commit, or the change doesn't need it |
+
+**Owner approval** waits for the maintainer when a pull request goes into `main`, or when it
+changes one of these in `v3`, because they decide what is released, what runs as root on
+people's servers and what the rules are:
+
+- `.github/` (the checks themselves)
+- `platform/release/`, `platform/packaging/`, `platform/Dockerfile`, `platform/.dockerignore`
+  and `platform/compose.yaml`
+- the agent: `platform/cmd/ibramenu-agent/`, `platform/internal/agent/` and
+  `platform/cmd/ibramenu-release/`
+- the rule files: `CONTRIBUTING.md`, `SECURITY.md`, every `CLAUDE.md`, `CODEOWNERS` and
+  `.claude/`
+
+The check shows "Waiting for the owner" until the maintainer opens its **Details**, chooses
+**Review deployments** and approves. The approval is for one commit, so a new push asks again.
+You don't have to do anything. The check only reads the names of the changed files: it never
+downloads or runs a pull request's code, and it always runs as it is in `main`, so a pull
+request can't change its own check.
+
 ### IBRAMENU 2
 
 To add an app, copy a simple one such as

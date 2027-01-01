@@ -35,7 +35,7 @@ with a read-only system:
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
@@ -102,7 +102,7 @@ docker compose down
 
 # 2. In a new folder: get the compose file, and point it at the old volume.
 mkdir ~/ibramenu-preview && cd ~/ibramenu-preview
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
 echo 'IBRAMENU_VOLUME=platform_ibramenu-data' > .env
 docker compose up -d
 ```

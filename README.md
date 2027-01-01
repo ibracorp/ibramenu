@@ -82,7 +82,7 @@ Type a number to open a menu or install an app, `B` to go back, or `X` to exit.
 | Command | What it does |
 |---|---|
 | `ibramenu` | Opens the menu |
-| `ibraupdate` | Updates IBRAMENU. When it asks for the Docker network, type `ibranet`, or your own network name if you changed it. Blank means `ibranet` |
+| `ibraupdate` | Updates IBRAMENU and keeps your Docker network. If the download fails, the menu you have stays as it is |
 | `ibrauninstall` | Removes IBRAMENU. Your apps and `/opt/appdata` stay where they are |
 
 > [!CAUTION]
@@ -161,6 +161,12 @@ These are the apps in version 2.5. The 3.0 preview has its own catalogue, with 5
 There is also a Minecraft modpack server (FTB Direwolf20 1.19). Some of these projects have moved on since they were
 added, so check an app's own page before you rely on it.
 
+> [!WARNING]
+> **Watchtower is no longer maintained.** Its makers closed the project in December 2025, so it gets no more fixes, and
+> on Docker 29 and later it is reported to stop with an error. The menu tells you this before it installs it.
+> **If you move to IBRAMENU 3, remove Watchtower first:** it updates every container at 3 am and would update
+> IBRAMENU 3 by itself. To remove it, run `cd /opt/appdata/watchtower && sudo docker compose down`.
+
 ## Version 3.0
 
 Running a homelab usually means jumping between Proxmox, SSH, a Docker tool, a monitoring page and a folder of scripts.
@@ -194,7 +200,7 @@ You need a machine with Docker on the same network as your servers, such as a sm
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/release/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
@@ -245,7 +251,7 @@ flowchart LR
 
 | Step | What you can do | Status |
 |---|---|---|
-| 2.5 | Install and update 2.x with security and reliability problems fixed | [**Released**](docs/release-notes-2.5.md) |
+| 2.5 | Install and update 2.x with security and reliability problems fixed | [**Released**](docs/release-notes-2.5.md), then [2.5.1](docs/release-notes-2.5.1.md) |
 | 1 | See your Proxmox nodes, guests, storage and health | In the preview |
 | 2 | Start, stop, snapshot and back up guests | In the preview |
 | 3 | Manage Linux servers: services, logs and approved updates | In the preview |
