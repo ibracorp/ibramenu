@@ -44,20 +44,20 @@ type Version string
 var words = set(
 	// How things ended, and where they are.
 	"ok", "failed", "unknown", "running", "queued", "starting", "attention", "missed", "skipped",
-	"stopped", "stopping", "waiting", "installing", "checking", "removing", "removed", "sent", "pending",
+	"stopped", "stopping", "partly", "waiting", "installing", "checking", "removing", "removed", "sent", "pending",
 	// What an agent allows.
 	"off", "read-only", "manage",
 	// Actions on Proxmox guests.
 	"start", "shutdown", "reboot", "stop", "snapshot", "rollback", "delete-snapshot", "backup", "restore",
 	// Actions on Linux servers.
 	hosts.InstallUpdates, hosts.RefreshLists, hosts.RestartService, hosts.UpdateAgent, hosts.Reboot, hosts.ShutDown,
-	hosts.AppInstall, hosts.AppUpdate, hosts.AppAdopt, hosts.AppRemove, hosts.AppRemoveData, hosts.AppUndo, hosts.AppPointGone,
+	hosts.AppInstall, hosts.AppUpdate, hosts.AppAdopt, hosts.AppRemove, hosts.AppRemoveData, hosts.AppUndo, hosts.AppPointGone, hosts.AppSetInstall,
 	hosts.DockerStart, hosts.DockerStop, hosts.DockerRestart,
 	hosts.DockerProjectStart, hosts.DockerProjectStop, hosts.DockerProjectRestart, hosts.DockerProjectUpdate,
 	// Maintenance and alerts.
 	"check", "patch", "workflow", "discord", "email", "ntfy", "telegram", "webhook",
 	// Guests and the steps that create one.
-	"vm", "container", "create", "clone", "configure", "resize", "keyctl", "key", "delete", "address", "agent", "docker",
+	"vm", "container", "create", "clone", "configure", "resize", "keyctl", "key", "delete", "address", "agent", "docker", "apps",
 	// Systems.
 	"debian", "ubuntu", "raspbian", "linuxmint", "pop", "kali", "devuan", "zorin", "elementary", "neon",
 	"amd64", "arm64", "x86_64", "aarch64", "arm", "armv7l", "armv6l", "386", "i686", "riscv64",

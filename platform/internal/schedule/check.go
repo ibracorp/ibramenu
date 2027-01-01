@@ -330,9 +330,36 @@ func (s *Service) checkProxmox(ctx context.Context, sch Schedule) []System {
 			continue
 		}
 		checkInventory(&sys, inventory)
+		if ctx.Err() == nil {
+			s.checkNodeUpdates(ctx, &sys, connection.ID)
+		}
 		systems = append(systems, sys)
 	}
 	return systems
+}
+
+// checkNodeUpdates says how many updates of Proxmox itself are pending on
+// each node. A node whose updates can't be seen gets a line that says so,
+// because that is not the same as none pending.
+func (s *Service) checkNodeUpdates(ctx context.Context, sys *System, id int64) {
+	nodes, err := s.proxmox.NodeUpdates(ctx, id)
+	if err != nil {
+		sys.add(Attention, Proxmox, "Couldn't check the pending updates of its nodes. %s", problemText(err))
+		return
+	}
+	for _, node := range nodes {
+		switch {
+		case node.State == proxmox.UpdatesHidden:
+			sys.add(Info, Proxmox, "Can't see pending updates on node %s. %s", node.Node, node.Problem)
+		case node.State != proxmox.UpdatesRead:
+			sys.add(Attention, Proxmox, "Couldn't check pending updates on node %s. %s", node.Node, node.Problem)
+		case node.Count > 0:
+			sys.add(Info, Proxmox, "%s pending on node %s. Install them from that node's Updates page in Proxmox.",
+				count(node.Count, "update is", "updates are"), node.Node)
+		default:
+			sys.add(Fine, Proxmox, "No pending updates on node %s.", node.Node)
+		}
+	}
 }
 
 // checkInventory lists what the Proxmox page calls "needs attention", in

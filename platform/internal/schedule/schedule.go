@@ -177,10 +177,11 @@ type Linux interface {
 }
 
 // Servers is what a schedule needs from the Proxmox connections. Checks only
-// use the first two, which read. The rest is for the snapshots of a workflow.
+// use the first three, which read. The rest is for the snapshots of a workflow.
 type Servers interface {
 	List(ctx context.Context) ([]proxmox.Connection, error)
 	Inventory(ctx context.Context, id int64) (proxmox.Inventory, error)
+	NodeUpdates(ctx context.Context, id int64) ([]proxmox.NodeUpdates, error)
 	AllGuestAddresses(ctx context.Context, fresh bool) []proxmox.GuestAddresses
 	Snapshots(ctx context.Context, id int64, guestID int) ([]proxmox.Snapshot, error)
 	Act(ctx context.Context, id int64, guestID int, order proxmox.Order, user string) (proxmox.Job, error)

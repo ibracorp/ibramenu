@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { agentAddress, installCommand, newerVersion } from "./LinuxPage";
+import { agentAddress, dockerCommand, installCommand, newerVersion } from "./LinuxPage";
 
 test("reads the address of this IBRAMENU", () => {
   expect(agentAddress("ibramenu.lan", "8443")).toBe("https://ibramenu.lan:8443");
@@ -13,6 +13,14 @@ test("reads the address of this IBRAMENU", () => {
 
 test("quotes what goes into the command", () => {
   expect(installCommand("https://a:1", "p'in", "co de")).toContain("--pin 'p'\\''in' --code 'co de' --system read-only");
+});
+
+test("the command can install Docker too, and Docker alone", () => {
+  expect(installCommand("https://a:1", "pin", "code")).toMatch(/--docker read-only$/);
+  expect(installCommand("https://a:1", "pin", "code", true)).toMatch(/--system read-only --services read-only --docker manage --with-docker$/);
+  expect(dockerCommand("https://a:1", "p'in")).toBe(
+    "curl -fsSk --pinnedpubkey 'p'\\''in' 'https://a:1'/agent/v1/install.sh | $(command -v sudo) sh -s -- --only-docker",
+  );
 });
 
 test("compares versions of the agent", () => {

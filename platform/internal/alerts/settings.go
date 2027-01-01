@@ -151,8 +151,9 @@ func (s *Service) Remember(ctx context.Context, address, zone string) {
 // pages is where an alert of each kind links to.
 var pages = map[string]string{
 	Backup: "/proxmox", Proxmox: "/proxmox", Guest: "/proxmox",
-	Linux: "/linux",
-	Check: "/maintenance", Patch: "/maintenance",
+	Backup + "/" + OwnBackup: "/backup",
+	Linux:                    "/linux",
+	Check:                    "/maintenance", Patch: "/maintenance",
 	Disk: "/", Version: "/", Summary: "/",
 	Certificate: "/alerts", "test": "/alerts",
 }

@@ -118,11 +118,12 @@ After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, 
 
 - **The numbers at the top:** how many servers need attention, how many are online, pending
   updates and how many of them are security updates, guests that no backup job covers, and failed
-  backups.
+  backups. Pending updates count your Linux servers and the Proxmox nodes together.
 - **Needs attention:** one line for each problem, with the server it is about. A full disk, a
   server that needs a reboot, a failed service, an unhealthy container, an offline node, storage
   that is full, a guest without a backup job and a backup that failed are all listed here.
-- **Proxmox and backups:** one line for each Proxmox server, with its nodes, guests, backup jobs,
+- **Proxmox and backups:** one line for each Proxmox server, with its nodes, guests,
+  [pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself), backup jobs,
   the next backup and the last backup that worked. A failed backup stays listed until a later
   backup of the same guest works, or Proxmox drops it from its list of recent tasks.
 - **Linux servers:** one line for each server, with the ones that need attention first. Show only

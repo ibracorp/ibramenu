@@ -157,6 +157,27 @@ type Event struct {
 	// Title says it in one line, and Lines add the details.
 	Title string
 	Lines []string
+	// About narrows the kind down where that changes the page the alert
+	// links to: OwnBackup for a backup of IBRAMENU itself. Usually empty.
+	About string
+}
+
+// OwnBackup marks a backup alert as being about IBRAMENU's own backup, which
+// is on the Backup page and not on a Proxmox server.
+const OwnBackup = "ibramenu"
+
+// saved is how an alert's kind is kept: with what it is about after a slash.
+func (e Event) saved() string {
+	if e.About == "" {
+		return e.Kind
+	}
+	return e.Kind + "/" + e.About
+}
+
+// plainKind takes what an alert is about off its saved kind again.
+func plainKind(saved string) string {
+	kind, _, _ := strings.Cut(saved, "/")
+	return kind
 }
 
 // Delivery is one alert on its way to one channel.
@@ -701,7 +722,7 @@ func (s *Service) raise(ctx context.Context, e Event) error {
 	}
 	defer tx.Rollback()
 	now := s.now().Unix()
-	result, err := tx.ExecContext(ctx, "INSERT INTO alerts (at, kind, level, title, lines) VALUES (?, ?, ?, ?, ?)", now, e.Kind, e.Level, e.Title, string(text))
+	result, err := tx.ExecContext(ctx, "INSERT INTO alerts (at, kind, level, title, lines) VALUES (?, ?, ?, ?, ?)", now, e.saved(), e.Level, e.Title, string(text))
 	if err != nil {
 		return err
 	}
@@ -745,6 +766,7 @@ func (s *Service) Recent(ctx context.Context, limit int) ([]Alert, error) {
 			return nil, err
 		}
 		json.Unmarshal([]byte(lines), &a.Lines)
+		a.Kind = plainKind(a.Kind)
 		list = append(list, a)
 	}
 	rows.Close()
@@ -811,7 +833,8 @@ func (s *Service) SendPending(ctx context.Context) {
 		case !c.Enabled:
 			state, detail = "failed", "The channel was turned off before this was sent."
 		default:
-			w.m.Link = s.linkFor(ctx, w.m.Kind)
+			// The link is chosen by the whole kind, and the message carries the plain one.
+			w.m.Link, w.m.Kind = s.linkFor(ctx, w.m.Kind), plainKind(w.m.Kind)
 			err = s.send(ctx, c, w.m)
 			if ctx.Err() != nil {
 				return

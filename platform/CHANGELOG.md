@@ -14,6 +14,18 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Set up a server with its apps in one go.** When you create a server and have Docker
+  installed, you can pick a bundle, such as a media server, or single apps, and IBRAMENU installs
+  them once Docker is ready. **Install several apps** on the Apps page does the same on a server
+  you already have. Apps are installed one after the other with their default settings. If one
+  fails, the others still go ahead, and the page says which one failed and why. Not yet tried on
+  a real Proxmox server. [Apps](docs/apps.md#install-several-apps-at-once),
+  [Create](docs/create.md#install-apps-on-the-new-server)
+- **Docker for a server you add yourself.** Tick **Also install Docker** when you add a Linux
+  server, and the same command installs Docker and lets IBRAMENU manage it. A server that was
+  added without Docker shows the command to install it, under **Docker**.
+  [Linux servers](docs/linux-servers.md#install-docker-with-the-agent)
+
 - **Light or dark, your choice.** A button in the bar at the top, and on the sign-in page,
   switches between **Light**, **Dark** and **Match my device**. Each browser remembers its own
   choice, so a phone can be dark while a PC stays light.
@@ -30,6 +42,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
   `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
   [Scheduled backups](docs/backup.md#scheduled-backups)
+- **Pending updates of Proxmox itself.** Home and the scheduled check show how many updates are
+  pending on each Proxmox node. IBRAMENU only shows them: you install them in Proxmox. On Proxmox
+  VE older than 9.2.31 it says that it can't see them, because those versions hide the list from
+  a read-only account. [Pending updates of Proxmox itself](docs/proxmox.md#pending-updates-of-proxmox-itself)
 - **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
   or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
