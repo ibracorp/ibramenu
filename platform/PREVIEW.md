@@ -65,6 +65,10 @@ docker compose up -d
 Your data stays, and the database is updated at the next start. Back up first: an older version
 refuses to open a database from a newer one, so the backup is your way back.
 
+A new version's image appears about five minutes after its release is published on GitHub. If
+the foot of the page still shows the old version after an update, wait a few minutes and run the
+two commands again.
+
 **From 3.0.0-preview.2, IBRAMENU uses HTTPS.** Your old `http://` address still works: it shows
 a short page about the warning your browser gives once, and then takes you to `https://` on the
 same port. You stay signed in, connected servers are not affected, and a reverse proxy in front

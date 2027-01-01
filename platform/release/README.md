@@ -130,7 +130,9 @@ with a higher number, and later `3.0.0` itself, and never goes back.
      stays the latest release.
    - Publish. The tag starts the workflow **Platform release**, which checks the signatures,
      builds and tests the image, and publishes `ghcr.io/ibracorp/ibramenu:3.0.0-preview.1` and
-     `:preview`. Watch it under **Actions**.
+     `:preview`. Watch it under **Actions**. It takes about five minutes: until it is green,
+     `:preview` is still the version before, so update your own installation and announce the
+     release only after that.
    - A second job, **programs**, builds the packages for installing without Docker and attaches
      them to the release you just published: `ibramenu-VERSION-linux-amd64.tar.gz`, the same
      for `arm64`, and `SHA256SUMS`. If it says there is no release for the tag yet, the tag was
