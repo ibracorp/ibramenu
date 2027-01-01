@@ -43,11 +43,7 @@ if [ "$skip_packages" -ne 1 ] && ! command -v docker >/dev/null 2>&1; then
   fi
 fi
 
-# Check for existing ibramenu folder and clean up if needed
-if [ -d "$ifolder" ]; then
-  rm -rf "$ifolder"
-fi
-mkdir -p "$ifolder"
+mkdir -p "$(dirname "$ifolder")"
 
 # Clone ibramenu
 if [ "$skip_packages" -ne 1 ]; then
@@ -79,7 +75,26 @@ EOF
     usermod -aG docker "${SUDO_USER:-$USER}"
   fi
 fi
-git clone -b "$clone_branch" --single-branch "$clone_source" "$ifolder"
+# Download first. A menu that is already installed stays in place until the
+# new one is complete, and keeps the Docker network that its apps use.
+rm -rf "$ifolder.new"
+if ! git clone -b "$clone_branch" --single-branch "$clone_source" "$ifolder.new"; then
+  rm -rf "$ifolder.new"
+  echo
+  echo "Couldn't download IBRAMENU. Check the internet connection of this server, then run the installer again."
+  if [ -d "$ifolder" ]; then
+    echo "The menu that was already installed was not changed."
+  fi
+  exit 1
+fi
+if [ -f "$ifolder/.profile" ]; then
+  saved_network="$(sed -n 's/^dockernet=//p' "$ifolder/.profile" | head -n 1)"
+  if [[ "$saved_network" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+    sed -i "s/^dockernet=.*$/dockernet=$saved_network/" "$ifolder.new/.profile"
+  fi
+fi
+rm -rf "$ifolder"
+mv "$ifolder.new" "$ifolder"
 find "$ifolder" -type f -iname "*.sh" -exec chmod +x {} \;
 
 # Install launchers into a directory on PATH

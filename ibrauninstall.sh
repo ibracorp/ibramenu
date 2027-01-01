@@ -15,6 +15,8 @@ profile_alias_file="/etc/profile.d/ibramenu.sh"
 if [ -d "$menu_dir" ]; then
   rm -rf "$menu_dir"
 fi
+# Left behind only when an update was interrupted
+rm -rf "$menu_dir.new" "$menu_dir.old"
 
 if [ -f "$bashrc_file" ]; then
   sed -i "/alias ibramenu=/d" "$bashrc_file"
