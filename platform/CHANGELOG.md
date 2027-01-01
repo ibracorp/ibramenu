@@ -162,6 +162,14 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### Changed
 
+- **Templates that can't start on your node are no longer offered.** Proxmox's list also holds
+  container templates for ARM processors. "Download a template" and the Create form now leave
+  them out: a container from one was created and then failed to start.
+- A new guest that fails to start now shows the command that gives the reason, because Proxmox
+  itself only says that the start failed.
+- The one-command install on Proxmox keeps the Debian template on a storage that already has
+  it, or on `local`, and no longer on the first storage by name, which could be a network share.
+
 - The browser's tab shows IBRAMENU's icon. It was missing before.
 - **Every copy of IBRAMENU now carries its licences.** "Licences" at the foot of each page opens
   the licences of the parts IBRAMENU is built with, and names the GPL (version 3 or later) and the

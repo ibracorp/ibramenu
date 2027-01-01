@@ -611,7 +611,17 @@ func (s *Service) follow(ctx context.Context, run Run, step Step) error {
 	case !task.Done:
 		return nil
 	case !task.OK:
-		return s.fail(ctx, run, step, "failed", task.Detail)
+		detail := task.Detail
+		// Proxmox keeps the reason for a failed start out of the task: it
+		// only shows with the debug switch, in the node's shell.
+		if step.Name == "start" {
+			tool := map[string]string{"container": "pct", "vm": "qm"}[run.Kind]
+			detail += fmt.Sprintf(". Proxmox doesn't say why. To see the reason, run this in the node's shell: %s start %d", tool, run.GuestID)
+			if run.Kind == "container" {
+				detail += " --debug"
+			}
+		}
+		return s.fail(ctx, run, step, "failed", detail)
 	}
 	_, err = s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'ok', detail = ?, finished_at = ? WHERE run_id = ? AND position = ?",
 		task.Detail, s.now().Unix(), run.ID, step.position)

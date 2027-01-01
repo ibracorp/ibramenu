@@ -29,7 +29,23 @@ var (
 	ErrTemplateNode     = CreateProblem("This node isn't online, so nothing can be downloaded to it right now.")
 	ErrTemplateExists   = CreateProblem("This template is already on that storage.")
 	templateFilePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$`)
+	// The processor that a template's file name ends in, when it is not amd64.
+	otherProcessorPattern = regexp.MustCompile(`[_-](arm64|aarch64|armhf|armel|riscv64|ppc64el|s390x|i386)\.`)
 )
+
+// forOtherProcessor reports whether a container template was built for a
+// processor that a Proxmox VE node doesn't have. Proxmox VE runs on amd64
+// only, but its list also offers templates for ARM. A container made from
+// one is created without complaint and then can't start ("Exec format
+// error"), as the first test on a real node showed. architecture is what
+// Proxmox's list says, and is empty for a template that is already on a
+// storage, where only the file name can tell.
+func forOtherProcessor(architecture, file string) bool {
+	if architecture != "" {
+		return architecture != "amd64"
+	}
+	return otherProcessorPattern.MatchString(file)
+}
 
 // Appliance is a container template that Proxmox offers for download.
 type Appliance struct {
@@ -56,13 +72,13 @@ type TemplateCatalogue struct {
 
 // appliances reads the templates that a node offers, plain systems first.
 func (c *Client) appliances(ctx context.Context, node string) ([]Appliance, error) {
-	var list []struct{ Template, Type, OS, Version, Section, Headline string }
+	var list []struct{ Template, Type, OS, Version, Section, Headline, Architecture string }
 	if err := c.get(ctx, "/nodes/"+url.PathEscape(node)+"/aplinfo", &list); err != nil {
 		return nil, err
 	}
 	found := []Appliance{}
 	for _, one := range list {
-		if one.Type != "lxc" || !templateFilePattern.MatchString(one.Template) {
+		if one.Type != "lxc" || !templateFilePattern.MatchString(one.Template) || forOtherProcessor(one.Architecture, one.Template) {
 			continue
 		}
 		found = append(found, Appliance{Template: one.Template, OS: clean(one.OS), Version: clean(one.Version),

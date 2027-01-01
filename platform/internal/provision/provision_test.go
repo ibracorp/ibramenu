@@ -289,7 +289,7 @@ func TestAFailedStepKeepsWhatThereIs(t *testing.T) {
 	f.expect(t, "running: create=ok start=running backup=waiting")
 	f.fake.Finish("startup for container '120' failed")
 	run := f.expect(t, "failed: create=ok start=failed backup=waiting")
-	if got := run.Steps[1].Detail; got != "Proxmox said: startup for container '120' failed" {
+	if got := run.Steps[1].Detail; got != "Proxmox said: startup for container '120' failed. Proxmox doesn't say why. To see the reason, run this in the node's shell: pct start 120 --debug" {
 		t.Errorf("the failed step says %q", got)
 	}
 	// Nothing is taken back by itself.
