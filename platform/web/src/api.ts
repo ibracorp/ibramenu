@@ -270,8 +270,10 @@ export interface Guest {
   uptime: number;
   /** The tags the guest has in Proxmox, sorted. Left out when it has none. */
   tags?: string[];
-  /** True if no backup job covers the guest. */
+  /** True if no backup job that is turned on covers the guest. */
   noBackup: boolean;
+  /** True as well if a job covers it, but every such job is turned off. */
+  backupOff?: boolean;
   /** The Linux server that this guest is, if its agent was added. */
   hostId?: number;
   hostName?: string;
