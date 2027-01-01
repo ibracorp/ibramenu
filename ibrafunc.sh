@@ -93,10 +93,10 @@ msgbox() {
   fi
   # calculating message box parameters
   msg_length=${#message}
-  msg_half=$(($msg_length / 2))
-  msg_start=$(((($box_width - 2) / 2) - $msg_half))
-  msg_fill_left=$(($msg_start))
-  msg_fill_right=$((($box_width - 2) - $msg_start - $msg_length))
+  msg_half=$((msg_length / 2))
+  msg_start=$((((box_width - 2) / 2) - msg_half))
+  msg_fill_left=$((msg_start))
+  msg_fill_right=$(((box_width - 2) - msg_start - msg_length))
   # generating strings for box
   box_outline_hor=$(printf %"$box_width"s | tr ' ' "$box_hor")
   msg_space_left=$(printf %"$msg_fill_left"s)
