@@ -1,0 +1,193 @@
+name: Owner approval
+
+# Some changes wait for the maintainer's own yes before they can be merged:
+# everything for main, and in v3 the files that decide what is released, what
+# runs as root on people's servers and what the rules are (the list is in the
+# first job).
+#
+# GitHub doesn't let someone approve a pull request that was opened under
+# their own account, so a required review can't do this for a project with
+# one maintainer. This does it with an environment instead: the job "Wait
+# for the owner" belongs to the environment "owner-approval", whose required
+# reviewer is the maintainer, and GitHub holds it until they press
+# "Review deployments" and "Approve".
+#
+# The answer is a commit status named "Owner approval", which the branch
+# rules require. It is green only when this file says so: "pending" is set
+# first, and anything that goes wrong, is stopped or is skipped leaves it
+# that way. (A job's own result would not do: GitHub counts a skipped job
+# as passed, and keeps showing an older green result until a newer job
+# starts.)
+#
+# How it stays out of a pull request's reach:
+# - "pull_request_target" always runs the copy of this file in main, whatever
+#   branch the pull request goes into. A pull request can't change or remove
+#   its own check, and a change to this file counts once it is in main.
+# - It never downloads or runs anything from the pull request. It only asks
+#   GitHub for the names of the changed files.
+# - The status belongs to the commit, so it looks at every open pull request
+#   that ends in that commit, not only the one that started it.
+#
+# GitHub blocks "pull_request_target" in public repositories unless a policy
+# allows it (Settings, Actions, Policies). Without that policy this never
+# runs and the status never arrives.
+#
+# CONTRIBUTING.md, "How merges are guarded", says it for contributors, and
+# tests/test-owner-approval.sh tries the first job with a stand-in for GitHub.
+
+on:
+  pull_request_target:
+    # "edited" also fires when a pull request is pointed at another branch,
+    # which can change the answer. Other edits (title, description) are
+    # skipped below and change nothing.
+    types: [opened, synchronize, reopened, edited]
+    branches: [main, v3]
+
+permissions: {}
+
+# A new push or a new target replaces the run that was waiting. An edit of
+# the title or description gets a group of its own, so it stops nothing.
+concurrency:
+  group: >-
+    owner-approval-${{ github.event.pull_request.number }}-${{
+    github.event.action == 'edited' && !github.event.changes.base.ref.from
+    && github.run_id || 'decides' }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+  NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  files:
+    name: Look at the changed files
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      actions: read
+      statuses: write
+    outputs:
+      needed: ${{ steps.look.outputs.needed }}
+    steps:
+      - name: Does this change wait for the owner?
+        id: look
+        run: |
+          set -Eeuo pipefail
+
+          # In v3, these wait for the owner. Keep the list in step with
+          # CONTRIBUTING.md and tests/test-owner-approval.sh.
+          guarded='^\.github/|^\.claude/|(^|/)CLAUDE\.md$|(^|/)CODEOWNERS$|^CONTRIBUTING\.md$|^SECURITY\.md$'
+          guarded+='|^platform/release/|^platform/packaging/|^platform/Dockerfile$|^platform/\.dockerignore$|^platform/compose\.yaml$'
+          guarded+='|^platform/cmd/ibramenu-agent/|^platform/cmd/ibramenu-release/|^platform/internal/agent/'
+
+          say() {
+            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state="$1" -f context="Owner approval" \
+              -f description="$2" -f target_url="$RUN_URL" >/dev/null
+          }
+          trap 'say error "This check went wrong, so nothing is approved. Open Details to see why." || true' ERR
+
+          say pending "Looking at the changed files."
+
+          # The pull request as it is now, not as it was when this run was started.
+          pull="$(gh api "repos/$REPO/pulls/$NUMBER")"
+          if [ "$(jq -r '"\(.state) \(.head.sha)"' <<<"$pull")" != "open $HEAD_SHA" ]; then
+            echo "This commit is no longer the newest one of an open pull request. Nothing is approved for it."
+            say pending "Not the newest commit of an open pull request."
+            echo "needed=no-longer-current" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Every open pull request that ends in this commit. The status is the
+          # commit's, so one of them that needs the owner decides for all.
+          others="$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls?per_page=100")"
+          pulls="$(
+            {
+              jq -r '"\(.number) \(.base.ref)"' <<<"$pull"
+              jq -r --arg sha "$HEAD_SHA" \
+                '.[] | select(.state == "open" and .head.sha == $sha) | "\(.number) \(.base.ref)"' <<<"$others"
+            } | sort -u
+          )"
+
+          needed=false
+          if [ "$(jq length <<<"$others")" -ge 100 ]; then
+            needed=true
+            echo "Too many pull requests end in this commit to look at them all, so it waits for the owner."
+          fi
+
+          while read -r number base <&3; do
+            case "$base" in
+            main)
+              needed=true
+              echo "Pull request $number goes into main. Everything for main waits for the owner."
+              ;;
+            v3)
+              # Every changed file, and for a renamed or copied one its old name too.
+              expected="$(gh api "repos/$REPO/pulls/$number" --jq .changed_files)"
+              files=""
+              listed=0
+              page=1
+              while :; do
+                part="$(gh api "repos/$REPO/pulls/$number/files?per_page=100&page=$page")"
+                count="$(jq length <<<"$part")"
+                [ "$count" -gt 0 ] || break
+                listed=$((listed + count))
+                files+="$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$part")"$'\n'
+                page=$((page + 1))
+              done
+              if [ "$listed" -ne "$expected" ]; then
+                # GitHub lists 3,000 files at most. What it doesn't list can't be judged.
+                needed=true
+                echo "Pull request $number changes $expected files and GitHub listed $listed, so it waits for the owner."
+              elif found="$(grep -E "$guarded" <<<"$files")"; then
+                needed=true
+                echo "Pull request $number into v3 changes files that wait for the owner:"
+                sed 's/^/  /' <<<"$found"
+              else
+                echo "Pull request $number into v3: none of its $listed changed files waits for the owner."
+              fi
+              ;;
+            *)
+              echo "Pull request $number goes into $base, which isn't guarded."
+              ;;
+            esac
+          done 3<<<"$pulls"
+
+          if [ "$needed" = true ]; then
+            # Without a required reviewer GitHub would let the next job straight through.
+            rule="$(gh api "repos/$REPO/environments/owner-approval" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers")]')" || rule='[]'
+            if [ "$(jq length <<<"$rule")" -lt 1 ]; then
+              echo "::error::The environment \"owner-approval\" has no required reviewer, or couldn't be read, so nobody could be asked. Add the maintainer as required reviewer under Settings, Environments."
+              say error "Nobody could be asked: the environment owner-approval has no required reviewer."
+              exit 1
+            fi
+            if [ "$(jq 'any(.[]; .prevent_self_review == true)' <<<"$rule")" = true ]; then
+              echo "::warning::\"Prevent self-review\" is ticked for the environment \"owner-approval\". Pull requests that were opened under the maintainer's own account can't be approved until it is unticked."
+            fi
+            say pending "Waiting for the owner. Open Details, then Review deployments."
+          else
+            say success "Not needed: nothing in this change waits for the owner."
+          fi
+          echo "needed=$needed" >>"$GITHUB_OUTPUT"
+
+  approval:
+    name: Wait for the owner
+    needs: files
+    if: needs.files.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: owner-approval
+    permissions:
+      statuses: write
+    steps:
+      - name: The owner said yes
+        run: |
+          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=success -f context="Owner approval" \
+            -f description="The owner approved this commit. A new push asks again." \
+            -f target_url="$RUN_URL" >/dev/null
+          echo "Approved for commit $HEAD_SHA. A new push asks again."
