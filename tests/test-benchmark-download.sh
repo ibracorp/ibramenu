@@ -14,7 +14,9 @@ fail() {
     failed=1
 }
 
-if grep -rnE '(curl|wget)[^|#]*[ "]yabs\.sh|(curl|wget) [^|]*http://' "$repo_root" --include='*.sh' --exclude-dir=tests; then
+# platform/ is IBRAMENU 3, on the branch v3. Its test scripts talk to servers
+# that they start on this machine, and its own checks cover its downloads.
+if grep -rnE '(curl|wget)[^|#]*[ "]yabs\.sh|(curl|wget) [^|]*http://' "$repo_root" --include='*.sh' --exclude-dir=tests --exclude-dir=platform; then
     fail "a script downloads without HTTPS"
 fi
 
