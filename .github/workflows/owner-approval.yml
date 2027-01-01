@@ -1,0 +1,132 @@
+name: Owner approval
+
+# Some changes wait for the maintainer's own yes before they can be merged:
+# everything for main, and in v3 the files that decide what is released and
+# what runs as root on people's servers (the agent, the release and install
+# files, and everything in .github).
+#
+# GitHub doesn't let someone approve a pull request that was opened under
+# their own account, so a required review can't do this for a project with
+# one maintainer. This does it with an environment instead: the job "Wait
+# for the owner" belongs to the environment "owner-approval", whose required
+# reviewer is the maintainer, and GitHub holds it until they press
+# "Review deployments" and "Approve" on the pull request. The branch rules
+# require the result, "Owner approval".
+#
+# It runs as the copy of this file in the branch that the pull request goes
+# INTO, so a pull request can't change or remove its own check. It never
+# downloads or runs anything from the pull request: it only reads the names
+# of the changed files.
+#
+# CONTRIBUTING.md, "How merges are guarded", says it for contributors.
+
+on:
+  pull_request_target:
+    # "edited" is there because it also fires when a pull request is pointed
+    # at another branch, which can change the answer.
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+concurrency:
+  group: owner-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  files:
+    name: Look at the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      actions: read
+    outputs:
+      needed: ${{ steps.look.outputs.needed }}
+    steps:
+      - name: Does this change wait for the owner?
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          # In v3, these wait for the owner. Keep the list in step with CONTRIBUTING.md.
+          guarded='^\.github/|^platform/release/|^platform/packaging/|^platform/cmd/ibramenu-agent/|^platform/cmd/ibramenu-release/|^platform/internal/agent/|^platform/Dockerfile$|^platform/compose\.yaml$'
+
+          # Every changed file, and for a renamed one its old name too.
+          files=""
+          page=1
+          while :; do
+            part="$(gh api "repos/$REPO/pulls/$NUMBER/files?per_page=100&page=$page" \
+              --jq '.[] | .filename, (.previous_filename // empty)')"
+            [ -n "$part" ] || break
+            files+="$part"$'\n'
+            page=$((page + 1))
+          done
+
+          needed=false
+          case "$BASE" in
+          main)
+            needed=true
+            echo "Everything that goes into main waits for the owner."
+            ;;
+          v3)
+            if found="$(grep -E "$guarded" <<<"$files")"; then
+              needed=true
+              echo "These files wait for the owner:"
+              sed 's/^/  /' <<<"$found"
+            else
+              echo "None of the changed files waits for the owner."
+            fi
+            ;;
+          *)
+            echo "Only main and v3 are guarded."
+            ;;
+          esac
+
+          if [ "$needed" = true ]; then
+            # Without a required reviewer GitHub would let the next job straight through.
+            reviewers="$(gh api "repos/$REPO/environments/owner-approval" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')" || reviewers=0
+            if [ "$reviewers" -lt 1 ]; then
+              echo "::error::The environment \"owner-approval\" has no required reviewer, or couldn't be read, so nobody could be asked. Add the maintainer as required reviewer under Settings, Environments."
+              exit 1
+            fi
+          fi
+          echo "needed=$needed" >>"$GITHUB_OUTPUT"
+
+  approval:
+    name: Wait for the owner
+    needs: files
+    if: needs.files.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: owner-approval
+    steps:
+      - name: The owner said yes
+        run: echo "Approved for this commit. A new push asks again."
+
+  # The one result that the branch rules require. It always runs.
+  result:
+    name: Owner approval
+    if: always()
+    needs: [files, approval]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Approved, or not needed
+        env:
+          FILES: ${{ needs.files.result }}
+          NEEDED: ${{ needs.files.outputs.needed }}
+          APPROVAL: ${{ needs.approval.result }}
+        run: |
+          echo "files: $FILES, approval needed: $NEEDED, approval: $APPROVAL"
+          [ "$FILES" = success ] || { echo "::error::Couldn't read which files changed."; exit 1; }
+          if [ "$NEEDED" = true ]; then
+            [ "$APPROVAL" = success ] || { echo "::error::The owner has not approved this commit."; exit 1; }
+          elif [ "$NEEDED" != false ]; then
+            echo "::error::Couldn't tell whether this change waits for the owner."
+            exit 1
+          fi

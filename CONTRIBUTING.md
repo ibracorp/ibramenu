@@ -41,6 +41,28 @@ fits. The forms ask for what is needed to help you, such as the version and what
 
 Nothing is merged without a review by a maintainer and green checks.
 
+### How merges are guarded
+
+GitHub holds a pull request until these results are green:
+
+| Result | For | What it means |
+|---|---|---|
+| **Menu checks** | `main` | Every test of IBRAMENU 2 passed |
+| **Platform checks** | `v3` | Every test of IBRAMENU 3 passed, or the pull request changes nothing in `platform/` |
+| **Owner approval** | `main` and `v3` | The maintainer approved this exact commit, or the change doesn't need it |
+
+**Owner approval** waits for the maintainer when a pull request goes into `main`, or when it
+changes one of these in `v3`, because they decide what is released and what runs as root on
+people's servers:
+
+- `.github/` (the checks themselves)
+- `platform/release/`, `platform/packaging/`, `platform/Dockerfile` and `platform/compose.yaml`
+- the agent: `platform/cmd/ibramenu-agent/`, `platform/internal/agent/` and
+  `platform/cmd/ibramenu-release/`
+
+The maintainer sees **Review deployments** on the pull request and approves there. A new push
+asks again. You don't have to do anything: the check shows "Waiting" until then.
+
 ### IBRAMENU 2
 
 To add an app, copy a simple one such as
