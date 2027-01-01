@@ -124,3 +124,26 @@ test("says so while the disk grows or when the size can't be read", async () => 
   expect(await screen.findByText("This guest's node isn't responding, so nothing can be done with it right now.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Resize" })).toBeNull();
 });
+
+test("says what the guest has once a growing disk is done", async () => {
+  const small = { ...size, kind: "container", disk: "rootfs", diskGb: 8, cores: 1, memoryMb: 512, confirm: "pihole" };
+  serve({
+    "GET /proxmox/1/guests/201/size": [[200, small], [200, { ...small, cores: 2, memoryMb: 1024, diskGb: 16 }]],
+    "POST /proxmox/1/guests/201/size": [[202, { ...job, state: "running", finishedAt: 0 }]],
+  });
+  const onSent = vi.fn();
+  const view = render(<ResizePanel id={1} guest={container} busy={false} onSent={onSent} onClose={() => {}} />);
+  await screen.findByLabelText("Disk (GB)");
+  type("CPU cores", "2");
+  type("Memory (MB)", "1024");
+  type("Disk (GB)", "16");
+  type("Name of the container", "pihole");
+  type("Your password", "correct horse battery");
+  await press("Resize");
+  await vi.waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+  // The page reports the job as running, then as over.
+  view.rerender(<ResizePanel id={1} guest={container} busy={true} onSent={onSent} onClose={() => {}} />);
+  expect(screen.getByText("Proxmox is growing the disk…")).toBeTruthy();
+  view.rerender(<ResizePanel id={1} guest={container} busy={false} onSent={onSent} onClose={() => {}} />);
+  expect(await screen.findByText("Done. pihole (201) now has 2 CPU cores, 1024 MB of memory and a disk of 16 GB.")).toBeTruthy();
+});

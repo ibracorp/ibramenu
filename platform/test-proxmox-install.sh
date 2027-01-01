@@ -36,9 +36,10 @@ case "$tool $1" in
 "pvesm status")
     echo "Name Type Status Total Used Available %"
     echo "offline nfs inactive 0 0 0 0%"
-    [ "$3" = vztmpl ] && echo "local dir active 100 10 90 10%" || echo "local-lvm lvmthin active 100 10 90 10%"
+    # A network share comes before "local" by name, as on the first real node that ran this.
+    [ "$3" = vztmpl ] && printf 'backupbox cifs active 100 10 90 10%%\nlocal dir active 100 10 90 10%%\n' || echo "local-lvm lvmthin active 100 10 90 10%"
     ;;
-"pveam list") cat "$NODE/templates" 2>/dev/null ;;
+"pveam list") grep "^$2:" "$NODE/templates" 2>/dev/null || true ;;
 "pveam update") ;;
 "pveam available") printf 'system debian-12-standard_12.12-1_amd64.tar.zst\nsystem debian-13-standard_13.1-2_amd64.tar.zst\n' ;;
 "pveam download") echo "$2:vztmpl/$3 120MB" >>"$NODE/templates" ;;
@@ -167,6 +168,18 @@ run --yes --id 300 --hostname menu --version v3.0.0-preview.2 --address 192.0.2.
 called '^pct create 300 local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst --hostname menu .* --net0 name=eth0,bridge=vmbr0,ip=192.0.2.5/24,gw=192.0.2.1 ' "it uses the ID, name and fixed address that were given"
 not_called '^pveam (update|download)' "a template that is on the node is used as it is"
 [ "$(cat "$node/guests/300/installed" 2>/dev/null)" = 3.0.0-preview.2 ] && pass "the version that was asked for is installed" || fail "the version that was asked for is installed"
+fresh
+echo "backupbox:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst 120MB" >"$node/templates"
+run --yes
+called '^pct create 105 backupbox:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst ' "a template on another storage is used where it is"
+not_called '^pveam (update|download)' "and nothing is downloaded for it"
+fresh
+run --yes --template-storage backupbox
+called '^pveam download backupbox debian-13-standard_13.1-2_amd64.tar.zst$' "the template goes to the storage that was named"
+fresh
+run --yes --template-storage nowhere
+[ "$result" != 0 ] && pass "a template storage that doesn't exist is refused" || fail "a template storage that doesn't exist is refused"
+not_called '^(pct create|pveam download)' "and nothing was created for it"
 fresh
 run --yes --package "$work/served/v3.0.0-preview.2/ibramenu-3.0.0-preview.2-linux-amd64.tar.gz"
 [ "$(cat "$node/guests/105/installed" 2>/dev/null)" = 3.0.0-preview.2 ] && pass "a package of your own is installed without a download" || fail "a package of your own is installed without a download"

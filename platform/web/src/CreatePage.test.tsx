@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { fieldProblem } from "./CreatePage";
 
 afterEach(() => {
   cleanup();
@@ -404,4 +405,50 @@ test("a run says which apps were installed and which weren't", async () => {
   expect(steps.getByText("Not installed").className).toBe("bad");
   expect(steps.getByText(/port 8989 is already in use/)).toBeTruthy();
   expect(screen.getByText(/Open each new app now and set up its first account/)).toBeTruthy();
+});
+
+test("each field says what is wrong with it, before the review", async () => {
+  const fetch = open([200, { connections: [withToken] }], [200, { runs: [] }], [200, options]);
+  press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
+  await screen.findByLabelText("Type");
+  type("Name", "Media Box");
+  // Nothing is said while the person is still typing in a field.
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.blur(screen.getByLabelText("Name"));
+  expect(screen.getByRole("alert").textContent).toContain("lowercase letters, digits and dashes");
+  expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe("true");
+  type("Name", "media-1");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "fixed" } });
+  type("IP address (CIDR)", "192.0.2.50");
+  fireEvent.blur(screen.getByLabelText("IP address (CIDR)"));
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Add the size of the network after the address. On most home networks that is /24, so 192.0.2.50/24.",
+  );
+  // "Review" stays on the form, puts the person in the first such field and marks the others too.
+  type("Gateway", "192.0.3.1");
+  type("CPU cores", "64");
+  press("Review");
+  expect(await screen.findByText("Some fields above need a change first. Each one says what to change.")).toBeTruthy();
+  expect(screen.getByText(/^CPU cores must be between 1 and \d+, the number this node has\.$/)).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByLabelText("CPU cores"));
+  expect(screen.queryByText(/^Create the container/)).toBeNull();
+  type("CPU cores", "2");
+  type("IP address (CIDR)", "192.0.2.50/24");
+  expect(screen.getByText("The gateway must be on the same network as the address above.")).toBeTruthy();
+  type("Gateway", "192.0.2.50");
+  expect(screen.getByText(/^The gateway can't be the server's own address\./)).toBeTruthy();
+  type("Gateway", "192.0.2.1");
+  press("Review");
+  expect(await screen.findByText("Create the container media-1 with ID 105 on pve1?")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+test("setting up is refused for a template that isn't Debian or Ubuntu", () => {
+  const typed = { kind: "container", setup: "manage", template: "local:vztmpl/alpine-3.23-default_20260116_amd64.tar.xz" } as Parameters<typeof fieldProblem>[1];
+  expect(fieldProblem("setup", typed, { setupPort: "8443" })).toContain("only set up a server that runs Debian or Ubuntu");
+  expect(fieldProblem("setup", { ...typed, setup: "none" }, { setupPort: "8443" })).toBeUndefined();
+  expect(fieldProblem("setup", { ...typed, template: "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst" }, { setupPort: "8443" })).toBeUndefined();
+  expect(fieldProblem("setup", { ...typed, kind: "vm", template: "9000" }, { setupPort: "8443" })).toBeUndefined();
 });

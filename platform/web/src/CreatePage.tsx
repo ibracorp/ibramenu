@@ -370,6 +370,124 @@ interface Typed {
   server: string;
 }
 
+/** An IPv4 address as a number, or nothing when it isn't one. */
+function ipv4(text: string): number | undefined {
+  const parts = text.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^(0|[1-9][0-9]{0,2})$/.test(part) || Number(part) > 255)) return undefined;
+  return parts.reduce((sum, part) => sum * 256 + Number(part), 0);
+}
+
+/** What a rule needs to know about the node and the template. */
+interface Around {
+  cpus?: number;
+  maxMemoryMb?: number;
+  templateDiskGb?: number;
+  setupPort?: string;
+}
+
+const whole = (text: string) => (/^[0-9]+$/.test(text.trim()) ? Number(text.trim()) : NaN);
+
+/**
+ * What is wrong with one field, in the server's own words where it has them, so that the person
+ * reads it under the field and not on the next screen. An empty field says nothing here: the
+ * browser asks for the ones that are needed. The server checks everything again.
+ */
+export function fieldProblem(name: keyof Typed, typed: Typed, around: Around): string | undefined {
+  const text = String(typed[name]).trim();
+  if (name === "setup") {
+    const file = typed.template.slice(typed.template.lastIndexOf("/") + 1);
+    return typed.kind === "container" && typed.setup !== "none" && around.setupPort && typed.template && !/^(debian|ubuntu)-/.test(file)
+      ? "IBRAMENU can only set up a server that runs Debian or Ubuntu, and this template is another system. Choose a Debian or Ubuntu template, or choose \"Just create it\"."
+      : undefined;
+  }
+  if (!text) return undefined;
+  switch (name) {
+    case "name":
+      return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(text)
+        ? undefined
+        : "The name can be up to 63 lowercase letters, digits and dashes, and must start and end with a letter or digit.";
+    case "id": {
+      const id = whole(text);
+      return id >= 100 && id <= 999999999 ? undefined : "The ID must be a number from 100 to 999999999.";
+    }
+    case "cores": {
+      const cores = whole(text);
+      return cores >= 1 && cores <= Math.max(1, around.cpus ?? cores)
+        ? undefined
+        : around.cpus
+          ? `CPU cores must be between 1 and ${around.cpus}, the number this node has.`
+          : "CPU cores must be 1 or more.";
+    }
+    case "memory": {
+      const memory = whole(text);
+      return memory >= 128 && !(around.maxMemoryMb && memory > around.maxMemoryMb)
+        ? undefined
+        : around.maxMemoryMb
+          ? `Memory must be between 128 MB and ${around.maxMemoryMb} MB, which is what this node has.`
+          : "Memory must be 128 MB or more.";
+    }
+    case "disk": {
+      const disk = whole(text);
+      if (!(disk >= 2 && disk <= 4096)) return "Disk size must be between 2 and 4096 GB.";
+      return around.templateDiskGb && disk < around.templateDiskGb
+        ? `The disk can't be smaller than the template's disk, which is ${around.templateDiskGb} GB.`
+        : undefined;
+    }
+    case "address": {
+      if (typed.network !== "fixed") return undefined;
+      const [address = "", size, ...rest] = text.split("/");
+      if (ipv4(address) === undefined || rest.length > 0) return "Enter an address in CIDR form, such as 192.0.2.50/24.";
+      if (size === undefined) return `Add the size of the network after the address. On most home networks that is /24, so ${address}/24.`;
+      return /^[0-9]{1,2}$/.test(size) && Number(size) >= 8 && Number(size) <= 30
+        ? undefined
+        : "The number after the slash must be from 8 to 30. On most home networks it is 24.";
+    }
+    case "gateway": {
+      if (typed.network !== "fixed") return undefined;
+      const gateway = ipv4(text);
+      if (gateway === undefined) return "Enter the gateway address, such as 192.0.2.1.";
+      const [address, size] = typed.address.trim().split("/");
+      const own = ipv4(address ?? "");
+      const bits = Number(size);
+      if (own === undefined || !/^[0-9]{1,2}$/.test(size ?? "") || bits < 8 || bits > 30) return undefined; // said under the address
+      if (gateway === own) return "The gateway can't be the server's own address. It's usually your router's address.";
+      const block = 2 ** (32 - bits);
+      return Math.floor(gateway / block) === Math.floor(own / block)
+        ? undefined
+        : "The gateway must be on the same network as the address above.";
+    }
+    case "dns":
+      return ipv4(text) === undefined ? "Enter a single DNS server address, such as 192.0.2.1, or leave it empty." : undefined;
+    case "login":
+      if (typed.kind !== "vm") return undefined;
+      return /^[a-z][a-z0-9_-]{0,31}$/.test(text) && text !== "root"
+        ? undefined
+        : "The username can be up to 32 lowercase letters, digits, dashes and underscores, must start with a letter, and can't be root.";
+    case "sshKey":
+      if (/\bPRIVATE KEY\b/.test(text)) return "That is a private key, which must stay on your computer. Paste the public one, from the file ending in .pub.";
+      return /^(ssh-(ed25519|rsa)|ecdsa-sha2-[a-z0-9-]+|sk-[a-z0-9@.-]+) +[A-Za-z0-9+/]+={0,3}( +[^\r\n]*)?$/.test(text)
+        ? undefined
+        : "That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub or id_rsa.pub.";
+    case "password": {
+      if (typed.kind !== "vm") return undefined;
+      const length = [...typed.password].length;
+      return length >= 12 && length <= 64 && ![...typed.password].some((c) => c < " " || c === "\u007f")
+        ? undefined
+        : "A console password must be 12 to 64 characters, with no line breaks. Leave it empty if you don't want one.";
+    }
+    case "server":
+      if (!around.setupPort || typed.setup === "none") return undefined;
+      return agentAddress(text, around.setupPort)
+        ? undefined
+        : "Enter the address of this IBRAMENU as seen from the new server: a hostname or IP address, such as 192.0.2.10.";
+    default:
+      return undefined;
+  }
+}
+
+/** The fields with a rule, in the order of the form. */
+const ruled: (keyof Typed)[] = ["name", "id", "cores", "memory", "disk", "address", "gateway", "dns", "login", "sshKey", "password", "setup", "server"];
+
 /** A guest to create, and what to do on it afterwards. */
 interface Review {
   spec: GuestSpec;
@@ -409,6 +527,9 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const [keyHelp, setKeyHelp] = useState(false);
   const [templateHelp, setTemplateHelp] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // A field says what is wrong once the person has left it, and every field does after "Review".
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const [pressed, setPressed] = useState(false);
   // The apps that can be installed on the new server. Without them the form works as before.
   const [known, setKnown] = useState<{ apps: CatalogueApp[]; bundles: Bundle[] }>();
   // They are fetched once Docker is ticked, which is when they can be chosen.
@@ -480,6 +601,8 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const vmTemplate = typed.kind === "vm" ? node?.vmTemplates.find((t) => String(t.id) === typed.template) : undefined;
 
   const usable = templates.some((t) => t.usable);
+  const around: Around = { cpus: node?.cpus, maxMemoryMb: node?.maxMemoryMb, templateDiskGb: vmTemplate?.diskGb, setupPort };
+  const wrong = (name: keyof Typed) => (pressed || left.has(name) || name === "setup" ? fieldProblem(name, typed, around) : undefined);
   const set = (change: Partial<Typed>) => setTyped({ ...typed, ...change });
   /** Another kind or node has other templates and storage. */
   function move(kind: GuestSpec["kind"], nodeName: string) {
@@ -503,7 +626,8 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       <select
         id={field(name)}
         value={String(typed[name])}
-        aria-describedby={hint ? field(`${name}-hint`) : undefined}
+        aria-describedby={[wrong(name) ? field(`${name}-problem`) : "", hint ? field(`${name}-hint`) : ""].filter(Boolean).join(" ") || undefined}
+        aria-invalid={wrong(name) ? true : undefined}
         onChange={(event) => {
           if (name === "kind") move(event.target.value as GuestSpec["kind"], typed.node);
           else if (name === "node") move(typed.kind, event.target.value);
@@ -512,6 +636,11 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       >
         {list}
       </select>
+      {wrong(name) && (
+        <p id={field(`${name}-problem`)} className="bad" role="alert">
+          {wrong(name)}
+        </p>
+      )}
       {hint && (
         <p id={field(`${name}-hint`)} className="muted">
           {hint}
@@ -524,8 +653,10 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       name={field(name)}
       label={label}
       hint={hint}
+      problem={wrong(name)}
       value={String(typed[name])}
       onChange={(event) => set({ [name]: event.target.value })}
+      onBlur={() => left.has(name) || setLeft(new Set(left).add(name))}
       autoComplete="off"
       autoCapitalize="none"
       spellCheck={false}
@@ -535,6 +666,12 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
   const number = { inputMode: "numeric", pattern: "[0-9]+" };
 
   async function check() {
+    const first = ruled.find((name) => fieldProblem(name, typed!, around));
+    if (first) {
+      setPressed(true);
+      document.getElementById(field(first))?.focus();
+      throw new Error("Some fields above need a change first. Each one says what to change.");
+    }
     const spec: GuestSpec = {
       kind: typed!.kind,
       node: typed!.node,

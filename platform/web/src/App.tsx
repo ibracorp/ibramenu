@@ -60,7 +60,9 @@ export function App() {
   useEffect(() => {
     const signedOut = () => {
       forget();
-      setEnded(signOutAfter !== undefined && quietMinutes() >= signOutAfter ? signOutAfter : true);
+      // A page's request that was still under way says the same a moment later: the first word stands.
+      const why = signOutAfter !== undefined && quietMinutes() >= signOutAfter ? signOutAfter : true;
+      setEnded((before) => (before === false ? why : before));
       setSession((now) => (now?.state === "signed-in" ? { state: "signed-out", demo: now.demo } : now));
     };
     window.addEventListener(signedOutEvent, signedOut);
@@ -100,10 +102,16 @@ export function App() {
 
   const signedIn = session?.state === "signed-in";
   useEffect(() => {
-    if (signedIn) setEnded(false);
     // The pages name themselves in the browser's tab. Outside them it is just the product.
-    else document.title = "IBRAMENU";
+    if (!signedIn) document.title = "IBRAMENU";
   }, [signedIn]);
+  // Signing in again puts the "you were signed out" message away. It is done
+  // here and not in an effect of being signed in: an effect that was still
+  // waiting when the session ended ran after it and wiped the message.
+  const signedInAgain = useCallback((next: Session) => {
+    setEnded(false);
+    setSession(next);
+  }, []);
 
   if (!session) {
     return (
@@ -131,7 +139,7 @@ export function App() {
     );
   }
   if (session.state === "setup") return <SetupPage onDone={setSession} />;
-  if (session.state === "signed-out") return <SignInPage onDone={setSession} demo={session.demo} ended={ended} />;
+  if (session.state === "signed-out") return <SignInPage onDone={signedInAgain} demo={session.demo} ended={ended} />;
   // An answer without a role comes from an older server, where everyone could do everything.
   // What a person may really do is decided by the server for every request.
   const role = session.role ?? "admin";

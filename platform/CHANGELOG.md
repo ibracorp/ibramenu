@@ -10,7 +10,11 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
-Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md).
+Nothing yet.
+
+## 3.0.0-preview.2
+
+1 January 2027. The second early preview. Back up before you update: [Update](docs/update.md).
 
 ### New
 
@@ -161,6 +165,22 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   search finds nothing, and to vote for apps others asked for. [Apps](docs/apps.md#an-app-is-missing)
 
 ### Changed
+
+- **Templates that can't start on your node are no longer offered.** Proxmox's list also holds
+  container templates for ARM processors. "Download a template" and the Create form now leave
+  them out: a container from one was created and then failed to start.
+- A new guest that fails to start now shows the command that gives the reason, because Proxmox
+  itself only says that the start failed.
+- The one-command install on Proxmox keeps the Debian template on a storage that already has
+  it, or on `local`, and no longer on the first storage by name, which could be a network share.
+- **The Create form checks each field as you fill it in.** A name, an address without its
+  `/24`, a gateway on another network or a key that isn't a public key is pointed out under the
+  field itself, and no longer on the review screen.
+- Setting up a new container needs a Debian or Ubuntu template. The form now says so for any
+  other template, such as Alpine, where the run used to wait at "Install the IBRAMENU agent".
+  While a run waits to sign in to a new server, that step now says what it's waiting for.
+- After a resize, the panel says what the guest has now, as Proxmox reports it, or that the
+  change didn't go through.
 
 - The browser's tab shows IBRAMENU's icon. It was missing before.
 - **Every copy of IBRAMENU now carries its licences.** "Licences" at the foot of each page opens

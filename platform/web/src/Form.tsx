@@ -50,14 +50,23 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   name: string;
   label: string;
   hint?: ReactNode;
+  /** What is wrong with what was typed, shown under the field. */
+  problem?: string;
 }
 
-export function Field({ label, hint, ...input }: FieldProps) {
+export function Field({ label, hint, problem, ...input }: FieldProps) {
   const hintId = `${input.name}-hint`;
+  const problemId = `${input.name}-problem`;
+  const described = [problem ? problemId : "", hint ? hintId : ""].filter(Boolean).join(" ");
   return (
     <div className="field">
       <label htmlFor={input.name}>{label}</label>
-      <input id={input.name} required aria-describedby={hint ? hintId : undefined} {...input} />
+      <input id={input.name} required aria-describedby={described || undefined} aria-invalid={problem ? true : undefined} {...input} />
+      {problem && (
+        <p id={problemId} className="bad" role="alert">
+          {problem}
+        </p>
+      )}
       {hint && (
         <p id={hintId} className="muted">
           {hint}

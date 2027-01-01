@@ -319,6 +319,9 @@ func (c *Client) createOptions(ctx context.Context) (CreateOptions, error) {
 				for _, entry := range list {
 					if volumePattern.MatchString(entry.VolID) {
 						_, file, _ := strings.Cut(entry.VolID, "/")
+						if forOtherProcessor("", file) {
+							continue // a container from it could never start on this node
+						}
 						node.ContainerTemplates = append(node.ContainerTemplates, ContainerTemplate{entry.VolID, file})
 					}
 				}

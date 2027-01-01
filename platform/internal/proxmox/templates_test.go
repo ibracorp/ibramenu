@@ -60,6 +60,18 @@ func TestTemplateCatalogue(t *testing.T) {
 		t.Errorf("odd names: %d templates, %v", len(got.Templates), err)
 	}
 
+	// Proxmox also lists templates for ARM, which can't start on a node. Neither
+	// is offered, whether the list names the processor or only the file does.
+	f.fake.Appliances = append(f.fake.Appliances,
+		map[string]any{"template": "alpine-3.23-default_20260116_arm64.tar.xz", "type": "lxc", "section": "system", "architecture": "arm64"},
+		map[string]any{"template": "debian-13-standard_13.1-2_arm64.tar.zst", "type": "lxc", "section": "system"})
+	if got, err = f.service.TemplateCatalogue(t.Context(), id, "pve1"); err != nil || len(got.Templates) != len(want) {
+		t.Errorf("templates for another processor: %d templates, %v", len(got.Templates), err)
+	}
+	if _, err := f.service.DownloadTemplate(t.Context(), id, "pve1", "local", "alpine-3.23-default_20260116_arm64.tar.xz", "admin"); !errors.Is(err, proxmox.ErrNoAppliance) {
+		t.Errorf("downloading a template for ARM: got %v, want ErrNoAppliance", err)
+	}
+
 	f.fake.WithTemplateDownload()
 	if got, err = f.service.TemplateCatalogue(t.Context(), id, "pve1"); err != nil || !got.CanDownload {
 		t.Errorf("with the privilege: can download %v, %v", got.CanDownload, err)
