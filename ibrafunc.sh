@@ -248,6 +248,86 @@ checkupdate() {
   fi
 }
 
+# Up to version 2.5, the step "Install Docker Compose" downloaded Docker Compose
+# 2.2.3 from January 2022 into a home folder, where Docker uses it in place of
+# its own package, and put a program of the retired "Compose CLI" in front of
+# the docker command. Prints what is still there, one path per line. The old
+# Compose is recognised by its content, so a newer one you put there stays.
+old_compose_sha256="${IBRAMENU_OLD_COMPOSE_SHA256:-f15a7cd54a85f760a8ece92da63fb85b93036c72ead8056391b8a3fe9dc73134}"
+old_compose_files() {
+  local home file bin="${IBRAMENU_LOCAL_BIN:-/usr/local/bin}"
+  for home in "${HOME:-}" /root "$(getent passwd "${SUDO_USER:-root}" 2>/dev/null | cut -d: -f6)"; do
+    file="$home/.docker/cli-plugins/docker-compose"
+    if [ -n "$home" ] && [ -f "$file" ] &&
+      [ "$(sha256sum "$file" 2>/dev/null | cut -d' ' -f1)" = "$old_compose_sha256" ]; then
+      echo "$file"
+    fi
+  done | sort -u
+  # The link is how the retired program found the real docker command
+  if [ -L "$bin/com.docker.cli" ] && [ "$(readlink "$bin/com.docker.cli")" = /usr/bin/docker ]; then
+    if [ -f "$bin/docker" ] && grep -q com.docker.cli "$bin/docker" 2>/dev/null; then
+      echo "$bin/docker"
+    fi
+    echo "$bin/com.docker.cli"
+  fi
+}
+
+# True when Docker Compose from a package is installed for every user
+packaged_compose() {
+  local folder
+  for folder in /usr/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins \
+    /usr/local/libexec/docker/cli-plugins /usr/local/lib/docker/cli-plugins; do
+    if [ -x "${IBRAMENU_PLUGIN_ROOT:-}$folder/docker-compose" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Removes what old_compose_files finds, so Docker's own Compose is used again.
+# The link goes last and only when the program in front of docker is gone,
+# because that program cannot work without it.
+remove_old_compose() {
+  local file bin="${IBRAMENU_LOCAL_BIN:-/usr/local/bin}"
+  while IFS= read -r file; do
+    if [ "$file" = "$bin/com.docker.cli" ] && [ -e "$bin/docker" ]; then
+      continue
+    fi
+    if rm -f "$file"; then
+      echo "Removed the old $file"
+    fi
+  done < <(old_compose_files)
+  hash -r 2>/dev/null || true
+}
+
+# tell people once when the old Docker Compose is still in the way
+checkcompose() {
+  if [[ -n "${IBRAMENU_COMPOSE_CHECKED:-}" ]]; then
+    return
+  fi
+  IBRAMENU_COMPOSE_CHECKED=1
+  if [ -n "$(old_compose_files)" ]; then
+    msgbox "An old Docker Compose from 2022 is in the way"
+    echo "To use Docker's current one, open Basic Install Steps and choose Install Docker Compose."
+    echo
+  fi
+}
+
+# Runs the benchmark script "yabs" with the given options. The script is only
+# accepted over HTTPS, also after a redirect, and only runs once all of it has
+# arrived.
+run_benchmark() {
+  local script
+  script="$(mktemp)"
+  if curl -fsSL --proto '=https' --proto-redir '=https' -o "$script" https://yabs.sh && [ -s "$script" ]; then
+    bash "$script" "$@"
+  else
+    echo "Couldn't download the benchmark script from https://yabs.sh, so nothing was run."
+    echo "Check the internet connection of this server and try again."
+  fi
+  rm -f "$script"
+}
+
 # IBRACORP motd
 ibramotd() {
   if [ -d /etc/update-motd.d ]; then
