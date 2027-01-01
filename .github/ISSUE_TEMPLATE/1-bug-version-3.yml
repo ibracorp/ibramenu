@@ -64,6 +64,16 @@ body:
     validations:
       required: false
   - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: |
+        From 3.0.0-preview.2: open **Help** in IBRAMENU, press **Show the file**, then **Copy**, and paste it here. Or press **Download** and drag the file into this box.
+        It holds versions and counts, and no names, addresses or passwords, so it is safe to post.
+      render: text
+    validations:
+      required: false
+  - type: textarea
     id: logs
     attributes:
       label: Log lines around the problem
