@@ -89,6 +89,7 @@ REPLY=""
 until [ "$REPLY" = x ] || [ "$REPLY" = X ]; do
   ibralogo
   checkupdate
+  checkcompose
   unset menu_choice
   build_menu
   menu_from_array "${menu_choice[@]}"

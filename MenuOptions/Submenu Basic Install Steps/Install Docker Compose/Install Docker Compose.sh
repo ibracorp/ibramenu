@@ -7,13 +7,24 @@
 # Another fine product brought to you by IBRACORP™
 ######################################################################
 
+# Include ibrafunc for all the awesome functions
+source /opt/ibracorp/ibramenu/ibrafunc.sh
+
+# Docker Compose comes from Docker's own packages, like Docker itself, so it is
+# kept up to date together with the system.
 install_docker_compose () {
-   mkdir -p ~/.docker/cli-plugins/
-   curl -SL https://github.com/docker/compose/releases/download/v2.2.3/docker-compose-linux-x86_64 -o ~/.docker/cli-plugins/docker-compose
-   chmod +x ~/.docker/cli-plugins/docker-compose
-   ## install compose switch - https://docs.docker.com/compose/cli-command/#compose-switch
-   curl -fL https://raw.githubusercontent.com/docker/compose-cli/main/scripts/install/install_linux.sh | sh 
-   docker compose version
+  if ! packaged_compose; then
+    sudo apt-get update
+    if ! sudo apt-get install docker-compose-plugin -y; then
+      echo
+      echo "Couldn't install Docker Compose from Docker's packages. Nothing was changed."
+      echo "Run \"Install Docker\" first, then this step again."
+      exit 1
+    fi
+  fi
+  # What this step downloaded up to version 2.5 would still be used first
+  remove_old_compose
+  docker compose version
 }
 
 install_docker_compose
