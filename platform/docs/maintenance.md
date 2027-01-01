@@ -3,7 +3,7 @@
 ## Scheduled checks
 
 The **Maintenance** page runs checks at the times you choose, and lists what needs attention. It
-also runs [patch windows](#patch-windows), which install updates, and [workflows](#workflows), which chain a snapshot, updates and a check. A check only looks. It asks your servers nothing that they would not answer at their read-only level,
+also runs [patch windows](#patch-windows), which install updates, and [workflows](#workflows), which chain a snapshot, updates, app updates and a check. A check only looks. It asks your servers nothing that they would not answer at their read-only level,
 and it cannot change one.
 
 To add one, give it a name and choose:
@@ -95,8 +95,8 @@ A window cannot be run by hand: to patch now, use the patch run on the Linux ser
 ## Workflows
 
 A workflow chains steps on each of its Linux servers and ends with one report. Add one on the
-**Maintenance** page with **Add a workflow**, and choose at least two of these steps. They always
-run in this order:
+**Maintenance** page with **Add a workflow**, and choose at least two of these steps, or only
+**Update apps**. They always run in this order:
 
 1. **Snapshot or backup**: a snapshot in Proxmox of each server that is a guest there, taken before
    anything is changed, or a backup where you choose one (see below). It is a snapshot like the ones on the Proxmox page: without the memory of a running
@@ -104,7 +104,9 @@ run in this order:
 2. **Install updates**: the pending updates of the servers, security updates only or all of them,
    as one [patch run](linux-servers.md#patch-several-servers-in-a-row): one server at a time, each checked
    afterwards, and a stop at the first server that fails.
-3. **Check**: health, updates and Docker, as a [scheduled check](#scheduled-checks) does, for every
+3. **Update apps**: every app from the catalogue that has an update ready, one at a time, each
+   with a restore point first. See [App updates on a schedule](#app-updates-on-a-schedule).
+4. **Check**: health, updates and Docker, as a [scheduled check](#scheduled-checks) does, for every
    server of the workflow.
 
 The chain holds for each server by itself:
@@ -132,6 +134,7 @@ The chain holds for each server by itself:
     in Proxmox, or a prune job on the Proxmox Backup Server, clear out old ones.
 - A workflow **never rolls a server back** and never restarts one. The report names each snapshot.
   If the updates broke something, roll back on the Proxmox page, where it asks for your password.
+  An app update is undone on the Apps page.
 - **Snapshots to keep**: snapshots take up space as a server changes, so a workflow deletes its own
   older ones on each guest and keeps the latest ones, two unless you choose otherwise. It never
   deletes a snapshot that it did not take. You can also have it keep them all.
@@ -149,6 +152,45 @@ Like a patch window, a workflow changes servers, so:
   after the server that is being patched, and skips the check.
 - **Another patch run is under way**: it waits up to two hours, then reports that its updates were
   not installed.
+
+### App updates on a schedule
+
+> Not tried on a real server yet. The update and the undo behind it have run against real Docker
+> with a real app in the project's tests, but a whole scheduled run has only run in tests and
+> the demo.
+
+The step **Update apps** does what the **Update** button on the [Apps page](apps.md) does, for
+every app that shows "update available" on the workflow's servers. To update apps and nothing
+else, add a workflow with only this step. A new workflow leaves it out until you tick it.
+
+- **One app at a time, each with a restore point.** The server's agent checks the update, stops
+  the app, copies its data, updates it and waits until it answers. The report names each app and
+  its old and new image.
+- **Undo is yours.** The workflow never undoes an update that went through. If an app misbehaves
+  afterwards, press **Undo update** on the Apps page: it puts the earlier version, settings and
+  data back. The two newest restore points of each app are kept.
+- **An update that fails is put back by the agent**, as on the Apps page. The workflow then stops
+  updating apps on that server, because the same may be wrong for the next one, and the other
+  servers carry on. The report says which app failed and how many were skipped.
+- **When an update shows up.** A new version of an app comes with a new version of IBRAMENU, and
+  the server's agent must be of that version too. Until the agent is updated, the app's card says
+  "update available once the agent is updated", and the report says the same.
+- **What it leaves to you**, with a line in the report:
+  - An app whose update comes with notes to read first, such as Authentik, which must be upgraded
+    one release at a time.
+  - An app that keeps data in a Docker volume, which a restore point doesn't cover, unless this
+    run took a snapshot or backup of the server first.
+  - An app whose check doesn't pass, for example because the disk has no room for the copy of
+    its data.
+- It only updates apps on servers whose policy file says `"docker": "manage"`.
+- With **Snapshot or backup** in the same workflow, a server without a snapshot gets no app
+  updates either.
+- **Another change is under way on the server**: it waits up to ten minutes, then reports that
+  the apps weren't updated.
+- **IBRAMENU restarts** during a run: it follows the update that was under way to its end and asks
+  for none twice.
+- It updates what the catalogue has. It doesn't pull newer images for other containers: the
+  Docker section of a check reports those.
 
 While it runs, the page says which step it is at. The report lists each server with its snapshot,
 its updates and what the check found. Alerts for "a patch window or workflow has a problem" tell

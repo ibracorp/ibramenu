@@ -14,6 +14,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 ### New
 
+- **Update apps on a schedule.** A workflow has a new step, **Update apps**, which can also run
+  alone: it updates every catalogue app that has an update ready, one at a time, each with a
+  restore point first, and the report names what changed. Undo an update on the Apps page.
+  [App updates on a schedule](docs/maintenance.md#app-updates-on-a-schedule)
+- **An app update that waits for the agent says so.** The app's card used to show nothing when
+  IBRAMENU had a newer version of an app and the server's agent did not. It now says "update
+  available once the agent is updated".
 - **IBRAMENU backs itself up on a schedule.** Choose the days, the time and how many backups to
   keep on the Backup tab. Each backup is encrypted, can be downloaded from the page, and an alert
   tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
@@ -24,6 +31,14 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)
 - **A guide for reaching IBRAMENU away from home,** with Tailscale or behind a reverse proxy.
   [Reach IBRAMENU away from home](docs/away-from-home.md)
+- **Search everything from one place.** Ctrl+K (⌘K on a Mac), "/" or the magnifying glass in the
+  bar opens one box that finds every guest, server, Docker container, app and page, and starts
+  common actions such as "Create a VM or container", "Pending updates on media" or "Open Sonarr".
+  "Reboot media" only opens the page's question: nothing changes a server straight from the
+  search, and you find only what your role allows. [Search everything](docs/first-setup.md#search-everything)
+- **Lists remember how you left them, and tables sort by column.** Search words, filters and the
+  sorting stay while you look at other pages. Press a column heading to sort by it.
+  [Lists remember how you left them](docs/first-setup.md#lists-remember-how-you-left-them)
 - **A demo you can put on a website.** `ibramenu public-demo` gives every visitor a demo of their
   own with made-up servers. It resets after 30 minutes, limits how many run at once, and shows
   when it is busy. [Host a public demo](docs/public-demo.md)
@@ -66,6 +81,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   a Telegram bot of your own, or to a webhook, which covers Home Assistant, Gotify, Slack and
   anything else that takes a POST. The page walks you through each one, suggests an ntfy topic
   that is hard to guess and finds your Telegram chat for you. [Alerts](docs/alerts.md)
+- **More to be alerted about:** a Proxmox guest that stopped by itself, a disk or storage that
+  is nearly full, your own HTTPS certificate two weeks before it runs out, and a new IBRAMENU
+  version. Places you already added don't get these until you tick them under Change.
+- **A weekly summary** of what needs attention, pending updates, backups and the week's alerts,
+  on the day and time you choose.
+- **A link back in each alert** to the page in IBRAMENU that shows more. IBRAMENU takes its
+  address from the browser that adds the first place, and you can change it on the Alerts page.
 - **Restore a Proxmox backup** as a new guest.
 - **Undo an app update.** Before an update, IBRAMENU saves a restore point with the app's
   version, settings and data.
@@ -84,6 +106,13 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 - **Made for phones too:** a menu at the bottom of the screen and tables as cards. Servers and
   reports have addresses of their own.
+- **24 more apps in the catalogue,** chosen from what people who run a homelab use most. Photos,
+  files and documents: Immich, Nextcloud, Paperless-ngx, Syncthing. Media: Audiobookshelf,
+  Navidrome, Kavita, Calibre-Web, Bazarr, FlareSolverr, Tdarr, MeTube. Home: Home Assistant,
+  Mealie, Actual Budget. Tools: Homepage, Stirling PDF, Gitea, SearXNG, ntfy, Grafana,
+  Changedetection. AI on your own server: Ollama and Open WebUI. [Apps](docs/apps.md)
+- **Request an app.** The catalogue has a link to ask for an app that is missing, also when a
+  search finds nothing, and to vote for apps others asked for. [Apps](docs/apps.md#an-app-is-missing)
 
 ### Changed
 
@@ -108,6 +137,12 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 
 - Browsers can be told to always use HTTPS (`IBRAMENU_HTTPS_ALWAYS`), with your own certificate.
 - Three small fixes from a security check of the new features.
+- **Sign out after a quiet period.** `IBRAMENU_SIGN_OUT_AFTER_MINUTES=30` signs people out after
+  30 minutes without a click or a key, even while a page stays open. It is off unless you set it.
+  [Settings](docs/settings.md)
+- **Wrong passwords are on the Activity page,** in the audit log, with the address they came from.
+- A second security check, of everything added since the first, found nothing serious. The
+  public demo now counts an IPv6 network as one visitor, and only starts a demo from its own page.
 
 ### Update notes
 

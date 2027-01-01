@@ -1,0 +1,20 @@
+name: actual-budget
+
+services:
+  actual-budget:
+    image: actualbudget/actual-server:26.12.0
+    container_name: actual-budget
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/data"
+    ports:
+      - "${WEB_PORT}:5006"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

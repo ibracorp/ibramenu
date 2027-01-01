@@ -4,6 +4,8 @@ import {
   listAlerts,
   removeAlertChannel,
   saveAlertChannel,
+  saveAlertSettings,
+  sendSummaryNow,
   telegramChats,
   testAlertChannel,
   type Alert,
@@ -13,6 +15,7 @@ import {
   type AlertEvent,
   type AlertKind,
   type Alerts,
+  type AlertSettings,
   type EmailSettings,
   type TelegramChat,
 } from "./api";
@@ -34,12 +37,25 @@ const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]
     "Proxmox servers and nodes that stop responding",
     "unreachable or offline for 3 minutes; you're told again when it's back",
   ],
+  guest: [
+    "A Proxmox guest stops by itself",
+    "guests that stop by themselves",
+    "it was running and nobody stopped it from IBRAMENU or Proxmox; you're told again when it runs",
+  ],
+  disk: ["A disk is nearly full", "disks that are nearly full", "a Linux server's root disk or a Proxmox storage at 90% or more; you're told again when it has room"],
   check: [
     "A scheduled check finds a problem",
     "scheduled checks that find a problem",
     "low disk space, failed services, security updates and more, from the checks you set up on the Maintenance page",
   ],
   patch: ["A patch window or workflow has a problem", "patch windows and workflows with a problem", "it failed, was missed, or left a server that needs a reboot"],
+  certificate: [
+    "IBRAMENU's HTTPS certificate is about to run out",
+    "an HTTPS certificate that is about to run out",
+    "your own certificate, 14 and 3 days before it ends; the one IBRAMENU makes renews itself",
+  ],
+  version: ["A new IBRAMENU version is out", "new IBRAMENU versions", "once per version, with a link to what's new"],
+  summary: ["The weekly summary", "the weekly summary", "once a week: what needs attention, pending updates, backups and the week's alerts"],
 };
 const eventNames = Object.keys(eventWords) as AlertEvent[];
 
@@ -77,6 +93,7 @@ const securityWords: [value: EmailSettings["security"], words: string, port: num
 
 /** Says what a channel is told about, such as "failed backups and Linux servers that stop responding". */
 export function eventsText(events: AlertEvent[]): string {
+  if (eventNames.every((name) => events.includes(name))) return "everything";
   const words = eventNames.filter((name) => events.includes(name)).map((name) => eventWords[name][1]);
   return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
@@ -124,7 +141,7 @@ export function AlertsPage() {
     <>
       <h1>Alerts</h1>
       <p className="muted">
-        Hear on your phone, in a chat or by email when something needs attention: a backup that failed, a server that stopped responding, or a scheduled check that found a problem. Each alert is sent once, and you&apos;re told again when a server is back.
+        Hear on your phone, in a chat or by email when something needs attention: a backup that failed, a server or guest that stopped, a disk that filled up. Each alert is sent once, and you&apos;re told again when it&apos;s over.
       </p>
       {problem && (
         <p role="alert" className="bad">
@@ -162,6 +179,7 @@ export function AlertsPage() {
               ))}
             </ul>
           )}
+          <SettingsSection settings={data.settings} onChanged={load} />
           <h2>Recent alerts</h2>
           {data.alerts.length === 0 ? (
             <p className="empty">No alerts yet.</p>
@@ -182,7 +200,7 @@ function AlertRow({ alert }: { alert: Alert }) {
   return (
     <li>
       <div className="row">
-        <strong className={alert.level === "recovered" ? "good" : "bad"}>{alert.title}</strong>
+        <strong className={alert.level === "recovered" ? "good" : alert.level === "info" ? undefined : "bad"}>{alert.title}</strong>
         <span className="muted">{formatTime(alert.at)}</span>
       </div>
       {alert.lines.length > 0 && (
@@ -198,6 +216,145 @@ function AlertRow({ alert }: { alert: Alert }) {
         </p>
       ))}
     </li>
+  );
+}
+
+const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The time zone of this browser, such as "Australia/Sydney". */
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** Says when the weekly summary goes out, such as "Monday at 08:00 (Australia/Sydney)". */
+export function summaryText(settings: AlertSettings): string {
+  return `${dayNames[settings.summaryDay] ?? "Monday"} at ${settings.summaryTime} (${settings.zone || "UTC"})`;
+}
+
+function SettingsSection({ settings, onChanged }: { settings: AlertSettings; onChanged: () => Promise<void> }) {
+  const can = useCan();
+  const [changing, setChanging] = useState(false);
+  return (
+    <>
+      <div className="row section-head">
+        <h2>Link and weekly summary</h2>
+        {can.admin && (
+          <button type="button" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+            Change
+          </button>
+        )}
+      </div>
+      <p>
+        {settings.address ? (
+          <>
+            Each alert links back to <strong>{settings.address}</strong>.
+          </>
+        ) : (
+          "Alerts carry no link back to IBRAMENU yet."
+        )}{" "}
+        The weekly summary goes out on {summaryText(settings)} to the places that have it ticked.
+      </p>
+      {changing && (
+        <SettingsForm
+          settings={settings}
+          onSaved={async () => {
+            setChanging(false);
+            await onChanged();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function SettingsForm({ settings, onSaved }: { settings: AlertSettings; onSaved: () => Promise<void> }) {
+  // Where this browser has IBRAMENU open is the best guess for a link.
+  const [address, setAddress] = useState(settings.address || window.location.origin);
+  const [day, setDay] = useState(settings.summaryDay);
+  const [time, setTime] = useState(settings.summaryTime);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState("");
+  const [problem, setProblem] = useState("");
+  // The saved time zone stays, unless the person picks the one of this browser.
+  const here = browserZone();
+  const [zone, setZone] = useState(settings.zone || here);
+
+  async function sendNow() {
+    if (sending) return;
+    setSending(true);
+    setSent("");
+    setProblem("");
+    try {
+      await sendSummaryNow();
+      setSent("Summary sent to the places that have it ticked.");
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <Form
+      button="Save"
+      onSend={async () => {
+        await saveAlertSettings({ address: address.trim(), summaryDay: day, summaryTime: time, zone });
+        await onSaved();
+      }}
+      extra={
+        <button type="button" aria-disabled={sending} onClick={() => void sendNow()}>
+          {sending ? "Sending…" : "Send a summary now"}
+        </button>
+      }
+    >
+      <Field
+        name="alert-settings-address"
+        label="Address of IBRAMENU"
+        type="url"
+        value={address}
+        required={false}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => setAddress(event.target.value)}
+        hint="The address you open IBRAMENU at, as your phone reaches it. Each alert links to the page that shows more. Leave it empty for no link."
+      />
+      <div className="field">
+        <label htmlFor="alert-settings-day">Weekly summary on</label>
+        <select id="alert-settings-day" value={day} onChange={(event) => setDay(Number(event.target.value))}>
+          {dayNames.map((name, index) => (
+            <option key={name} value={index}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Field
+        name="alert-settings-time"
+        label="At"
+        type="time"
+        className="short"
+        value={time}
+        onChange={(event) => setTime(event.target.value)}
+        hint={settings.zone && settings.zone !== here ? undefined : `In your browser's time zone, ${zone}.`}
+      />
+      {settings.zone && settings.zone !== here && (
+        <div className="field">
+          <label htmlFor="alert-settings-zone">Time zone</label>
+          <select id="alert-settings-zone" value={zone} onChange={(event) => setZone(event.target.value)}>
+            <option value={settings.zone}>{settings.zone}</option>
+            <option value={here}>{here} (this browser)</option>
+          </select>
+        </div>
+      )}
+      {sent && (
+        <p role="status" className="good">
+          {sent}
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+    </Form>
   );
 }
 
@@ -395,7 +552,8 @@ function ChannelForm({ kind, channel, onSaved, onCancel }: FormProps) {
   const savedPassword = Boolean(channel?.email?.username) && !moved;
 
   async function send() {
-    const common = { name, kind, enabled, events };
+    // A new place also says which time zone the weekly summary is in, until someone chooses one.
+    const common = { name, kind, enabled, events, zone: channel ? undefined : browserZone() };
     await saveAlertChannel(
       discord || kind === "webhook"
         ? { ...common, webhook: webhook.trim() || undefined }
@@ -404,11 +562,8 @@ function ChannelForm({ kind, channel, onSaved, onCancel }: FormProps) {
           : kind === "telegram"
             ? { ...common, telegram: { chat: chat.trim() }, token: token.trim() || undefined }
             : {
-            name,
-            kind,
-            enabled,
-            events,
-            // Nobody signs in over a connection that isn't encrypted.
+                ...common,
+                // Nobody signs in over a connection that isn't encrypted.
             email: { ...email, username: email.security === "none" ? "" : email.username.trim(), to: addresses(to) },
             password: password || undefined,
           },

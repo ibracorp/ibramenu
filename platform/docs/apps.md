@@ -30,6 +30,10 @@ each step as it runs and says plainly which step succeeded and which failed.
   with, and a copy of its data. The new images are downloaded first, then the app is stopped for
   the copy, so it is down no longer than the copy takes. If the new version does not answer
   afterwards, the old version, settings and data are put back and the app is started as it was.
+- **Update apps on a schedule** with a workflow on the Maintenance page:
+  [App updates on a schedule](maintenance.md#app-updates-on-a-schedule). An app whose update
+  needs a newer agent says "update available once the agent is updated": update the agent on the
+  Linux servers page first.
 - **Undo update** appears on an app that has a restore point. It stops the app, saves what the app
   has now as a restore point of its own, puts the earlier data, version and settings back and
   starts the app. Everything the app saved after the update is replaced, which is why it asks for
@@ -59,3 +63,13 @@ each step as it runs and says plainly which step succeeded and which failed.
 
 The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
 has a newer catalogue than a server, the page says so, and that server needs a newer agent first.
+
+## An app is missing
+
+Press **Request an app** beside the catalogue's heading, or search for the app: when nothing
+matches, the page offers the same link with the app's name filled in. It opens a short form on
+GitHub, so you need a GitHub account. Look through
+[what others asked for](https://github.com/ibracorp/ibramenu/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22app%20request%22%20sort%3Areactions-%2B1-desc)
+first and give a thumbs-up to an app you want too: the most wanted apps are added first. An app is
+two small files, so you can also write it yourself:
+[the catalogue guide](../catalogue/README.md) explains how.

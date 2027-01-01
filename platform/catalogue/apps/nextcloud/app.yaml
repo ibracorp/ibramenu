@@ -1,0 +1,54 @@
+recipe: 1
+id: nextcloud
+name: Nextcloud
+summary: Your own cloud for files, calendars and contacts, with apps for phone and computer.
+category: productivity
+website: https://nextcloud.com
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8880
+  TRUSTED_DOMAINS:
+    type: text
+    label: Addresses people open Nextcloud at
+    help: >-
+      Nextcloud only answers at the addresses listed here. Separate several
+      with a space, and add your domain if you put Nextcloud behind a reverse proxy.
+    default: ${HOST_ADDRESS}
+
+# Created once and then kept. Never shown in the catalogue or in logs.
+secrets:
+  POSTGRES_PASSWORD:
+    label: Database password
+    length: 48
+
+storage:
+  APP_DIR:
+    label: Nextcloud itself, its settings and everyone's files
+    folder: ./nextcloud
+    backup: true
+  DATABASE_DIR:
+    label: Database
+    folder: ./database
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /status.php
+  start_seconds: 300
+
+upgrade:
+  backup_first: true
+  notes: >-
+    Nextcloud must be upgraded one major version at a time, for example from
+    34 to 35 and then to 36. You create the administrator account in the
+    browser the first time you open Nextcloud, so open it straight after installing.

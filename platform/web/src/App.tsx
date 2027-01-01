@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { goTo, parts, usePath } from "./address";
+import { goTo, parts, useArrivals, usePath } from "./address";
 import { AccountPage } from "./AccountPage";
 import { ActivityPage } from "./ActivityPage";
 import { AlertsPage } from "./AlertsPage";
@@ -8,7 +8,7 @@ import { DemoContext, DemoStrip } from "./Demo";
 import { AppsPage } from "./AppsPage";
 import { BackupPage } from "./BackupPage";
 import { BackupServerPage } from "./BackupServerPage";
-import { getSession, signedOutEvent, signOut, type Session } from "./api";
+import { getSession, hasNews, inputEvents, quietMinutes, signedOutEvent, signOut, toldSecondsAgo, type Session } from "./api";
 import { Entrance, Footer, Icon, Mark } from "./Brand";
 import { LinuxPage } from "./LinuxPage";
 import { MaintenancePage } from "./MaintenancePage";
@@ -17,16 +17,26 @@ import { PageError } from "./PageError";
 import { useLabelledTables } from "./phoneTables";
 import { ProxmoxPage } from "./ProxmoxPage";
 import { roleWords, RoleContext, type Role } from "./Role";
+import { forgetAll } from "./remember";
+import { forgetSearch, Search, searchKeys } from "./Search";
 import { SetupPage } from "./SetupPage";
 import { SignInPage } from "./SignInPage";
 import { TourContext, useTour, Walkthrough } from "./Tour";
 import { UpdateNotice, type NewerVersion } from "./UpdateNotice";
 
+/** The search words, filters and results of one person are not left for the next. */
+function forget() {
+  forgetAll();
+  forgetSearch();
+}
+
 export function App() {
   const [session, setSession] = useState<Session>();
   const [problem, setProblem] = useState("");
-  // True when the session ended while the person was using a page.
-  const [ended, setEnded] = useState(false);
+  // True when the session ended while a page was open. A number: it ended
+  // because the person did nothing for that many minutes.
+  const [ended, setEnded] = useState<boolean | number>(false);
+  const signOutAfter = session?.state === "signed-in" ? session.signOutAfter : undefined;
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -47,12 +57,44 @@ export function App() {
   // the server says so, and the person signs in again and lands on the same page.
   useEffect(() => {
     const signedOut = () => {
-      setEnded(true);
+      forget();
+      setEnded(signOutAfter !== undefined && quietMinutes() >= signOutAfter ? signOutAfter : true);
       setSession((now) => (now?.state === "signed-in" ? { state: "signed-out", demo: now.demo } : now));
     };
     window.addEventListener(signedOutEvent, signedOut);
     return () => window.removeEventListener(signedOutEvent, signedOut);
-  }, []);
+  }, [signOutAfter]);
+
+  // With sign-out after a quiet period, the server has to hear that the
+  // person is still here, also on a page that asks it nothing by itself:
+  // a second after they do something, if it wasn't told in the last 20
+  // seconds, and otherwise every half minute. The same question notices
+  // that the session has ended.
+  useEffect(() => {
+    if (signOutAfter === undefined) return;
+    const ask = () =>
+      getSession().then(
+        (now) => now.state === "signed-in" || window.dispatchEvent(new Event(signedOutEvent)),
+        () => {}, // the server can't be reached: the page in front says so
+      );
+    let soon: number | undefined;
+    const touched = () => {
+      if (soon !== undefined || toldSecondsAgo() < 20) return;
+      soon = window.setTimeout(() => {
+        soon = undefined;
+        if (hasNews()) void ask();
+      }, 1000);
+    };
+    for (const event of inputEvents) window.addEventListener(event, touched, { passive: true });
+    const timer = window.setInterval(() => {
+      if (hasNews() || quietMinutes() >= signOutAfter) void ask();
+    }, 30_000);
+    return () => {
+      for (const event of inputEvents) window.removeEventListener(event, touched);
+      window.clearInterval(timer);
+      window.clearTimeout(soon);
+    };
+  }, [signOutAfter]);
 
   const signedIn = session?.state === "signed-in";
   useEffect(() => {
@@ -192,6 +234,35 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
   const section = sections.find((entry) => pagesOf(entry).includes(first)) ?? sections[0]!;
   const page = section === sections[0] ? "/" : first;
   const tabs = (section.tabs ?? []).filter((tab) => !tab.admin || role === "admin");
+  // The quick search can show a page from its start again, to open something on it.
+  const arrivals = useArrivals();
+  const [searching, setSearching] = useState(false);
+  // The pages as the search lists them: every entry of the menu, and every tab under its entry.
+  const searchPages = useMemo(
+    () =>
+      sections.flatMap((entry) =>
+        entry.tabs
+          ? entry.tabs
+              .filter((tab) => !tab.admin || role === "admin")
+              .map((tab) => ({ to: tab.to, name: tab.name === "Servers" ? `${entry.name} servers` : tab.name, under: entry.name }))
+          : [{ to: entry.to, name: entry.name }],
+      ),
+    [role],
+  );
+
+  // Ctrl+K (Command+K on a Mac) opens the search from anywhere. So does "/", unless something is being typed.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
+      const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !typing;
+      if (!slash && !((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k")) return;
+      event.preventDefault();
+      setMore(false);
+      setSearching((open) => slash || !open);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
 
   useLabelledTables();
 
@@ -256,7 +327,9 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
 
   async function leave() {
     try {
-      onSignOut(await signOut());
+      const next = await signOut();
+      forget();
+      onSignOut(next);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -300,6 +373,11 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
               More
             </button>
           </nav>
+          <button type="button" className="search-button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" onClick={() => setSearching(true)}>
+            <Icon name="search" />
+            <span>Search</span>
+            <kbd>{searchKeys()}</kbd>
+          </button>
           <span className="name">
             {name}
             {role !== "admin" && <span className="note">{roleWords[role]}</span>}
@@ -331,7 +409,7 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
               {problem}
             </p>
           )}
-          <PageError key={page}>
+          <PageError key={`${page} ${arrivals}`}>
             {page === "/activity" ? (
               <ActivityPage />
             ) : page === "/linux" ? (
@@ -357,6 +435,7 @@ function HomePage({ name, role, version, demo, demoEnds, tour: tourAtFirst, upda
             )}
           </PageError>
         </main>
+        {searching && <Search pages={searchPages} onClose={() => setSearching(false)} onSignOut={() => void leave()} />}
         {tourState === "new" && <Walkthrough name={name} role={role} onShow={goTo} onMark={setPointed} />}
         <Footer version={version} />
       </TourContext>

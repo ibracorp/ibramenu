@@ -1,0 +1,56 @@
+recipe: 1
+id: tdarr
+name: Tdarr
+summary: Converts your film and series files to save space and play on every device.
+category: media
+website: https://tdarr.io
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 2048
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 8265
+  SERVER_PORT:
+    type: port
+    label: Port that extra Tdarr nodes connect to
+    default: 8266
+    advanced: true
+  MEDIA_PATH:
+    type: path
+    label: Media folder
+    help: The folder on the server that holds your films and series.
+    default: /mnt/media
+
+storage:
+  SERVER_DIR:
+    label: Database and plugins
+    folder: ./server
+    backup: true
+  CONFIG_DIR:
+    label: Settings
+    folder: ./configs
+    backup: true
+  LOGS_DIR:
+    label: Logs
+    folder: ./logs
+    backup: false
+  CACHE_DIR:
+    label: Work folder for files that are being converted
+    folder: ./transcode-cache
+    backup: false
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /
+  start_seconds: 180
+
+upgrade:
+  backup_first: true
+  notes: Files are converted on the processor. A graphics card is not passed through. Try Tdarr on a copy of a few files first, because it replaces the originals.

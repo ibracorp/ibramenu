@@ -1,0 +1,25 @@
+name: gitea
+
+services:
+  gitea:
+    image: gitea/gitea:29.0.0
+    container_name: gitea
+    environment:
+      USER_UID: ${PUID}
+      USER_GID: ${PGID}
+      GITEA__server__ROOT_URL: ${WEB_ADDRESS}
+      GITEA__server__SSH_PORT: ${SSH_PORT}
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/data"
+    ports:
+      - "${WEB_PORT}:3000"
+      - "${SSH_PORT}:22"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

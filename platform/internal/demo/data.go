@@ -163,6 +163,10 @@ func machines(dir, version string) ([]*machine, error) {
 			return nil, err
 		}
 	}
+	// Radarr was installed by an earlier IBRAMENU, so it has an update ready.
+	if err := older(filepath.Join(dir, "media"), "radarr", "7.0.4"); err != nil {
+		return nil, err
+	}
 	// What IBRAMENU 2 wrote for Tautulli, with its container.
 	old := filepath.Join(dir, "media", "opt/appdata/tautulli")
 	if err := os.MkdirAll(old, 0o755); err != nil {

@@ -36,10 +36,13 @@ type Kind = ScheduleRequest["kind"];
 const stepWords: Record<StepName, [name: string, hint: string]> = {
   snapshot: ["Snapshot or backup", "takes a snapshot or a backup of each server in Proxmox before anything is changed"],
   patch: ["Install updates", "installs pending updates, one server at a time, and checks each one afterwards"],
+  apps: ["Update apps", "updates the catalogue apps that have an update ready, and saves a restore point of each one first"],
   check: ["Check", "looks over every server at the end"],
 };
 // The order they always run in.
 const stepNames = Object.keys(stepWords) as StepName[];
+// What a new workflow starts with. App updates are added by choice.
+const firstSteps = stepNames.filter((step) => step !== "apps");
 
 const keepChoices: [count: number, words: string][] = [
   [1, "The latest one"],
@@ -161,6 +164,7 @@ export function scopeText(schedule: ScheduleRequest, servers: Maintenance["serve
       );
     }
     if (steps.includes("patch")) parts.push(schedule.securityOnly ? "installs security updates" : "installs all pending updates");
+    if (steps.includes("apps")) parts.push("updates apps");
     if (steps.includes("check")) parts.push(`checks ${schedule.checks.map((name) => checkWords[name]?.[0].toLowerCase() ?? name).join(", ")}`);
     const chain = parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")}, then ${parts.at(-1)}`;
     const names = schedule.servers.map((id) => servers.find((server) => server.id === id)?.name ?? "a server that was removed");
@@ -479,7 +483,7 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
       {confirming && !schedule.enabled && flow && (
         <div className="confirm ask">
           <p>
-            Once it&apos;s on, {schedule.name} runs unattended. A server whose snapshot can&apos;t be taken gets no updates, and the others carry on. It never reboots or rolls back a server: the report names each snapshot, and you decide. Each server&apos;s own limit still applies.
+            Once it&apos;s on, {schedule.name} runs unattended. A server whose snapshot can&apos;t be taken gets no updates, and the others carry on. It never reboots or rolls back a server: the report names each snapshot, and you decide.{schedule.steps?.includes("apps") && " Apps with an update ready are updated one at a time, each with a restore point first."} Each server&apos;s own limit still applies.
           </p>
           <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged} />
         </div>
@@ -590,7 +594,7 @@ function ScheduleForm({ kind, schedule, servers, storages, onSaved }: FormProps)
     checks: patch ? [] : (schedule?.checks ?? (flow ? flowChecks : checkNames)),
     windowMinutes: patch ? (schedule?.windowMinutes ?? 120) : undefined,
     securityOnly: changes ? (schedule?.securityOnly ?? true) : undefined,
-    steps: flow ? (schedule?.steps ?? stepNames) : undefined,
+    steps: flow ? (schedule?.steps ?? firstSteps) : undefined,
     keepSnapshots: flow ? (schedule?.keepSnapshots ?? 2) : undefined,
     protect: flow ? (schedule?.protect ?? "snapshot") : undefined,
     backupStorage: flow ? (schedule?.backupStorage ?? "") : undefined,
@@ -632,7 +636,7 @@ function ScheduleForm({ kind, schedule, servers, storages, onSaved }: FormProps)
     <Form button={schedule ? "Save changes" : flow ? "Add workflow" : patch ? "Add patch window" : "Add schedule"} onSend={send}>
       {flow && (
         <p>
-          A workflow goes through its steps on each server, always in the order below, and ends with one report. A server whose snapshot can&apos;t be taken gets no updates, and the other servers carry on. It never reboots a server and never rolls one back: the report names each snapshot, so you can roll back on the Proxmox page if you need to.{" "}
+          A workflow goes through its steps on each server, always in the order below, and ends with one report. A server whose snapshot can&apos;t be taken gets no updates, and the other servers carry on. It never reboots a server and never rolls one back: the report names each snapshot, so you can roll back on the Proxmox page if you need to. An app update saves a restore point first, so you can undo it on the Apps page.{" "}
           {schedule?.enabled ? "Saving a change turns this workflow off, so you can review it before turning it back on." : "It's saved turned off, and you can run it by hand at any time."}
         </p>
       )}
@@ -674,7 +678,7 @@ function ScheduleForm({ kind, schedule, servers, storages, onSaved }: FormProps)
               {stepWords[step][0]} <span className="muted">({stepWords[step][1]})</span>
             </label>
           ))}
-          <p className="muted">Choose at least two. They always run in this order, and the report comes last.</p>
+          <p className="muted">Choose at least two, or only Update apps. They always run in this order, and the report comes last.</p>
           <Chain steps={values.steps ?? []} protect={protect} />
         </div>
       )}

@@ -1,0 +1,25 @@
+name: ntfy
+
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.41.0
+    container_name: ntfy
+    command: serve
+    user: "${PUID}:${PGID}"
+    environment:
+      NTFY_BASE_URL: ${WEB_ADDRESS}
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/var/lib/ntfy"
+    ports:
+      - "${WEB_PORT}:80"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

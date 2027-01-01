@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHead } from "./PageHead";
+import { useRemembered } from "./remember";
 import { useCan } from "./Role";
 import {
   getAppProgress,
@@ -64,14 +65,26 @@ export function pointWords(point: AppPoint): string {
   return `${version}, ${why} ${formatTime(point.createdAt)}, ${point.data ? "with a copy of the data" : "without the data"} (${point.bytes < 2 ** 20 ? "less than 1 MiB" : formatBytes(point.bytes)})`;
 }
 
+/** The requests people made for new apps, with the most wanted first. */
+export const appRequests =
+  "https://github.com/ibracorp/ibramenu/issues?q=" + encodeURIComponent('is:issue is:open label:"app request" sort:reactions-+1-desc');
+
+/** The form on GitHub that asks for a new app, with what the person searched for as the app's name. */
+export function requestAppAddress(search: string): string {
+  const name = search.trim();
+  return "https://github.com/ibracorp/ibramenu/issues/new?template=4-app-request.yml" + (name ? "&title=" + encodeURIComponent(`[App] ${name}`) : "");
+}
+
 /** The catalogue, and the apps of one Linux server. */
 export function AppsPage() {
   const [catalogue, setCatalogue] = useState<CatalogueApp[]>();
   const [hosts, setHosts] = useState<Host[]>();
   const [problem, setProblem] = useState("");
-  const [hostId, setHostId] = useState<number>();
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
+  // The server, the search and the category are kept while the person looks at other pages.
+  const [keptHost, keepHost] = useRemembered<number>("server apps", 0);
+  const [hostId, setHostId] = useState<number | undefined>(keptHost || undefined);
+  const [search, setSearch] = useRemembered<string>("words apps", "");
+  const [category, setCategory] = useRemembered<string>("category apps", "");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,7 +93,9 @@ export function AppsPage() {
         if (controller.signal.aborted) return;
         setCatalogue(apps);
         setHosts(servers.hosts);
-        setHostId((before) => before ?? servers.hosts.find((host) => host.connected && host.limits?.docker !== "off")?.id);
+        // The server that was chosen before, if it can still take apps. Otherwise the first that can.
+        const usable = servers.hosts.filter((host) => host.connected && host.limits?.docker !== "off");
+        setHostId((before) => (usable.some((host) => host.id === before) ? before : usable[0]?.id));
       })
       .catch((error: Error) => {
         if (!controller.signal.aborted) setProblem(error.message);
@@ -100,7 +115,15 @@ export function AppsPage() {
           usable.length > 0 && (
             <div className="field beside-label">
               <label htmlFor="apps-server">Server</label>
-              <select id="apps-server" className="short" value={hostId ?? ""} onChange={(event) => setHostId(Number(event.target.value))}>
+              <select
+                id="apps-server"
+                className="short"
+                value={hostId ?? ""}
+                onChange={(event) => {
+                  setHostId(Number(event.target.value));
+                  keepHost(Number(event.target.value));
+                }}
+              >
                 {usable.map((one) => (
                   <option key={one.id} value={one.id}>
                     {one.name}
@@ -257,6 +280,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
                       <code className="wrap">{app.folder}</code>
                       {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
                       {app.updateReady ? " · update available" : ""}
+                      {app.updateWaits ? " · update available once the agent is updated" : ""}
                       {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
                     </p>
                     <div className="row foot">
@@ -304,7 +328,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
           {view.outdated.length > 0 && (
             <p className="muted">
               The agent on {host.name} has a different version of {view.outdated.length === catalogue.length ? "the catalogue" : `${view.outdated.length} recipes`}{" "}
-              than this IBRAMENU. Those apps can be installed once the agent is updated.
+              than this IBRAMENU. Update the agent on the Linux servers page, then those apps can be installed and updated.
             </p>
           )}
           {progress && progress.steps.length > 0 && (busy || progress.running) && <Progress progress={progress} name={byId.get(progress.app ?? "")?.name} />}
@@ -355,9 +379,26 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
         />
       )}
 
-      <h2>Catalogue</h2>
+      <div className="row section-head">
+        <h2>Catalogue</h2>
+        <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
+          Request an app
+        </a>
+      </div>
       {filter}
-      {shown.length === 0 && <p className="empty">No apps match.</p>}
+      {shown.length === 0 && (
+        <p className="empty">
+          No apps match. Is one missing?{" "}
+          <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
+            Request it on GitHub
+          </a>
+          , or{" "}
+          <a href={appRequests} target="_blank" rel="noreferrer">
+            vote for an app others asked for
+          </a>
+          .
+        </p>
+      )}
       <ul className="cards apps">
         {shown.map((app) => {
           const here = onServer.get(app.id);

@@ -1,3 +1,4 @@
+import { useRemembered } from "./remember";
 import { PageHead } from "./PageHead";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -443,7 +444,7 @@ function Contents({ id, store }: { id: number; store: string }) {
   const [contents, setContents] = useState<DatastoreContents>();
   const [problem, setProblem] = useState("");
   const [shown, setShown] = useState<string>();
-  const [words, setWords] = useState("");
+  const [words, setWords] = useRemembered<string>(`words backups ${id} ${store}`, "");
 
   useEffect(() => {
     const controller = new AbortController();

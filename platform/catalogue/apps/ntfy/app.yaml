@@ -1,0 +1,39 @@
+recipe: 1
+id: ntfy
+name: ntfy
+summary: Sends notifications from your servers and scripts to your phone.
+category: monitoring
+website: https://ntfy.sh
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 128
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 2586
+  WEB_ADDRESS:
+    type: url
+    label: Address people and phones reach ntfy at
+    help: Change it if you put ntfy behind a reverse proxy.
+    default: http://${HOST_ADDRESS}:${WEB_PORT}
+
+storage:
+  DATA_DIR:
+    label: Users and waiting messages
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /v1/health
+  start_seconds: 60
+
+upgrade:
+  backup_first: false
+  notes: Anyone who can reach ntfy can read and send messages until you add users. See "Access control" in the ntfy guide.
