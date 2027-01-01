@@ -1030,19 +1030,19 @@ test("offers no patch run when no server allows changes", async () => {
 
 test("offers a newer signed agent and says when an update was undone", async () => {
   window.history.replaceState(null, "", "/linux");
-  const port = { ...agentPort, releases: { amd64: "3.0.1", arm64: "3.0.1" } };
-  const managed = { ...linuxHost, limits: { system: "manage", services: "off", docker: "off" } };
+  const newer = { version: "3.0.1", way: "button" };
+  const managed = { ...linuxHost, limits: { system: "manage", services: "off", docker: "off" }, agentUpdate: newer };
   const undone = "The update to version 3.0.2 on 28 December 2026, 05:23 UTC was undone: the new version did not reach IBRAMENU within 3m0s. Version 3.0.0 runs again.";
-  const reading = { ...linuxHost, id: 5, name: "books", agentNote: undone };
-  const current = { ...managed, id: 6, name: "current", agentVersion: "3.0.1" };
+  const reading = { ...linuxHost, id: 5, name: "books", agentNote: undone, agentUpdate: { ...newer, way: "policy" } };
+  const current = { ...managed, id: 6, name: "current", agentVersion: "3.0.1", agentUpdate: undefined };
   const job = { id: 9, hostId: 4, hostName: "media", user: "Ada", action: "update-agent", state: "queued", startedAt: 1_800_000_000 };
-  const fetch = serverAnswers([200, signedIn], [200, { hosts: [managed, reading, current], agentPort: port }], [202, job]);
+  const fetch = serverAnswers([200, signedIn], [200, { hosts: [managed, reading, current], agentPort }], [202, job]);
   render(<App />);
   await screen.findAllByText("Connected, agent 3.0.0");
   // Only a server that allows changes to its system gets the button.
   expect(screen.getAllByText(/Agent 3\.0\.1 available/)).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: /^Update agent on/ })).toHaveLength(1);
-  expect(screen.getByText(/system access here isn't set to manage/)).toBeTruthy();
+  expect(screen.getByText(/To update from here, set "system" to "manage"/)).toBeTruthy();
   expect(screen.getByText(undone).className).toBe("bad");
   press("Update agent on media");
   await screen.findByText("Waiting for the server");
@@ -1050,6 +1050,73 @@ test("offers a newer signed agent and says when an update was undone", async () 
   // The button stays, greyed out, and the change is listed under it.
   expect(screen.getByRole("button", { name: "Update agent on media" }).getAttribute("aria-disabled")).toBe("true");
   expect(screen.getByText("Update agent", { selector: "strong" })).toBeTruthy();
+  window.history.replaceState(null, "", "/");
+});
+
+test("updates every agent with one button and lists the servers it skips", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const newer = { version: "3.0.0-preview.2", way: "button" };
+  const manage = { system: "manage", services: "off", docker: "off" };
+  const alpha = { ...linuxHost, id: 4, name: "alpha", agentVersion: "3.0.0-preview.1", limits: manage, agentUpdate: newer };
+  const beta = { ...alpha, id: 5, name: "beta" };
+  const locked = { ...linuxHost, id: 6, name: "locked", agentVersion: "3.0.0-preview.1", agentUpdate: { ...newer, way: "policy" } };
+  const source = { ...alpha, id: 7, name: "source", agentVersion: "3.0.0-dev", agentUpdate: { ...newer, way: "by-hand" } };
+  const away = { ...alpha, id: 8, name: "away", connected: false };
+  const hosts = [alpha, beta, locked, source, away];
+  const step = (host: typeof alpha, state: string, detail?: string) => ({
+    hostId: host.id, hostName: host.name, from: "3.0.0-preview.1", to: "3.0.0-preview.2", state, detail,
+  });
+  const skipped = [
+    { hostId: 6, hostName: "locked", reason: "policy" },
+    { hostId: 7, hostName: "source", reason: "by-hand" },
+    { hostId: 8, hostName: "away", reason: "offline" },
+  ];
+  const running = { user: "Ada", state: "running", startedAt: 1_800_000_000, steps: [step(alpha, "updating"), step(beta, "waiting")], skipped };
+  const failed = {
+    ...running,
+    state: "failed",
+    detail: "Stopped at alpha. Not started: beta.",
+    finishedAt: 1_800_000_100,
+    steps: [step(alpha, "failed", "The server didn't come back with agent 3.0.0-preview.2 in time."), step(beta, "skipped")],
+  };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts, agentPort }],
+    [200, running],
+    [200, { hosts, agentPort, agentRun: running }],
+    [200, {}],
+    [200, { hosts, agentPort, agentRun: failed }],
+  );
+  render(<App />);
+  await screen.findByRole("heading", { name: "5 agents are out of date" });
+  expect(screen.getByText("Agent 3.0.0-preview.2 is available.")).toBeTruthy();
+  // What can't be updated from here is listed with what to do.
+  expect(screen.getByText("3 servers are skipped")).toBeTruthy();
+  expect(screen.getByText(/on it, as root, or replace the agent by hand/)).toBeTruthy();
+  expect(screen.getByText("Its agent is from a code build, so it can't update itself. Replace it once by hand.")).toBeTruthy();
+  expect(screen.getByText("Offline. Update it when it's back.")).toBeTruthy();
+  expect(screen.getByTestId("replace-command").textContent).toContain("systemctl restart ibramenu-agent");
+  // The tile of an agent from a code build has no button.
+  expect(screen.getAllByRole("button", { name: /^Update agent on/ })).toHaveLength(2);
+
+  press("Update all agents");
+  expect(screen.getByText("Update the agent on 2 servers: alpha, beta?")).toBeTruthy();
+  press("Update 2 agents");
+  await screen.findByText("In progress");
+  expect(fetch.mock.calls[2]?.[0]).toBe("/api/v1/hosts/agent-updates");
+  expect(screen.getByText("Waiting for its turn")).toBeTruthy();
+  // While the run is under way, the tiles offer no update of their own.
+  expect(screen.queryByRole("button", { name: /^Update agent on/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Update all agents" })).toBeNull();
+
+  press("Stop after this server");
+  await screen.findByText("Stopped at a failed update");
+  expect(fetch.mock.calls[4]?.[0]).toBe("/api/v1/hosts/agent-updates/stop");
+  expect(screen.getByText("Stopped at alpha. Not started: beta.")).toBeTruthy();
+  expect(screen.getByText("Not started")).toBeTruthy();
+  press("Close");
+  expect(screen.queryByText("Stopped at a failed update")).toBeNull();
+  expect(screen.getByRole("button", { name: "Update all agents" })).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
 

@@ -297,6 +297,18 @@ before="$(date +%s)"
 if wait_for ".connected and .lastSeen >= $before" 60 && systemctl is-active --quiet ibramenu-agent.service; then
     pass "systemd starts the whole agent again after it is killed"; else fail "systemd restarts the agent" "$(host)"; fi
 
+echo "Replacing the agent by hand, with the command from the guide"
+# What a server with an agent from a build of the code needs once. It is not signed.
+build_agent 3.0.5-dev "$work/agent-by-hand"
+cp "$work/agent-by-hand" "$served.next" && mv "$served.next" "$served" && rm -f "$served.sig"
+sed -n '/<!-- replace-agent -->/,/<!-- \/replace-agent -->/p' docs/linux-servers.md | grep -v '^<!--\|^```' >"$work/replace.sh"
+limits="$(host | jq -c .limits)"
+out="$(sudo sh "$work/replace.sh" 2>&1)"
+if [ $? = 0 ] && grep -qx 3.0.5-dev <<<"$out"; then pass "the command finishes and prints the new version"; else fail "the command from the guide" "$out"; fi
+if wait_for ".connected and .agentVersion == \"3.0.5-dev\" and .id == $id" 60 && [ "$(api GET hosts | jq '.hosts | length')" = 1 ] &&
+    [ "$(host | jq -c .limits)" = "$limits" ]; then
+    pass "the same server is connected again with the new agent and its settings"; else fail "the server after its agent was replaced by hand" "$(host)"; fi
+
 sudo rm -rf /etc/systemd/system/ibramenu-agent.service.d
 check "uninstall finishes" sudo "$agent" uninstall
 refuse "uninstall leaves no service, program, key, policy or user" sh -c "systemctl is-active --quiet ibramenu-agent.service ||

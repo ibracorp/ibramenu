@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { agentAddress, dockerCommand, installCommand, newerVersion } from "./LinuxPage";
+import { agentAddress, dockerCommand, installCommand } from "./LinuxPage";
 
 test("reads the address of this IBRAMENU", () => {
   expect(agentAddress("ibramenu.lan", "8443")).toBe("https://ibramenu.lan:8443");
@@ -21,22 +21,4 @@ test("the command can install Docker too, and Docker alone", () => {
   expect(dockerCommand("https://a:1", "p'in")).toBe(
     "curl -fsSk --pinnedpubkey 'p'\\''in' 'https://a:1'/agent/v1/install.sh | $(command -v sudo) sh -s -- --only-docker",
   );
-});
-
-test("compares versions of the agent", () => {
-  expect(newerVersion("3.0.1", "3.0.0")).toBe(true);
-  expect(newerVersion("3.0.10", "3.0.9")).toBe(true);
-  expect(newerVersion("3.1.0", "3.0.0-dev")).toBe(true);
-  expect(newerVersion("3.0.0", "3.0.0-dev")).toBe(false);
-  expect(newerVersion("3.0.0", "3.0.1")).toBe(false);
-  expect(newerVersion("latest", "3.0.1")).toBe(false);
-  expect(newerVersion("3.0", "2.0.0")).toBe(false);
-  expect(newerVersion("3.0.0-preview.2", "3.0.0-preview.1")).toBe(true);
-  expect(newerVersion("3.0.0-preview.10", "3.0.0-preview.9")).toBe(true);
-  expect(newerVersion("3.0.0", "3.0.0-preview.9")).toBe(true);
-  expect(newerVersion("3.0.1-preview.1", "3.0.0")).toBe(true);
-  expect(newerVersion("3.0.0-preview.1", "3.0.0-preview.1")).toBe(false);
-  expect(newerVersion("3.0.0-preview.1", "3.0.0-preview.2")).toBe(false);
-  expect(newerVersion("3.0.0-preview.9", "3.0.0")).toBe(false);
-  expect(newerVersion("3.0.0-preview.9", "3.0.0-dev")).toBe(false);
 });

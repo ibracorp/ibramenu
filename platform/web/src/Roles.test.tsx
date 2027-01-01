@@ -112,6 +112,7 @@ const linux = (role: string): Record<string, Answer> => ({
       hosts: [
         {
           id: 4, name: "media", connected: true, lastSeen: 1798430000, agentVersion: "3.0.0",
+          agentUpdate: { version: "3.0.1", way: "button" },
           limits: { system: "manage", services: "manage", docker: "manage" },
         },
       ],

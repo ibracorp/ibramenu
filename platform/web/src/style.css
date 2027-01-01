@@ -45,6 +45,7 @@
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
     .sections            short sections beside each other, as on Account and Help
+    section.agent-updates  the panel above the server tiles that says agents are out of date
     .app-picker          bundles to choose in one go, and a tick box for every app; see AppPicker.tsx
     .search              the quick search over the page; .search-button opens it from the bar; see Search.tsx
     button.sort          a column heading that sorts its table; .sort-by is the same choice on a phone
@@ -2684,6 +2685,56 @@ details.more p {
   .needs-reboot button {
     min-height: 2.75rem;
   }
+}
+
+/* Agents that are out of date: one panel above the server tiles, with the button that updates them all. */
+
+main.wide section.agent-updates {
+  max-width: none;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  box-shadow: var(--shadow);
+}
+
+.agent-updates > .row h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.agent-updates > .row > .muted {
+  flex: 1 1 12rem;
+}
+
+.agent-updates > .row > .main {
+  flex: none;
+}
+
+.agent-updates > p {
+  margin: 0.5rem 0 0;
+}
+
+.agent-updates .confirm .row .main {
+  flex: none;
+}
+
+.agent-updates details.more {
+  margin-top: 0.5rem;
+}
+
+.agent-updates details.more ul.plain {
+  margin: 0.375rem 0 0;
+}
+
+.agent-updates details.more .row {
+  margin-top: 0.5rem;
+}
+
+/* On the home page: one line that leads to that panel. */
+.agents-notice {
+  margin: 1rem 0 0;
 }
 
 /* Choosing several apps: bundles as large buttons, then every app with a tick box, in as many columns as fit. */

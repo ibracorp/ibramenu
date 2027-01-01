@@ -95,7 +95,19 @@ root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
 ## Update the agent
 
 When IBRAMENU has a newer, signed version of the agent than a server runs, the server's card says
-so. **Update the agent** needs `"system": "manage"` on that server. Then:
+so, and so does a line on Home. Agents never update by themselves: you press a button.
+
+- **Update all agents**, at the top of the Linux servers page, updates one server at a time and
+  waits until each one is connected again with the new version. If one fails, it stops there and
+  leaves the servers after it alone. **Stop after this server** does the same on request.
+- **Update agent** on a server's card updates only that server.
+
+Both need `"system": "manage"` on the server. Servers that can't be updated from here are listed
+as skipped, each with the reason: offline, system access not set to `manage`, or an agent from a
+build of the code. Only an administrator sees the buttons. Updates of several agents and patch
+runs don't run at the same time.
+
+For each server:
 
 1. The agent fetches the new program and its signature from IBRAMENU.
 2. It checks the signature against the project's release key, which is built into every agent, and
@@ -105,11 +117,37 @@ so. **Update the agent** needs `"system": "manage"` on that server. Then:
    IBRAMENU within three minutes, it takes over. If it stops or stays silent, it is deleted, the
    old agent carries on, and the server's card says that the update was undone and why.
 
-The old program is kept as `ibramenu-agent.old` beside the new one. A server whose system is not
-set to `manage` is updated by hand: `uninstall` there, and add the server again.
+The old program is kept as `ibramenu-agent.old` beside the new one. If IBRAMENU restarts while
+several agents are being updated, the one in progress still finishes and the rest are not
+started: press the button again.
 
-Agents that were built before the project had a release key have none built in, and never update
-themselves: remove such a server and add it again. See "Release key" below.
+### Replace an agent by hand
+
+An agent from a build of the code (its version ends in `-dev`) never accepts a release: a
+preview counts as older than it. A server whose system is not set to `manage` can't be asked
+either. Replace the agent once on such a server, as root:
+
+<!-- replace-agent -->
+```bash
+dir=/usr/local/lib/ibramenu-agent
+server=$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' /var/lib/ibramenu-agent/server.json)
+pin=$(sed -n 's/.*"pin":"\([^"]*\)".*/\1/p' /var/lib/ibramenu-agent/server.json)
+curl -fsSk --proto '=https' --pinnedpubkey "$pin" -o "$dir/ibramenu-agent.download" \
+  "$server/agent/v1/agent/$(dpkg --print-architecture)" \
+  && chmod 755 "$dir/ibramenu-agent.download" && "$dir/ibramenu-agent.download" version \
+  && mv -f "$dir/ibramenu-agent.download" "$dir/ibramenu-agent" \
+  && systemctl restart ibramenu-agent
+```
+<!-- /replace-agent -->
+
+It downloads the agent that this IBRAMENU hands out, checking IBRAMENU's key the way the install
+command does, prints its version and restarts the service. The server stays in the list with its
+access settings, and apps and containers are not touched. The Linux servers page shows the same
+command under **Replace an agent by hand**. After that, updates come through the buttons.
+
+Removing the server and adding it again also works: run
+`/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall` on it, remove it in IBRAMENU, then use
+**Add a server**. See "Release key" below.
 
 ## Patch several servers in a row
 
