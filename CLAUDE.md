@@ -24,9 +24,13 @@ People will find the same things in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Nothing is merged, tagged, released or published without the maintainer's say.
 - GitHub holds a merge until its checks pass: "Menu checks" for `main`, "Platform checks" for
   `v3`, and "Owner approval" for both. "Owner approval" waits for the maintainer's own click on
-  everything for `main`, and in `v3` on the agent, the release and install files and `.github/`
+  everything for `main`, and in `v3` on the agent, the release and install files, `.github/`
+  and the rule files such as this one
   ([CONTRIBUTING.md](CONTRIBUTING.md#how-merges-are-guarded)). Never approve it, and never look
-  for a way around it: say that the pull request is waiting.
+  for a way around it: say that the pull request is waiting. No other workflow or program may
+  report a result under one of those three names.
+- "Owner approval" always runs as `.github/workflows/owner-approval.yml` is in `main`, also
+  for `v3`. Its list of guarded files is changed there, with `tests/test-owner-approval.sh`.
 - Never run anything against real servers. Use the tests, the demo, the fake Proxmox server
   and throwaway containers. Ask before anything destructive or privileged.
 - The project owner is **Sycotix** in everything public: code, guides, commits, pull requests.
@@ -44,8 +48,8 @@ People will find the same things in [CONTRIBUTING.md](CONTRIBUTING.md).
 Guides and every text a person sees are in plain, everyday English, in full sentences:
 "Couldn't reach the server", not "Connection failure". Say what happened and what to do next.
 The README covers both versions. At each new 3.0 preview, check its release link, the version
-in its download command (it names a release, never the `v3` branch), the number of apps, the roadmap table, the caution under "Try the preview" and the screenshots in
-`docs/images`.
+in its download command (it names a release, never the `v3` branch), the number of apps, the
+roadmap table, the caution under "Try the preview" and the screenshots in `docs/images`.
 
 ## IBRAMENU 2
 

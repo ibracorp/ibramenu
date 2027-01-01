@@ -52,16 +52,22 @@ GitHub holds a pull request until these results are green:
 | **Owner approval** | `main` and `v3` | The maintainer approved this exact commit, or the change doesn't need it |
 
 **Owner approval** waits for the maintainer when a pull request goes into `main`, or when it
-changes one of these in `v3`, because they decide what is released and what runs as root on
-people's servers:
+changes one of these in `v3`, because they decide what is released, what runs as root on
+people's servers and what the rules are:
 
 - `.github/` (the checks themselves)
-- `platform/release/`, `platform/packaging/`, `platform/Dockerfile` and `platform/compose.yaml`
+- `platform/release/`, `platform/packaging/`, `platform/Dockerfile`, `platform/.dockerignore`
+  and `platform/compose.yaml`
 - the agent: `platform/cmd/ibramenu-agent/`, `platform/internal/agent/` and
   `platform/cmd/ibramenu-release/`
+- the rule files: `CONTRIBUTING.md`, `SECURITY.md`, every `CLAUDE.md`, `CODEOWNERS` and
+  `.claude/`
 
-The maintainer sees **Review deployments** on the pull request and approves there. A new push
-asks again. You don't have to do anything: the check shows "Waiting" until then.
+The check shows "Waiting for the owner" until the maintainer opens its **Details**, chooses
+**Review deployments** and approves. The approval is for one commit, so a new push asks again.
+You don't have to do anything. The check only reads the names of the changed files: it never
+downloads or runs a pull request's code, and it always runs as it is in `main`, so a pull
+request can't change its own check.
 
 ### IBRAMENU 2
 

@@ -33,6 +33,8 @@ jobs:
         run: ./tests/test-saved-secrets.sh
       - name: A blank network name does not break apps
         run: ./tests/test-network-name.sh
+      - name: Owner approval asks when it should
+        run: ./tests/test-owner-approval.sh
 
   live-apps:
     runs-on: ubuntu-latest
