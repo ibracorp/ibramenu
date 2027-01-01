@@ -2880,13 +2880,6 @@ kbd {
   header .name:not(:has(.note)) {
     display: none;
   }
-}
-
-/* The smallest phones. */
-@media (max-width: 23rem) {
-  header {
-    column-gap: 0.375rem;
-  }
 
   header > button:last-of-type {
     padding-inline: 0.75rem;
@@ -2919,6 +2912,13 @@ kbd {
     flex-basis: 100%;
     order: 3;
     white-space: normal;
+  }
+}
+
+/* The smallest phones. */
+@media (max-width: 23rem) {
+  header {
+    column-gap: 0.375rem;
   }
 }
 
