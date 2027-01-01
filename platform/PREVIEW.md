@@ -136,8 +136,14 @@ Tried on a real server with Proxmox VE 9:
   stop, restart and update containers.
 - **Apps:** install, change and remove the apps in the catalogue (57 so far), and take over apps that
   IBRAMENU 2 installed.
-- **Maintenance:** scheduled checks with a report, and patch windows.
-- **Sign-in:** one administrator, with optional two-factor codes and recovery codes.
+- **Maintenance:** scheduled checks with a report, patch windows, and workflows that back up,
+  update and check each server in a row.
+- **New in the second preview, and tried on that server too:** Home with what needs attention,
+  restoring a backup as a new guest, a new virtual machine with Docker and a bundle of apps,
+  reboot from Home, alerts on a phone, installing to a phone's home screen, downloading a
+  container template and resizing a guest.
+- **Sign-in:** people with roles (viewer, operator, administrator), with optional two-factor
+  codes and recovery codes.
 
 ## Be careful with
 
@@ -156,7 +162,9 @@ Tried on a real server with Proxmox VE 9:
   nobody has run them with a real domain.
 - **Proxmox VE 9 is the supported version.** Proxmox VE 8 has reached its end of life and is not
   tested: it may work, but update the node first.
-- **Not tried on real machines yet:** clusters, a node that is off, and ARM servers.
+- **Not tried on real machines yet:** clusters, a node that is off, and ARM servers. Also
+  **Update all agents**, the one-command install on a Proxmox node beyond its dry run, undoing
+  an app update, and installing several apps at once on a server you already have.
   They work in the tests. Reports from these are especially welcome.
 - **Things can change between previews.** Read the release notes before you update.
 

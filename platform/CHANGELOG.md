@@ -10,7 +10,11 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
-Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md).
+Nothing yet.
+
+## 3.0.0-preview.2
+
+1 January 2027. The second early preview. Back up before you update: [Update](docs/update.md).
 
 ### New
 

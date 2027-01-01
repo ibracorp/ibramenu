@@ -110,9 +110,10 @@ Then it downloads the IBRAMENU package and checks it against its published check
 container, and runs the same installer inside it as [Without Docker](#without-docker). At the end
 it shows the address to open and the setup code. This takes about a minute.
 
-> **Not tried on a real Proxmox node yet.** It has only run against stand-ins for Proxmox's
-> commands. It also needs a release with a package, and `3.0.0-preview.1` has none: until
-> `3.0.0-preview.2` is out, the script shows its plan and then stops without creating anything.
+> **Only its plan has been tried on a real Proxmox node.** There the script chose the ID, the
+> storage and the network correctly and stopped before creating anything. The rest has only run
+> against stand-ins for Proxmox's commands. It needs a release with a package, which
+> `3.0.0-preview.1` doesn't have: use `3.0.0-preview.2` or newer.
 
 - **Your own choices:** `--id 120`, `--storage NAME`, `--bridge vmbr1`, `--hostname NAME`,
   `--version 3.0.0-preview.2`. `bash proxmox-install.sh --help` lists them all.
