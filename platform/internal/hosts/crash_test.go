@@ -1,7 +1,8 @@
 package hosts
 
 import (
-	"sync/atomic"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,16 +10,24 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
-// crashes makes the next looks at the clock crash, which stands for any
-// fault of IBRAMENU's own while it works on a run.
-func (st *site) crashes(times int) {
-	var left atomic.Int64
-	left.Store(int64(times))
+// crashes makes every look at the clock crash while a run is worked on,
+// which stands for any fault of IBRAMENU's own there. The agents of the
+// test servers read the same clock at any moment, so the crash is only for
+// a caller inside the guard that counts crashes, and ending the run, which
+// comes after it, reads the real time.
+func (st *site) crashes() {
 	st.s.now = func() time.Time {
-		if left.Add(-1) >= 0 {
-			panic("a fault of IBRAMENU's own")
+		pcs := make([]uintptr, 32)
+		frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+		for {
+			frame, more := frames.Next()
+			if strings.HasSuffix(frame.Function, "guard.(*Strikes).Try") {
+				panic("a fault of IBRAMENU's own")
+			}
+			if !more {
+				return time.Now()
+			}
 		}
-		return time.Now()
 	}
 }
 
@@ -42,7 +51,7 @@ func TestARunThatKeepsCrashingIsEnded(t *testing.T) {
 		}
 		return runs[0]
 	}
-	st.crashes(guard.Limit)
+	st.crashes()
 	for try := 1; try < guard.Limit; try++ {
 		st.s.Advance(t.Context())
 		if got := state(); got.State != "running" {
@@ -76,7 +85,7 @@ func TestAnAppSetThatKeepsCrashingIsEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.crashes(guard.Limit)
+	st.crashes()
 	for range guard.Limit {
 		st.s.AdvanceAppSets(ctx)
 	}
@@ -99,7 +108,7 @@ func TestAnAgentRunThatKeepsCrashingIsEnded(t *testing.T) {
 	if _, err := st.s.StartAgentRun(t.Context(), "ada"); err != nil {
 		t.Fatal(err)
 	}
-	st.crashes(guard.Limit)
+	st.crashes()
 	for range guard.Limit {
 		st.s.watchAgentRun(t.Context())
 	}
