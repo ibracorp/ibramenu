@@ -6,7 +6,7 @@ Read [the page at the top of the repository](../CLAUDE.md) first. This one is ab
 
 ## Commands
 
-Go 1.27 (the exact version in `go.mod`), Node.js 24 and `make`. Run them in `platform/`.
+Go 1.27 (the exact version in `go.mod`), Node.js 26 and `make`. Run them in `platform/`.
 
 | Command | What it does |
 |---|---|
