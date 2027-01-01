@@ -25,6 +25,10 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   [Workflows](docs/maintenance.md#workflows)
 - **A schedule whose chosen servers are gone no longer ends as "OK".** Its result is "Needs
   attention" and says how many servers are missing, so an alert is sent.
+- **A backup job that is turned off no longer counts as cover.** Proxmox counts a guest as
+  covered when any backup job lists it, also a job that is turned off. IBRAMENU now shows such a
+  guest as "Backup job is off" on the Proxmox page, and counts it as not backed up on Home, in
+  the scheduled check and when a new guest is created.
 
 ### Changed
 

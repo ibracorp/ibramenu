@@ -180,9 +180,7 @@ export function InventoryView({
     Backup: (guest) =>
       guest.template
         ? undefined
-        : guest.noBackup
-          ? "No backup job"
-          : "In a backup job",
+        : backupCover(guest),
   });
   // The address can ask the question before a restart or a shut down, such as /proxmox/1/105/reboot.
   // The quick search leads here. Nothing happens until the person answers.
@@ -662,8 +660,7 @@ export function InventoryView({
               </td>
               <td>{running && formatUse(guest.memory, guest.maxMemory)}</td>
               <td className={guest.noBackup && !guest.template ? "bad" : ""}>
-                {!backupProblem &&
-                  (guest.noBackup ? "No backup job" : "In a backup job")}
+                {!backupProblem && backupCover(guest)}
               </td>
               {(canAct || canResize) && (
                 <td>
@@ -825,18 +822,41 @@ function needsAttention({
     lines.push(backupProblem);
   } else {
     // A template can be made again, so it is not counted.
-    const bare = guests.filter((guest) => guest.noBackup && !guest.template);
-    const names = bare
-      .map((guest) =>
-        guest.name ? `${guest.name} (${guest.id})` : String(guest.id),
-      )
-      .join(", ");
-    if (bare.length === 1) lines.push(`No backup job covers ${names}.`);
+    const open = guests.filter((guest) => guest.noBackup && !guest.template);
+    const list = (some: Guest[]) =>
+      some
+        .map((guest) =>
+          guest.name ? `${guest.name} (${guest.id})` : String(guest.id),
+        )
+        .join(", ");
+    const bare = open.filter((guest) => !guest.backupOff);
+    if (bare.length === 1) lines.push(`No backup job covers ${list(bare)}.`);
     if (bare.length > 1)
-      lines.push(`No backup job covers these ${bare.length} guests: ${names}.`);
+      lines.push(
+        `No backup job covers these ${bare.length} guests: ${list(bare)}.`,
+      );
+    // A job that is turned off backs nothing up, whatever it lists.
+    const off = open.filter((guest) => guest.backupOff);
+    const turnOn = "in Proxmox, under Datacenter, Backup.";
+    if (off.length === 1)
+      lines.push(
+        `The only backup job for ${list(off)} is turned off. Turn it on ${turnOn}`,
+      );
+    if (off.length > 1)
+      lines.push(
+        `The only backup jobs for these ${off.length} guests are turned off: ${list(off)}. Turn them on ${turnOn}`,
+      );
   }
   return lines;
 }
+
+/** Says in a few words whether a backup job backs up a guest. */
+const backupCover = (guest: Guest) =>
+  guest.backupOff
+    ? "Backup job is off"
+    : guest.noBackup
+      ? "No backup job"
+      : "In a backup job";
 
 const label = (guest: Guest) =>
   guest.name ? `${guest.name} (${guest.id})` : String(guest.id);

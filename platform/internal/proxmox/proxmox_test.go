@@ -266,7 +266,7 @@ func TestInventory(t *testing.T) {
 		},
 		Guests: []proxmox.Guest{
 			{ID: 100, Name: "docker", Kind: "vm", Node: "pve1", Status: "running", CPU: 0.125, CPUs: 4, Memory: 5 * gib, MaxMemory: 8 * gib, Uptime: 3600 * 30, Tags: []string{"apps", "prod"}},
-			{ID: 101, Name: "windows-test", Kind: "vm", Node: "pve1", Status: "stopped", CPUs: 2, MaxMemory: 4 * gib, NoBackup: true},
+			{ID: 101, Name: "windows-test", Kind: "vm", Node: "pve1", Status: "stopped", CPUs: 2, MaxMemory: 4 * gib, NoBackup: true, BackupOff: true},
 			{ID: 201, Name: "pihole", Kind: "container", Node: "pve1", Status: "running", CPU: 0.004, CPUs: 1, Memory: 96 << 20, MaxMemory: 512 << 20, Uptime: 86400 * 12, Tags: []string{"network"}},
 			{ID: 202, Kind: "container", Node: "pve2", Status: "unknown", NoBackup: true},
 			{ID: 9000, Name: "debian-13-template", Kind: "vm", Node: "pve1", Status: "stopped", Template: true, CPUs: 2, MaxMemory: 2 * gib},
@@ -297,6 +297,7 @@ func TestInventory(t *testing.T) {
 	f.fake.BackupJobs = []map[string]any{{"id": "a", "pool": "prod", "enabled": "1"}, {"id": "b", "all": 1}, {"id": "c"}}
 	f.fake.NotBackedUp = []map[string]any{{"vmid": 999}}
 	got, err = f.service.Inventory(t.Context(), added.ID)
+	f.fake.NotBackedUp = nil
 	wantJobs := []proxmox.BackupJob{{ID: "a", Enabled: true, Covers: "Pool prod"}, {ID: "b", Enabled: true, Covers: "All guests"}, {ID: "c", Enabled: true, Covers: "Nothing"}}
 	if err != nil || !reflect.DeepEqual(got.BackupJobs, wantJobs) || got.Guests[0].NoBackup {
 		t.Errorf("other jobs gave %+v, %+v, %v", got.BackupJobs, got.Guests, err)
@@ -323,5 +324,79 @@ func TestInventory(t *testing.T) {
 	f.fake.Close()
 	if _, err := f.service.Inventory(t.Context(), added.ID); !errors.As(err, new(proxmox.Unreachable)) {
 		t.Errorf("a server that is off gave %v", err)
+	}
+}
+
+// A guest counts as backed up only if a job that is turned on includes it.
+// The fake server answers like Proxmox, which also counts jobs that are off.
+func TestBackupCover(t *testing.T) {
+	f := newFixture(t)
+	added, err := f.service.Add(t.Context(), f.request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := func(id int, node, pool string) map[string]any {
+		return map[string]any{"type": "qemu", "vmid": id, "node": node, "status": "running", "pool": pool}
+	}
+	f.fake.Resources = []map[string]any{
+		guest(100, "pve1", ""), guest(101, "pve1", "prod"), guest(102, "pve2", "prod"), guest(103, "pve2", "lab"),
+		{"type": "pool", "id": "/pool/prod", "pool": "prod"}, {"type": "pool", "id": "/pool/lab", "pool": "lab"},
+	}
+	// cover is one letter for each guest: "y" backed up, "n" in no job, "o" only in a job that is off.
+	cover := func() string {
+		t.Helper()
+		inventory, err := f.service.Inventory(t.Context(), added.ID)
+		if err != nil || inventory.BackupProblem != "" {
+			t.Fatal(err, inventory.BackupProblem)
+		}
+		text := ""
+		for _, guest := range inventory.Guests {
+			switch {
+			case guest.BackupOff && guest.NoBackup:
+				text += "o"
+			case guest.NoBackup:
+				text += "n"
+			case guest.BackupOff:
+				text += "?"
+			default:
+				text += "y"
+			}
+		}
+		return text
+	}
+	for _, c := range []struct {
+		name string
+		jobs []map[string]any
+		want string
+	}{
+		{"no jobs", []map[string]any{}, "nnnn"},
+		{"all, on", []map[string]any{{"id": "a", "all": 1}}, "yyyy"},
+		{"all, off", []map[string]any{{"id": "a", "all": 1, "enabled": 0}}, "oooo"},
+		{"all except one, off", []map[string]any{{"id": "a", "all": 1, "exclude": "101, 103", "enabled": 0}}, "onon"},
+		{"all off, a list on", []map[string]any{{"id": "a", "all": 1, "enabled": 0}, {"id": "b", "vmid": "100,103"}}, "yooy"},
+		{"all on except one, that one in a job that is off", []map[string]any{{"id": "a", "all": 1, "exclude": "102"}, {"id": "b", "vmid": "102", "enabled": "0"}}, "yyoy"},
+		{"in a job that is on and in one that is off", []map[string]any{{"id": "a", "vmid": "100"}, {"id": "b", "vmid": "100,101", "enabled": 0}}, "yonn"},
+		{"a pool, on", []map[string]any{{"id": "a", "pool": "prod"}}, "nyyn"},
+		{"a pool off, another pool on", []map[string]any{{"id": "a", "pool": "prod", "enabled": 0}, {"id": "b", "pool": "lab"}}, "nooy"},
+		{"a pool wins over a list and over all", []map[string]any{{"id": "a", "pool": "lab", "vmid": "100", "all": 1}, {"id": "b", "all": 1, "enabled": 0}}, "oooy"},
+		{"one node, on", []map[string]any{{"id": "a", "all": 1, "node": "pve2"}}, "nnyy"},
+		{"all off, one node on", []map[string]any{{"id": "a", "all": 1, "enabled": 0}, {"id": "b", "all": 1, "node": "pve1"}}, "yyoo"},
+		{"a list on another node", []map[string]any{{"id": "a", "vmid": "100,102", "node": "pve2"}, {"id": "b", "vmid": "100", "enabled": 0}}, "onyn"},
+		{"a job for nothing", []map[string]any{{"id": "a"}, {"id": "b", "vmid": "103", "enabled": 0}}, "nnno"},
+	} {
+		f.fake.BackupJobs = c.jobs
+		if got := cover(); got != c.want {
+			t.Errorf("%s: cover is %s, want %s", c.name, got, c.want)
+		}
+	}
+
+	// A token that may not see a pool is not told which guests are in it.
+	// A job that is on and goes by that pool may cover any of them, so
+	// Proxmox's own answer stands instead of a false alarm.
+	f.fake.Resources = []map[string]any{guest(100, "pve1", ""), guest(101, "pve1", "")}
+	f.fake.BackupJobs = []map[string]any{{"id": "a", "pool": "prod"}, {"id": "b", "vmid": "100", "enabled": 0}}
+	f.fake.NotBackedUp = []map[string]any{{"vmid": 101}}
+	if got := cover(); got != "yn" {
+		t.Errorf("a hidden pool: cover is %s, want yn", got)
 	}
 }

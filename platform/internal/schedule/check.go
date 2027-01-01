@@ -400,7 +400,7 @@ func checkInventory(sys *System, inventory proxmox.Inventory) {
 		return
 	}
 	// A template can be made again, so it is not counted.
-	var bare []string
+	var bare, off []string
 	guests := 0
 	for _, guest := range inventory.Guests {
 		if guest.Template {
@@ -412,13 +412,20 @@ func checkInventory(sys *System, inventory proxmox.Inventory) {
 			if guest.Name != "" {
 				name = fmt.Sprintf("%s (%d)", guest.Name, guest.ID)
 			}
-			bare = append(bare, name)
+			if guest.BackupOff {
+				off = append(off, name)
+			} else {
+				bare = append(bare, name)
+			}
 		}
 	}
-	switch {
-	case len(bare) > 0:
+	if len(bare) > 0 {
 		sys.add(Attention, Proxmox, "No backup job covers %s: %s.", count(len(bare), "guest", "guests"), named(bare))
-	case guests > 0:
+	}
+	if len(off) > 0 {
+		sys.add(Attention, Proxmox, "%s", proxmox.BackupOffLine(len(off), named(off)))
+	}
+	if len(bare)+len(off) == 0 && guests > 0 {
 		sys.add(Fine, Proxmox, "Every guest is covered by a backup job.")
 	}
 }
