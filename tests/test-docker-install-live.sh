@@ -54,7 +54,7 @@ if [ "$INSTALLER" = menu ]; then
     packaged="$(docker compose version --short)"
     if [ -f /old/compose-step.sh ]; then
         bash /old/compose-step.sh >/tmp/old-log 2>&1 || true
-        if [ "$(docker compose version --short 2>/dev/null)" = 2.2.3 ]; then
+        if [ "$(docker compose version --short 2>/dev/null | tr -d v)" = 2.2.3 ]; then
             echo "      as version 2.5 left it: Docker Compose 2.2.3 is used in place of $packaged"
         else
             echo "note  the Compose step of version 2.5 did not put its old download in place here"
@@ -63,6 +63,7 @@ if [ "$INSTALLER" = menu ]; then
             echo "      as version 2.5 left it: $(command -v docker) is in front of /usr/bin/docker"
         else
             echo "note  the Compose step of version 2.5 did not put its program in front of docker here"
+            tail -n 4 /tmp/old-log | sed 's/^/      /'
         fi
     else
         echo "note  the tag 2.5 is not available here, so its Compose step was not run first"
