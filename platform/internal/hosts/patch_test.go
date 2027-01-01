@@ -27,8 +27,9 @@ type fakeServer struct {
 	brokenAfter string
 	// hold keeps the install going until it is closed.
 	hold chan struct{}
-	// stop ends the server's agent.
+	// stop ends the server's agent, and connect starts it again.
 	stop      func()
+	connect   func()
 	installed atomic.Bool
 }
 
@@ -87,16 +88,21 @@ func addServer(t *testing.T, st *site, name string, pol *policy.Policy, installs
 		}
 		return []byte("kvm\n"), nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	l := link.Link{
-		Server: st.url, ServerPin: st.s.pin, Key: key, Version: ex.Version,
-		Ask:     func(req ops.Request) ops.Result { return ex.Do(ctx, req) },
-		MinWait: 5 * time.Millisecond, MaxWait: 20 * time.Millisecond,
+	// connect runs the agent until stop is called. A test can call it
+	// again, as when the server finds IBRAMENU again.
+	server.connect = func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		l := link.Link{
+			Server: st.url, ServerPin: st.s.pin, Key: key, Version: ex.Version,
+			Ask:     func(req ops.Request) ops.Result { return ex.Do(ctx, req) },
+			MinWait: 5 * time.Millisecond, MaxWait: 20 * time.Millisecond,
+		}
+		go func() { l.Run(ctx); close(done) }()
+		server.stop = func() { cancel(); <-done }
+		t.Cleanup(func() { cancel(); <-done })
 	}
-	go func() { l.Run(ctx); close(done) }()
-	server.stop = func() { cancel(); <-done }
-	t.Cleanup(server.stop)
+	server.connect()
 	want := "read-only"
 	if pol != nil {
 		want = pol.System

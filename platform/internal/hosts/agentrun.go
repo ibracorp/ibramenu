@@ -280,6 +280,9 @@ func (s *Service) advanceAgentRun(ctx context.Context) {
 		fail(ErrNotFound.Error())
 		return
 	}
+	if s.reconnecting(ctx, step.HostID) {
+		return // IBRAMENU has just started, and the server has not found it again yet
+	}
 	arrived := host.Connected && host.AgentVersion == step.To
 
 	if step.State == "waiting" {

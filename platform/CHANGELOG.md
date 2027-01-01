@@ -59,6 +59,16 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   several apps or a bundle are installed, and in the review of a new server with apps.
   [Who can reach an app](docs/apps.md#who-can-reach-an-app)
 
+- **A patch run no longer fails right after IBRAMENU starts.** After an update of IBRAMENU or a
+  reboot of its machine, the first look called every server offline, so a patch run stopped at
+  a healthy server, and a change that a server had finished was marked "never reported". Servers
+  now get up to about five minutes to find IBRAMENU again before anything is judged, and
+  scheduled runs wait for them. [Patch runs](docs/linux-servers.md#patch-several-servers-in-a-row)
+- **One fault in a background task no longer stops IBRAMENU.** A crash in, say, the usage graphs
+  or a scheduled run ended the whole program, and could do so again at every start. It is now
+  written to the log, and everything else carries on.
+  [Something else](docs/troubleshooting.md#something-else)
+
 ### Changed
 
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built

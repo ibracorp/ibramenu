@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
 const runColumns = "id, schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, attention"
@@ -208,6 +210,11 @@ func actor(name string) string { return "schedule: " + name }
 // under way and that nobody works on: a new one, or one that a restart of
 // IBRAMENU interrupted.
 func (s *Service) Tick(ctx context.Context) {
+	if s.wait != nil && s.wait(ctx) {
+		// IBRAMENU has just started and its servers have not found it
+		// again. A run now would call every one of them offline.
+		return
+	}
 	if err := s.startDue(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("the schedules could not be checked", "error", err)
 		return
@@ -249,10 +256,44 @@ func (s *Service) begin(ctx context.Context, id int64) {
 			delete(s.active, id)
 			s.mu.Unlock()
 		}()
-		if err := s.work(ctx, id); err != nil && ctx.Err() == nil {
-			slog.Error("a scheduled run could not go on", "run", id, "error", err)
+		crashed := guard.Try("a scheduled run", func() {
+			if err := s.work(ctx, id); err != nil && ctx.Err() == nil {
+				slog.Error("a scheduled run could not go on", "run", id, "error", err)
+			}
+		})
+		if crashed {
+			s.crashed(ctx, id)
 		}
 	}()
+}
+
+// maxCrashes is how often IBRAMENU may run into an error of its own while
+// it works on one run before the run is ended.
+const maxCrashes = 3
+
+// crashed notes that IBRAMENU ran into an error of its own while it worked
+// on a run. The next look picks the run up again, as after a restart. A run
+// that keeps crashing is ended, so that it doesn't hold up its schedule for
+// good: every later run would be skipped while it is "running".
+func (s *Service) crashed(ctx context.Context, id int64) {
+	s.mu.Lock()
+	s.crashes[id]++
+	times := s.crashes[id]
+	if times >= maxCrashes {
+		delete(s.crashes, id)
+	}
+	s.mu.Unlock()
+	if times < maxCrashes {
+		return
+	}
+	run, err := scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM schedule_runs WHERE id = ? AND state = 'running'", id))
+	if err != nil {
+		return
+	}
+	detail := fmt.Sprintf("Stopped, because IBRAMENU ran into an error of its own %d times while working on it. Its log has the details: please report them.", maxCrashes)
+	if err := s.finish(ctx, run, "failed", detail, nil); err != nil {
+		slog.Error("a scheduled run that kept crashing could not be ended", "run", id, "error", err)
+	}
 }
 
 // work does what a run is for and saves how it ended.

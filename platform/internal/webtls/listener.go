@@ -4,6 +4,8 @@ import (
 	"crypto/tls"
 	"net"
 	"time"
+
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
 // firstByteWait is how long a new connection gets to say anything.
@@ -46,6 +48,7 @@ func (l *listener) accept() {
 }
 
 func (l *listener) sort(conn net.Conn) {
+	defer guard.Recover("taking a connection", nil)
 	first := make([]byte, 1)
 	conn.SetReadDeadline(time.Now().Add(firstByteWait))
 	if _, err := conn.Read(first); err != nil {

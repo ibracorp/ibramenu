@@ -305,6 +305,12 @@ func (s *Service) Sweep(ctx context.Context) {
 		{"queued", now.Add(-fetchWait), "failed", "The server's agent didn't pick this up in time, so it wasn't done."},
 		{"running", now.Add(-answerWait), "unknown", "The server's agent never reported how this went. Check on the server whether it was done."},
 	} {
+		// An agent keeps its answer while IBRAMENU is off and delivers it
+		// when it finds IBRAMENU again. Giving up before that would throw
+		// the answer away.
+		if old.from == "running" && s.startingUp() {
+			continue
+		}
 		rows, err := s.db.QueryContext(ctx, "SELECT id FROM linux_jobs WHERE state = ? AND started_at <= ?", old.from, old.before.Unix())
 		if err != nil {
 			slog.Error("the jobs on Linux servers could not be checked", "error", err)
