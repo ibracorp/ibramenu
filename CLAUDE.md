@@ -26,7 +26,9 @@ People will find the same things in [CONTRIBUTING.md](CONTRIBUTING.md).
   and throwaway containers. Ask before anything destructive or privileged.
 - The project owner is **Sycotix** in everything public: code, guides, commits, pull requests.
   Keep real names, hostnames, addresses, domains and tokens out of the repository.
-- The licence is GPL-3.0. The Bash menu and its install paths keep working.
+- The licence is GPL-3.0-or-later, written that way everywhere. The LICENSE file is never edited.
+  The names and logos are covered by [TRADEMARKS.md](TRADEMARKS.md): write ™, never ®.
+- The Bash menu and its install paths keep working.
 - Private keys never enter the repository, a pull request or a chat. The key that signs the
   agents of IBRAMENU 3 is kept offline by the maintainer: never make one for them or ask for it.
 - Keep 3.0 light: one Go program, SQLite, no extra services (Redis, Postgres, Kubernetes)

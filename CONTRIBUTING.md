@@ -3,8 +3,9 @@
 Thank you for wanting to help. You do not need to be a developer: a clear bug report, an app
 request or a correction to the guide is as welcome as code.
 
-IBRAMENU is free and open source under the [GPL-3.0](LICENSE). What you contribute is published
-under the same licence.
+IBRAMENU is free and open source under the [GPL-3.0-or-later](LICENSE): version 3 of the GPL or
+any later version. What you contribute is published under the same licence. The names and logos
+have [rules of their own](TRADEMARKS.md).
 
 ## Two versions, two branches
 
