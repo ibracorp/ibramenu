@@ -4,21 +4,27 @@ import { useRemembered } from "./remember";
 import { useCan } from "./Role";
 import {
   getAppProgress,
-  getCatalogue,
+  getCatalogueAndBundles,
   getHostApps,
+  getHostAppSet,
   listHosts,
   removeApp,
   removeAppPoint,
+  startAppSet,
+  stopAppSet,
   undoApp,
   type AppMode,
   type AppPoint,
   type AppProgress,
+  type AppSet,
+  type Bundle,
   type CatalogueApp,
   type Host,
   type HostApp,
   type HostApps,
 } from "./api";
 import { AppChange } from "./AppChange";
+import { AppPicker, memoryWords, whyNotInSet } from "./AppPicker";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatBytes, formatTime } from "./format";
 
@@ -78,6 +84,7 @@ export function requestAppAddress(search: string): string {
 /** The catalogue, and the apps of one Linux server. */
 export function AppsPage() {
   const [catalogue, setCatalogue] = useState<CatalogueApp[]>();
+  const [bundles, setBundles] = useState<Bundle[]>([]);
   const [hosts, setHosts] = useState<Host[]>();
   const [problem, setProblem] = useState("");
   // The server, the search and the category are kept while the person looks at other pages.
@@ -88,10 +95,11 @@ export function AppsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getCatalogue(controller.signal), listHosts(controller.signal)])
-      .then(([apps, servers]) => {
+    Promise.all([getCatalogueAndBundles(controller.signal), listHosts(controller.signal)])
+      .then(([known, servers]) => {
         if (controller.signal.aborted) return;
-        setCatalogue(apps);
+        setCatalogue(known.apps);
+        setBundles(known.bundles);
         setHosts(servers.hosts);
         // The server that was chosen before, if it can still take apps. Otherwise the first that can.
         const usable = servers.hosts.filter((host) => host.connected && host.limits?.docker !== "off");
@@ -151,6 +159,7 @@ export function AppsPage() {
           key={host?.id ?? 0}
           host={host && usable.includes(host) ? host : undefined}
           catalogue={catalogue}
+          bundles={bundles}
           search={search}
           category={category}
           filter={
@@ -181,16 +190,23 @@ export function AppsPage() {
 interface ServerAppsProps {
   host?: Host;
   catalogue: CatalogueApp[];
+  bundles: Bundle[];
   search: string;
   category: string;
   filter: React.ReactNode;
 }
 
-function ServerApps({ host, catalogue, search, category, filter }: ServerAppsProps) {
+function ServerApps({ host, catalogue, bundles, search, category, filter }: ServerAppsProps) {
   const [view, setView] = useState<HostApps>();
   const [problem, setProblem] = useState("");
   const [chosen, setChosen] = useState<Chosen>();
   const [progress, setProgress] = useState<AppProgress>();
+  // Installing several apps in one go: the ones ticked, and how the newest set is doing.
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [set, setSet] = useState<AppSet>();
+  const [installProblem, setInstallProblem] = useState("");
+  const [starting, setStarting] = useState(false);
   const id = host?.id ?? 0;
   const can = useCan();
   // What the server allows, and what the person may do.
@@ -222,6 +238,29 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
     return () => controller.abort();
   }, [id, load, refresh]);
 
+  const loadSet = useCallback(async () => {
+    if (!id) return;
+    try {
+      setSet(await getHostAppSet(id));
+    } catch {
+      // The list of apps says what is wrong with the server.
+    }
+  }, [id]);
+  useEffect(() => void loadSet(), [loadSet]);
+  const setRunning = set?.state === "running" || set?.state === "stopping";
+  // While a set is installed, its apps come one after the other.
+  useEffect(() => {
+    if (!setRunning) return;
+    const timer = setInterval(() => {
+      void loadSet();
+      void refresh();
+    }, 2_000);
+    return () => {
+      clearInterval(timer);
+      void load();
+    };
+  }, [setRunning, loadSet, refresh, load]);
+
   // While a change is under way, the server says how far it has come.
   useEffect(() => {
     if (!busy || !id) return;
@@ -248,6 +287,27 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
     (app) => (!category || app.category === category) && (!words || `${app.name} ${app.summary} ${app.category}`.toLowerCase().includes(words)),
   );
   const byId = new Map(catalogue.map((app) => [app.id, app]));
+  const blocked = (app: CatalogueApp) =>
+    onServer.has(app.id) ? "on this server" : view?.outdated.includes(app.id) ? "needs newer agent" : whyNotInSet(app, view?.access ?? []);
+  const chosenApps = catalogue.filter((app) => picked.includes(app.id) && !blocked(app));
+
+  async function installSet(event: FormEvent) {
+    event.preventDefault();
+    if (starting || chosenApps.length === 0) return;
+    setStarting(true);
+    setInstallProblem("");
+    try {
+      setSet(await startAppSet(id, chosenApps.map((app) => ({ id: app.id, recipe: app.recipe }))));
+      setProgress(undefined);
+      setPicking(false);
+      setPicked([]);
+    } catch (error) {
+      setInstallProblem((error as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  }
+
   const choose = (app: CatalogueApp | undefined, mode: AppMode | "remove" | "undo", deleteData = false) => {
     if (!app) return;
     setChosen(mode === "remove" ? { app, mode, deleteData } : { app, mode });
@@ -332,6 +392,24 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
             </p>
           )}
           {progress && progress.steps.length > 0 && (busy || progress.running) && <Progress progress={progress} name={byId.get(progress.app ?? "")?.name} />}
+          {set && (setRunning || (set.finishedAt ?? 0) * 1000 > Date.now() - 24 * 3600 * 1000) && (
+            <SetPanel
+              set={set}
+              canStop={Boolean(canManage && can.admin)}
+              onStop={async () => {
+                await stopAppSet(id, set.id);
+                await loadSet();
+              }}
+              onAgain={
+                canManage && can.admin
+                  ? () => {
+                      setPicked(set.items.filter((item) => item.state !== "ok" && !onServer.has(item.app)).map((item) => item.app));
+                      setPicking(true);
+                    }
+                  : undefined
+              }
+            />
+          )}
           <HostJobList jobs={jobs} problem={jobsProblem} />
         </>
       )}
@@ -384,7 +462,41 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
         <a href={requestAppAddress(search)} target="_blank" rel="noreferrer">
           Request an app
         </a>
+        {host && view && canManage && can.admin && (
+          <button type="button" aria-expanded={picking} aria-disabled={setRunning} onClick={() => !setRunning && setPicking(!picking)}>
+            Install several apps
+          </button>
+        )}
       </div>
+      {host && picking && (
+        <form className="confirm ask" aria-label="Install several apps" onSubmit={(event) => void installSet(event)}>
+          <h3>Install several apps on {host.name}</h3>
+          <p>
+            Pick a bundle or tick the apps you want. They're installed one after the other with their default settings, which you can change afterwards. If one fails, the
+            others still go ahead. An app that needs settings from you, or access this server doesn't allow, is installed on its own below.
+          </p>
+          <AppPicker name="set" catalogue={catalogue} bundles={bundles} chosen={picked} onChange={setPicked} blocked={blocked} />
+          {chosenApps.length > 0 && memoryWords(chosenApps) && (
+            <p className="muted">
+              Together these apps recommend about {memoryWords(chosenApps)} of memory
+              {host.facts?.memoryTotal ? `. ${host.name} has ${formatBytes(host.facts.memoryTotal)}` : ""}.
+            </p>
+          )}
+          {installProblem && (
+            <p role="alert" className="bad">
+              {installProblem}
+            </p>
+          )}
+          <div className="row">
+            <button type="submit" className="main" aria-disabled={starting || chosenApps.length === 0}>
+              {starting ? "Working…" : chosenApps.length === 1 ? "Install 1 app" : `Install ${chosenApps.length} apps`}
+            </button>
+            <button type="button" onClick={() => setPicking(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
       {filter}
       {shown.length === 0 && (
         <p className="empty">
@@ -407,7 +519,7 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
               <div className="row">
                 <strong>{app.name}</strong>
                 {host && canManage && can.admin && !here && !view?.outdated.includes(app.id) && (
-                  <button type="button" aria-label={`Install ${app.name}`} aria-disabled={busy} onClick={() => !busy && choose(app, "install")}>
+                  <button type="button" aria-label={`Install ${app.name}`} aria-disabled={busy || setRunning} onClick={() => !busy && !setRunning && choose(app, "install")}>
                     Install
                   </button>
                 )}
@@ -424,6 +536,90 @@ function ServerApps({ host, catalogue, search, category, filter }: ServerAppsPro
         })}
       </ul>
     </>
+  );
+}
+
+const setHeadings: Record<AppSet["state"], string> = {
+  running: "Installing",
+  stopping: "Stopping after this app",
+  ok: "Apps installed",
+  partly: "Some apps weren't installed",
+  failed: "No app was installed",
+  stopped: "Install stopped",
+};
+
+const itemWords: Record<AppSet["items"][number]["state"], string> = {
+  waiting: "Waiting",
+  installing: "Installing",
+  ok: "Installed",
+  failed: "Not installed",
+  skipped: "Skipped",
+};
+
+/** The apps of a set, each with how it went. */
+export function SetItems({ set }: { set: AppSet }) {
+  return (
+    <ul className="jobs">
+      {set.items.map((item) => (
+        <li key={item.app}>
+          <p>
+            <strong>{item.name}</strong>
+            {": "}
+            <span role={item.state === "installing" ? "status" : undefined} className={item.state === "ok" ? "good" : item.state === "failed" ? "bad" : "muted"}>
+              {itemWords[item.state]}
+            </span>
+          </p>
+          {item.detail && <p className={item.state === "failed" ? "wrap" : "wrap muted"}>{item.detail}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface SetPanelProps {
+  set: AppSet;
+  canStop: boolean;
+  onStop: () => Promise<void>;
+  /** Opens the picker with the apps that weren't installed. Left out for someone who may not install. */
+  onAgain?: () => void;
+}
+
+/** How several apps that were installed in one go are doing, app by app. */
+export function SetPanel({ set, canStop, onStop, onAgain }: SetPanelProps) {
+  const [problem, setProblem] = useState("");
+  const running = set.state === "running" || set.state === "stopping";
+  const done = set.items.filter((item) => item.state !== "waiting" && item.state !== "installing").length;
+  const installed = set.items.filter((item) => item.state === "ok").length;
+
+  return (
+    <div className="confirm" role="group" aria-label="Apps installed together">
+      <h4>
+        {setHeadings[set.state]}
+        {running ? `: ${done} of ${set.items.length} apps done` : ""}
+      </h4>
+      {!running && set.detail && <p className={set.state === "ok" ? "good" : "bad"}>{set.detail}</p>}
+      <SetItems set={set} />
+      {!running && installed > 0 && (
+        <p>Open each new app now and set up its first account, before someone else on your network does.</p>
+      )}
+      {problem && (
+        <p role="alert" className="bad">
+          {problem}
+        </p>
+      )}
+      <div className="row">
+        {set.state === "running" && canStop && (
+          <button type="button" onClick={() => void onStop().catch((error: Error) => setProblem(error.message))}>
+            Stop after this app
+          </button>
+        )}
+        {!running && installed < set.items.length && onAgain && (
+          <button type="button" onClick={onAgain}>
+            Choose the missing apps again
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

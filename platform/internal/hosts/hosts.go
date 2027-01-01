@@ -370,8 +370,8 @@ func (s *Service) enrol(ctx context.Context, from, pin, code, name string) (Host
 		return Host{}, "", err
 	}
 	host := Host{Name: cleanName(name), EnrolledAt: now.Unix()}
-	result, err := tx.ExecContext(ctx, "INSERT INTO linux_hosts (name, key_pin, enrolled_at, enrolled_by) VALUES (?, ?, ?, ?)",
-		host.Name, pin, host.EnrolledAt, user)
+	result, err := tx.ExecContext(ctx, "INSERT INTO linux_hosts (name, key_pin, enrolled_at, enrolled_by, enrol_code) VALUES (?, ?, ?, ?, ?)",
+		host.Name, pin, host.EnrolledAt, user, hashCode(code))
 	if err != nil {
 		return Host{}, "", err
 	}
