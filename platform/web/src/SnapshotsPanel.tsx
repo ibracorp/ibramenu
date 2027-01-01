@@ -58,6 +58,12 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
       {unavailable && <p className="heads-up">{unavailable}</p>}
       {!snapshots && !problem && <p role="status">Loading snapshots…</p>}
       {snapshots?.length === 0 && <p className="muted">This guest has no snapshots.</p>}
+      {guest.self && can.admin && snapshots && snapshots.length > 0 && (
+        <p className="muted">
+          IBRAMENU runs in this guest, so it can't roll it back: that would stop IBRAMENU and undo what it saved since the snapshot. Use Proxmox
+          for that.
+        </p>
+      )}
       {snapshots && snapshots.length > 0 && (
         <div className="scroll" tabIndex={0} role="region" aria-label={`List of snapshots of ${label}`}>
           <table>
@@ -85,13 +91,15 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
                         <span role="status">Working…</span>
                       ) : (
                         <span className="actions">
-                          <button
-                            type="button"
-                            aria-label={`Roll back to ${snapshot.name}`}
-                            onClick={() => setRisky({ action: "rollback", snapshot })}
-                          >
-                            Roll back
-                          </button>
+                          {!guest.self && (
+                            <button
+                              type="button"
+                              aria-label={`Roll back to ${snapshot.name}`}
+                              onClick={() => setRisky({ action: "rollback", snapshot })}
+                            >
+                              Roll back
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label={`Delete ${snapshot.name}`}

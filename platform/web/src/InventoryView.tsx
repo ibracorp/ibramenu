@@ -63,6 +63,15 @@ export const actionWords: Record<
   "download-template": { button: "Download", done: "Download template" },
 };
 
+/** What the person is told as well before an action on the guest that IBRAMENU itself runs in. */
+export const selfWords: Partial<Record<Action, string>> = {
+  shutdown:
+    "IBRAMENU runs in this guest. Once it's shut down, you can only start it again from Proxmox.",
+  stop: "IBRAMENU runs in this guest. Once it's stopped, you can only start it again from Proxmox.",
+  reboot:
+    "IBRAMENU runs in this guest, so it goes offline too until the guest is back.",
+};
+
 /**
  * Where the Proxmox web interface shows a guest or a node, in the form Proxmox
  * itself writes into the address bar when one is chosen.
@@ -435,6 +444,9 @@ export function InventoryView({
               </strong>{" "}
               {actionWords[asking.action].warning}
             </p>
+            {asking.guest.self && selfWords[asking.action] && (
+              <p className="bad">{selfWords[asking.action]}</p>
+            )}
             <div className="row">
               <button
                 type="button"
@@ -616,6 +628,9 @@ export function InventoryView({
               </td>
               <th scope="row">
                 {guest.name}
+                {guest.self && (
+                  <span className="note own">IBRAMENU runs here</span>
+                )}
                 {guest.tags && guest.tags.length > 0 && (
                   <span className="tags">
                     {guest.tags.map((one) => (

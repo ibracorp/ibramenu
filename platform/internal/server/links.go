@@ -113,14 +113,19 @@ func (s *server) forgetGuests() {
 }
 
 // linkGuests names, on each guest of a connection, the Linux server that
-// it is.
+// it is, and marks the guest that IBRAMENU itself runs in.
 func (s *server) linkGuests(ctx context.Context, connection int64, guests []proxmox.Guest) {
+	m := s.machine()
 	list, err := s.hosts.List(ctx)
-	if err != nil || !slices.ContainsFunc(list, hasMACs) {
-		return
+	if err != nil {
+		list = nil
+	}
+	if len(m.macs) == 0 && !slices.ContainsFunc(list, hasMACs) {
+		return // nothing could match, so Proxmox is not asked
 	}
 	macs := s.proxmox.GuestMACs(ctx, connection, guests, false)
 	for i := range guests {
+		guests[i].Self = m.inGuest(macs[guests[i].ID], list)
 		for _, host := range list {
 			if sharesMAC(host, macs[guests[i].ID]) {
 				guests[i].HostID, guests[i].HostName = host.ID, host.Name

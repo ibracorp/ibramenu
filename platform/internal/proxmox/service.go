@@ -32,7 +32,8 @@ func ForPerson(err error) bool {
 		ErrNotProxmox, ErrCertChanged, ErrExists, ErrNotFound, ErrUnsealed, ErrActionForbidden, ErrNoPower, ErrActionsOff,
 		ErrAction, ErrNoGuest, ErrTemplate, ErrBusy, ErrNotRunning, ErrRunning, ErrNodeOff,
 		ErrSetupLevels, ErrSetupGuests, ErrSetupStorage, ErrSetupCode, ErrCodeNoLook, ErrCodeEmpty,
-		ErrSnapshotName, ErrDescription, ErrNoSnapshot, ErrSnapshotExists, ErrConfirm, ErrNoStorage, ErrBackupMode} {
+		ErrSnapshotName, ErrDescription, ErrNoSnapshot, ErrSnapshotExists, ErrConfirm, ErrNoStorage, ErrBackupMode,
+		ErrOwnRollback, ErrOwnStopBackup} {
 		if errors.Is(err, known) {
 			return true
 		}
@@ -79,6 +80,10 @@ type Service struct {
 	addresses guestAddresses
 	// snapshotChecks remembers which guests Proxmox cannot take a snapshot of.
 	snapshotChecks snapshotChecks
+	// OwnGuest reports whether IBRAMENU itself appears to run in a guest of
+	// a connection. Nil means that nobody can tell. Set it before the
+	// service is used.
+	OwnGuest func(ctx context.Context, connection int64, guest int) bool
 }
 
 // NewService returns a Service. box encrypts the secrets of the tokens.
