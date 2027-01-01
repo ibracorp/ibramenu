@@ -59,6 +59,7 @@ const base = (docker: string, apps: object[] = []): Record<string, [number, obje
   "GET /catalogue": [200, { apps: [dozzle, sonarr] }],
   "GET /hosts/4/apps": [200, { apps, outdated: [], access: [], folders: ["/mnt"] }],
   "GET /hosts/4/jobs": [200, { jobs: [] }],
+  "GET /hosts/4/app-sets": [200, { set: null }],
   "GET /hosts/4/apps/progress": [200, { running: false, steps: [] }],
 });
 
@@ -311,4 +312,80 @@ test("a server that only lets IBRAMENU look offers no undo", async () => {
   await openApps();
   expect(screen.getByText(/1 restore point$/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Undo update of Sonarr" })).toBeNull();
+});
+
+const radarr = { ...sonarr, id: "radarr", name: "Radarr", summary: "Finds, downloads and organises films.", recipe: "c".repeat(64), memoryMb: 512 };
+const bundles = [{ id: "media", name: "Media server", summary: "Watch and download.", apps: ["sonarr", "radarr", "dozzle"] }];
+const appSet = (state: string, items: object[], more: object = {}) => ({
+  id: 3, hostId: 4, hostName: "media", user: "Ada", state, startedAt: Math.floor(Date.now() / 1000) - 60, items, ...more,
+});
+
+test("installs a bundle of apps in one go, without the ones this server can't take", async () => {
+  const fetch = serverAt({
+    ...base("manage"),
+    "GET /catalogue": [200, { apps: [dozzle, radarr, sonarr], bundles }],
+    "POST /hosts/4/app-sets": [
+      202,
+      appSet("running", [
+        { app: "radarr", name: "Radarr", state: "installing" },
+        { app: "sonarr", name: "Sonarr", state: "waiting" },
+      ]),
+    ],
+  });
+  await openApps();
+  press("Install several apps");
+  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  // Dozzle needs access to Docker, which this server doesn't allow apps.
+  expect((form.getByLabelText(/Dozzle/) as HTMLInputElement).disabled).toBe(true);
+  expect(form.getByRole("button", { name: "Install 0 apps" }).getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(form.getByRole("button", { name: /Media server/ }));
+  expect(form.getByRole("button", { name: /Media server/ }).textContent).toContain("Sonarr, Radarr");
+  expect(form.getByText(/Together these apps recommend about 512 MiB of memory/)).toBeTruthy();
+  fireEvent.click(form.getByRole("button", { name: "Install 2 apps" }));
+
+  const panel = within(await screen.findByRole("group", { name: "Apps installed together" }));
+  expect(panel.getByRole("heading").textContent).toBe("Installing: 0 of 2 apps done");
+  expect(panel.getByRole("button", { name: "Stop after this app" })).toBeTruthy();
+  expect(sent(fetch, "/hosts/4/app-sets")).toEqual([{ apps: [{ id: "radarr", recipe: "c".repeat(64) }, { id: "sonarr", recipe: "a".repeat(64) }] }]);
+  expect(screen.queryByRole("form", { name: "Install several apps" })).toBeNull();
+});
+
+test("says which apps of a set were installed, which weren't and why, and offers them again", async () => {
+  serverAt({
+    ...base("manage", [{ id: "sonarr", name: "Sonarr", state: "installed", folder: "/opt/appdata/sonarr", containers: 1, running: 1 }]),
+    "GET /catalogue": [200, { apps: [dozzle, radarr, sonarr], bundles }],
+    "GET /hosts/4/app-sets": [
+      200,
+      {
+        set: appSet(
+          "partly",
+          [
+            { app: "sonarr", name: "Sonarr", state: "ok", detail: "Media folder: /mnt/media doesn't exist yet. It will be created." },
+            { app: "radarr", name: "Radarr", state: "failed", detail: "Web interface port: port 7878 is already in use on this host. Choose another." },
+          ],
+          { detail: "Installed 1 of 2 apps. Not installed: Radarr. Each one below says why.", finishedAt: Math.floor(Date.now() / 1000) - 5 },
+        ),
+      },
+    ],
+  });
+  await openApps();
+  const panel = within(await screen.findByRole("group", { name: "Apps installed together" }));
+  expect(panel.getByRole("heading").textContent).toBe("Some apps weren't installed");
+  expect(panel.getByText("Installed 1 of 2 apps. Not installed: Radarr. Each one below says why.").className).toBe("bad");
+  expect(panel.getByText(/port 7878 is already in use/)).toBeTruthy();
+  expect(panel.getByText(/Open each new app now and set up its first account/)).toBeTruthy();
+  expect(panel.queryByRole("button", { name: "Stop after this app" })).toBeNull();
+
+  fireEvent.click(panel.getByRole("button", { name: "Choose the missing apps again" }));
+  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  expect((form.getByLabelText(/Radarr/) as HTMLInputElement).checked).toBe(true);
+  // What is on the server already can't be chosen again.
+  expect((form.getByLabelText(/Sonarr/) as HTMLInputElement).disabled).toBe(true);
+  expect(form.getByRole("button", { name: "Install 1 app" })).toBeTruthy();
+});
+
+test("someone who may not install apps isn't offered several at once", async () => {
+  serverAt({ ...base("read-only"), "GET /catalogue": [200, { apps: [dozzle, radarr, sonarr], bundles }] });
+  await openApps();
+  expect(screen.queryByRole("button", { name: "Install several apps" })).toBeNull();
 });

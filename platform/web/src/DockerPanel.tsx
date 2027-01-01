@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import {
   actOnContainer,
@@ -59,7 +59,7 @@ const actionWords: Record<ContainerAction, string> = { start: "Start", stop: "St
 type Asking = { action: ContainerAction; container?: Container; project?: string };
 
 /** Docker on one Linux server: its Compose projects and containers. */
-export function DockerPanel({ id, name, canManage: allowed }: { id: number; name: string; canManage: boolean }) {
+export function DockerPanel({ id, name, canManage: allowed, offer }: { id: number; name: string; canManage: boolean; offer?: ReactNode }) {
   // What the server allows, and what the person may do.
   const can = useCan();
   const canManage = allowed && can.operate;
@@ -242,6 +242,7 @@ export function DockerPanel({ id, name, canManage: allowed }: { id: number; name
           Docker isn't installed on this server, or it isn't using the default socket <code>/var/run/docker.sock</code>.
         </p>
       )}
+      {facts && !facts.installed && offer}
       {facts?.installed && !facts.running && (
         <p className="bad">Docker isn't responding. Check the "docker" service under Services.</p>
       )}
