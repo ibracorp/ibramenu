@@ -108,3 +108,17 @@ them all.
 
 IBRAMENU 3.0 is not finished. [What it does not do yet](docs/limits.md) lists what is missing, so
 that you don't have to find out the hard way.
+
+## Licence
+
+IBRAMENU is free software under the
+[GNU General Public License, version 3 or later](https://github.com/ibracorp/ibramenu/blob/v3/LICENSE).
+You may use it, change it and share it. If you share a changed version, share its code under
+the same licence.
+
+- **The parts it is built with** have licences of their own. Every copy carries them: "Licences" at
+  the foot of each page opens them, `ibramenu licences` prints them, and each package holds
+  `THIRD-PARTY-LICENSES.txt`.
+- **The names and logos** of IBRAMENU and IBRACORP are not part of the licence. A changed version
+  that you share needs a name of its own:
+  [Names and logos](https://github.com/ibracorp/ibramenu/blob/main/TRADEMARKS.md).

@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -73,13 +75,16 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(version)
 		return nil
 	}
+	if len(args) == 1 && (args[0] == "licences" || args[0] == "licenses") {
+		return printLicences(os.Stdout)
+	}
 	// "reset-password NAME" resets the account of that name.
 	var resetName string
 	if len(args) == 2 && args[0] == "reset-password" {
 		resetName, args = args[1], args[:1]
 	}
 	if len(args) > 1 || len(args) == 1 && args[0] != "reset-password" && args[0] != "healthcheck" && args[0] != "certificate" && args[0] != "demo" && args[0] != "public-demo" {
-		return errors.New("usage: ibramenu [demo | public-demo | reset-password [NAME] | certificate | healthcheck | version]")
+		return errors.New("usage: ibramenu [demo | public-demo | reset-password [NAME] | certificate | healthcheck | version | licences]")
 	}
 	// A demo has made-up servers and keeps nothing: see the package demo.
 	demoMode := len(args) == 1 && args[0] == "demo"
@@ -529,6 +534,20 @@ func healthcheck(ctx context.Context, listen string) error {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("the server answered with code %d", response.StatusCode)
+	}
+	return nil
+}
+
+// printLicences prints IBRAMENU's own licence and the licences of what it is
+// built with. Both are inside the program with the web interface, which also
+// serves them, so that every copy of IBRAMENU carries them.
+func printLicences(w io.Writer) error {
+	for _, name := range []string{"license.txt", "third-party-licenses.txt"} {
+		text, err := fs.ReadFile(web.Files(), name)
+		if err != nil {
+			return errors.New("this build has no web interface inside, and the licences are part of it. Build it with: make build")
+		}
+		fmt.Fprintf(w, "%s\n\n", text)
 	}
 	return nil
 }

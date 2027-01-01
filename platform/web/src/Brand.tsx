@@ -64,7 +64,10 @@ export function Footer({ version }: { version?: string }) {
       {version && (
         <p>
           IBRAMENU {version}
-          {stage(version)}
+          {stage(version)}{" · "}
+          <a className="legal" href="/third-party-licenses.txt" target="_blank" rel="noreferrer">
+            Licences
+          </a>
         </p>
       )}
     </footer>

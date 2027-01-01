@@ -31,6 +31,7 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `release` | How a release is made: the agent build, the signatures, the packages, and the compose file for the image |
 | `internal/agent` | What the agent is made of: the fixed list of operations (`ops`), the policy file, keys, and its two halves |
 | `internal/hosts` | The list of Linux servers, the port their agents call, and the install script |
+| `internal/credits` | Keeps the licences of the parts IBRAMENU is built with beside the programs, and checks that they still fit |
 | `internal/store` | The SQLite database. To change it, add the next numbered file in `migrations`, and never edit one that was released |
 | `internal/updates` | The daily look at GitHub for a newer version |
 | `internal/provision` | Creates a guest and sets it up as a server that IBRAMENU manages |
@@ -49,6 +50,11 @@ You need Go 1.27, Node.js 24 and `make`. `make run` builds and starts it on <htt
 | `browser-test` | What `./test-browser.sh` runs: every page of the demo in a real browser |
 | `packaging` | The systemd service file, and the script that installs IBRAMENU without Docker |
 | `docs` | The guide. `go test ./docs` checks every link between its pages and from the program into it |
+
+**After adding, removing or updating a part that IBRAMENU is built with** (a Go module or a
+package of the web interface), write the licence files again with
+`go test ./internal/credits -update` and commit them. The tests fail until they fit. A part
+whose licence doesn't allow it to be shared under the GPL can't go in.
 
 Please send pull requests for 3.0 to `v3`, not `main`. A change that people will see or do
 something with gets a line in [CHANGELOG.md](../CHANGELOG.md) under "Not released yet", and its
