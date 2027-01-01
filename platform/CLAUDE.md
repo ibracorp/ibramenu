@@ -80,6 +80,9 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
 - Recipe text in `catalogue/apps` is part of each recipe's fingerprint. Changing it makes
   connected agents report a different catalogue until they update, so reword recipes only
   together with an agent release.
+- A new recipe that opens a port is added to `firstStart` in `internal/hosts/firstrun.go`, with
+  how it starts (no sign-in, first visitor becomes the administrator, a known password). The
+  install form's warning about a public address is built from it, and a test fails without it.
 - The agents must build to the same bytes everywhere (`release/build-agents.sh`). A change to
   agent code after a version was signed makes its signatures in `release/signatures` stale.
 - In a web test, a click right after `findBy...` can come before the page listens:

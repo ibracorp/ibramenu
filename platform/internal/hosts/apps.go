@@ -110,6 +110,15 @@ type CatalogueApp struct {
 	Access  []CatalogueAccess  `json:"access"`
 	HasWeb  bool               `json:"hasWeb"`
 	WebPath string             `json:"webPath,omitempty"`
+	// Published is true if the app opens a port on the server, on every
+	// address the server has. Start says what someone who reaches a new
+	// install finds: "open" (no sign-in), "setup" (the first visitor becomes
+	// the administrator), "password" (a password anyone can look up),
+	// "signup" (anyone can create an account), or nothing.
+	Published bool   `json:"published,omitempty"`
+	Start     string `json:"start,omitempty"`
+	// FirstRun is what to know straight after installing, shown at install.
+	FirstRun string `json:"firstRun,omitempty"`
 	// BackupFirst and UpgradeNotes are shown before an update.
 	BackupFirst  bool   `json:"backupFirst,omitempty"`
 	UpgradeNotes string `json:"upgradeNotes,omitempty"`
@@ -191,16 +200,23 @@ func Catalogue() []CatalogueApp {
 			if compose, err := catalogue.Compose(apps, id); err == nil {
 				var file struct {
 					Services map[string]struct {
-						Image string `yaml:"image"`
+						Image       string `yaml:"image"`
+						Ports       []any  `yaml:"ports"`
+						NetworkMode string `yaml:"network_mode"`
 					} `yaml:"services"`
 				}
 				if yaml.Unmarshal(compose, &file) == nil {
 					for _, service := range file.Services {
 						app.Images = append(app.Images, service.Image)
+						app.Published = app.Published || len(service.Ports) > 0 || service.NetworkMode == "host"
 					}
 					sort.Strings(app.Images)
 				}
 			}
+			if app.Published {
+				app.Start = firstStart[app.ID]
+			}
+			app.FirstRun = firstRun(app.ID, app.Name, app.Start, app.UpgradeNotes)
 			catalogueApps = append(catalogueApps, app)
 		}
 	})
