@@ -105,3 +105,32 @@ updates:
         update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "3.0 image:"
+
+  # The apps in the catalogue of IBRAMENU 3. Each app names the exact version
+  # of its image, so somebody has to move it on. Small steps come together in
+  # one pull request a week, and the checks of the catalogue start every app
+  # with the new versions before anything is merged. A new major version
+  # comes alone, because it often needs a step from the person who runs the
+  # app. Databases never move to a new major version here: a database only
+  # starts with the version that created its files.
+  - package-ecosystem: docker-compose
+    directories:
+      - /platform/catalogue/apps/*
+    target-branch: v3
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10
+    groups:
+      apps:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      - dependency-name: valkey/valkey
+        update-types: ["version-update:semver-major"]
+      - dependency-name: ghcr.io/immich-app/postgres
+    commit-message:
+      prefix: "3.0 apps:"

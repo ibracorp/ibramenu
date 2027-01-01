@@ -10,7 +10,7 @@
 **Version 3.0**, in early preview: one web interface for your whole homelab.
 
 [![Tests](https://github.com/ibracorp/ibramenu/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ibracorp/ibramenu/actions/workflows/tests.yml)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/ibracorp/ibramenu)](https://github.com/ibracorp/ibramenu/stargazers)
 [![Discord](https://img.shields.io/discord/595508571135803403?label=Discord&logo=discord&logoColor=white)](https://discord.gg/VWAG7rZ)
 
@@ -203,8 +203,8 @@ Please read the [preview guide](https://github.com/ibracorp/ibramenu/blob/v3/pla
 tested, what to be careful with, and how to update or remove it.
 
 **Tell us how it goes.** [Open an issue](https://github.com/ibracorp/ibramenu/issues) for a problem, or share ideas on
-[Discord](https://discord.gg/VWAG7rZ). Reports from Proxmox VE 8, clusters and ARM servers are especially welcome, because we have
-not tried those on real hardware yet.
+[Discord](https://discord.gg/VWAG7rZ). IBRAMENU 3 supports Proxmox VE 9. Proxmox VE 8 is untested: it reached its end of life in
+August 2026. Reports from clusters and ARM servers are especially welcome, because we have not tried those on real hardware yet.
 
 ### How it works
 
@@ -346,7 +346,12 @@ IBRAMENU also stands on the work of the people behind the apps it installs. If y
 
 ## License
 
-[GPL-3.0](LICENSE). You are free to use, change and share IBRAMENU under its terms.
+[GPL-3.0-or-later](LICENSE): the GNU General Public License, version 3 or any later version.
+You are free to use, change and share IBRAMENU under its terms. If you share a changed version,
+share its code under the same licence.
+
+The names and logos of IBRAMENU™ and IBRACORP™ are not part of the licence. A changed version that
+you share needs a name of its own: see [Names and logos](TRADEMARKS.md).
 
 <div align="center">
 <br>

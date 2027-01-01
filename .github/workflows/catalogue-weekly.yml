@@ -1,0 +1,59 @@
+# Starts every app in the catalogue of IBRAMENU 3 once a week, with real
+# Docker, and waits for each to answer. A pull request only proves that an
+# app started on the day it was merged. An image can be withdrawn or changed
+# afterwards, and this notices.
+#
+# GitHub only runs timed jobs from the main branch, so this file is here
+# although the catalogue is on the v3 branch. When 3.0 is released and its
+# code moves to main, take out the two "ref: v3" lines.
+name: Catalogue, every week
+
+on:
+  schedule:
+    - cron: "17 18 * * 0" # Sunday evening UTC, before the weekly review of updates
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  live:
+    # Not in copies of the repository, where nobody would read the result.
+    if: github.repository == 'ibracorp/ibramenu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v3
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Every app starts and answers
+        run: |
+          set -o pipefail
+          platform/catalogue/test-live.sh 2>&1 | tee "$RUNNER_TEMP/live.txt"
+      - name: Say which apps failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="An app in the catalogue no longer starts"
+          {
+            echo "The weekly check started every app in the catalogue of IBRAMENU 3. These did not answer:"
+            echo
+            echo '```'
+            grep '^FAIL' "$RUNNER_TEMP/live.txt" || echo "The check stopped before it reached the apps."
+            echo '```'
+            echo
+            echo "The whole output, with each app's last log lines: $RUN"
+          } > "$RUNNER_TEMP/report.md"
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label bug --body-file "$RUNNER_TEMP/report.md"
+          fi
