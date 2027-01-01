@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,10 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
+
+// answering counts the requests of agents that the site of a test is
+// still answering. The tests of this package don't run side by side.
+var answering atomic.Int64
 
 type site struct {
 	t   *testing.T
@@ -50,7 +55,12 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	s.pollWait = 20 * time.Millisecond
-	srv := httptest.NewUnstartedServer(s.AgentHandler())
+	agents := s.AgentHandler()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answering.Add(1)
+		defer answering.Add(-1)
+		agents.ServeHTTP(w, r)
+	}))
 	if srv.TLS, err = s.TLSConfig(); err != nil {
 		t.Fatal(err)
 	}

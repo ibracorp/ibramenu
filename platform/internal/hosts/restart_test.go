@@ -15,6 +15,23 @@ func (st *site) restart(off time.Duration, servers ...*fakeServer) *atomic.Int64
 	for _, server := range servers {
 		server.stop()
 	}
+	// A request that an agent had sent before it stopped may still be on
+	// its way in. It must not be counted as a sign of life after the start.
+	// Quiet for a while, not for a moment: the last request may not have
+	// reached its handler yet.
+	quiet := 0
+	for range 400 {
+		if quiet++; answering.Load() != 0 {
+			quiet = 0
+		}
+		if quiet == 10 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if quiet < 10 {
+		st.t.Fatal("the stopped agents are still being answered")
+	}
 	later := new(atomic.Int64)
 	later.Store(int64(off))
 	st.s.now = func() time.Time { return time.Now().Add(time.Duration(later.Load())) }
