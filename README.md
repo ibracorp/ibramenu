@@ -24,7 +24,7 @@
 
 <br>
 
-<a href="docs/images/preview-proxmox.webp"><img src="docs/images/preview-proxmox.webp" alt="IBRAMENU 3.0 showing two Proxmox nodes, a warning about a guest without a backup, and buttons to start, stop, snapshot and back up each guest" width="900"></a>
+<a href="docs/images/preview-home.webp"><img src="docs/images/preview-home.webp" alt="The Home page of IBRAMENU 3.0: how many servers need attention, pending updates, guests without a backup job, and a list of what to fix with a link beside each" width="900"></a>
 
 <sub>The 3.0 early preview, with example servers. <a href="#version-30">See more of it</a>.</sub>
 
@@ -143,7 +143,7 @@ sudo IBRAMENU_DEBUG=1 /opt/ibracorp/ibramenu/ibramenu.sh
 
 ## Apps
 
-These are the apps in version 2.5. The 3.0 preview has its own catalogue, with 33 apps so far.
+These are the apps in version 2.5. The 3.0 preview has its own catalogue, with 57 apps so far.
 
 | Category | Apps |
 |---|---|
@@ -166,20 +166,20 @@ added, so check an app's own page before you rely on it.
 Running a homelab usually means jumping between Proxmox, SSH, a Docker tool, a monitoring page and a folder of scripts.
 **IBRAMENU 3.0 brings that work into one web interface,** where you can act on what you see and not only look at it.
 
-The [first early preview](https://github.com/ibracorp/ibramenu/releases/tag/v3.0.0-preview.1) is out, and everyone is welcome to try it.
+The [second early preview](https://github.com/ibracorp/ibramenu/releases/tag/v3.0.0-preview.2) is out, and everyone is welcome to try it.
 
 <table>
 <tr>
-<td width="50%"><a href="docs/images/preview-create.webp"><img src="docs/images/preview-create.webp" alt="A new virtual machine being created step by step, with Docker being installed"></a><br><b>Create a server.</b> From a template to a running server with Docker, one visible step at a time.</td>
-<td width="50%"><a href="docs/images/preview-docker.webp"><img src="docs/images/preview-docker.webp" alt="Compose projects and their containers on a server, with buttons for details, logs, restart and stop"></a><br><b>Manage Docker.</b> Projects, containers, logs and image updates on every server.</td>
+<td width="50%"><a href="docs/images/preview-proxmox.webp"><img src="docs/images/preview-proxmox.webp" alt="A Proxmox server with its nodes, storage and guests, and buttons to shut down, restart, snapshot, back up and resize each guest"></a><br><b>Run Proxmox.</b> Nodes, storage and guests, with power, snapshots, backups and restores.</td>
+<td width="50%"><a href="docs/images/preview-create.webp"><img src="docs/images/preview-create.webp" alt="The form that creates a server, with Docker ticked and the Media server bundle of apps chosen"></a><br><b>Create a server with its apps.</b> From a template to a running server with Docker and a bundle of apps, in one go.</td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/images/preview-apps.webp"><img src="docs/images/preview-apps.webp" alt="The app catalogue with search, categories and install buttons"></a><br><b>Install apps.</b> Choose from the catalogue, or take over apps that 2.x installed.</td>
-<td width="50%"><a href="docs/images/preview-maintenance.webp"><img src="docs/images/preview-maintenance.webp" alt="A nightly check report that lists a failed service, pending updates and a guest without a backup"></a><br><b>Stay on top of maintenance.</b> Scheduled checks tell you what needs attention.</td>
+<td width="50%"><a href="docs/images/preview-apps.webp"><img src="docs/images/preview-apps.webp" alt="The app catalogue with search, categories and install buttons"></a><br><b>Install apps.</b> Choose from 57 apps, update them on a schedule, and undo an update that went wrong.</td>
+<td width="50%"><a href="docs/images/preview-maintenance.webp"><img src="docs/images/preview-maintenance.webp" alt="A nightly check report that lists a failed service, pending updates and a guest without a backup"></a><br><b>Stay on top of maintenance.</b> Scheduled checks, workflows and alerts on your phone tell you what needs attention.</td>
 </tr>
 </table>
 
-<sub>Screenshots of 3.0.0-preview.1 with example data. Select one to enlarge it.</sub>
+<sub>Screenshots of 3.0.0-preview.2 with example data. Select one to enlarge it.</sub>
 
 ### Try the preview
 
@@ -187,7 +187,7 @@ You need a machine with Docker on the same network as your servers, such as a sm
 
 > [!CAUTION]
 > **This is for testing, so expect some rough edges.** Start with a test guest or a spare server, not one you depend on.
-> It has no built-in HTTPS yet: use it only on a network you trust or over a VPN, and never open it to the internet.
+> Use it only on a network you trust or over a VPN, and never open it to the internet.
 
 ```bash
 mkdir ibramenu && cd ibramenu
@@ -196,8 +196,17 @@ docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
 
-Open `http://<address of the machine>:8090`, enter the setup code and create your account. It starts read-only, and you choose
-what it may change.
+Open `https://<address of the machine>:8090`. Your browser warns once about the certificate that IBRAMENU made for itself.
+Enter the setup code and create your account. It starts read-only, and you choose what it may change.
+
+Only want a look? The demo runs the real interface with made-up servers, and nothing in it reaches a real machine:
+
+```bash
+docker run --rm -p 8090:8090 ghcr.io/ibracorp/ibramenu:preview demo
+```
+
+No Docker? The [install page](https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/install.md) has one command for a
+Proxmox node, and one for Debian or Ubuntu.
 
 Please read the [preview guide](https://github.com/ibracorp/ibramenu/blob/v3/platform/PREVIEW.md) first. It covers what has been
 tested, what to be careful with, and how to update or remove it.
@@ -222,7 +231,7 @@ flowchart LR
 **What it means for you**
 
 - **One place to work.** Go from a Proxmox node to a VM, to its Docker host, to a single container.
-- **Guided setup.** Create a server, add Docker and check that a backup job covers it, in one flow. Then install apps on it.
+- **Guided setup.** Create a server, add Docker and install a bundle of apps, in one flow.
 - **Safe by design.** It starts read-only. Risky actions ask for confirmation, and each server sets its own limit on what
   IBRAMENU may do there.
 - **Light to run.** One program and one database file, with no extra services to look after.
@@ -240,6 +249,10 @@ flowchart LR
 | 5 | Install apps from a new catalogue, and bring in your 2.x apps | In the preview |
 | 6 | Create a VM or LXC, with Docker if you want it | In the preview |
 | 7 | Schedule checks and patch windows | In the preview |
+| 8 | A Home page, alerts on your phone, usage graphs and a phone layout | In the preview |
+| 9 | Workflows, restoring backups, undoing app updates and rebooting servers | In the preview |
+| 10 | HTTPS, roles for other people, and backups of IBRAMENU itself | In the preview |
+| 11 | A server with its apps in one go, and 57 apps in the catalogue | In the preview |
 | 3.0 | The full release, after more features, more testing and an outside security review | Planned |
 
 There is no date for the full release yet. What you report from the preview helps decide what comes first.
