@@ -193,7 +193,7 @@ func TestProxmoxAndBackups(t *testing.T) {
 			Guests: []proxmox.Guest{
 				{ID: 100, Name: "web", Status: "running"},
 				{ID: 101, Name: "db", Status: "stopped", NoBackup: true},
-				{ID: 102, Status: "running"},
+				{ID: 102, Status: "running", NoBackup: true, BackupOff: true},
 				{ID: 9000, Name: "template", Template: true, NoBackup: true},
 			},
 			Storage: []proxmox.Storage{
@@ -226,13 +226,14 @@ func TestProxmoxAndBackups(t *testing.T) {
 attention health: Storage local on pve1 is 95% full.
 attention health: Storage nas is unavailable.
 attention backups: No backup job covers 1 guest: db (101).
+attention backups: The only backup job for 102 is turned off. Turn it on in Proxmox, under Datacenter, Backup.
 attention backups: The latest backup of 102 failed. Proxmox reported: no space left
 attention backups: The latest backup job on node pve2 failed. Proxmox reported: job errors`
 	if got := texts(pve.Issues); got != want {
 		t.Errorf("got\n%s", got)
 	}
 	if pve.Name != "pve.example:8006" || !pve.Reachable || pve.Nodes != 2 || pve.NodesOnline != 1 || pve.Guests != 3 || pve.GuestsRunning != 2 ||
-		!pve.BackupsKnown || pve.BackupJobs != 2 || pve.NextBackup != 500 || pve.Unprotected != 1 || pve.LastBackup != 30 || pve.FailedBackups != 2 {
+		!pve.BackupsKnown || pve.BackupJobs != 2 || pve.NextBackup != 500 || pve.Unprotected != 2 || pve.LastBackup != 30 || pve.FailedBackups != 2 {
 		t.Errorf("pve: %+v", pve)
 	}
 	if got := texts(old.Issues); got != "attention health: old.example:8006 isn't responding." || old.Reachable || old.Level != Attention {

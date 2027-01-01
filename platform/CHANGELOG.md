@@ -10,6 +10,13 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
+### Fixed
+
+- **A backup job that is turned off no longer counts as cover.** Proxmox counts a guest as
+  covered when any backup job lists it, also a job that is turned off. IBRAMENU now shows such a
+  guest as "Backup job is off" on the Proxmox page, and counts it as not backed up on Home, in
+  the scheduled check and when a new guest is created.
+
 ### Changed
 
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
