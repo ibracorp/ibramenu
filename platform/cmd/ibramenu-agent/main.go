@@ -23,6 +23,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -53,6 +54,12 @@ import (
 // version is set when a release is built.
 var version = "3.0.0-dev"
 
+// thirdPartyLicences are the licences of what the agent is built with, which
+// go wherever the agent goes. internal/credits keeps the file right.
+//
+//go:embed third-party-licenses.txt
+var thirdPartyLicences string
+
 const (
 	agentUser  = "ibramenu-agent"
 	stateDir   = "/var/lib/ibramenu-agent"
@@ -62,7 +69,7 @@ const (
 	socketPath = runDir + "/helper.sock"
 	libDir     = "/usr/local/lib/ibramenu-agent"
 	unitPath   = "/etc/systemd/system/ibramenu-agent.service"
-	usage      = "use: ibramenu-agent enrol | run | status | uninstall | op | version"
+	usage      = "use: ibramenu-agent enrol | run | status | uninstall | op | version | licences"
 )
 
 func main() {
@@ -89,6 +96,8 @@ func main() {
 		uninstall()
 	case "version", "--version":
 		fmt.Println(version)
+	case "licences", "licenses":
+		fmt.Print(thirdPartyLicences)
 	default:
 		log.Fatal(usage)
 	}

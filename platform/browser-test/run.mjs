@@ -148,6 +148,14 @@ for (const engine of chosen) {
       check(found.length === 0, `${screen}, the search: ${found.join(" | ")}`);
       const wider = await scanned.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check(wider <= 0, `${screen}, the search: the page is ${wider} px wider than the screen`);
+      if (options.viewport.width <= 640) {
+        // On a phone the search is the whole screen, not a panel floating over the page.
+        const panel = await scanned.evaluate(() => {
+          const box = document.querySelector(".search").getBoundingClientRect();
+          return [Math.round(box.width), Math.round(box.height), window.innerWidth, window.innerHeight];
+        });
+        check(panel[0] === panel[2] && panel[1] === panel[3], `${screen}, the search: it fills the screen (${panel[0]} by ${panel[1]} of ${panel[2]} by ${panel[3]})`);
+      }
       await scanning.close();
     }
 

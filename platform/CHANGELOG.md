@@ -98,6 +98,19 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   needs `system` set to `manage` and the agent of this version. A server that needs a reboot has
   a Reboot now button beside the message, and the Home page links straight to it.
   [Linux servers](docs/linux-servers.md#reboot-shut-down-and-start-a-server)
+- **Download container templates on the Create page.** "Download a template" under the Template
+  field lists what Proxmox offers, such as Debian, Ubuntu and Alpine, and downloads the one you
+  pick to the node. It needs one optional privilege, and the page shows the command that adds it.
+  [Download a container template](docs/create.md#download-a-container-template)
+- **Change a guest's processor, memory and disk.** "Resize" on a guest of a Proxmox server sets
+  its CPU cores and memory and grows its disk. The panel says when the change waits for a
+  restart. A disk can only grow and that can't be undone, so growing one asks for the guest's
+  name and your password. It needs "Create guests" to be on, and an admin.
+  [Resize a guest](docs/proxmox.md#resize-a-guest)
+- **Proxmox tags and a link to Proxmox.** A guest's tags from Proxmox are shown after its name.
+  Press a tag, or pick one above the table, to see only the guests that have it; the search finds
+  tags too. A guest's ID and a node's name open their page in the Proxmox web interface in a new
+  tab. [Tags and the link to Proxmox](docs/proxmox.md#tags-and-the-link-to-proxmox)
 - **Search and filters above the long tables.** Show only virtual machines or only containers on
   a Proxmox server, pick a status, or type part of a name, an ID or a node. The same search is
   on Docker containers, images, networks and volumes, pending updates, the Activity page and the
@@ -146,6 +159,12 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
 ### Changed
 
 - The browser's tab shows IBRAMENU's icon. It was missing before.
+- **Every copy of IBRAMENU now carries its licences.** "Licences" at the foot of each page opens
+  the licences of the parts IBRAMENU is built with, and names the GPL (version 3 or later) and the
+  rules for the IBRAMENU and IBRACORP names and logos. `ibramenu licences` prints them, and the
+  packages hold them as files. The image's label now says "GPL-3.0-or-later", like the code
+  always has.
+  [Licence](README.md#licence)
 - The menu has seven entries. Create and Backup Server are tabs under Proxmox, and Alerts and
   Backup are tabs under Settings.
 

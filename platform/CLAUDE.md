@@ -52,7 +52,9 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
   or operators is also listed in `internal/server/roles_test.go`.
 - **Demo.** A new route that could reach a real machine or send something out is added to
   `refusals` in `internal/demo/demo.go`.
-- **Dependencies.** Add none without a strong reason, in Go or in the web interface.
+- **Dependencies.** Add none without a strong reason, in Go or in the web interface. When one is
+  added, removed or its licence text changes, `go test ./internal/credits` fails: run it with
+  `-update` and commit the files it writes. Licence wording is "GPL-3.0-or-later" everywhere.
 
 ## The web interface
 

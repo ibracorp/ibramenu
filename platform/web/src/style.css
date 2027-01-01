@@ -37,6 +37,9 @@
     table (on a phone)   every table with headings turns into cards by itself, up to 64rem; see phoneTables.ts
     section.start        the list of what is left to set up, on the home page
     .table-tools         the search box and filter buttons above a table; see TableTools.tsx
+    .tags > button.tag   the Proxmox tags after a guest's name; pressing one filters the table by it
+    .sizes               number fields beside each other, as for a guest's processor, memory and disk
+    a.outside            a link that opens another program's page, such as Proxmox, in a new tab
     .page-head           a page's heading with its "add" button beside it; see PageHead.tsx
     .cards.servers       servers as tiles beside each other; a tile with an open panel takes the full width
     dl.facts             a few named values in a tile, two beside each other
@@ -514,7 +517,17 @@ footer a {
   transition: color var(--quick);
 }
 
-footer a:hover {
+/* The link to the licences: quieter than the brand link above it. */
+footer a.legal {
+  font-weight: 400;
+  letter-spacing: 0;
+  color: inherit;
+  text-decoration-thickness: 1px;
+  white-space: nowrap;
+}
+
+footer a:hover,
+footer a.legal:hover {
   color: var(--accent);
 }
 
@@ -1355,6 +1368,11 @@ label.choice {
   font-weight: 400;
 }
 
+/* A choice that belongs to the one above it. */
+label.choice.sub {
+  margin-left: 1.625rem;
+}
+
 .setup {
   display: grid;
   gap: 0.75rem;
@@ -2126,6 +2144,95 @@ h2.plain {
   display: none;
 }
 
+/* The three sizes of a guest beside each other, where there is room. */
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0 1rem;
+  max-width: 48rem;
+  /* Without this the form takes the width of all three beside each other, also on a phone. */
+  min-width: 0;
+}
+
+/* A guest's tags from Proxmox stand after its name, small and quiet. */
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+button.tag {
+  min-height: 0;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.375rem;
+  color: var(--muted);
+  background: none;
+  border-color: var(--line);
+  border-radius: 1rem;
+}
+
+button.tag:hover,
+button.tag[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+/* A link to another program's page says so with an arrow. */
+a.outside {
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+a.outside:hover {
+  text-decoration: underline;
+}
+
+a.outside::after {
+  content: " ↗" / "";
+  font-size: 0.8125em;
+  color: var(--muted);
+}
+
+/*
+  On a laptop the guests table has no width to spare, so the tags go under the
+  name as small words without a frame, and the row stays low.
+*/
+@media (min-width: 64.01rem) and (max-width: 104rem) {
+  .tags {
+    display: flex;
+    gap: 0 0.5rem;
+    margin-left: 0;
+  }
+
+  button.tag,
+  button.tag:hover,
+  button.tag[aria-pressed="true"] {
+    padding: 0;
+    line-height: 1.125rem;
+    background: none;
+    border-color: transparent;
+    border-radius: 0;
+  }
+
+  button.tag:hover,
+  button.tag[aria-pressed="true"] {
+    text-decoration: underline;
+  }
+}
+
+@media (max-width: 64rem) {
+  /* On a phone the tags get a finger's height, under the name if they don't fit beside it. */
+  button.tag {
+    line-height: 1.75rem;
+    padding: 0 0.625rem;
+  }
+}
+
 /*
   Compact pages. What a page lists comes first, as tiles beside each other,
   and the form that adds one more is behind the button beside the heading.
@@ -2389,6 +2496,27 @@ details.more p {
 
   td .actions button {
     padding-inline: 0.375rem;
+  }
+}
+
+/* The links after a row's buttons. They are part of the same line of buttons. */
+.actions .links {
+  display: contents;
+}
+
+/*
+  Six buttons don't fit beside each other on a laptop, so there the links go on a second line.
+  The table's own text size comes back at 100rem, so the line is whole again a little later.
+*/
+@media (min-width: 80rem) and (max-width: 109.9375rem) {
+  .actions:has(.links.second) {
+    flex-wrap: wrap;
+  }
+
+  .actions .links.second {
+    display: flex;
+    flex-basis: 100%;
+    gap: inherit;
   }
 }
 
@@ -2958,13 +3086,6 @@ kbd {
   header .name:not(:has(.note)) {
     display: none;
   }
-}
-
-/* The smallest phones. */
-@media (max-width: 23rem) {
-  header {
-    column-gap: 0.375rem;
-  }
 
   header > button:last-of-type {
     padding-inline: 0.75rem;
@@ -2997,6 +3118,13 @@ kbd {
     flex-basis: 100%;
     order: 3;
     white-space: normal;
+  }
+}
+
+/* The smallest phones. */
+@media (max-width: 23rem) {
+  header {
+    column-gap: 0.375rem;
   }
 }
 

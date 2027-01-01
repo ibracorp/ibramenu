@@ -87,6 +87,8 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
   const [settingUp, setSettingUp] = useState(false);
   const [problem, setProblem] = useState("");
   const can = useCan();
+  // A demo has no Proxmox behind it, so its guests have nothing to link to.
+  const demo = useContext(DemoContext);
   const name = connection.address.replace("https://", "");
   // The address can name this server, such as /proxmox/1. A guest that it names is brought into view instead.
   const { arrived, card } = useArrival<HTMLLIElement>(
@@ -180,7 +182,7 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         )}
       </details>
       {settingUp && <Permissions connection={connection} onClose={() => setSettingUp(false)} onSaved={onRemoved} />}
-      {connection.version && <InventoryView id={connection.id} canAct={!!connection.actionTokenId} canCreate={!!connection.createTokenId} />}
+      {connection.version && <InventoryView id={connection.id} address={demo ? undefined : connection.address} canAct={!!connection.actionTokenId} canCreate={!!connection.createTokenId} />}
       {asking && (
         <>
           <p>Remove this server? IBRAMENU forgets the token. Nothing changes on the Proxmox server.</p>

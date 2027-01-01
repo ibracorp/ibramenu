@@ -116,12 +116,21 @@ type Server struct {
 	// Bridges are the networks of every node, and Templates the container
 	// templates on the storage "local".
 	Bridges, Templates []string
+	// Appliances is the answer of /nodes/{node}/aplinfo: the container
+	// templates that can be downloaded. A download that ends with "OK" adds
+	// its template to Templates.
+	Appliances []map[string]any
 	// ReadSeesBackups lets the read-only token list backups, which Proxmox
 	// does not allow.
 	ReadSeesBackups bool
 	// Privileged marks the containers, by their ID, whose backups only root
 	// may restore.
 	Privileged map[int]bool
+	// Pending are the settings of running virtual machines that wait for a
+	// restart, by the ID of the machine.
+	Pending map[int]map[string]any
+	// settings are the changes that were made at once: see Settings.
+	settings []Task
 	// Updates are the pending updates of each node, by its name, as the node's
 	// own list has them. Like Proxmox, the server only shows them to a token
 	// that can merely read from version 9.2.31 on: before that it wants
@@ -155,9 +164,9 @@ func Cluster() []map[string]any {
 	const gib = 1 << 30
 	return []map[string]any{
 		{"type": "storage", "id": "storage/pve2/local", "node": "pve2", "storage": "local", "plugintype": "dir", "status": "unknown", "shared": 0},
-		{"type": "lxc", "id": "lxc/201", "vmid": 201, "node": "pve1", "name": "pihole", "status": "running", "template": 0,
+		{"type": "lxc", "id": "lxc/201", "vmid": 201, "node": "pve1", "name": "pihole", "status": "running", "template": 0, "tags": "network",
 			"cpu": 0.004, "maxcpu": 1, "mem": 96 << 20, "maxmem": 512 << 20, "disk": 1 * gib, "maxdisk": 8 * gib, "uptime": 86400 * 12},
-		{"type": "qemu", "id": "qemu/100", "vmid": 100, "node": "pve1", "name": "docker", "status": "running", "template": 0,
+		{"type": "qemu", "id": "qemu/100", "vmid": 100, "node": "pve1", "name": "docker", "status": "running", "template": 0, "tags": "prod;apps",
 			"cpu": 0.125, "maxcpu": 4, "mem": 5 * gib, "maxmem": 8 * gib, "disk": 0, "maxdisk": 64 * gib, "uptime": 3600 * 30},
 		{"type": "qemu", "id": "qemu/101", "vmid": 101, "node": "pve1", "name": "windows-test", "status": "stopped", "template": 0,
 			"cpu": 0, "maxcpu": 2, "mem": 0, "maxmem": 4 * gib, "disk": 0, "maxdisk": 80 * gib, "uptime": 0},
@@ -204,9 +213,13 @@ func New() *Server {
 		{"backups", 100, 1798338600, 20 << 30, "docker"},
 		{"backups", 201, 1798425000, 700 << 20, "pihole"},
 	}, Resources: Cluster(), BackupJobs: BackupJobs(), NotBackedUp: NotBackedUp(), Configs: map[int]map[string]any{
-		100: {"name": "docker", "net0": "virtio=BC:24:11:2E:C5:4A,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:2E:C5:4B,bridge=vmbr1"},
-		201: {"hostname": "pihole", "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:BB:01,ip=dhcp,type=veth"},
-	}}
+		100: {"name": "docker", "net0": "virtio=BC:24:11:2E:C5:4A,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:2E:C5:4B,bridge=vmbr1",
+			"cores": 4, "sockets": 1, "memory": "8192", "scsi0": "local:100/vm-100-disk-0.qcow2,iothread=1,size=64G", "ide2": "none,media=cdrom",
+			"boot": "order=scsi0;ide2"},
+		101: {"name": "windows-test", "cores": 1, "sockets": 2, "memory": "4096", "sata0": "local:101/vm-101-disk-0.qcow2,size=80G"},
+		201: {"hostname": "pihole", "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:BB:01,ip=dhcp,type=veth",
+			"cores": 1, "memory": 512, "swap": 512, "rootfs": "local:201/vm-201-disk-0.raw,size=8G", "unprivileged": 1},
+	}, Pending: map[int]map[string]any{}}
 	mux := http.NewServeMux()
 	// token says which of the two tokens a request carries: "read", "action" or "".
 	token := func(w http.ResponseWriter, r *http.Request) string {
@@ -554,6 +567,11 @@ func (s *Server) finish(task *Task, exit string) {
 		return
 	}
 	switch task.Action {
+	case "download":
+		if !slices.Contains(s.Templates, task.Parameters["template"]) {
+			s.Templates = append(slices.Clone(s.Templates), task.Parameters["template"])
+		}
+		return
 	case "backup":
 		s.Backups = append(s.Backups, Backup{task.Parameters["storage"], task.GuestID, task.started.Unix(), 1 << 30, ""})
 		return
@@ -575,6 +593,10 @@ func (s *Server) finish(task *Task, exit string) {
 		changed := map[string]any{}
 		for name, value := range resource {
 			changed[name] = value
+		}
+		// Stopping or restarting a machine through Proxmox applies what waited for it.
+		if task.Action == "stop" || task.Action == "shutdown" || task.Action == "reboot" {
+			s.applyPending(task.GuestID, changed)
 		}
 		// A guest that is rolled back to a snapshot without memory is stopped.
 		if task.Action == "stop" || task.Action == "shutdown" || task.Action == "rollback" {

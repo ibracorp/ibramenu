@@ -64,14 +64,18 @@ export function Footer({ version, onHelp }: { version?: string; onHelp?: (event:
       {version && (
         <p>
           IBRAMENU {version}
-          {stage(version)}
-        </p>
-      )}
-      {onHelp && (
-        <p>
-          <a href="/help" onClick={onHelp}>
-            Help and feedback
+          {stage(version)}{" · "}
+          <a className="legal" href="/third-party-licenses.txt" target="_blank" rel="noreferrer">
+            Licences
           </a>
+          {onHelp && (
+            <>
+              {" · "}
+              <a className="legal" href="/help" onClick={onHelp}>
+                Help and feedback
+              </a>
+            </>
+          )}
         </p>
       )}
     </footer>

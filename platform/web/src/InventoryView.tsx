@@ -14,24 +14,40 @@ import {
   type Job,
 } from "./api";
 import { BackupsPanel } from "./BackupsPanel";
+import { ResizePanel } from "./ResizePanel";
 import { SnapshotsPanel } from "./SnapshotsPanel";
 import { ProxmoxUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
 import { useRemembered } from "./remember";
-import { matches, NoMatch, SortHeading, TableTools, useSort, useTableTools, type Sort } from "./TableTools";
+import {
+  matches,
+  NoMatch,
+  SortHeading,
+  TableTools,
+  useSort,
+  useTableTools,
+  type Sort,
+} from "./TableTools";
 
 const refreshEvery = 30_000; // milliseconds
 const jobsEvery = 2_000; // while an action runs
 
 /** What each action is called, and what the person is told before it happens. */
-export const actionWords: Record<Action, { button: string; done: string; warning?: string }> = {
+export const actionWords: Record<
+  Action,
+  { button: string; done: string; warning?: string }
+> = {
   start: { button: "Start", done: "Start" },
   shutdown: {
     button: "Shut down",
     done: "Shut down",
     warning: "Everything running in it stops until you start it again.",
   },
-  reboot: { button: "Restart", done: "Restart", warning: "Everything running in it is interrupted while it restarts." },
+  reboot: {
+    button: "Restart",
+    done: "Restart",
+    warning: "Everything running in it is interrupted while it restarts.",
+  },
   stop: {
     button: "Stop",
     done: "Stop",
@@ -43,10 +59,30 @@ export const actionWords: Record<Action, { button: string; done: string; warning
   "delete-snapshot": { button: "Delete", done: "Delete snapshot" },
   backup: { button: "Back up now", done: "Back up to" },
   restore: { button: "Restore", done: "Restore a backup as new guest" },
+  resize: { button: "Resize", done: "Resize" },
+  "download-template": { button: "Download", done: "Download template" },
 };
+
+/**
+ * Where the Proxmox web interface shows a guest or a node, in the form Proxmox
+ * itself writes into the address bar when one is chosen.
+ */
+export function inProxmox(
+  address: string,
+  what: "vm" | "container" | "node",
+  name: number | string,
+): string {
+  const kind = what === "vm" ? "qemu" : what === "container" ? "lxc" : "node";
+  return `${address}/#v1:0:=${kind}%2F${encodeURIComponent(name)}:4::::::`;
+}
+
+/** What can be open for one guest above the table. */
+type PanelKind = "snapshots" | "backups" | "resize";
 
 interface InventoryProps {
   id: number;
+  /** The address of the Proxmox server, such as https://pve.example.com:8006. Guests and nodes link to it. */
+  address?: string;
   /** True if the server has an action token, so guests can be started and stopped. */
   canAct?: boolean;
   /** True if the server has a create token, so backups can be restored as new guests. */
@@ -54,37 +90,62 @@ interface InventoryProps {
 }
 
 /** Shows what one Proxmox server holds, and keeps it up to date. */
-export function InventoryView({ id, canAct = false, canCreate = false }: InventoryProps) {
+export function InventoryView({
+  id,
+  address,
+  canAct = false,
+  canCreate = false,
+}: InventoryProps) {
   const can = useCan();
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [asking, setAsking] = useState<{ guest: Guest; action: Action }>();
   // The guest whose snapshots or backups are shown.
-  const [panel, setPanel] = useState<{ guest: number; kind: "snapshots" | "backups" } | undefined>(() => {
+  const [panel, setPanel] = useState<
+    { guest: number; kind: PanelKind } | undefined
+  >(() => {
     // The address can name a guest and what is open for it, such as /proxmox/1/105/snapshots.
     const path = window.location.pathname;
     const guest = numberAt(path, 1) === id ? numberAt(path, 2) : undefined;
     const kind = parts(path)[3];
-    return guest !== undefined && (kind === "snapshots" || kind === "backups") ? { guest, kind } : undefined;
+    return guest !== undefined &&
+      (kind === "snapshots" || kind === "backups" || kind === "resize")
+      ? { guest, kind }
+      : undefined;
   });
   // The guest that the address named when the page opened. It is marked and brought into view.
-  const [named] = useState(() => (numberAt(window.location.pathname, 1) === id ? numberAt(window.location.pathname, 2) : undefined));
+  const [named] = useState(() =>
+    numberAt(window.location.pathname, 1) === id
+      ? numberAt(window.location.pathname, 2)
+      : undefined,
+  );
   const namedRow = useRef<HTMLTableRowElement>(null);
   const loaded = inventory !== undefined;
   useEffect(() => {
-    if (loaded && named !== undefined) void namedRow.current?.scrollIntoView?.({ block: "center" });
+    if (loaded && named !== undefined)
+      void namedRow.current?.scrollIntoView?.({ block: "center" });
   }, [loaded, named]);
   // A question or a panel opens above the table, which can be a screen away from the button on a phone.
   const opened = useRef<HTMLDivElement>(null);
-  const openedWhat = asking ? `ask ${asking.guest.id} ${asking.action}` : panel ? `${panel.kind} ${panel.guest}` : "";
+  const openedWhat = asking
+    ? `ask ${asking.guest.id} ${asking.action}`
+    : panel
+      ? `${panel.kind} ${panel.guest}`
+      : "";
   useEffect(() => {
-    if (loaded && openedWhat) void opened.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    if (loaded && openedWhat)
+      void opened.current?.scrollIntoView?.({
+        block: "start",
+        behavior: "smooth",
+      });
   }, [loaded, openedWhat]);
   /** Opens or closes the snapshots or backups of a guest, and keeps the address in step. */
-  const showPanel = (next?: { guest: number; kind: "snapshots" | "backups" }) => {
+  const showPanel = (next?: { guest: number; kind: PanelKind }) => {
     setPanel(next);
-    noteAddress(next ? `/proxmox/${id}/${next.guest}/${next.kind}` : `/proxmox/${id}`);
+    noteAddress(
+      next ? `/proxmox/${id}/${next.guest}/${next.kind}` : `/proxmox/${id}`,
+    );
   };
   const [actionProblem, setActionProblem] = useState("");
   // Counts up to read the inventory again, after an action has finished.
@@ -93,8 +154,21 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   const wasWorking = useRef(false);
   // The search and the filters above the guests.
   // They are kept while the person looks at other pages. A link to one guest shows it whatever was chosen before.
-  const tools = useTableTools<"all" | "vm" | "container">("all", `guests ${id}`, named !== undefined);
-  const [status, setStatus] = useRemembered<string>(`status guests ${id}`, "", named !== undefined);
+  const tools = useTableTools<"all" | "vm" | "container">(
+    "all",
+    `guests ${id}`,
+    named !== undefined,
+  );
+  const [status, setStatus] = useRemembered<string>(
+    `status guests ${id}`,
+    "",
+    named !== undefined,
+  );
+  const [tag, setTag] = useRemembered<string>(
+    `tag guests ${id}`,
+    "",
+    named !== undefined,
+  );
   const sort = useSort<Guest>(`guests ${id}`, {
     ID: (guest) => guest.id,
     Name: (guest) => guest.name,
@@ -103,26 +177,35 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
     Status: (guest) => (guest.template ? "template" : guest.status),
     Processor: (guest) => (guest.status === "running" ? guest.cpu : undefined),
     Memory: (guest) => (guest.status === "running" ? guest.memory : undefined),
-    Backup: (guest) => (guest.template ? undefined : guest.noBackup ? "No backup job" : "In a backup job"),
+    Backup: (guest) =>
+      guest.template
+        ? undefined
+        : guest.noBackup
+          ? "No backup job"
+          : "In a backup job",
   });
   // The address can ask the question before a restart or a shut down, such as /proxmox/1/105/reboot.
   // The quick search leads here. Nothing happens until the person answers.
   const [wanted, setWanted] = useState(() => {
     const action = parts(window.location.pathname)[3];
-    return named !== undefined && (action === "reboot" || action === "shutdown") ? (action as "reboot" | "shutdown") : undefined;
+    return named !== undefined && (action === "reboot" || action === "shutdown")
+      ? (action as "reboot" | "shutdown")
+      : undefined;
   });
   useEffect(() => {
     if (!inventory || !wanted) return;
     setWanted(undefined);
     const guest = inventory.guests.find((one) => one.id === named);
-    if (guest && canAct && can.operate && possible(guest).includes(wanted)) setAsking({ guest, action: wanted });
+    if (guest && canAct && can.operate && possible(guest).includes(wanted))
+      setAsking({ guest, action: wanted });
     else noteAddress(`/proxmox/${id}/${named}`);
   }, [inventory, wanted, named, canAct, can.operate, id]);
   /** Closes the question. The address no longer asks it, so a reload doesn't bring it back. */
   const closeAsking = () => {
     setAsking(undefined);
     const action = parts(window.location.pathname)[3];
-    if (action === "reboot" || action === "shutdown") noteAddress(`/proxmox/${id}/${named}`);
+    if (action === "reboot" || action === "shutdown")
+      noteAddress(`/proxmox/${id}/${named}`);
   };
 
   useEffect(() => {
@@ -131,7 +214,7 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   }, [working]);
 
   useEffect(() => {
-    if (!canAct) return;
+    if (!canAct && !canCreate) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -142,12 +225,14 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
       }
     }
     void load();
-    const timer = working ? setInterval(() => void load(), jobsEvery) : undefined;
+    const timer = working
+      ? setInterval(() => void load(), jobsEvery)
+      : undefined;
     return () => {
       controller.abort();
       clearInterval(timer);
     };
-  }, [id, canAct, working]);
+  }, [id, canAct, canCreate, working]);
 
   /** Asks for an action. The message of an error is meant for the person. */
   async function order(guest: Guest, action: Action, details?: ActionDetails) {
@@ -156,7 +241,12 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   }
 
   /** Asks for a backup to be restored as a new guest. */
-  async function restore(guest: Guest, volume: string, newId: number, place: string) {
+  async function restore(
+    guest: Guest,
+    volume: string,
+    newId: number,
+    place: string,
+  ) {
     const job = await restoreBackup(id, guest.id, volume, newId, place);
     setJobs((before) => [job, ...before].slice(0, 10));
   }
@@ -195,27 +285,54 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
   }, [id, round]);
 
   if (!inventory) {
-    return problem ? <p className="bad">{problem}</p> : <p role="status">Loading inventory…</p>;
+    return problem ? (
+      <p className="bad">{problem}</p>
+    ) : (
+      <p role="status">Loading inventory…</p>
+    );
   }
 
   const { nodes, guests, storage, backupJobs, backupProblem } = inventory;
-  const busy = (guest: Guest) => jobs.some((job) => job.state === "running" && job.guestId === guest.id);
-  const shown = canAct ? guests.find((guest) => guest.id === panel?.guest) : undefined;
+  const busy = (guest: Guest) =>
+    jobs.some((job) => job.state === "running" && job.guestId === guest.id);
+  // Resizing uses the create token and is for administrators. Everything else here uses the action token.
+  const canResize = canCreate && can.admin;
+  const shown =
+    canAct || canResize
+      ? guests.find((guest) => guest.id === panel?.guest)
+      : undefined;
   const attention = needsAttention(inventory);
   const real = guests.filter((guest) => !guest.template);
-  const statusOf = (guest: Guest) => (guest.template ? "template" : guest.status);
+  const statusOf = (guest: Guest) =>
+    guest.template ? "template" : guest.status;
+  // Every tag that a guest has. A chosen tag that no guest has any more is not a filter.
+  const allTags = [
+    ...new Set(guests.flatMap((guest) => guest.tags ?? [])),
+  ].sort();
+  const chosenTag = allTags.includes(tag) ? tag : "";
   const shownGuests = sort.sorted(
     guests.filter(
       (guest) =>
         (tools.view === "all" || guest.kind === tools.view) &&
         (status === "" || statusOf(guest) === status) &&
-        matches(tools.words, guest.id, guest.name, guest.node, guest.kind === "vm" ? "VM virtual machine" : "Container LXC", statusOf(guest), guest.hostName),
+        (chosenTag === "" || guest.tags?.includes(chosenTag)) &&
+        matches(
+          tools.words,
+          guest.id,
+          guest.name,
+          guest.node,
+          guest.kind === "vm" ? "VM virtual machine" : "Container LXC",
+          statusOf(guest),
+          guest.hostName,
+          ...(guest.tags ?? []),
+        ),
     ),
   );
   const clearTools = () => {
     tools.setWords("");
     tools.setView("all");
     setStatus("");
+    setTag("");
   };
   const count = (kind: Guest["kind"]) => {
     const all = real.filter((guest) => guest.kind === kind);
@@ -227,7 +344,10 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
       {/* The last inventory stays visible when a refresh fails. */}
       {problem && <p className="bad">This may be out of date. {problem}</p>}
       <dl className="tiles">
-        <Tile name="Nodes online" value={`${nodes.filter((node) => node.online).length} of ${nodes.length}`} />
+        <Tile
+          name="Nodes online"
+          value={`${nodes.filter((node) => node.online).length} of ${nodes.length}`}
+        />
         <Tile name="Virtual machines running" value={count("vm")} />
         <Tile name="Containers running" value={count("container")} />
       </dl>
@@ -246,12 +366,35 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
       {/* Two short tables share a row where the screen is wide enough. */}
       <div className="beside">
         <div>
-          <Table title="Nodes" columns={["Node", "Status", "CPU", "Memory", "Uptime"]} empty="Proxmox reports no nodes.">
+          <Table
+            title="Nodes"
+            columns={["Node", "Status", "CPU", "Memory", "Uptime"]}
+            empty="Proxmox reports no nodes."
+          >
             {nodes.map((node) => (
               <tr key={node.name}>
-                <th scope="row">{node.name}</th>
-                <td className={node.online ? "good" : "bad"}>{node.online ? "Online" : "Offline"}</td>
-                <td>{node.online && `${formatPart(node.cpu)} of ${cpus(node.cpus)}`}</td>
+                <th scope="row">
+                  {address ? (
+                    <a
+                      className="outside"
+                      href={inProxmox(address, "node", node.name)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Open in Proxmox"
+                    >
+                      {node.name}
+                    </a>
+                  ) : (
+                    node.name
+                  )}
+                </th>
+                <td className={node.online ? "good" : "bad"}>
+                  {node.online ? "Online" : "Offline"}
+                </td>
+                <td>
+                  {node.online &&
+                    `${formatPart(node.cpu)} of ${cpus(node.cpus)}`}
+                </td>
                 <td>{node.online && formatUse(node.memory, node.maxMemory)}</td>
                 <td>{formatUptime(node.uptime)}</td>
               </tr>
@@ -259,13 +402,19 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
           </Table>
         </div>
         <div>
-          <Table title="Storage" columns={["Storage", "Node", "Type", "Status", "In use"]} empty="Proxmox reports no storage.">
+          <Table
+            title="Storage"
+            columns={["Storage", "Node", "Type", "Status", "In use"]}
+            empty="Proxmox reports no storage."
+          >
             {storage.map((place) => (
               <tr key={`${place.name} ${place.node}`}>
                 <th scope="row">{place.name}</th>
                 <td>{place.node || "All nodes"}</td>
                 <td>{place.kind}</td>
-                <td className={place.active ? "good" : "bad"}>{place.active ? "Available" : "Unavailable"}</td>
+                <td className={place.active ? "good" : "bad"}>
+                  {place.active ? "Available" : "Unavailable"}
+                </td>
                 <td>{place.active && formatUse(place.used, place.total)}</td>
               </tr>
             ))}
@@ -276,72 +425,129 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
       <ProxmoxUsage id={id} guests={guests} />
 
       <div className="opened" ref={opened}>
-      {asking && (
-        <div className="confirm ask" role="group" aria-label="Confirm the action">
-          <p>
-            <strong>
-              {actionWords[asking.action].button} {label(asking.guest)}?
-            </strong>{" "}
-            {actionWords[asking.action].warning}
-          </p>
-          <div className="row">
-            <button type="button" onClick={() => void act(asking.guest, asking.action)}>
-              Yes, {actionWords[asking.action].button.toLowerCase()} {asking.guest.name || asking.guest.id}
-            </button>
-            <button type="button" onClick={closeAsking}>
-              Cancel
-            </button>
+        {asking && (
+          <div
+            className="confirm ask"
+            role="group"
+            aria-label="Confirm the action"
+          >
+            <p>
+              <strong>
+                {actionWords[asking.action].button} {label(asking.guest)}?
+              </strong>{" "}
+              {actionWords[asking.action].warning}
+            </p>
+            <div className="row">
+              <button
+                type="button"
+                onClick={() => void act(asking.guest, asking.action)}
+              >
+                Yes, {actionWords[asking.action].button.toLowerCase()}{" "}
+                {asking.guest.name || asking.guest.id}
+              </button>
+              <button type="button" onClick={closeAsking}>
+                Cancel
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-      {actionProblem && (
-        <p role="alert" className="bad">
-          {actionProblem}
-        </p>
-      )}
-      {shown && panel?.kind === "snapshots" && (
-        <SnapshotsPanel
-          key={shown.id}
-          id={id}
-          guest={shown}
-          busy={busy(shown)}
-          onOrder={(action, details) => order(shown, action, details)}
-          onClose={() => showPanel(undefined)}
-        />
-      )}
-      {shown && panel?.kind === "backups" && (
-        <BackupsPanel
-          key={shown.id}
-          id={id}
-          guest={shown}
-          busy={busy(shown)}
-          // Storage that allows backups and that the node of the guest can use.
-          storage={storage
-            .filter((place) => place.backups && place.active && (place.node === "" || place.node === shown.node))
-            .map((place) => place.name)}
-          onOrder={(action, details) => order(shown, action, details)}
-          canRestore={canCreate}
-          onRestore={(volume, newId, place) => restore(shown, volume, newId, place)}
-          onClose={() => showPanel(undefined)}
-        />
-      )}
+        )}
+        {actionProblem && (
+          <p role="alert" className="bad">
+            {actionProblem}
+          </p>
+        )}
+        {shown && canResize && panel?.kind === "resize" && (
+          <ResizePanel
+            key={shown.id}
+            id={id}
+            guest={shown}
+            busy={busy(shown)}
+            onSent={(job) => {
+              setJobs((before) =>
+                [job, ...before.filter((one) => one.id !== job.id)].slice(
+                  0,
+                  10,
+                ),
+              );
+              // A change that Proxmox made at once shows in the table straight away.
+              if (job.state !== "running") setRound((n) => n + 1);
+            }}
+            onClose={() => showPanel(undefined)}
+          />
+        )}
+        {shown && canAct && panel?.kind === "snapshots" && (
+          <SnapshotsPanel
+            key={shown.id}
+            id={id}
+            guest={shown}
+            busy={busy(shown)}
+            onOrder={(action, details) => order(shown, action, details)}
+            onClose={() => showPanel(undefined)}
+          />
+        )}
+        {shown && canAct && panel?.kind === "backups" && (
+          <BackupsPanel
+            key={shown.id}
+            id={id}
+            guest={shown}
+            busy={busy(shown)}
+            // Storage that allows backups and that the node of the guest can use.
+            storage={storage
+              .filter(
+                (place) =>
+                  place.backups &&
+                  place.active &&
+                  (place.node === "" || place.node === shown.node),
+              )
+              .map((place) => place.name)}
+            onOrder={(action, details) => order(shown, action, details)}
+            canRestore={canCreate}
+            onRestore={(volume, newId, place) =>
+              restore(shown, volume, newId, place)
+            }
+            onClose={() => showPanel(undefined)}
+          />
+        )}
       </div>
 
       <Table
         title="Virtual machines and containers"
-        columns={["ID", "Name", "Type", "Node", "Status", "Processor", "Memory", "Backup", ...(canAct ? ["Actions"] : [])]}
+        columns={[
+          "ID",
+          "Name",
+          "Type",
+          "Node",
+          "Status",
+          "Processor",
+          "Memory",
+          "Backup",
+          ...(canAct || canResize ? ["Actions"] : []),
+        ]}
         empty="There are no virtual machines or containers."
         sort={sort}
         tools={
           <TableTools
-            label="Search by name, ID or node"
+            label={
+              allTags.length > 0
+                ? "Search by name, ID, node or tag"
+                : "Search by name, ID or node"
+            }
             words={tools.words}
             onWords={tools.setWords}
             viewsLabel="Type"
             views={[
               { name: "all", label: "All", count: guests.length },
-              { name: "vm", label: "VMs", count: guests.filter((guest) => guest.kind === "vm").length },
-              { name: "container", label: "Containers", count: guests.filter((guest) => guest.kind === "container").length },
+              {
+                name: "vm",
+                label: "VMs",
+                count: guests.filter((guest) => guest.kind === "vm").length,
+              },
+              {
+                name: "container",
+                label: "Containers",
+                count: guests.filter((guest) => guest.kind === "container")
+                  .length,
+              },
             ]}
             view={tools.view}
             onView={tools.setView}
@@ -349,28 +555,101 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
             total={guests.length}
             sort={sort}
           >
-            <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
+            <select
+              aria-label="Status"
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
               <option value="">Any status</option>
               <option value="running">Running</option>
               <option value="stopped">Stopped</option>
-              {guests.some((guest) => guest.template) && <option value="template">Templates</option>}
+              {guests.some((guest) => guest.template) && (
+                <option value="template">Templates</option>
+              )}
             </select>
+            {allTags.length > 0 && (
+              <select
+                aria-label="Tag"
+                value={chosenTag}
+                onChange={(event) => setTag(event.target.value)}
+              >
+                <option value="">Any tag</option>
+                {allTags.map((one) => (
+                  <option key={one} value={one}>
+                    {one}
+                  </option>
+                ))}
+              </select>
+            )}
           </TableTools>
         }
-        noMatch={guests.length > 0 ? <NoMatch what="virtual machines or containers" onClear={clearTools} /> : undefined}
+        noMatch={
+          guests.length > 0 ? (
+            <NoMatch
+              what="virtual machines or containers"
+              onClear={clearTools}
+            />
+          ) : undefined
+        }
       >
         {shownGuests.map((guest) => {
           const running = guest.status === "running";
           return (
-            <tr key={guest.id} ref={guest.id === named ? namedRow : undefined} className={guest.id === named ? "target" : undefined}>
-              <td>{guest.id}</td>
-              <th scope="row">{guest.name}</th>
+            <tr
+              key={guest.id}
+              ref={guest.id === named ? namedRow : undefined}
+              className={guest.id === named ? "target" : undefined}
+            >
+              <td>
+                {address ? (
+                  <a
+                    className="outside"
+                    href={inProxmox(address, guest.kind, guest.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open in Proxmox"
+                    aria-label={`Open ${label(guest)} in Proxmox`}
+                  >
+                    {guest.id}
+                  </a>
+                ) : (
+                  guest.id
+                )}
+              </td>
+              <th scope="row">
+                {guest.name}
+                {guest.tags && guest.tags.length > 0 && (
+                  <span className="tags">
+                    {guest.tags.map((one) => (
+                      <button
+                        key={one}
+                        type="button"
+                        className="tag"
+                        aria-pressed={chosenTag === one}
+                        aria-label={`Tag ${one}`}
+                        title={
+                          chosenTag === one
+                            ? "Show all guests again"
+                            : "Show only guests with this tag"
+                        }
+                        onClick={() => setTag(chosenTag === one ? "" : one)}
+                      >
+                        {one}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </th>
               <td>
                 {guest.kind === "vm" ? "VM" : "Container"}
                 {guest.hostId !== undefined && (
                   <>
                     {", "}
-                    <PageLink to={`/linux/${guest.hostId}`}>{guest.hostName === guest.name ? "Linux server" : `Linux server ${guest.hostName}`}</PageLink>
+                    <PageLink to={`/linux/${guest.hostId}`}>
+                      {guest.hostName === guest.name
+                        ? "Linux server"
+                        : `Linux server ${guest.hostName}`}
+                    </PageLink>
                   </>
                 )}
               </td>
@@ -378,46 +657,78 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
               <td className={running ? "good" : guest.template ? "" : "muted"}>
                 {guest.template ? "Template" : capital(guest.status)}
               </td>
-              <td>{running && `${formatPart(guest.cpu)} of ${cpus(guest.cpus)}`}</td>
+              <td>
+                {running && `${formatPart(guest.cpu)} of ${cpus(guest.cpus)}`}
+              </td>
               <td>{running && formatUse(guest.memory, guest.maxMemory)}</td>
               <td className={guest.noBackup && !guest.template ? "bad" : ""}>
-                {!backupProblem && (guest.noBackup ? "No backup job" : "In a backup job")}
+                {!backupProblem &&
+                  (guest.noBackup ? "No backup job" : "In a backup job")}
               </td>
-              {canAct && (
+              {(canAct || canResize) && (
                 <td>
                   {busy(guest) ? (
                     <span role="status">Working…</span>
                   ) : (
                     <span className="actions">
-                      {(can.operate ? possible(guest) : []).map((action) => (
-                        <button
-                          key={action}
-                          type="button"
-                          className={action === "stop" ? "danger" : undefined}
-                          aria-label={`${actionWords[action].button} ${guest.name || guest.id}`}
-                          // Starting harms nothing, so it needs no second click.
-                          onClick={() => (action === "start" ? void act(guest, action) : setAsking({ guest, action }))}
+                      {(canAct && can.operate ? possible(guest) : []).map(
+                        (action) => (
+                          <button
+                            key={action}
+                            type="button"
+                            className={action === "stop" ? "danger" : undefined}
+                            aria-label={`${actionWords[action].button} ${guest.name || guest.id}`}
+                            // Starting harms nothing, so it needs no second click.
+                            onClick={() =>
+                              action === "start"
+                                ? void act(guest, action)
+                                : setAsking({ guest, action })
+                            }
+                          >
+                            {actionWords[action].button}
+                          </button>
+                        ),
+                      )}
+                      {!guest.template && guest.status !== "unknown" && (
+                        // With Resize there are six buttons, so on a laptop these go on a second line.
+                        <span
+                          className={
+                            canAct && canResize ? "links second" : "links"
+                          }
                         >
-                          {actionWords[action].button}
-                        </button>
-                      ))}
-                      {!guest.template &&
-                        guest.status !== "unknown" &&
-                        (["snapshots", "backups"] as const).map((kind) => {
-                          const open = panel?.guest === guest.id && panel.kind === kind;
-                          return (
-                            <button
-                              key={kind}
-                              type="button"
-                              className="quiet"
-                              aria-label={`${capital(kind)} of ${guest.name || guest.id}`}
-                              aria-expanded={open}
-                              onClick={() => showPanel(open ? undefined : { guest: guest.id, kind })}
-                            >
-                              {capital(kind)}
-                            </button>
-                          );
-                        })}
+                          {(
+                            [
+                              ...(canAct ? ["snapshots", "backups"] : []),
+                              ...(canResize ? ["resize"] : []),
+                            ] as PanelKind[]
+                          ).map((kind) => {
+                            const open =
+                              panel?.guest === guest.id && panel.kind === kind;
+                            return (
+                              <button
+                                key={kind}
+                                type="button"
+                                className="quiet"
+                                aria-label={
+                                  kind === "resize"
+                                    ? `Resize ${guest.name || guest.id}`
+                                    : `${capital(kind)} of ${guest.name || guest.id}`
+                                }
+                                aria-expanded={open}
+                                onClick={() =>
+                                  showPanel(
+                                    open
+                                      ? undefined
+                                      : { guest: guest.id, kind },
+                                  )
+                                }
+                              >
+                                {capital(kind)}
+                              </button>
+                            );
+                          })}
+                        </span>
+                      )}
                     </span>
                   )}
                 </td>
@@ -427,8 +738,12 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
         })}
       </Table>
 
-      {canAct && jobs.length > 0 && (
-        <Table title="Latest actions" columns={["When", "Action", "Guest", "By", "Result"]} empty="">
+      {(canAct || canCreate) && jobs.length > 0 && (
+        <Table
+          title="Latest actions"
+          columns={["When", "Action", "Guest", "By", "Result"]}
+          empty=""
+        >
           {jobs.map((job) => (
             <tr key={job.id}>
               <td>{formatTime(job.startedAt)}</td>
@@ -436,9 +751,23 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
                 {actionWords[job.action]?.done ?? job.action}
                 {job.subject && ` ${job.subject}`}
               </td>
-              <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId}</th>
+              <th scope="row">
+                {job.guestName
+                  ? `${job.guestName} (${job.guestId})`
+                  : job.guestId || "No guest"}
+              </th>
               <td>{job.user}</td>
-              <td className={job.state === "ok" ? "good" : job.state === "running" ? "" : "bad wrap"}>{result(job)}</td>
+              <td
+                className={
+                  job.state === "ok"
+                    ? "good"
+                    : job.state === "running"
+                      ? ""
+                      : "bad wrap"
+                }
+              >
+                {result(job)}
+              </td>
             </tr>
           ))}
         </Table>
@@ -455,8 +784,12 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
               <th scope="row">{job.covers}</th>
               <td>{job.schedule}</td>
               <td>{job.storage}</td>
-              <td className={job.enabled ? "" : "muted"}>{job.enabled ? "On" : "Off"}</td>
-              <td>{job.enabled && job.nextRun > 0 && formatTime(job.nextRun)}</td>
+              <td className={job.enabled ? "" : "muted"}>
+                {job.enabled ? "On" : "Off"}
+              </td>
+              <td>
+                {job.enabled && job.nextRun > 0 && formatTime(job.nextRun)}
+              </td>
             </tr>
           ))}
         </Table>
@@ -468,7 +801,12 @@ export function InventoryView({ id, canAct = false, canCreate = false }: Invento
 const fullFrom = 0.9; // the part of a storage in use from which it is called nearly full
 
 /** Lists what the person should look at, most serious first. */
-function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): string[] {
+function needsAttention({
+  nodes,
+  guests,
+  storage,
+  backupProblem,
+}: Inventory): string[] {
   const lines: string[] = [];
   for (const node of nodes) {
     if (!node.online) lines.push(`Node ${node.name} is offline.`);
@@ -478,7 +816,9 @@ function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): s
     if (!place.active) {
       lines.push(`Storage ${place.name}${where} is unavailable.`);
     } else if (place.total > 0 && place.used / place.total >= fullFrom) {
-      lines.push(`Storage ${place.name}${where} is ${formatPart(Math.min(place.used / place.total, 1))} full.`);
+      lines.push(
+        `Storage ${place.name}${where} is ${formatPart(Math.min(place.used / place.total, 1))} full.`,
+      );
     }
   }
   if (backupProblem) {
@@ -486,14 +826,20 @@ function needsAttention({ nodes, guests, storage, backupProblem }: Inventory): s
   } else {
     // A template can be made again, so it is not counted.
     const bare = guests.filter((guest) => guest.noBackup && !guest.template);
-    const names = bare.map((guest) => (guest.name ? `${guest.name} (${guest.id})` : String(guest.id))).join(", ");
+    const names = bare
+      .map((guest) =>
+        guest.name ? `${guest.name} (${guest.id})` : String(guest.id),
+      )
+      .join(", ");
     if (bare.length === 1) lines.push(`No backup job covers ${names}.`);
-    if (bare.length > 1) lines.push(`No backup job covers these ${bare.length} guests: ${names}.`);
+    if (bare.length > 1)
+      lines.push(`No backup job covers these ${bare.length} guests: ${names}.`);
   }
   return lines;
 }
 
-const label = (guest: Guest) => (guest.name ? `${guest.name} (${guest.id})` : String(guest.id));
+const label = (guest: Guest) =>
+  guest.name ? `${guest.name} (${guest.id})` : String(guest.id);
 
 /** The actions that make sense for a guest in its current state. */
 function possible(guest: Guest): ("start" | "shutdown" | "reboot" | "stop")[] {
@@ -542,7 +888,15 @@ interface TableProps {
   children: ReactNode[];
 }
 
-function Table({ title, columns, empty, tools, noMatch, sort, children }: TableProps) {
+function Table({
+  title,
+  columns,
+  empty,
+  tools,
+  noMatch,
+  sort,
+  children,
+}: TableProps) {
   return (
     <>
       <h3>{title}</h3>
@@ -555,26 +909,26 @@ function Table({ title, columns, empty, tools, noMatch, sort, children }: TableP
         </>
       ) : (
         <>
-        {tools}
-        {/* Wide tables scroll sideways on a phone, and the keyboard can reach them. */}
-        <div className="scroll" tabIndex={0} role="region" aria-label={title}>
-          <table>
-            <thead>
-              <tr>
-                {columns.map((column) =>
-                  sort ? (
-                    <SortHeading key={column} sort={sort} name={column} />
-                  ) : (
-                    <th key={column} scope="col">
-                      {column}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>{children}</tbody>
-          </table>
-        </div>
+          {tools}
+          {/* Wide tables scroll sideways on a phone, and the keyboard can reach them. */}
+          <div className="scroll" tabIndex={0} role="region" aria-label={title}>
+            <table>
+              <thead>
+                <tr>
+                  {columns.map((column) =>
+                    sort ? (
+                      <SortHeading key={column} sort={sort} name={column} />
+                    ) : (
+                      <th key={column} scope="col">
+                        {column}
+                      </th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody>{children}</tbody>
+            </table>
+          </div>
         </>
       )}
     </>

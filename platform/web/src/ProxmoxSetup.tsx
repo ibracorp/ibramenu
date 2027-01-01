@@ -44,6 +44,7 @@ interface SetupCommandProps {
 export function SetupCommand({ id, withLook, control: controlAtFirst = false, create: createAtFirst = false }: SetupCommandProps) {
   const [control, setControl] = useState(controlAtFirst);
   const [create, setCreate] = useState(createAtFirst);
+  const [templates, setTemplates] = useState(false);
   const [guests, setGuests] = useState("");
   const [storages, setStorages] = useState("");
   const [command, setCommand] = useState("");
@@ -70,6 +71,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
       return;
     }
     const choice: SetupChoice = { look: withLook, control, create };
+    if (create && templates) choice.templates = true;
     if (numbers.length > 0) choice.guests = numbers.map(Number);
     if (words(storages).length > 0) choice.storages = words(storages);
     setBusy(true);
@@ -117,6 +119,13 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
             (new containers and virtual machines, and backups restored as new guests; in Proxmox, the privilege to create also allows deleting)
           </span>
         </label>
+        {create && (
+          <label className="choice sub">
+            <input type="checkbox" checked={templates} onChange={(event) => change(setTemplates)(event.target.checked)} /> Download
+            container templates{" "}
+            <span className="muted">(from the Create page; this privilege also allows adding and removing templates and ISO images on your storage)</span>
+          </label>
+        )}
         <p className="muted">
           Each choice gets its own Proxmox account. You can change this later.
         </p>

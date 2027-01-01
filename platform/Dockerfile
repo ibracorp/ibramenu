@@ -48,7 +48,7 @@ ARG VERSION=3.0.0-dev
 LABEL org.opencontainers.image.title="IBRAMENU" \
       org.opencontainers.image.description="One web interface for your homelab: Proxmox VE, Linux servers, Docker and apps." \
       org.opencontainers.image.source="https://github.com/ibracorp/ibramenu" \
-      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
       org.opencontainers.image.version="$VERSION"
 # Needed to check a Proxmox server that has a certificate from a public authority.
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

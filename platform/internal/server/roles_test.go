@@ -62,6 +62,8 @@ var (
 		"GET /api/v1/diagnostics",
 		"GET /api/v1/people",
 		"GET /api/v1/proxmox/{id}/create-options",
+		"GET /api/v1/proxmox/{id}/guests/{guest}/size",
+		"GET /api/v1/proxmox/{id}/nodes/{node}/templates",
 	}
 )
 

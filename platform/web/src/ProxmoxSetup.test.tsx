@@ -72,7 +72,15 @@ test("connects a Proxmox server with one command and its setup code", async () =
   expect(copy).toHaveBeenCalledWith("copy");
 
   // Another choice takes the old command away, so that it cannot be run by mistake.
+  // Downloading templates can only be chosen together with creating.
+  expect(screen.queryByLabelText(/Download container templates/)).toBeNull();
   fireEvent.click(screen.getByLabelText(/Create guests/));
+  expect(screen.queryByTestId("setup-command-new")).toBeNull();
+  fireEvent.click(screen.getByLabelText(/Download container templates/));
+  press("Show the command");
+  await screen.findByTestId("setup-command-new");
+  expect(requests.at(-1)?.body).toEqual({ look: true, control: true, create: true, templates: true, guests: [101, 105] });
+  fireEvent.click(screen.getByLabelText(/Download container templates/));
   expect(screen.queryByTestId("setup-command-new")).toBeNull();
 
   type("Address", "pve.example.net");

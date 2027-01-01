@@ -5,7 +5,7 @@
 # Out come FOLDER/ibramenu-VERSION-linux-amd64.tar.gz, the same for arm64,
 # and FOLDER/SHA256SUMS. A package holds the server program with the web
 # interface inside, the agents that Linux servers download from it, the
-# service file and packaging/install.sh, which puts them in place.
+# service file, packaging/install.sh, which puts them in place, and the licences.
 #
 # The agents are built by release/build-agents.sh, like everywhere else. For
 # a version that the project signed (release/signatures/VERSION), or with
@@ -39,6 +39,8 @@ for arch in amd64 arm64; do
         -ldflags "-s -w -X main.version=$version" -o "$work/$name/ibramenu" ./cmd/ibramenu
     cp "$work"/agents/* "$work/$name/agents/"
     cp packaging/ibramenu.service packaging/install.sh ../LICENSE "$work/$name/"
+    # The licences of what IBRAMENU is built with. They are inside the program too.
+    cp web/public/third-party-licenses.txt "$work/$name/THIRD-PARTY-LICENSES.txt"
     echo "$version" >"$work/$name/VERSION"
     chmod 755 "$work/$name/ibramenu" "$work/$name"/agents/ibramenu-agent-linux-* "$work/$name/install.sh"
     chmod 644 "$work/$name"/agents/*.sig 2>/dev/null || true

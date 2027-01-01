@@ -362,3 +362,33 @@ func TestUseASetupCodeOnAConnectedServer(t *testing.T) {
 		t.Errorf("a connection that does not exist gave %v", err)
 	}
 }
+
+func TestSetupCommandWithTemplateDownload(t *testing.T) {
+	const role = "role add IbramenuCreate --privs "
+	for _, tt := range []struct {
+		choice proxmox.SetupChoice
+		want   bool
+	}{
+		{proxmox.SetupChoice{Create: true, Templates: true}, true},
+		{proxmox.SetupChoice{Create: true}, false},
+		// Without creating there is no role to add it to.
+		{proxmox.SetupChoice{Look: true, Control: true, Templates: true}, false},
+	} {
+		command, err := proxmox.SetupCommand(tt.choice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, calls := newNode(t).run(command)
+		text := strings.Join(calls, "\n")
+		if got := strings.Contains(text, "Datastore.AllocateTemplate"); got != tt.want {
+			t.Errorf("%+v: the privilege to download is given: %v, want %v\n%s", tt.choice, got, tt.want, text)
+		}
+		if tt.want && !strings.Contains(text, role+strings.Join(proxmox.CreateRights(), " ")+" VM.Audit Datastore.Audit Datastore.AllocateTemplate\n") {
+			t.Errorf("the role for creating:\n%s", text)
+		}
+		// The command says what it adds, and only then.
+		if got := strings.Contains(command, "download container templates"); got != tt.want {
+			t.Errorf("%+v: the command explains the privilege: %v, want %v", tt.choice, got, tt.want)
+		}
+	}
+}

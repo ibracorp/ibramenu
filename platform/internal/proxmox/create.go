@@ -89,7 +89,7 @@ func (s *Service) SetCreateToken(ctx context.Context, id int64, tokenID, secret 
 	}
 	var more []string
 	for _, right := range changing {
-		if !slices.Contains(createRights, right) {
+		if !slices.Contains(createRights, right) && right != templateRight {
 			more = append(more, right)
 		}
 	}
