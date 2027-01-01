@@ -22,6 +22,9 @@ type fakeProxmox struct {
 	inventory   proxmox.Inventory
 	tasks       []proxmox.BackupTask
 	tasksErr    error
+	recent      []proxmox.Task
+	recentErr   error
+	macs        map[int][]string
 	asked       int
 }
 
@@ -32,6 +35,14 @@ func (f *fakeProxmox) List(context.Context) ([]proxmox.Connection, error) {
 
 func (f *fakeProxmox) Inventory(context.Context, int64) (proxmox.Inventory, error) {
 	return f.inventory, nil
+}
+
+func (f *fakeProxmox) GuestMACs(context.Context, int64, []proxmox.Guest, bool) map[int][]string {
+	return f.macs
+}
+
+func (f *fakeProxmox) Tasks(context.Context, int64) ([]proxmox.Task, error) {
+	return f.recent, f.recentErr
 }
 
 func (f *fakeProxmox) BackupTasks(context.Context, int64) ([]proxmox.BackupTask, error) {

@@ -29,6 +29,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -263,13 +264,47 @@ func clientOf(r *http.Request) string {
 	return host
 }
 
+// visitorOf is what the limits count a request for. An IPv4 address counts
+// for itself. One home or one rented server has a whole IPv6 network of
+// addresses to call from (a /64), so those count as one visitor: otherwise
+// a single machine could take every place and never run into a limit.
+func visitorOf(r *http.Request) string {
+	host := clientOf(r)
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	address = address.Unmap().WithZone("")
+	if address.Is4() {
+		return address.String()
+	}
+	network, _ := address.Prefix(64)
+	return network.String()
+}
+
+// fromAnotherSite reports whether a browser says that a page of another
+// website sent this request. Browsers say so by themselves, and a page
+// can't change it. A program that is not a browser says nothing, and gets
+// no more from this than from the button.
+func fromAnotherSite(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site != "same-origin" && site != "none"
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	from, err := url.Parse(origin)
+	return err != nil || from.Host != r.Host
+}
+
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	if path == "/api/v1/health" {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
-	client := clientOf(r)
+	client := visitorOf(r)
 	if !s.requests.allow(client, time.Now()) {
 		w.Header().Set("Retry-After", "5")
 		s.problem(w, r, http.StatusTooManyRequests, "Too many requests", "That was a lot of requests in a short time. Wait a few seconds, then try again.")
@@ -288,6 +323,10 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_, had := r.Cookie(cookieName)
 	switch {
+	case path == "/demo/start" && r.Method == http.MethodPost && fromAnotherSite(r):
+		// Another website could otherwise start demos in the name of its
+		// own visitors, and take every place with people who never asked.
+		s.problem(w, r, http.StatusForbidden, "That doesn't work from another website", "Open the start page here to begin a demo.")
 	case path == "/demo/start" && r.Method == http.MethodPost:
 		s.start(w, r, client)
 	case path == "/robots.txt":

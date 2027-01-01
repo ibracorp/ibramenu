@@ -58,6 +58,8 @@ type server struct {
 	// updates knows whether a newer IBRAMENU has been released. Nil: the
 	// owner turned the check off, or this is a demo.
 	updates *updates.Checker
+	// wrongSignIns keeps wrong passwords from filling the audit log.
+	wrongSignIns wrongSignIns
 	// routes is every address of the API that needs a signed-in user, with
 	// the least role that may use it.
 	routes []route
@@ -191,6 +193,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Admin, "DELETE /api/v1/alerts/channels/{id}", s.removeAlertChannel)
 	s.route(private, auth.Admin, "POST /api/v1/alerts/channels/{id}/test", s.testAlertChannel)
 	s.route(private, auth.Admin, "POST /api/v1/alerts/telegram-chats", s.telegramChats)
+	s.route(private, auth.Admin, "PUT /api/v1/alerts/settings", s.saveAlertSettings)
+	s.route(private, auth.Admin, "POST /api/v1/alerts/summary", s.sendSummaryNow)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, problem{"Not found."})
 	})

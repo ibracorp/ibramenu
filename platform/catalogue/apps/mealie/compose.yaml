@@ -1,0 +1,24 @@
+name: mealie
+
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:v3.33.0
+    container_name: mealie
+    environment:
+      ALLOW_SIGNUP: "false"
+      BASE_URL: ${WEB_ADDRESS}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+      - "${DATA_DIR}:/app/data"
+    ports:
+      - "${WEB_PORT}:9000"
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: "${SHARED_NETWORK}"
+    external: true

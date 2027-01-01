@@ -138,6 +138,15 @@ for (const engine of chosen) {
         const found = await scan(scanned);
         check(found.length === 0, `${screen}, ${path}: ${found.join(" | ")}`);
       }
+      // The quick search, open over the last page, with results of every kind.
+      await scanned.getByRole("button", { name: "Search", exact: true }).click();
+      await scanned.getByRole("combobox", { name: "Search everything" }).fill("web");
+      await scanned.waitForLoadState("networkidle");
+      await scanned.getByRole("option").first().waitFor();
+      const found = await scan(scanned);
+      check(found.length === 0, `${screen}, the search: ${found.join(" | ")}`);
+      const wider = await scanned.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(wider <= 0, `${screen}, the search: the page is ${wider} px wider than the screen`);
       await scanning.close();
     }
 
@@ -166,8 +175,34 @@ for (const engine of chosen) {
       check(width >= 180, `${engine}: the app icon ${src} is a picture (${width} px wide)`);
     }
     check((manifest.icons ?? []).some((icon) => icon.purpose === "maskable"), `${engine}: one icon suits the shape an Android phone cuts out`);
+    // Light or dark: the choice is made before signing in, on a device set to dark, and outlasts a reload.
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const dark = await background();
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("menuitemradio", { name: "Light" }).click();
+    const light = await background();
+    check(light !== dark, `${engine}: choosing Light changes the colours (${dark} became ${light})`);
+    // The script that applies the choice runs before anything else, so the page is never drawn in the wrong colours.
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        window.themeBeforeTheApp = document.documentElement.dataset.theme ?? "none";
+      });
+    });
+    const errors = [];
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.reload();
+    await page.getByRole("button", { name: "Appearance" }).waitFor();
+    check((await page.evaluate(() => window.themeBeforeTheApp)) === "light", `${engine}: the chosen colours are set before the page is drawn`);
+    check((await background()) === light, `${engine}: the choice of Light outlasts a reload`);
+    check(errors.length === 0, `${engine}: the security policy lets the choice be applied (${errors.join(" | ")})`);
+    const bars = await page.evaluate(() => Array.from(document.querySelectorAll('meta[name="theme-color"]'), (colour) => colour.content));
+    check(bars.every((colour) => colour === "#ffffff"), `${engine}: the bar above the page is light as well (${bars.join(", ")})`);
     await signIn(page);
     await closeTour(page);
+    check((await background()) === light, `${engine}: the choice of Light is kept after signing in`);
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("menuitemradio", { name: "Match my device" }).click();
+    check((await background()) === dark, `${engine}: Match my device follows the device again`);
     await page.goto(site + "/apps");
     await settled(page);
     const menu = page.getByRole("navigation", { name: "Pages" });
@@ -184,6 +219,20 @@ for (const engine of chosen) {
     await page.getByRole("heading", { name: "Apps", level: 1 }).waitFor();
     check(new URL(page.url()).pathname === "/apps", `${engine}: Back returns to the page before`);
 
+    // The quick search opens from the keyboard and leads to a page's question, without changing anything.
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "Search everything" }).fill("reboot media");
+    await page.getByRole("option", { name: /Reboot media/ }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.getByText("Reboot media?").waitFor();
+    check(/^\/linux\/\d+\/reboot$/.test(new URL(page.url()).pathname), `${engine}: the search leads to the question before a reboot`);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("/");
+    await page.getByRole("combobox", { name: "Search everything" }).fill("create");
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Create a server", level: 1 }).waitFor();
+    check((await page.getByRole("dialog").count()) === 0, `${engine}: choosing a result closes the search`);
+
     // The session ends, as it does after a week or when the password changes elsewhere.
     await context.clearCookies();
     // A page that asks the server on a timer notices by itself; otherwise the next page does.
@@ -195,8 +244,8 @@ for (const engine of chosen) {
     await settled(page);
     check(new URL(page.url()).pathname === left && left !== "/", `${engine}: signing in again returns to the same page (${left})`);
 
-    // The scripts arrive compressed.
-    const script = await page.evaluate(() => document.querySelector("script[src]")?.getAttribute("src"));
+    // The scripts arrive compressed. The first one in the page is the few lines of theme.js, sent as they are.
+    const script = await page.evaluate(() => document.querySelector("script[type=module][src]")?.getAttribute("src"));
     const answer = await context.request.get(site + script, { headers: { "Accept-Encoding": "gzip" } });
     check(answer.headers()["content-encoding"] === "gzip", `${engine}: the script is sent compressed`);
     await context.close();
@@ -210,4 +259,4 @@ if (failures.length > 0) {
   console.log(`FAIL  ${failures.length} of ${checks} checks in the browser`);
   process.exit(1);
 }
-console.log(`ok    ${checks} checks in ${chosen.join(", ")}: every page on three screens, the accessibility scan, moving between pages, and the phone install`);
+console.log(`ok    ${checks} checks in ${chosen.join(", ")}: every page on three screens, the accessibility scan, the search, moving between pages, and the phone install`);

@@ -17,12 +17,13 @@ import (
 )
 
 // A workflow chains steps on each of its Linux servers, always in this
-// order: a snapshot of the server in Proxmox, its pending updates, a check.
-// It ends with one report of all of them.
+// order: a snapshot of the server in Proxmox, its pending updates, the
+// updates of its apps, a check. It ends with one report of all of them.
 //
 // The chain is per server: a server whose snapshot could not be taken gets
 // no updates, and the other servers go on. Nothing is ever rolled back by a
-// workflow: the report names the snapshot, and a person decides.
+// workflow: the report names the snapshot and the restore points, and a
+// person decides.
 //
 // Everything a run has done is saved before the next thing is begun, so that
 // after a restart of IBRAMENU it goes on where it was, and takes no snapshot
@@ -32,11 +33,12 @@ import (
 const (
 	StepSnapshot = "snapshot"
 	StepPatch    = "patch"
+	StepApps     = "apps"
 	StepCheck    = "check"
 )
 
 // AllSteps lists the steps a workflow can have, in the order they run.
-var AllSteps = []string{StepSnapshot, StepPatch, StepCheck}
+var AllSteps = []string{StepSnapshot, StepPatch, StepApps, StepCheck}
 
 // Snapshotting is what a finding about a workflow's snapshot or backup is
 // about.
@@ -93,8 +95,9 @@ func (s *Schedule) checkSteps() error {
 	if len(chosen) != len(slices.Compact(slices.Sorted(slices.Values(s.Steps)))) {
 		return Invalid{"Unknown workflow step."}
 	}
-	if len(chosen) < 2 {
-		return Invalid{"Choose at least two steps. For a single step, add a scheduled check or a patch window."}
+	// App updates are the one step that no other kind of schedule has.
+	if len(chosen) < 2 && !slices.Equal(chosen, []string{StepApps}) {
+		return Invalid{"Choose at least two steps, or only app updates. For a check or system updates alone, add a scheduled check or a patch window."}
 	}
 	s.Steps = chosen
 	switch {
@@ -142,6 +145,10 @@ type flow struct {
 	Installed int    `json:"installed,omitempty"`
 	Reboots   int    `json:"reboots,omitempty"`
 	Failed    string `json:"failed,omitempty"`
+	// Apps is true once the step "apps" has ended, and AppsUpdated is how
+	// many apps it updated.
+	Apps        bool `json:"apps,omitempty"`
+	AppsUpdated int  `json:"appsUpdated,omitempty"`
 	// Halted says why the run stopped early, if it did.
 	Halted string `json:"halted,omitempty"`
 }
@@ -168,6 +175,15 @@ type flowServer struct {
 	NoSnapshot bool  `json:"noSnapshot,omitempty"`
 	BackupJob  int64 `json:"backupJob,omitempty"`
 	BackedUp   bool  `json:"backedUp,omitempty"`
+	// AppsDone is true once this server's apps were looked at. AppsTried
+	// lists the apps whose update has ended or was left alone, AppID is the
+	// app that is being updated, AppJob the change on the server that does
+	// it, and AppImages what it changes, for the report.
+	AppsDone  bool     `json:"appsDone,omitempty"`
+	AppsTried []string `json:"appsTried,omitempty"`
+	AppID     string   `json:"appId,omitempty"`
+	AppJob    int64    `json:"appJob,omitempty"`
+	AppImages string   `json:"appImages,omitempty"`
 }
 
 // flowRun is a workflow's run while it is worked on.
@@ -271,6 +287,11 @@ func (s *Service) flowSteps(ctx context.Context, w *flowRun, patchRun int64) err
 	}
 	if w.sch.has(StepPatch) && !w.flow.Patched && w.flow.Halted == "" {
 		if err := s.flowPatch(ctx, w, patchRun); err != nil {
+			return err
+		}
+	}
+	if w.sch.has(StepApps) && !w.flow.Apps && w.flow.Halted == "" {
+		if err := s.flowApps(ctx, w); err != nil {
 			return err
 		}
 	}
@@ -900,6 +921,13 @@ func (w *flowRun) summary() (state, detail string) {
 		}
 		if w.flow.Reboots > 0 {
 			parts = append(parts, count(w.flow.Reboots, "server needs", "servers need")+" a reboot.")
+		}
+	}
+	if w.sch.has(StepApps) && (w.flow.Apps || w.flow.AppsUpdated > 0) {
+		if w.flow.AppsUpdated == 0 {
+			parts = append(parts, "No apps were updated.")
+		} else {
+			parts = append(parts, count(w.flow.AppsUpdated, "app", "apps")+" updated.")
 		}
 	}
 	if len(w.flow.Servers) == 0 {

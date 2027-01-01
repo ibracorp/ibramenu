@@ -9,6 +9,7 @@ not have to run on a Proxmox node, and it is safer not to.
 |---|---|
 | [With Docker](#with-docker) | You already use Docker. Nothing is built |
 | [Without Docker](#without-docker) | A plain Debian or Ubuntu machine or container. One script installs a service |
+| [On Proxmox, with one command](#on-proxmox-with-one-command) | You have a Proxmox VE node and nothing else yet. One script creates a small container and installs IBRAMENU in it |
 | [From the code](#from-the-code) | You want what is newer than the last preview, or your own changes |
 
 Read [the preview notes](../PREVIEW.md) first: IBRAMENU 3.0 is an early preview. Coming from the
@@ -79,6 +80,62 @@ in. It can write to its data folder and nowhere else.
   signatures made with a key that is never on GitHub, and Linux servers only accept those. See
   [Release key](how-it-works.md#release-key).
 
+## On Proxmox, with one command
+
+For a Proxmox VE 9 node. In the node's shell (select the node in Proxmox, then **Shell**), as root:
+
+```bash
+wget https://raw.githubusercontent.com/ibracorp/ibramenu/v3/platform/packaging/proxmox-install.sh
+less proxmox-install.sh       # read it before you run it: it is short, and it runs as root on your node
+bash proxmox-install.sh
+```
+
+It first shows what it is about to create and asks. Nothing is changed before you answer `y`:
+
+```text
+This creates one new container on this node and installs IBRAMENU in it:
+
+  ID and name    105, ibramenu
+  Size           1 core, 512 MB memory, 4 GB disk on "local-lvm"
+  Network        vmbr0, address from DHCP
+  System         Debian 13, downloaded from Proxmox to "local" (about 130 MB) and kept there
+  IBRAMENU       version 3.0.0-preview.2, from github.com/ibracorp/ibramenu/releases, checked against its checksum
+  Also           unprivileged, with nesting, starts when the node starts, no root password
+
+No other guest is changed. If a step fails, the new container is removed again.
+Create it now? [y/N]
+```
+
+Then it downloads the IBRAMENU package and checks it against its published checksum, creates the
+container, and runs the same installer inside it as [Without Docker](#without-docker). At the end
+it shows the address to open and the setup code. This takes about a minute.
+
+> **Not tried on a real Proxmox node yet.** It has only run against stand-ins for Proxmox's
+> commands. It also needs a release with a package, and `3.0.0-preview.1` has none: until
+> `3.0.0-preview.2` is out, the script shows its plan and then stops without creating anything.
+
+- **Your own choices:** `--id 120`, `--storage NAME`, `--bridge vmbr1`, `--hostname NAME`,
+  `--version 3.0.0-preview.2`. `bash proxmox-install.sh --help` lists them all.
+- **No DHCP on that network:** give it a fixed address, such as
+  `--address 192.168.1.50/24 --gateway 192.168.1.1`.
+- **What it leaves alone:** every guest that exists. The ID must be free. If a step fails, it
+  removes only the container that this run created, which it recognises by a mark in the
+  container's notes. `--keep` keeps that container instead, to look at what went wrong.
+- **What stays on the node:** the container, and Proxmox's Debian 13 template if it was not there
+  before. Nothing is installed on the node itself, and no account or token is created.
+  [First setup](first-setup.md) connects IBRAMENU to Proxmox afterwards, with read-only access
+  to start with.
+- **Get a shell inside the container:** `pct enter ID` on the node. Its root account has no
+  password, so nobody can sign in to it over the network or on its console.
+- **Keep Debian in the container up to date:** `pct exec ID -- sh -c 'apt update && apt -y full-upgrade'`.
+- **A node without internet:** download `ibramenu-VERSION-linux-amd64.tar.gz` from the release
+  page on another computer, copy it to the node and add `--package FILE`. The Debian 13 template
+  must be on the node already. A package you bring yourself is not checked.
+- **How the download is protected:** as [Without Docker](#without-docker): HTTPS and the published
+  checksum for the package, and Proxmox's own check for the template. The script itself comes
+  from GitHub over HTTPS and nothing checks it but you, which is why the steps above have you
+  read it first.
+
 ## From the code
 
 To try what is newer than the last preview, or your own changes.
@@ -128,6 +185,15 @@ Without Docker:
 sudo sh /usr/local/lib/ibramenu/install.sh --uninstall                 # keeps the data in /var/lib/ibramenu
 sudo sh /usr/local/lib/ibramenu/install.sh --uninstall --delete-data   # deletes your account, connections and history too
 ```
+
+On Proxmox, installed with one command (the ID is the container's):
+
+```bash
+pct stop ID && pct destroy ID      # deletes the container with your account, connections and history
+```
+
+To keep your data, [download a backup](backup.md) first. The Debian 13 template stays on the
+node: delete it under the storage's **CT Templates** if you don't want it.
 
 Then delete IBRAMENU's accounts in Proxmox (`ibramenu@pve`, `ibramenu-actions@pve` and
 `ibramenu-create@pve`, under Datacenter, Permissions, Users), and run

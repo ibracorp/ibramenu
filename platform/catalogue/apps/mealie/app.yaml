@@ -1,0 +1,39 @@
+recipe: 1
+id: mealie
+name: Mealie
+summary: Keeps your recipes, plans your meals and writes the shopping list.
+category: productivity
+website: https://mealie.io
+maintainers: [Sycotix]
+architectures: [amd64, arm64]
+requires:
+  memory_mb: 1024
+
+inputs:
+  WEB_PORT:
+    type: port
+    label: Web interface port
+    default: 9925
+  WEB_ADDRESS:
+    type: url
+    label: Address people open Mealie at
+    help: Change it if you put Mealie behind a reverse proxy.
+    default: http://${HOST_ADDRESS}:${WEB_PORT}
+
+storage:
+  DATA_DIR:
+    label: Recipes, pictures and users
+    folder: ./data
+    backup: true
+
+web:
+  port: WEB_PORT
+  path: /
+health:
+  port: WEB_PORT
+  path: /api/app/about
+  start_seconds: 180
+
+upgrade:
+  backup_first: true
+  notes: Open Mealie straight after installing and follow its first-time setup, which replaces the built-in starting account.
