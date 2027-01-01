@@ -1119,6 +1119,15 @@ export interface CatalogueApp {
   untested?: boolean;
   backupFirst?: boolean;
   upgradeNotes?: string;
+  /** True if the app opens a port on the server, on every address the server has. */
+  published?: boolean;
+  /**
+   * What someone who reaches a new install finds: no sign-in, a setup that makes the first
+   * visitor the administrator, a password anyone can look up, or open sign-ups.
+   */
+  start?: "open" | "setup" | "password" | "signup";
+  /** What to know straight after installing. */
+  firstRun?: string;
   /** IBRAMENU 2 had this app, so an existing install can be taken over. */
   version2?: boolean;
   version2Notes?: string;
@@ -1149,6 +1158,8 @@ export interface AppSetItem {
   state: "waiting" | "installing" | "ok" | "failed" | "skipped";
   /** Why it wasn't installed, or what to know about one that was. */
   detail?: string;
+  /** What to do straight after installing it. */
+  firstRun?: string;
 }
 
 /** Several apps installed on one server, one after the other. One that fails doesn't stop the others. */

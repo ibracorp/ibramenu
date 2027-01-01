@@ -570,6 +570,7 @@ export function SetItems({ set }: { set: AppSet }) {
             </span>
           </p>
           {item.detail && <p className={item.state === "failed" ? "wrap" : "wrap muted"}>{item.detail}</p>}
+          {item.state === "ok" && item.firstRun && <p className="wrap">{item.firstRun}</p>}
         </li>
       ))}
     </ul>

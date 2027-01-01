@@ -61,6 +61,46 @@ each step as it runs and says plainly which step succeeded and which failed.
   library, are not carried over by themselves: compare the folders in the check with what the app
   used before. Read the app's note about its version first, and make a backup if it says so.
 
+## Who can reach an app
+
+Docker opens an app's port on **every address the server has**. On a home network that means
+everyone on the network. On a rented server with an address on the internet it means everyone,
+and many apps start without a sign-in, or hand the administrator account to the first visitor.
+
+So the install form says two things:
+
+- **After installing**, above the settings: what the app is like at its first start, such as a
+  starting password to change, "the first person to open it becomes its administrator", or where
+  to find a password that was generated on the server. When several apps are installed in one
+  go, each app's line appears under it as soon as it is installed.
+- **Who can reach this**, with the result of the check: what the server's address says.
+
+| The server's address | What the form says |
+|---|---|
+| An address on the internet | A red warning for every app that opens a port: anyone can reach it as soon as it starts, unless a firewall in front of the server blocks its port. |
+| `100.64.0.0` to `100.127.255.255`, which Tailscale and some internet providers use | A red warning for an app that lets a stranger in: everyone on that network can reach it. |
+| A private address, such as `192.168.1.20` | A plain note for an app that lets a stranger in: it is open to everyone on your network, and to the internet if your router forwards its port. |
+| Anything else | That IBRAMENU can't tell. |
+
+What IBRAMENU can and can't know:
+
+- It knows **one** address of the server: the IPv4 address the server uses to reach other
+  machines. It does not see the server's other addresses, and **no IPv6 address**. A server with
+  a private IPv4 address and a public IPv6 address gets the plain note, although its apps can be
+  reached from the internet.
+- It can't see what is in front of the server: a router that forwards a port to it, or a
+  firewall of your hosting provider that blocks one. So the form never says that an app can't be
+  reached. No warning means IBRAMENU has nothing to go by, not that nobody can get in.
+- **A firewall on the server itself, such as `ufw`, does not stop ports that Docker opens.**
+  Docker adds its own rules in front of it. Use the firewall of your hosting provider or router,
+  or put the apps behind a reverse proxy or a VPN.
+- The address typed under **Address people use to reach this server** only changes the links
+  IBRAMENU and some apps build. It doesn't change where the app's port is opened.
+- IBRAMENU can't yet open an app on one address only. That is planned.
+
+Which apps let a stranger in is a list inside IBRAMENU, made from each app's own guide. It says
+what an app does when it is new, not what it does after you set it up.
+
 ## Install several apps at once
 
 **Install several apps**, beside the Catalogue heading, installs a whole set on the chosen

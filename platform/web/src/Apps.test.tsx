@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { appState } from "./AppsPage";
+import { reachOf } from "./Reach";
 import type { HostApp } from "./api";
 
 afterEach(() => {
@@ -388,4 +389,124 @@ test("someone who may not install apps isn't offered several at once", async () 
   serverAt({ ...base("read-only"), "GET /catalogue": [200, { apps: [dozzle, radarr, sonarr], bundles }] });
   await openApps();
   expect(screen.queryByRole("button", { name: "Install several apps" })).toBeNull();
+});
+
+test("tells a public address from a private and a shared one, and says nothing it can't know", () => {
+  for (const [address, reach] of [
+    ["203.0.114.7", "public"],
+    ["8.8.8.8", "public"],
+    ["172.32.0.1", "public"],
+    ["100.128.0.1", "public"],
+    ["2a01:4f8:1:2::3", "public"],
+    ["[2606:4700::1111]", "public"],
+    ["10.1.2.3", "private"],
+    ["172.16.0.9", "private"],
+    ["172.31.255.255", "private"],
+    ["192.168.1.20", "private"],
+    ["fd12:3456::1", "private"],
+    ["100.64.0.1", "shared"],
+    ["100.101.102.103", "shared"],
+    ["100.127.255.255", "shared"],
+    ["127.0.0.1", "unknown"],
+    ["169.254.10.1", "unknown"],
+    ["192.0.2.10", "unknown"],
+    ["2001:db8::1", "unknown"],
+    ["fe80::1", "unknown"],
+    ["::1", "unknown"],
+    ["media.example.com", "unknown"],
+    ["999.1.1.1", "unknown"],
+    ["", "unknown"],
+    [undefined, "unknown"],
+  ] as const) {
+    expect(reachOf(address), String(address)).toBe(reach);
+  }
+});
+
+const ollama = {
+  id: "ollama", name: "Ollama", summary: "Runs language models.", category: "ai", maintainers: ["Sycotix"], architectures: ["amd64"],
+  recipe: "d".repeat(64), images: ["ollama/ollama:0.40"], hasWeb: false, inputs: [{ name: "WEB_PORT", type: "port", label: "Port", default: "11434" }],
+  storage: [], access: [], published: true, start: "open", firstRun: "Ollama has no password, so keep its port inside your network.",
+};
+const at = (address: string) => [{ name: "HOST_ADDRESS", value: address, from: "default" }, { name: "WEB_PORT", value: "11434", from: "default" }];
+
+async function checkOllamaAt(address: string) {
+  serverAt({
+    ...base("manage"),
+    "GET /catalogue": [200, { apps: [ollama, { ...sonarr, published: true }] }],
+    "POST /hosts/4/apps/ollama/plan": [200, plan(at(address), { app: "ollama" })],
+    "POST /hosts/4/apps/sonarr/plan": [200, plan(at(address))],
+  });
+  await openApps();
+}
+
+test("shows what to do straight after installing, and warns when the server has a public address", async () => {
+  await checkOllamaAt("203.0.114.7");
+  press("Install Ollama");
+  const panel = within(await screen.findByRole("group", { name: "Install Ollama" }));
+  expect(panel.getByText(/Ollama has no password, so keep its port inside your network/).textContent).toContain("After installing.");
+  expect(panel.queryByRole("note", { name: "Who can reach this" })).toBeNull(); // with the check, right above the button
+  await panel.findByDisplayValue("203.0.114.7");
+  press("Check on media");
+  const note = await panel.findByRole("note", { name: "Who can reach this" });
+  expect(note.className).toBe("reach bad");
+  expect(note.textContent).toContain("Public address. 203.0.114.7 is an address on the internet, so anyone can reach Ollama as soon as it starts, unless a firewall in front of media blocks its port.");
+  expect(note.textContent).toContain("such as ufw, doesn't stop ports that Docker opens");
+  expect(note.textContent).toContain("No sign-in: Ollama");
+});
+
+test("on a public address, an app with its own sign-in is still said to be reachable", async () => {
+  await checkOllamaAt("203.0.114.7");
+  press("Install Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Install Sonarr" }));
+  await panel.findByDisplayValue("203.0.114.7");
+  press("Check on media");
+  const note = await panel.findByRole("note", { name: "Who can reach this" });
+  expect(note.textContent).toContain("anyone can reach Sonarr");
+  expect(within(note).queryByRole("list")).toBeNull();
+});
+
+test("a private or shared address is never called safe, and the address typed into the form isn't the one that counts", async () => {
+  await checkOllamaAt("192.168.1.20");
+  press("Install Ollama");
+  let panel = within(await screen.findByRole("group", { name: "Install Ollama" }));
+  // Typing a public name for the links changes nothing about where the app is opened.
+  fireEvent.change(await panel.findByDisplayValue("192.168.1.20"), { target: { value: "203.0.114.7" } });
+  press("Check on media");
+  let note = await panel.findByRole("note", { name: "Who can reach this" });
+  expect(note.className).toBe("reach");
+  expect(note.textContent).toContain("192.168.1.20 is a private address, so Ollama is open to everyone on your network.");
+  expect(note.textContent).toContain("if your router forwards its port, or if media has a public IPv6 address, which IBRAMENU can't see yet");
+  expect(note.textContent).not.toMatch(/safe|can't be reached|cannot be reached/i);
+  // An app with its own sign-in on a private address gets no note at all.
+  press("Close");
+  press("Install Sonarr");
+  panel = within(await screen.findByRole("group", { name: "Install Sonarr" }));
+  await panel.findByDisplayValue("192.168.1.20");
+  press("Check on media");
+  await panel.findByText("Start the app");
+  expect(panel.queryByRole("note", { name: "Who can reach this" })).toBeNull();
+
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  await checkOllamaAt("100.101.102.103");
+  press("Install Ollama");
+  panel = within(await screen.findByRole("group", { name: "Install Ollama" }));
+  await panel.findByDisplayValue("100.101.102.103");
+  press("Check on media");
+  note = await panel.findByRole("note", { name: "Who can reach this" });
+  expect(note.textContent).toContain("Shared address. 100.101.102.103 is in the range that Tailscale and some internet providers use, so everyone on that network can reach Ollama.");
+  expect(note.textContent).toContain("which IBRAMENU can't see");
+});
+
+test("notes about moving to a newer version aren't shown at install", async () => {
+  serverAt({
+    ...base("manage"),
+    "GET /catalogue": [200, { apps: [{ ...ollama, upgradeNotes: "Only for updates." }] }],
+    "POST /hosts/4/apps/ollama/plan": [200, plan(at("10.0.0.5"), { app: "ollama" })],
+  });
+  await openApps();
+  press("Install Ollama");
+  const install = within(await screen.findByRole("group", { name: "Install Ollama" }));
+  expect(install.getByText(/keep its port inside your network/)).toBeTruthy();
+  expect(install.queryByText("Only for updates.")).toBeNull();
 });
