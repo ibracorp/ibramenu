@@ -122,6 +122,12 @@ type Server struct {
 	// Privileged marks the containers, by their ID, whose backups only root
 	// may restore.
 	Privileged map[int]bool
+	// Updates are the pending updates of each node, by its name, as the node's
+	// own list has them. Like Proxmox, the server only shows them to a token
+	// that can merely read from version 9.2.31 on: before that it wants
+	// Sys.Modify. UpdatesBroken are the nodes that give no answer about them.
+	Updates       map[string][]map[string]any
+	UpdatesBroken map[string]bool
 	// newCards counts the network cards that got a new hardware address.
 	newCards int
 	// Addresses are the addresses that running guests got from the network,
@@ -421,9 +427,77 @@ func New() *Server {
 		}
 		http.Error(w, "no such task", http.StatusInternalServerError)
 	})
+	mux.HandleFunc("GET /api2/json/nodes", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := []map[string]any{}
+		resources, _ := s.Resources.([]map[string]any)
+		for _, resource := range resources {
+			if resource["type"] == "node" {
+				list = append(list, map[string]any{"node": resource["node"], "status": resource["status"], "type": "node"})
+			}
+		}
+		send(w, list)
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/apt/update", func(w http.ResponseWriter, r *http.Request) {
+		who := token(w, r)
+		if who == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		node := r.PathValue("node")
+		rights := map[string]any{"read": s.Rights, "action": s.ActionRights, "create": s.CreateRights}[who]
+		if !may(rights, "Sys.Modify") && !(s.auditorSeesUpdates() && may(rights, "Sys.Audit")) {
+			http.Error(w, "Permission check failed (/nodes/"+node+", Sys.Modify)", http.StatusForbidden)
+			return
+		}
+		if s.UpdatesBroken[node] {
+			// What a node answers when it cannot reach the node that was asked about.
+			http.Error(w, "No route to host", 595)
+			return
+		}
+		list := s.Updates[node]
+		if list == nil {
+			list = []map[string]any{}
+		}
+		send(w, list)
+	})
 	s.addCreate(mux, token, send)
 	s.Server = httptest.NewTLSServer(mux)
 	return s
+}
+
+// may reports whether the answer of /access/permissions has a right on any path.
+func may(rights any, right string) bool {
+	paths, _ := rights.(map[string]map[string]int)
+	for _, granted := range paths {
+		if granted[right] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// auditorSeesUpdates reports whether the server's version is 9.2.31 or
+// later, from which Proxmox shows pending updates to a token with Sys.Audit.
+func (s *Server) auditorSeesUpdates() bool {
+	version := s.Version
+	if version == "" {
+		version = "8.4.1"
+	}
+	var major, minor, patch int
+	fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch)
+	return major > 9 || major == 9 && (minor > 2 || minor == 2 && patch >= 31)
+}
+
+// Update is one pending update in the form Proxmox lists it.
+func Update(name, from, to string) map[string]any {
+	return map[string]any{"Package": name, "Title": name, "Description": name, "Origin": "Proxmox", "OldVersion": from, "Version": to,
+		"Priority": "optional", "Section": "admin", "Arch": "amd64"}
 }
 
 // actionTokenMay reports whether ActionRights has a right on any path.

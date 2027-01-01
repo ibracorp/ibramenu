@@ -30,6 +30,10 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   tells you if one fails. The page warns while the backups are on the same disk as IBRAMENU, and
   `IBRAMENU_BACKUP_DIR` saves them to another disk or a network share.
   [Scheduled backups](docs/backup.md#scheduled-backups)
+- **Pending updates of Proxmox itself.** Home and the scheduled check show how many updates are
+  pending on each Proxmox node. IBRAMENU only shows them: you install them in Proxmox. On Proxmox
+  VE older than 9.2.31 it says that it can't see them, because those versions hide the list from
+  a read-only account. [Pending updates of Proxmox itself](docs/proxmox.md#pending-updates-of-proxmox-itself)
 - **Install IBRAMENU on your phone like an app.** Add it to the home screen of an iPhone, an iPad
   or an Android phone: it gets its own icon and opens full screen. It also installs from Chrome
   and Edge on a computer. [Install it on your phone](docs/first-setup.md#install-it-on-your-phone)

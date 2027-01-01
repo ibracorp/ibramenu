@@ -67,6 +67,9 @@ For people who want to know what IBRAMENU does under the bonnet before they trus
   page is visible. Nothing from it is saved.
 - "Needs attention" lists nodes that are offline, storage that is not available or at least 90% full,
   and guests that no backup job covers. Templates are not counted.
+- The home page and the scheduled check also ask each node that is online for its pending updates
+  (`/nodes/NODE/apt/update`), with the read-only token. That request only reads the node's own
+  list. See [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself).
 - The `audit_log` table records who signed in, who connected or removed a server, who turned actions
   on or off, and every action on a guest: when it was asked for or refused, and how it ended.
 

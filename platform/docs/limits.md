@@ -58,6 +58,10 @@
   tried on a real Proxmox node yet, only against stand-ins for Proxmox's commands. It needs a
   release with a package, so it works from `3.0.0-preview.2` on. It is made for Proxmox VE 9
   and one node's own storage and network: no VLAN, no IPv6 address, no arm64.
+- [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) have only run
+  in the tests so far, not against a real node. IBRAMENU shows them and can't install them, it
+  can't tell which of them are security updates, and on Proxmox VE older than 9.2.31 it can't see
+  them at all.
 - The [public demo](public-demo.md) has run on test machines and in a real browser, not yet on
   the internet behind a tunnel, and its Compose file has not run with a real Docker.
 - The [search](first-setup.md#search-everything) finds things by name, place and state. It does
