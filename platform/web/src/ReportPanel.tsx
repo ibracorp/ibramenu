@@ -270,7 +270,7 @@ export function ReportPanel({ run, result, resultClass, onClose }: Props) {
           {problem}
         </p>
       )}
-      {!full && !problem && <p role="status">Loading…</p>}
+      {!full && !problem && <p role="status" className="working">Loading…</p>}
       {full && (
         <>
           <p className={resultClass(full)}>{result(full)}</p>

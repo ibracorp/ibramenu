@@ -65,7 +65,7 @@ export function BackupPage() {
           {problem}
         </p>
       ) : !ready ? (
-        <p role="status">Loading…</p>
+        <p role="status" className="working">Loading…</p>
       ) : !ready.available ? (
         <p className="empty">Backups aren't available here.</p>
       ) : (
@@ -546,7 +546,7 @@ export function Restarting({ restoring }: { restoring: Restoring }) {
   }
   return (
     <>
-      <p role="status">Restoring {what}. IBRAMENU is restarting…</p>
+      <p role="status" className="working">Restoring {what}. IBRAMENU is restarting…</p>
       {state === "slow" && (
         <p className="muted">
           This is taking longer than usual. Reload the page: your browser may ask you to accept the certificate that

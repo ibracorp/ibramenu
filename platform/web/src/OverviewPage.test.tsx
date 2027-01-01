@@ -190,3 +190,21 @@ test("says when agents are out of date, with a link to update them", async () =>
   expect(screen.getByRole("link", { name: "See what to do" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Update all agents" })).toBeNull();
 });
+
+test("says when alerts didn't get out, as during an outage", async () => {
+  serverAnswers([200, signedIn], [200, { ...overview, alerts: { waiting: 2, failed: 1 } }]);
+  render(<App />);
+  await screen.findByText(/2 alerts haven't been sent yet\. IBRAMENU keeps trying for a day\. 1 alert couldn't be sent in the last day\./);
+  expect(screen.getByRole("link", { name: "See why" }).getAttribute("href")).toBe("/alerts");
+  cleanup();
+  serverAnswers([200, signedIn], [200, { ...overview, alerts: { waiting: 1, failed: 0 } }]);
+  render(<App />);
+  await screen.findByText(/1 alert hasn't been sent yet\. IBRAMENU keeps trying for a day\./);
+  expect(screen.queryByText(/couldn't be sent in the last day/)).toBeNull();
+  cleanup();
+  // Nothing about alerts while they all got out.
+  serverAnswers([200, signedIn], [200, overview]);
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "media" });
+  expect(screen.queryByRole("link", { name: "See why" })).toBeNull();
+});

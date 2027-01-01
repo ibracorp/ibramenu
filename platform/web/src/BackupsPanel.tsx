@@ -79,7 +79,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
         </button>
       </div>
       {problem && <p className="bad">{problem}</p>}
-      {!backups && !problem && <p role="status">Loading backups…</p>}
+      {!backups && !problem && <p role="status" className="working">Loading backups…</p>}
       {backups?.length === 0 && (
         <>
           <p className="bad">IBRAMENU can't see any backups of this guest.</p>
@@ -140,7 +140,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
       )}
 
       {!can.operate ? null : busy ? (
-        <p role="status">An action is running for this guest. Backup and restore are available once it finishes.</p>
+        <p role="status" className="working">An action is running for this guest. Backup and restore are available once it finishes.</p>
       ) : restoring && canRestore && can.admin ? (
         <Form
           key={`${restoring.volume} ${options?.nextId ?? 0}`}
@@ -166,7 +166,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
             It keeps the name and settings of {guest.name || "the original"}, with new MAC addresses. If it uses a static IP address, change it on one of the two before running both.
           </p>
           {optionsProblem && <p className="bad">{optionsProblem}</p>}
-          {!options && !optionsProblem && <p role="status">Loading the free IDs and storage…</p>}
+          {!options && !optionsProblem && <p role="status" className="working">Loading the free IDs and storage…</p>}
           {options && disks.length === 0 && (
             <p className="bad">
               No storage on {guest.node} can hold this guest's disks right now. Check the storage in Proxmox under Datacenter, Storage.

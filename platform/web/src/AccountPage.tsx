@@ -119,7 +119,7 @@ function TwoFactorSection() {
         {problem}
       </p>
     ) : (
-      <p role="status">Loading…</p>
+      <p role="status" className="working">Loading…</p>
     );
   } else if (codes) {
     body = <RecoveryCodes codes={codes} onDone={() => setCodes(undefined)} />;

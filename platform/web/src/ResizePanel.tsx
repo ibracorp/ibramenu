@@ -103,13 +103,13 @@ export function ResizePanel({ id, guest, busy, onSent, onClose }: ResizeProps) {
         </button>
       </div>
       {problem && <p className="bad">{problem}</p>}
-      {!size && !problem && <p role="status">Loading its size from Proxmox…</p>}
+      {!size && !problem && <p role="status" className="working">Loading its size from Proxmox…</p>}
       {size && pending.length > 0 && (
         <p className="notes">
           <span className="note">After the next restart: {pending.join(", ")}</span>
         </p>
       )}
-      {size && busy && <p role="status">Proxmox is growing the disk…</p>}
+      {size && busy && <p role="status" className="working">Proxmox is growing the disk…</p>}
       {result && !busy && (
         <p role="status" className={result.good ? "good" : "bad"}>
           {result.text}

@@ -101,7 +101,7 @@ export function eventsText(events: AlertEvent[]): string {
 /** Says how an alert went to one channel. */
 export function deliveryText(delivery: AlertDelivery): string {
   if (delivery.state === "sent") return "Sent";
-  if (delivery.state === "pending") return delivery.detail ? `Not sent yet, trying again soon. ${delivery.detail}` : "Sending…";
+  if (delivery.state === "pending") return delivery.detail ? `Not sent yet. IBRAMENU keeps trying for a day. ${delivery.detail}` : "Sending…";
   return delivery.detail ? `Not sent. ${delivery.detail}` : "Not sent";
 }
 
@@ -148,7 +148,7 @@ export function AlertsPage() {
           {data ? `This may be out of date. ${problem}` : problem}
         </p>
       )}
-      {!data && !problem && <p role="status">Loading…</p>}
+      {!data && !problem && <p role="status" className="working">Loading…</p>}
       {data && (
         <>
           <div className="row section-head">

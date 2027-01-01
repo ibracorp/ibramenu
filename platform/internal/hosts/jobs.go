@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
 
@@ -24,6 +26,13 @@ const (
 	answerWait = 70 * time.Minute
 
 	maxOutput = 100 << 10 // bytes of program output that are kept for a job
+
+	// maxRequest is the longest request that is sent to an agent, in bytes.
+	// An agent reads 64 KiB and drops a request that is longer, without an
+	// answer: the change would count as running, with nothing happening on
+	// the server, until it is given up. So a longer one is never saved.
+	// The rest is room for what is sent around the request.
+	maxRequest = 60 << 10
 )
 
 // Actions that change a Linux server.
@@ -40,7 +49,10 @@ const (
 var (
 	ErrBusy     = errors.New("Another change is in progress on this server. Wait for it to finish.")
 	ErrPackages = errors.New("Choose at least one update, with the versions exactly as listed.")
-	errPower    = Refused{"Choose reboot or shutdown."}
+	// ErrTooLong is for a request that an agent would not read to its end.
+	ErrTooLong     = errors.New("This is too much to send to the server in one go. Choose less and try again.")
+	ErrTooManyPkgs = errors.New("That's too many updates to install in one go. Install about 500 at a time from the server's tile: untick the rest, then come back for them.")
+	errPower       = Refused{"Choose reboot or shutdown."}
 )
 
 // NotAllowed says that a server's own limit forbids a change.
@@ -110,6 +122,12 @@ func (s *Service) startWith(ctx context.Context, id int64, user, action, subject
 	if err != nil {
 		return Job{}, err
 	}
+	if len(raw) > maxRequest {
+		if req.Op == ops.UpdatesInstall {
+			return Job{}, ErrTooManyPkgs
+		}
+		return Job{}, ErrTooLong
+	}
 	now := s.now()
 	job := Job{HostID: id, User: user, Action: action, Subject: subject, State: "queued", StartedAt: now.Unix()}
 
@@ -166,6 +184,33 @@ func (s *Service) startWith(ctx context.Context, id int64, user, action, subject
 	s.audit(ctx, user, actionWords[action], job.target(), "asked")
 	s.wakeAgent(id)
 	return job, nil
+}
+
+// Installing returns the servers on which updates are being installed
+// right now, or are about to be.
+func (s *Service) Installing(ctx context.Context) ([]Host, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT host_id FROM linux_jobs WHERE action = ? AND state IN ('queued', 'running')", InstallUpdates)
+	if err != nil {
+		return nil, err
+	}
+	busy := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		busy[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(busy) == 0 {
+		return nil, err
+	}
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, func(host Host) bool { return !busy[host.ID] }), nil
 }
 
 // wakeAgent ends the waiting call of a server's agent, so that it fetches
@@ -336,12 +381,14 @@ func (s *Service) Watch(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for tick := 0; ; tick++ {
+		// Each part is guarded by itself, so that a crash in one, say in a
+		// patch run, does not hold up single changes or app installs.
 		if tick%10 == 0 {
-			s.Sweep(ctx)
+			guard.Try("ending changes that were never answered", func() { s.Sweep(ctx) })
 		}
-		s.Advance(ctx)
-		s.advanceAgentRun(ctx)
-		s.AdvanceAppSets(ctx)
+		guard.Try("following the patch run", func() { s.Advance(ctx) })
+		guard.Try("following the update of all agents", func() { s.watchAgentRun(ctx) })
+		guard.Try("following the installs of several apps", func() { s.AdvanceAppSets(ctx) })
 		select {
 		case <-ctx.Done():
 			return

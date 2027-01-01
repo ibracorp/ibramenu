@@ -1934,6 +1934,8 @@ export interface OverviewProxmox {
 export interface Overview {
   /** Missing while every agent is up to date. ready counts those that can be updated from the Linux servers page now. */
   agents?: { outdated: number; ready: number; version: string };
+  /** Missing while every alert got to its places. waiting: still tried. failed: given up in the last day. */
+  alerts?: { waiting: number; failed: number };
   at: number;
   linux: OverviewLinux[];
   proxmox: OverviewProxmox[];

@@ -65,6 +65,12 @@ How IBRAMENU does it depends on the server:
   says so. The agent won't do it while the package manager is in use, and an agent from before
   this version must be updated first.
 
+While IBRAMENU is installing updates on a server, it won't shut the server down or reboot it,
+through Proxmox or through the agent, and the Proxmox page refuses Shut down, Restart, Stop and
+a stop-mode backup for that guest: a package manager that is cut off halfway can leave a server
+that no longer installs anything. Wait for the install to finish. If it really can't wait, do
+it in Proxmox itself.
+
 If IBRAMENU itself appears to run on the server, the question says so: a reboot takes IBRAMENU
 offline until the server is back. IBRAMENU can't always tell, so don't rely on the warning.
 
@@ -90,6 +96,9 @@ root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
   is asked, so IBRAMENU can restart in the middle without losing track.
 - A change is sent to a server once. If the server never answers, the change is shown as "Outcome
   unknown" after 70 minutes instead of being sent again. Check on the server what happened.
+- One request installs up to about 1,000 updates. With more than that, which happens on a server
+  that was not patched for a long time, IBRAMENU says so at once: untick some, install about 500
+  at a time, then come back for the rest. A patch run stops at such a server with the same words.
 - IBRAMENU does not restart the server. It says when an installed update needs a restart.
 
 ## Update the agent

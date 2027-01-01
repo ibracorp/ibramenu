@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
@@ -57,16 +58,50 @@ const (
 	// maxLines and maxLine limit what one alert says.
 	maxLines = 20
 	maxLine  = 400 // characters
-	// maxAttempts is how often an alert is sent to a channel that fails.
-	maxAttempts = 4
+	// keepTrying is how long after an alert was raised IBRAMENU keeps
+	// trying a channel that fails. Alerts are raised when something is
+	// wrong, which is often when the internet or the mail server is down
+	// too, so giving up after minutes would lose the ones that matter.
+	keepTrying = 24 * time.Hour
+	// An alert that is sent this long after it was raised says when it
+	// happened, because the place it goes to shows when it arrived.
+	lateAfter = 15 * time.Minute
 	// sendEvery is how often the alerts that wait are looked at.
 	sendEvery = 10 * time.Second
 	// sendTime is the longest that one attempt may take.
 	sendTime = 45 * time.Second
 )
 
-// retryAfter is how long to wait after the first, second and third failure.
-var retryAfter = [...]time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
+// retryAfter is how long to wait after the first, second, third and fourth
+// failure. After every later one it waits as long as after the fourth.
+var retryAfter = [...]time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, 30 * time.Minute}
+
+// nextTry is when an alert that has failed this many times is sent again:
+// after a growing wait, and one last time when its day is over. It reports
+// false if the day is over already.
+func nextTry(now, raised time.Time, attempts int) (time.Time, bool) {
+	last := raised.Add(keepTrying)
+	if !now.Before(last) {
+		return time.Time{}, false
+	}
+	next := now.Add(retryAfter[min(attempts, len(retryAfter))-1])
+	if next.After(last) {
+		next = last
+	}
+	return next, true
+}
+
+// lateLine says when a late alert happened, in the time zone that the
+// weekly summary uses.
+func (s *Service) lateLine(ctx context.Context, raised time.Time) string {
+	zone := time.UTC
+	if settings, err := s.Settings(ctx); err == nil && settings.Zone != "" {
+		if loaded, err := time.LoadLocation(settings.Zone); err == nil {
+			zone = loaded
+		}
+	}
+	return "This happened on " + raised.In(zone).Format("2 January at 15:04 (MST)") + ". It couldn't be sent until now."
+}
 
 // These errors are written for the person.
 var (
@@ -208,6 +243,8 @@ type Service struct {
 	db  *sql.DB
 	box *secrets.Box
 	now func() time.Time
+	// strikes counts how often sending each alert crashed in a row.
+	strikes guard.Strikes
 	// http sends to Discord and Telegram, and open to the addresses that
 	// people enter themselves: an ntfy server or a webhook.
 	http *http.Client
@@ -794,14 +831,26 @@ func (s *Service) Recent(ctx context.Context, limit int) ([]Alert, error) {
 	return list, nil
 }
 
+// NotSent counts the alerts that some place hasn't got: those that failed
+// and are tried again, and those that were given up in the last day. Ones
+// whose place was removed or turned off first are not counted.
+func (s *Service) NotSent(ctx context.Context) (waiting, failed int, err error) {
+	// An alert is given up a day after it was raised.
+	since := s.now().Add(-2 * keepTrying).Unix()
+	err = s.db.QueryRowContext(ctx, `SELECT count(DISTINCT CASE WHEN d.state = 'pending' THEN d.alert_id END),
+		count(DISTINCT CASE WHEN d.state = 'failed' AND a.at >= ? THEN d.alert_id END)
+		FROM alert_deliveries d JOIN alerts a ON a.id = d.alert_id WHERE d.attempts > 0 AND d.state IN ('pending', 'failed')`, since).Scan(&waiting, &failed)
+	return waiting, failed, err
+}
+
 // SendPending sends the alerts that wait for their first or next attempt.
 func (s *Service) SendPending(ctx context.Context) {
 	type waiting struct {
-		id, channel int64
-		attempts    int
-		m           message
+		id, channel, at int64
+		attempts        int
+		m               message
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT d.id, d.channel_id, d.attempts, a.kind, a.level, a.title, a.lines FROM alert_deliveries d
+	rows, err := s.db.QueryContext(ctx, `SELECT d.id, d.channel_id, d.attempts, a.at, a.kind, a.level, a.title, a.lines FROM alert_deliveries d
 		JOIN alerts a ON a.id = d.alert_id WHERE d.state = 'pending' AND d.next_try <= ? ORDER BY d.id`, s.now().Unix())
 	if err != nil {
 		if ctx.Err() == nil {
@@ -813,45 +862,69 @@ func (s *Service) SendPending(ctx context.Context) {
 	for rows.Next() {
 		var w waiting
 		var lines string
-		if rows.Scan(&w.id, &w.channel, &w.attempts, &w.m.Kind, &w.m.Level, &w.m.Title, &lines) == nil {
+		if rows.Scan(&w.id, &w.channel, &w.attempts, &w.at, &w.m.Kind, &w.m.Level, &w.m.Title, &lines) == nil {
 			json.Unmarshal([]byte(lines), &w.m.Lines)
 			list = append(list, w)
 		}
 	}
 	rows.Close()
-	for _, w := range list {
-		if ctx.Err() != nil {
-			return // it stays pending and is sent after the next start
+	save := func(w waiting, state, detail string, next int64) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := s.db.ExecContext(ctx, "UPDATE alert_deliveries SET state = ?, detail = ?, attempts = ?, next_try = ? WHERE id = ?",
+			state, detail, w.attempts, next, w.id); err != nil {
+			slog.Error("the result of an alert could not be saved", "error", err)
 		}
+	}
+	// deliver reports false when IBRAMENU is stopping: what is left stays
+	// pending and is sent after the next start.
+	deliver := func(w waiting) bool {
 		state, detail, next := "sent", "", int64(0)
 		c, err := s.channel(ctx, w.channel)
 		switch {
 		case errors.Is(err, ErrNotFound):
 			state, detail = "failed", "The channel was removed before this was sent."
 		case err != nil:
-			continue
+			return true
 		case !c.Enabled:
 			state, detail = "failed", "The channel was turned off before this was sent."
 		default:
+			raised := time.Unix(w.at, 0)
 			// The link is chosen by the whole kind, and the message carries the plain one.
 			w.m.Link, w.m.Kind = s.linkFor(ctx, w.m.Kind), plainKind(w.m.Kind)
+			if s.now().Sub(raised) >= lateAfter {
+				w.m.Lines = append(w.m.Lines, s.lateLine(ctx, raised))
+			}
 			err = s.send(ctx, c, w.m)
 			if ctx.Err() != nil {
-				return
+				return false
 			}
 			w.attempts++
-			if err != nil && w.attempts >= maxAttempts {
-				state, detail = "failed", personText(err)
-				s.audit(ctx, "alerts", "send alert", c.Name, fmt.Sprintf("failed after %d attempts: %s", w.attempts, detail))
-			} else if err != nil {
-				state, detail, next = "pending", personText(err), s.now().Add(retryAfter[w.attempts-1]).Unix()
+			if err != nil {
+				state, detail = "pending", personText(err)
+				if again, ok := nextTry(s.now(), raised, w.attempts); ok {
+					next = again.Unix()
+				} else {
+					state = "failed"
+					s.audit(ctx, "alerts", "send alert", c.Name, fmt.Sprintf("failed after %d attempts in a day: %s", w.attempts, detail))
+				}
 			}
 		}
-		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		if _, err := s.db.ExecContext(save, "UPDATE alert_deliveries SET state = ?, detail = ?, attempts = ?, next_try = ? WHERE id = ?",
-			state, detail, w.attempts, next, w.id); err != nil {
-			slog.Error("the result of an alert could not be saved", "error", err)
+		save(w, state, detail, next)
+		return true
+	}
+	for _, w := range list {
+		if ctx.Err() != nil {
+			return // it stays pending and is sent after the next start
 		}
-		cancel()
+		goOn := true
+		// An alert that IBRAMENU can't cope with must not keep the alerts
+		// after it from being sent.
+		if s.strikes.Try("sending an alert", w.id, func() { goOn = deliver(w) }) {
+			save(w, "failed", "IBRAMENU ran into an error of its own while sending this. Its log has the details: please report them.", 0)
+		}
+		if !goOn {
+			return
+		}
 	}
 }

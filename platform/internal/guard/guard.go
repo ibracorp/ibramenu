@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sync"
 	"time"
 )
 
@@ -81,3 +82,43 @@ func keep(ctx context.Context, task string, run func(context.Context), first tim
 		}
 	}
 }
+
+// Limit is how often the work on one thing may crash in a row before
+// IBRAMENU stops trying it.
+const Limit = 3
+
+// Strikes counts, for each of many things that one task works on in turn,
+// such as the runs that are under way, how often the work on it crashed in
+// a row. A crash on one of them then holds up neither the others nor the
+// task, and the one that keeps crashing can be ended instead of being tried
+// for good.
+type Strikes struct {
+	mu     sync.Mutex
+	counts map[int64]int
+}
+
+// Try runs the work on one thing and stops a crash in it. It reports true
+// when the work has now crashed Limit times in a row: the caller then ends
+// that thing as failed. The count starts again after that, and after every
+// time the work did not crash.
+func (s *Strikes) Try(task string, id int64, work func()) (giveUp bool) {
+	crashed := Try(task, work)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !crashed {
+		delete(s.counts, id)
+		return false
+	}
+	if s.counts == nil {
+		s.counts = map[int64]int{}
+	}
+	if s.counts[id]++; s.counts[id] < Limit {
+		return false
+	}
+	delete(s.counts, id)
+	return true
+}
+
+// GaveUp is what a run or a job says when it was ended because the work on
+// it kept crashing.
+var GaveUp = fmt.Sprintf("Stopped, because IBRAMENU ran into an error of its own %d times while working on it. Its log has the details: please report them.", Limit)

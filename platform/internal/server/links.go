@@ -157,3 +157,24 @@ func (s *server) linkedHost(ctx context.Context, connection int64, guest int) (h
 	}
 	return hosts.Host{}, false
 }
+
+// installingGuest reports whether a guest is a Linux server on which
+// updates are being installed right now, and names that server. Shutting
+// the guest down then would cut the package manager off halfway.
+func (s *server) installingGuest(ctx context.Context, connection int64, guest int) (string, bool) {
+	list, err := s.hosts.Installing(ctx)
+	if err != nil || len(list) == 0 {
+		return "", false // nothing is being installed anywhere, so Proxmox is not asked
+	}
+	for _, g := range s.proxmox.GuestAddressesOf(ctx, connection, true) {
+		if g.Guest.ID != guest {
+			continue
+		}
+		for _, host := range list {
+			if sharesMAC(host, g.MACs) {
+				return host.Name, true
+			}
+		}
+	}
+	return "", false
+}

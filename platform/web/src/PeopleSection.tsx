@@ -157,7 +157,7 @@ export function PeopleSection({ me }: { me: string }) {
           {problem}
         </p>
       )}
-      {!people && !problem && <p role="status">Loading…</p>}
+      {!people && !problem && <p role="status" className="working">Loading…</p>}
       {people && (
         <div className="scroll" tabIndex={0} role="region" aria-label="List of people">
           <table>

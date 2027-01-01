@@ -25,6 +25,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/trust"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 )
 
@@ -167,6 +168,10 @@ type Service struct {
 	agentMu    sync.Mutex
 	agentRun   *AgentRun
 	agentTrial time.Duration
+
+	// How often the work on a patch run, on the update of all agents and on
+	// a set of apps crashed in a row.
+	patchStrikes, agentStrikes, setStrikes guard.Strikes
 }
 
 // NewService returns a Service. It makes the key that agents recognise this
@@ -450,7 +455,7 @@ func (e Refused) Error() string { return e.Text }
 // ForPerson reports whether the text of an error is meant for the person.
 func ForPerson(err error) bool {
 	return errors.Is(err, ErrNotConnected) || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnit) || errors.As(err, new(Refused)) ||
-		errors.Is(err, ErrBusy) || errors.Is(err, ErrPackages) || errors.As(err, new(NotAllowed)) ||
+		errors.Is(err, ErrBusy) || errors.Is(err, ErrPackages) || errors.Is(err, ErrTooLong) || errors.Is(err, ErrTooManyPkgs) || errors.As(err, new(NotAllowed)) ||
 		errors.Is(err, ErrPatchRunning) || errors.Is(err, ErrPatchServers) || errors.Is(err, ErrPatchEnded) ||
 		errors.Is(err, ErrAgentRunning) || errors.Is(err, ErrAgentNone) || errors.Is(err, ErrAgentEnded) || errors.Is(err, ErrAgentPatch) ||
 		errors.Is(err, ErrPatchAgents)

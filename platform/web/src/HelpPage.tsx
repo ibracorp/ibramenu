@@ -138,7 +138,7 @@ function DiagnosticsSection() {
           {problem}
         </p>
       )}
-      {busy && <p role="status">Asking your servers for their versions…</p>}
+      {busy && <p role="status" className="working">Asking your servers for their versions…</p>}
       {text ? (
         <>
           <pre className="script" ref={shown} tabIndex={0} role="region" aria-label="The diagnostics file">

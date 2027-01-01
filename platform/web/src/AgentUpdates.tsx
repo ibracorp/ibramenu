@@ -161,7 +161,7 @@ export function AgentUpdates({ hosts, run, onChanged }: { hosts: Host[]; run?: A
           <h3>
             Agent update of {formatTime(shown.startedAt)}, started by {shown.user}
           </h3>
-          <p role={busy ? "status" : undefined} className={shown.state === "ok" ? "good" : busy ? undefined : "bad"}>
+          <p role={busy ? "status" : undefined} className={shown.state === "ok" ? "good" : busy ? "working" : "bad"}>
             {runWords[shown.state] ?? shown.state}
           </p>
           {shown.detail && <p className="wrap">{shown.detail}</p>}

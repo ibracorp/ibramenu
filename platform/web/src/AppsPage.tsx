@@ -149,7 +149,7 @@ export function AppsPage() {
           {problem}
         </p>
       )}
-      {!catalogue && !problem && <p role="status">Loading…</p>}
+      {!catalogue && !problem && <p role="status" className="working">Loading…</p>}
       {catalogue && usable.length === 0 && (
         <p className="empty">
           Apps are installed on a Linux server with Docker. No connected server gives IBRAMENU access to Docker yet: add one under{" "}
@@ -337,7 +337,7 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
           {problem}
         </p>
       )}
-      {host && !view && !problem && <p role="status">Loading apps from {host.name}…</p>}
+      {host && !view && !problem && <p role="status" className="working">Loading apps from {host.name}…</p>}
       {host && view && (
         <>
           <h2>On {host.name}</h2>
@@ -583,7 +583,10 @@ export function SetItems({ set }: { set: AppSet }) {
           <p>
             <strong>{item.name}</strong>
             {": "}
-            <span role={item.state === "installing" ? "status" : undefined} className={item.state === "ok" ? "good" : item.state === "failed" ? "bad" : "muted"}>
+            <span
+              role={item.state === "installing" ? "status" : undefined}
+              className={item.state === "ok" ? "good" : item.state === "failed" ? "bad" : item.state === "installing" ? "muted working" : "muted"}
+            >
               {itemWords[item.state]}
             </span>
           </p>
@@ -652,7 +655,10 @@ function Progress({ progress, name }: { progress: AppProgress; name?: string }) 
         {progress.steps.map((step) => (
           <li key={step.name}>
             {step.name}:{" "}
-            <span role={step.state === "running" ? "status" : undefined} className={step.state === "ok" ? "good" : step.state === "failed" ? "bad" : "muted"}>
+            <span
+              role={step.state === "running" ? "status" : undefined}
+              className={step.state === "ok" ? "good" : step.state === "failed" ? "bad" : step.state === "running" ? "muted working" : "muted"}
+            >
               {stepWords[step.state]}
             </span>
             {step.output && (step.state === "running" || step.state === "failed") && (

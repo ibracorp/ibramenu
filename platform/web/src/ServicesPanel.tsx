@@ -103,7 +103,7 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
           {problem}
         </p>
       )}
-      {!services && !problem && <p role="status">Loading…</p>}
+      {!services && !problem && <p role="status" className="working">Loading…</p>}
       {services && shown && (
         <>
           <p className={failed.length > 0 ? "bad" : "muted"}>

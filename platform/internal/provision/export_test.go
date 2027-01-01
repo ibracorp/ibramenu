@@ -70,3 +70,14 @@ func ServeTestSSH(conn net.Conn, config *ssh.ServerConfig, got chan<- string) {
 }
 
 var _ = testing.Short
+
+// CrashNext makes the next looks at the clock crash, which stands for any
+// fault of IBRAMENU's own while it works on a run.
+func (s *Service) CrashNext(times int) {
+	s.now = func() time.Time {
+		if times--; times >= 0 {
+			panic("a fault of IBRAMENU's own")
+		}
+		return time.Now()
+	}
+}

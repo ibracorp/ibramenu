@@ -10,7 +10,9 @@
     .tiles               a row of large numbers
     .good .bad .muted    status words; in a table they get a coloured dot
     .empty               the line that says a list has nothing in it yet
-    [role="status"]      something is being fetched or done; gets a spinner
+    .working             something is being fetched or done right now; gets a spinner. It also has
+                         role="status". A message about something that has finished has the role
+                         without the class, so that it is read out and nothing turns beside it
     [role="alert"]       a problem, in a tinted box
     .unencrypted         the bar above every page while the connection is plain HTTP
     .confirm             a panel inside a card, such as the services of a server
@@ -799,8 +801,9 @@ form [role="alert"] {
   margin: 0;
 }
 
-/* Something is being fetched or done. */
-[role="status"]::before {
+/* Something is being fetched or done right now. Never hang this on role="status": a finished
+   message such as "Your password has been changed" has that role too. */
+.working::before {
   content: "";
   display: inline-block;
   width: 0.75em;

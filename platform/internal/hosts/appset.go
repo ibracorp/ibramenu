@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
 // MaxSetApps is the most apps that are installed in one go.
@@ -300,10 +301,48 @@ func (s *Service) AdvanceAppSets(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.advanceSet(ctx, id); err != nil && ctx.Err() == nil {
-			slog.Error("an app set could not go on", "set", id, "error", err)
+		giveUp := s.setStrikes.Try("an install of several apps", id, func() {
+			if err := s.advanceSet(ctx, id); err != nil && ctx.Err() == nil {
+				slog.Error("an app set could not go on", "set", id, "error", err)
+			}
+		})
+		if giveUp {
+			if err := s.giveUpAppSet(ctx, id); err != nil {
+				slog.Error("an app set that kept crashing could not be ended", "set", id, "error", err)
+			}
 		}
 	}
+}
+
+// giveUpAppSet ends a set after the work on it crashed again and again, so
+// that its server is free for other installs. It reads as little as it can,
+// because something about this set is what crashes.
+func (s *Service) giveUpAppSet(ctx context.Context, id int64) error {
+	now := s.now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var user, host string
+	if err := tx.QueryRowContext(ctx, "UPDATE linux_app_sets SET state = 'failed', detail = ?, finished_at = ? WHERE id = ? AND state IN ('running', 'stopping') RETURNING user, host_name",
+		guard.GaveUp, now, id).Scan(&user, &host); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE linux_app_set_items SET state = 'failed', finished_at = ?,
+		detail = 'IBRAMENU stopped following this install. The list of installed apps shows whether it worked.'
+		WHERE set_id = ? AND state = 'installing'`, now, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE linux_app_set_items SET state = 'skipped', detail = 'Not installed, because the install was stopped.', finished_at = ?
+		WHERE set_id = ? AND state = 'waiting'`, now, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.audit(ctx, user, actionWords[AppSetInstall], host, "failed: "+guard.GaveUp)
+	return nil
 }
 
 func (s *Service) advanceSet(ctx context.Context, id int64) error {

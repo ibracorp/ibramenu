@@ -69,7 +69,7 @@ export function ProxmoxPage() {
           {problem}
         </p>
       )}
-      {!connections && !problem && <p role="status">Loading…</p>}
+      {!connections && !problem && <p role="status" className="working">Loading…</p>}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (

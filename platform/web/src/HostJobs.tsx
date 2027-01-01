@@ -96,7 +96,7 @@ export function HostJobList({ jobs, problem }: { jobs?: HostJob[]; problem: stri
               {": "}
               <span
                 role={underWay(job) ? "status" : undefined}
-                className={job.state === "ok" ? "good" : job.state === "failed" || job.state === "unknown" ? "bad" : undefined}
+                className={job.state === "ok" ? "good" : job.state === "failed" || job.state === "unknown" ? "bad" : "working"}
               >
                 {hostStateWords[job.state] ?? job.state}
               </span>

@@ -56,7 +56,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
       </div>
       {problem && <p className="bad">{problem}</p>}
       {unavailable && <p className="heads-up">{unavailable}</p>}
-      {!snapshots && !problem && <p role="status">Loading snapshots…</p>}
+      {!snapshots && !problem && <p role="status" className="working">Loading snapshots…</p>}
       {snapshots?.length === 0 && <p className="muted">This guest has no snapshots.</p>}
       {guest.self && can.admin && snapshots && snapshots.length > 0 && (
         <p className="muted">
@@ -88,7 +88,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
                   {can.admin && (
                     <td>
                       {busy ? (
-                        <span role="status">Working…</span>
+                        <span role="status" className="working">Working…</span>
                       ) : (
                         <span className="actions">
                           {!guest.self && (

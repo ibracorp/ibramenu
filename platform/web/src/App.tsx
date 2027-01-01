@@ -133,7 +133,7 @@ export function App() {
             </button>
           </>
         ) : (
-          <p role="status">Loading…</p>
+          <p role="status" className="working">Loading…</p>
         )}
       </Entrance>
     );

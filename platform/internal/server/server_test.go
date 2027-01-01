@@ -232,6 +232,23 @@ func TestProxmoxConnections(t *testing.T) {
 		t.Errorf("got %d %s", w.Code, got)
 	}
 
+	// An alert that some place hasn't got is worth a line on the home page,
+	// which says nothing about alerts while they all got out.
+	if strings.Contains(w.Body.String(), `"alerts"`) {
+		t.Errorf("the overview names alerts: %s", w.Body)
+	}
+	if _, err := s.db.Exec(`INSERT INTO alerts (id, at, kind, level, title) VALUES (1, ?, 'linux', 'problem', 'down');
+		INSERT INTO alert_deliveries (alert_id, channel_id, channel_name, state, attempts, next_try) VALUES (1, 1, 'Pager', 'pending', 2, ?)`,
+		time.Now().Unix(), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.send("GET", "/api/v1/overview", "", signedIn); w.Code != 200 || !strings.Contains(w.Body.String(), `,"alerts":{"waiting":1,"failed":0}}`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if _, err := s.db.Exec("DELETE FROM alerts"); err != nil {
+		t.Fatal(err)
+	}
+
 	list := s.send("GET", "/api/v1/proxmox", "", signedIn)
 	s.expect(list, 200, `{"connections":[`+connection+`]}`)
 
