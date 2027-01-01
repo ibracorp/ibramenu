@@ -29,6 +29,7 @@ const (
 	ErrNoQuestion  = Problem("This run isn't waiting for an address.")
 	ErrAddress     = Problem("Enter the new machine's address on your network, such as 192.0.2.50.")
 	ErrDockerLevel = Problem("Docker can only be installed on a server that IBRAMENU manages.")
+	ErrSetupSystem = Problem("IBRAMENU can only set up a server that runs Debian or Ubuntu, and this template is another system. Choose a Debian or Ubuntu template, or create the container without setup.")
 	ErrAppsDocker  = Problem("Apps run in Docker. To install apps on the new server, have Docker installed as well.")
 	ErrNothingMade = Problem("This run didn't create a guest, so there's nothing to keep. Try again, or leave it.")
 )
@@ -93,6 +94,18 @@ func (s *Service) Protect(box *secrets.Box) { s.box = box }
 
 // checkSetup checks what was asked for, and makes the temporary key. It
 // returns the private half, encrypted.
+// agentSystem reports whether a container template is a system that the
+// agent and the setup support. Proxmox names its templates after the system,
+// such as debian-13-standard or ubuntu-24.04-standard, and TurnKey's start
+// with the Debian they are built on. A container from Alpine or another
+// system starts, but has no SSH server to sign in to, no apt and no systemd,
+// so its run could only wait and fail. A virtual machine's template has no
+// such name to go by.
+func agentSystem(template string) bool {
+	_, file, _ := strings.Cut(template, "vztmpl/")
+	return strings.HasPrefix(file, "debian-") || strings.HasPrefix(file, "ubuntu-")
+}
+
 func (s *Service) checkSetup(spec proxmox.Spec, setup *Setup, mark string) ([]byte, error) {
 	setup.Server = strings.ToLower(strings.TrimSpace(setup.Server))
 	switch {
@@ -108,6 +121,8 @@ func (s *Service) checkSetup(spec proxmox.Spec, setup *Setup, mark string) ([]by
 		return nil, ErrServer
 	case len(setup.Apps) > 0 && !setup.Docker:
 		return nil, ErrAppsDocker
+	case spec.Kind == "container" && !agentSystem(spec.Template):
+		return nil, ErrSetupSystem
 	}
 	if len(setup.Apps) > 0 {
 		chosen := make([]hosts.SetApp, len(setup.Apps))
@@ -350,6 +365,7 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 	// run signs in, and waits for a server that is still starting.
 	shell := func(script string) (string, error) {
 		deadline := s.now().Add(s.shellWait)
+		said := false
 		for {
 			output, seen, err := s.shell.Run(ctx, target, script)
 			if seen != "" && target.HostKey == "" {
@@ -360,6 +376,16 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 			}
 			switch {
 			case errors.Is(err, errUnreachable) && s.now().Before(deadline) && ctx.Err() == nil:
+				// So that the wait is not a silent "In progress".
+				if !said {
+					said = true
+					if _, err := s.db.ExecContext(ctx, "UPDATE create_steps SET detail = ? WHERE run_id = ? AND position = ? AND state = 'running'",
+						"Waiting to sign in to the server at "+target.Address+" over SSH. IBRAMENU keeps trying for "+minutes(s.shellWait)+".", run.ID, step.position); err != nil {
+						slog.Warn("a waiting step could not say so", "run", run.ID, "step", step.Name, "error", err)
+					}
+					// Saving the note must not count against the wait.
+					deadline = s.now().Add(s.shellWait)
+				}
 				select {
 				case <-ctx.Done():
 				case <-time.After(s.shellPause):
@@ -609,4 +635,12 @@ func (s *Service) Keep(ctx context.Context, id int64, user string) (Run, error) 
 	}
 	s.audit(ctx, user, auditName(run.Kind), run.target(), "kept as it is")
 	return s.run(ctx, id)
+}
+
+// minutes says a wait in words, such as "5 minutes".
+func minutes(wait time.Duration) string {
+	if n := int(wait.Round(time.Minute) / time.Minute); n != 1 {
+		return fmt.Sprintf("%d minutes", n)
+	}
+	return "a minute"
 }

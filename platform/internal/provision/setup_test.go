@@ -414,6 +414,15 @@ func TestSetupRefuses(t *testing.T) {
 		t.Errorf("with the agent port off: got %v", err)
 	}
 	f.withSetup(t)
+	// A container from another system than Debian or Ubuntu can be created, but not set up.
+	f.fake.Templates = append(f.fake.Templates, "alpine-3.23-default_20260116_amd64.tar.xz")
+	alpine := container()
+	alpine.Template = "local:vztmpl/alpine-3.23-default_20260116_amd64.tar.xz"
+	alpine.ID = 130
+	if _, err := f.service.Start(t.Context(), f.id, alpine, nil, "Ada"); err != nil {
+		t.Errorf("an Alpine container without setup: %v", err)
+	}
+	alpine.ID = 131
 	for name, test := range map[string]struct {
 		spec  proxmox.Spec
 		setup provision.Setup
@@ -424,6 +433,7 @@ func TestSetupRefuses(t *testing.T) {
 		"no server":      {container(), provision.Setup{Level: "manage"}, provision.ErrServer},
 		"server words":   {container(), provision.Setup{Level: "manage", Server: "https://192.0.2.20:8443'; reboot; '"}, provision.ErrServer},
 		"no port":        {container(), provision.Setup{Level: "manage", Server: "https://192.0.2.20"}, provision.ErrServer},
+		"Alpine":         {alpine, provision.Setup{Level: "manage", Server: "https://192.0.2.20:8443"}, provision.ErrSetupSystem},
 	} {
 		if _, err := f.service.Start(t.Context(), f.id, test.spec, &test.setup, "Ada"); !errors.Is(err, test.want) {
 			t.Errorf("%s: got %v, want %v", name, err, test.want)
