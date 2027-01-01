@@ -169,6 +169,12 @@ Planned as `3.0.0-preview.2`. Back up before you update: [Update](docs/update.md
   itself only says that the start failed.
 - The one-command install on Proxmox keeps the Debian template on a storage that already has
   it, or on `local`, and no longer on the first storage by name, which could be a network share.
+- **The Create form checks each field as you fill it in.** A name, an address without its
+  `/24`, a gateway on another network or a key that isn't a public key is pointed out under the
+  field itself, and no longer on the review screen.
+- Setting up a new container needs a Debian or Ubuntu template. The form now says so for any
+  other template, such as Alpine, where the run used to wait at "Install the IBRAMENU agent".
+  While a run waits to sign in to a new server, that step now says what it's waiting for.
 
 - The browser's tab shows IBRAMENU's icon. It was missing before.
 - **Every copy of IBRAMENU now carries its licences.** "Licences" at the foot of each page opens

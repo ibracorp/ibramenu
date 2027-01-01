@@ -88,6 +88,8 @@ server you can manage here. It is a choice: "Just create it" leaves the guest un
   There is no way to type a command of your own.
 - The agent is installed with the limit you chose, "read-only" or "manage", exactly as the command
   on the Linux servers page would. The address you enter is how the new server reaches IBRAMENU.
+- Setting up needs a Debian or Ubuntu template. For a container from another template, such as
+  Alpine, the form says so under "Set it up": choose "Just create it" or another template.
 - Docker with Compose comes from Docker's own package source, on Debian and Ubuntu.
 - At the end the key's line is removed from the server and the private half is destroyed, also
   when a step failed and you choose "Keep it as is". The run shows the fingerprint of the key
