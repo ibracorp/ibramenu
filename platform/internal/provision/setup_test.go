@@ -52,7 +52,40 @@ func (f *fakeShell) Run(_ context.Context, target provision.Target, script strin
 }
 
 // fakeHosts hands out codes like the list of Linux servers does.
-type fakeHosts struct{ architectures []string }
+type fakeHosts struct {
+	architectures []string
+	apps          *fakeApps
+}
+
+// fakeApps stands in for the new server's agent installing apps.
+type fakeApps struct {
+	mu     sync.Mutex
+	online bool
+	asked  []string
+	set    hosts.AppSet
+}
+
+func (f fakeHosts) HostByCode(context.Context, string) (int64, error) { return 7, nil }
+func (f fakeHosts) Online(context.Context, int64) (bool, error) {
+	f.apps.mu.Lock()
+	defer f.apps.mu.Unlock()
+	return f.apps.online, nil
+}
+func (f fakeHosts) StartAppSet(_ context.Context, id int64, user string, apps []hosts.SetApp) (hosts.AppSet, error) {
+	f.apps.mu.Lock()
+	defer f.apps.mu.Unlock()
+	f.apps.set = hosts.AppSet{ID: 3, HostID: id, User: user, State: "running"}
+	for _, app := range apps {
+		f.apps.asked = append(f.apps.asked, app.ID)
+		f.apps.set.Items = append(f.apps.set.Items, hosts.AppSetItem{App: app.ID, Name: app.ID, State: "waiting"})
+	}
+	return f.apps.set, nil
+}
+func (f fakeHosts) AppSetByID(context.Context, int64) (hosts.AppSet, error) {
+	f.apps.mu.Lock()
+	defer f.apps.mu.Unlock()
+	return f.apps.set, nil
+}
 
 func (f fakeHosts) NewCode(context.Context, string) (string, time.Time, error) {
 	return "ABCDEFGHIJKLMNOPQRSTUVWXYZ", time.Now().Add(15 * time.Minute), nil
@@ -69,9 +102,94 @@ func (f fixture) withSetup(t *testing.T) *fakeShell {
 		t.Fatal(err)
 	}
 	shell := &fakeShell{key: "SHA256:first"}
-	f.service.EnableSetup(box, fakeHosts{[]string{"amd64"}}, "8443")
+	f.service.EnableSetup(box, fakeHosts{[]string{"amd64"}, &fakeApps{}}, "8443")
 	f.service.SetShell(shell, 0)
 	return shell
+}
+
+// withApps is withSetup, and gives the stand-in for the server's apps too.
+func (f fixture) withApps(t *testing.T) *fakeApps {
+	t.Helper()
+	f.withSetup(t)
+	apps := &fakeApps{}
+	box, err := secrets.Load(filepath.Join(t.TempDir(), "secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.EnableSetup(box, fakeHosts{[]string{"amd64"}, apps}, "8443")
+	return apps
+}
+
+func TestSetUpAVirtualMachineWithApps(t *testing.T) {
+	f := newFixture(t)
+	apps := f.withApps(t)
+	setup := manage(true)
+	setup.Apps = []string{"sonarr", "radarr", "jellyfin"}
+	if _, err := f.service.Start(t.Context(), f.id, machine(), setup, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+	}
+	const made = "clone=ok configure=ok resize=ok start=ok address=ok agent=ok docker=ok key=ok"
+	for range 4 {
+		f.service.Advance(t.Context())
+		f.service.Settle()
+	}
+	// The agent of the new server has not connected yet.
+	run := f.settle(t, "running: "+made+" apps=waiting backup=waiting")
+	if run.HostID != 7 || run.Steps[8].Detail != "Waiting for the new server's agent to connect." {
+		t.Errorf("the run is on server %d and says %q", run.HostID, run.Steps[8].Detail)
+	}
+	apps.mu.Lock()
+	apps.online = true
+	apps.mu.Unlock()
+	run = f.settle(t, "running: "+made+" apps=waiting backup=waiting")
+	if run.Steps[8].Detail != "Installing apps: 0 of 3 done." || strings.Join(apps.asked, " ") != "sonarr radarr jellyfin" {
+		t.Errorf("the step says %q after asking for %v", run.Steps[8].Detail, apps.asked)
+	}
+	apps.mu.Lock()
+	apps.set.Items[0].State = "ok"
+	apps.mu.Unlock()
+	run = f.settle(t, "running: "+made+" apps=waiting backup=waiting")
+	if run.Steps[8].Detail != "Installing apps: 1 of 3 done." || run.AppSet == nil || len(run.AppSet.Items) != 3 {
+		t.Errorf("the step says %q, with the set %+v", run.Steps[8].Detail, run.AppSet)
+	}
+	// One app fails: the others stay, and the run still ends well.
+	apps.mu.Lock()
+	apps.set.State, apps.set.Detail = "partly", "Installed 2 of 3 apps. Not installed: jellyfin. Each one below says why."
+	apps.mu.Unlock()
+	run = f.settle(t, "running: "+made+" apps=attention backup=waiting")
+	if want := "Installed 2 of 3 apps. Not installed: jellyfin. Each one below says why. The server itself is ready: once you've sorted that out, install the missing apps from the Apps page."; run.Steps[8].Detail != want {
+		t.Errorf("the step says %q", run.Steps[8].Detail)
+	}
+	f.settle(t, "running: "+made+" apps=attention backup=ok")
+	f.settle(t, "ok: "+made+" apps=attention backup=ok")
+}
+
+func TestSetupRefusesApps(t *testing.T) {
+	f := newFixture(t)
+	f.withApps(t)
+	for _, tt := range []struct {
+		docker bool
+		apps   []string
+		want   string
+	}{
+		{false, []string{"sonarr"}, string(provision.ErrAppsDocker)},
+		{true, []string{"sonarr", "nothing"}, "That app isn't in the catalogue."},
+		{true, []string{"sonarr", "sonarr"}, "Choose between 1 and 20 apps, each only once."},
+		{true, []string{"sonarr", "unpackerr"}, "Unpackerr needs settings that only you can enter, so it can't be installed together with others. Install it on its own."},
+		{true, []string{"portainer"}, "Portainer needs extra access, which a new server doesn't allow yet. Leave it out here, and install it from the Apps page once the server is ready."},
+	} {
+		setup := manage(tt.docker)
+		setup.Apps = tt.apps
+		_, err := f.service.Start(t.Context(), f.id, machine(), setup, "Ada")
+		if err == nil || err.Error() != tt.want || !provision.ForPerson(err) {
+			t.Errorf("apps %v, Docker %v: got %v, want %q", tt.apps, tt.docker, err, tt.want)
+		}
+	}
 }
 
 func manage(docker bool) *provision.Setup {

@@ -309,7 +309,7 @@ func run(ctx context.Context, args []string) error {
 	if !demoMode {
 		scheduled := backup.NewScheduler(db, box, paths, cfg.BackupDir, version)
 		scheduled.OnFailure(func(ctx context.Context, reason string) {
-			alertService.Raise(ctx, alerts.Event{Kind: alerts.Backup, Level: alerts.Problem, Title: "IBRAMENU couldn't back itself up",
+			alertService.Raise(ctx, alerts.Event{Kind: alerts.Backup, About: alerts.OwnBackup, Level: alerts.Problem, Title: "IBRAMENU couldn't back itself up",
 				Lines: []string{reason, "No new backup of IBRAMENU was saved. Open Settings, then Backup, and press Back up now once it's fixed."}})
 		})
 		options = append(options, server.WithScheduledBackups(scheduled))

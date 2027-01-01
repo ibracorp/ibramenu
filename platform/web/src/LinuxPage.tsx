@@ -84,7 +84,7 @@ export function LinuxPage() {
       {servers && servers.hosts.length > 0 && (
         <ul className="cards servers">
           {servers.hosts.map((host) => (
-            <HostCard key={host.id} host={host} updatingAgents={agentsUnderWay(servers.agentRun)} onRemoved={load} />
+            <HostCard key={host.id} host={host} port={servers.agentPort} updatingAgents={agentsUnderWay(servers.agentRun)} onRemoved={load} />
           ))}
         </ul>
       )}
@@ -95,7 +95,17 @@ export function LinuxPage() {
 
 const levelWords: Record<Level, string> = { off: "off", "read-only": "read-only", manage: "manage" };
 
-function HostCard({ host, updatingAgents, onRemoved }: { host: Host; updatingAgents: boolean; onRemoved: () => Promise<void> }) {
+function HostCard({
+  host,
+  port,
+  updatingAgents,
+  onRemoved,
+}: {
+  host: Host;
+  port?: AgentPort;
+  updatingAgents: boolean;
+  onRemoved: () => Promise<void>;
+}) {
   const [asking, setAsking] = useState(false);
   // The address can name this server and what is open for it, such as /linux/3/docker.
   const [opened] = useState(() => {
@@ -297,7 +307,12 @@ function HostCard({ host, updatingAgents, onRemoved }: { host: Host; updatingAge
       )}
       {docker && host.connected && (
         <div {...open("docker")}>
-          <DockerPanel id={host.id} name={host.name} canManage={limits?.docker === "manage"} />
+          <DockerPanel
+            id={host.id}
+            name={host.name}
+            canManage={limits?.docker === "manage"}
+            offer={can.admin && port ? <InstallDocker port={port} manages={limits?.docker === "manage"} /> : undefined}
+          />
         </div>
       )}
       {power.status}
@@ -350,12 +365,61 @@ function kindOfMachine(virtualization: string): string {
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** The command that installs the agent on a server and adds the server. */
-export function installCommand(address: string, pin: string, code: string): string {
+export function installCommand(address: string, pin: string, code: string, docker = false): string {
   const server = quote(address);
   return (
     `curl -fsSk --pinnedpubkey ${quote(pin)} ${server}/agent/v1/install.sh | $(command -v sudo) sh -s -- ` +
     `--server ${server} --pin ${quote(pin)} --code ${quote(code)} ` +
-    "--system read-only --services read-only --docker read-only"
+    (docker ? "--system read-only --services read-only --docker manage --with-docker" : "--system read-only --services read-only --docker read-only")
+  );
+}
+
+/** The command that installs Docker on a server that already has the agent. */
+export function dockerCommand(address: string, pin: string): string {
+  return `curl -fsSk --pinnedpubkey ${quote(pin)} ${quote(address)}/agent/v1/install.sh | $(command -v sudo) sh -s -- --only-docker`;
+}
+
+/** Offers the command that installs Docker, on a server that has none. */
+function InstallDocker({ port, manages }: { port: AgentPort; manages: boolean }) {
+  const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const commandText = useRef<HTMLPreElement>(null);
+  const address = agentAddress(window.location.hostname, port.port);
+  if (!address) return null;
+  const text = dockerCommand(address, port.pin);
+
+  async function copy() {
+    if (await copyText(text)) {
+      setCopied("yes");
+      return;
+    }
+    selectText(commandText.current);
+    setCopied("no");
+  }
+
+  return (
+    <div className="setup">
+      <p>
+        To install it, run this on the server as root, or with <code>sudo</code>. It installs Docker Engine and Compose from Docker's official repository. For Debian and
+        Ubuntu.
+      </p>
+      <pre className="wrap" data-testid="docker-command" ref={commandText}>
+        {text}
+      </pre>
+      <div className="row">
+        <button type="button" onClick={() => void copy()}>
+          {copied === "yes" ? "Copied" : "Copy command"}
+        </button>
+        {copied === "no" && (
+          <span role="alert" className="bad">
+            Copy blocked by the browser. Press Ctrl+C (Cmd+C on a Mac).
+          </span>
+        )}
+      </div>
+      <p className="muted">
+        If the server reaches this IBRAMENU under another address, replace {new URL(address).hostname} in the command.
+        {manages ? "" : " To install apps from here afterwards, also set \"docker\" to \"manage\" in /etc/ibramenu-agent/policy.json on the server."}
+      </p>
+    </div>
   );
 }
 
@@ -376,7 +440,10 @@ export function agentAddress(typed: string, port: string): string | undefined {
 }
 
 function AddHost({ port }: { port?: AgentPort }) {
-  const [command, setCommand] = useState<{ text: string; expiresAt: number }>();
+  const [made, setMade] = useState<{ address: string; code: string; expiresAt: number }>();
+  const [docker, setDocker] = useState(false);
+  // The tick box changes the command without a new code.
+  const command = made && port ? { text: installCommand(made.address, port.pin, made.code, docker), expiresAt: made.expiresAt } : undefined;
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
   const commandText = useRef<HTMLPreElement>(null);
 
@@ -396,7 +463,7 @@ function AddHost({ port }: { port?: AgentPort }) {
     if (!address) throw new Error("Enter the hostname or IP address of this IBRAMENU server, such as 192.0.2.20.");
     const { code, expiresAt } = await newHostCode();
     setCopied("");
-    setCommand({ text: installCommand(address, port!.pin, code), expiresAt });
+    setMade({ address, code, expiresAt });
   }
 
   async function copy() {
@@ -431,6 +498,9 @@ function AddHost({ port }: { port?: AgentPort }) {
           autoCapitalize="none"
           spellCheck={false}
         />
+        <label>
+          <input type="checkbox" checked={docker} onChange={(event) => setDocker(event.target.checked)} /> Also install Docker, ready for apps
+        </label>
       </Form>
       {command && (
         <>
@@ -453,8 +523,15 @@ function AddHost({ port }: { port?: AgentPort }) {
           <details className="more">
             <summary>What this command allows</summary>
             <p className="muted">
-              The last three options set IBRAMENU's access: <code>read-only</code> (the default), <code>manage</code> or <code>off</code>. Edit them before you run it. Afterwards only root on the server can change them.
+              <code>--system</code>, <code>--services</code> and <code>--docker</code> set IBRAMENU's access: <code>read-only</code> (the default), <code>manage</code> or{" "}
+              <code>off</code>. Edit them before you run it. Afterwards only root on the server can change them.
             </p>
+            {docker && (
+              <p className="muted">
+                <code>--with-docker</code> installs Docker Engine and Compose from Docker's official repository, unless the server has them already. With{" "}
+                <code>--docker manage</code>, you can then install apps on it from the Apps page.
+              </p>
+            )}
             <p className="muted">
               The command verifies this IBRAMENU's key ({port.pin}) before it downloads or sends anything.
             </p>

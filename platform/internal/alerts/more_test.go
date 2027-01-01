@@ -428,6 +428,22 @@ func TestSettingsAndTheLinkBack(t *testing.T) {
 		t.Errorf("the test got %v", body["click"])
 	}
 
+	// A backup of IBRAMENU itself is on the Backup page, and is still a backup to whoever listens.
+	f.add(t, Request{Name: "Backups", Kind: Webhook, Enabled: true, Events: []string{Backup}, Webhook: hook.url + "/backups"})
+	f.Raise(t.Context(), Event{Kind: Backup, About: OwnBackup, Level: Problem, Title: "IBRAMENU couldn't back itself up"})
+	f.SendPending(t.Context())
+	if body, path, _ := hook.last(t); path != "POST /backups" || body["link"] != "https://ibramenu.example.com:8090/backup" || body["kind"] != "backup" {
+		t.Errorf("the webhook got %v at %s", body, path)
+	}
+	if recent, _ := f.Recent(t.Context(), 1); recent[0].Kind != Backup {
+		t.Errorf("the list shows the kind %q", recent[0].Kind)
+	}
+	f.Raise(t.Context(), Event{Kind: Backup, Level: Problem, Title: "Backup of web (101) failed"})
+	f.SendPending(t.Context())
+	if body, _, _ := hook.last(t); body["link"] != "https://ibramenu.example.com:8090/proxmox" {
+		t.Errorf("the webhook got %v", body["link"])
+	}
+
 	// Without an address there is no link.
 	if _, err := f.SaveSettings(t.Context(), "ada", Settings{SummaryDay: 5, SummaryTime: "18:30", Zone: "Australia/Sydney"}); err != nil {
 		t.Fatal(err)

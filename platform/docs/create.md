@@ -101,3 +101,24 @@ server you can manage here. It is a choice: "Just create it" leaves the guest un
   in the node's shell (`pct set ID --features nesting=1,keyctl=1`), then goes on when you say so.
 - The last step looks whether a backup job in Proxmox covers the new guest, and says so if none
   does. It only reads. IBRAMENU does not change your backup jobs.
+
+## Install apps on the new server
+
+With **Install Docker, ready for apps** ticked, the form shows **Apps to install**. Pick a
+bundle, such as "Media server", or open **All apps** and tick single ones. The review lists them
+before anything is created. This is the quick way from nothing to a working server: one form,
+one run.
+
+- The apps are installed after Docker and after the temporary key is gone, through the new
+  server's agent, exactly as [Install several apps](apps.md#install-several-apps-at-once) on the
+  Apps page does: one after the other, with default settings.
+- **If one app fails, the others still go ahead and the run still finishes.** The step "Install
+  the apps" then says "Needs attention" and lists each app as installed or not installed, with
+  the reason. The server itself is ready. Install the missing apps from the Apps page.
+- Apps that need special access, such as Portainer or Plex, and apps that need a setting from you
+  can't be chosen here, because a new server allows no special access yet. Add them from the Apps
+  page afterwards.
+- The form adds up the memory the apps recommend. Give the server at least that much.
+- Open each new app straight away and set up its first account.
+
+Not yet tried on a real Proxmox server: so far it has run against the tests' stand-in for Proxmox.

@@ -11,6 +11,11 @@
 #   3. Presents the code, and writes what this server allows to
 #      /etc/ibramenu-agent/policy.json
 #   4. Starts the service ibramenu-agent
+#   5. Only with --with-docker: installs Docker Engine and its Compose plugin
+#      from Docker's own package repository, download.docker.com
+#
+# With --only-docker it does step 5 alone, for a server that already has the
+# agent.
 #
 # To undo all of it later: /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall
 set -eu
@@ -20,9 +25,62 @@ stop() {
     exit 1
 }
 
+# Installs Docker Engine and the Compose plugin the way Docker's own guide
+# does for Debian and Ubuntu. It changes nothing if Docker is already there.
+install_docker() {
+    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+        echo "Docker is already installed."
+        return 0
+    fi
+    os="" codename=""
+    if [ -r /etc/os-release ]; then
+        os="$(. /etc/os-release && echo "${ID:-}")"
+        codename="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"
+    fi
+    case "$os" in
+    debian | ubuntu) ;;
+    *)
+        echo "ibramenu-agent: IBRAMENU only installs Docker on Debian and Ubuntu, and this is '${os:-unknown}'" >&2
+        return 1
+        ;;
+    esac
+    [ -n "$codename" ] || {
+        echo "ibramenu-agent: /etc/os-release does not name this release, so Docker's packages for it cannot be found" >&2
+        return 1
+    }
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq &&
+        apt-get install -y -qq ca-certificates curl &&
+        install -m 0755 -d /etc/apt/keyrings &&
+        curl -fsSL "https://download.docker.com/linux/$os/gpg" -o /etc/apt/keyrings/docker.asc &&
+        chmod a+r /etc/apt/keyrings/docker.asc &&
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$os $codename stable" >/etc/apt/sources.list.d/docker.list &&
+        apt-get update -qq &&
+        apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin &&
+        systemctl enable --now docker &&
+        docker compose version
+}
+
 main() {
     # Others may read what is made here, and only root may change it.
     umask 022
+    # Two options are for this script alone. The agent never sees them.
+    with_docker="" only_docker=""
+    for value in "$@"; do
+        shift
+        case "$value" in
+        --with-docker) with_docker=1 ;;
+        --only-docker) only_docker=1 ;;
+        *) set -- "$@" "$value" ;;
+        esac
+    done
+    if [ -n "$only_docker" ]; then
+        [ "$(id -u)" = 0 ] || stop "run this as root. This user is not root, and sudo is not installed or did not give root"
+        install_docker || stop "Docker could not be installed. The lines above say why"
+        echo "Docker is ready. IBRAMENU shows it within a minute."
+        return 0
+    fi
+
     server="" pin=""
     # The options are passed on as they are. Two of them are needed here too.
     previous=""
@@ -103,6 +161,13 @@ UNIT
 
     echo "The agent is running. This server appears in IBRAMENU within a minute."
     echo "To remove it again: $dir/ibramenu-agent uninstall"
+
+    if [ -n "$with_docker" ]; then
+        echo "Installing Docker..."
+        install_docker ||
+            stop "the agent is installed and running, but Docker could not be installed. The lines above say why. IBRAMENU shows a command to try again, on the Linux servers page under Docker"
+        echo "Docker is ready for apps."
+    fi
 }
 
 # The script only starts once all of it has arrived.

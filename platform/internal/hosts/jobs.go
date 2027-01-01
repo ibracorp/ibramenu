@@ -324,7 +324,8 @@ func (s *Service) Sweep(ctx context.Context) {
 	}
 }
 
-// Watch runs Sweep now and then and moves a patch run along, until ctx ends.
+// Watch runs Sweep now and then and moves a patch run and the app sets
+// along, until ctx ends.
 func (s *Service) Watch(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -334,6 +335,7 @@ func (s *Service) Watch(ctx context.Context) {
 		}
 		s.Advance(ctx)
 		s.advanceAgentRun(ctx)
+		s.AdvanceAppSets(ctx)
 		select {
 		case <-ctx.Done():
 			return

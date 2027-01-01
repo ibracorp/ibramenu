@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
@@ -11,7 +12,43 @@ import (
 
 // appCatalogue lists the apps that this IBRAMENU can install.
 func (s *server) appCatalogue(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"apps": hosts.Catalogue()})
+	writeJSON(w, http.StatusOK, map[string]any{"apps": hosts.Catalogue(), "bundles": hosts.Bundles()})
+}
+
+// hostAppSet returns the newest set of apps that was installed on a Linux
+// server in one go, if there ever was one.
+func (s *server) hostAppSet(w http.ResponseWriter, r *http.Request) {
+	s.askHost(w, r, func(id int64) (any, error) {
+		set, err := s.hosts.LatestAppSet(r.Context(), id)
+		return map[string]any{"set": set}, err
+	})
+}
+
+// startHostAppSet installs several apps on a Linux server, one after the
+// other, each with its default settings and the recipe the person was shown.
+func (s *server) startHostAppSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Apps []hosts.SetApp `json:"apps"`
+	}
+	if !readBody(w, r, &in) {
+		return
+	}
+	s.changeHost(w, r, func(id int64, user string) (any, error) {
+		return s.hosts.StartAppSet(r.Context(), id, user, in.Apps)
+	})
+}
+
+// stopHostAppSet lets the app that is being installed finish and leaves the
+// rest of the set alone.
+func (s *server) stopHostAppSet(w http.ResponseWriter, r *http.Request) {
+	set, err := strconv.ParseInt(r.PathValue("set"), 10, 64)
+	if err != nil {
+		writeError(w, r, hosts.ErrNotFound)
+		return
+	}
+	s.askHost(w, r, func(id int64) (any, error) {
+		return struct{}{}, s.hosts.StopAppSet(r.Context(), id, set, signedInUser(r).Name)
+	})
 }
 
 // hostApps asks a Linux server which apps it has.

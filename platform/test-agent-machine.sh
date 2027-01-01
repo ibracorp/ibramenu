@@ -71,13 +71,18 @@ wait_for() { # wait_for FILTER [SECONDS]
 # The command as the web interface shows it.
 install() {
     curl -fsSk --pinnedpubkey "$pin" "$url/agent/v1/install.sh" | $(command -v sudo) sh -s -- \
-        --server "$url" --pin "$pin" --code "$1" --system read-only --services read-only --docker read-only
+        --server "$url" --pin "$pin" --code "$1" --system read-only --services read-only --docker read-only "${@:2}"
 }
 link_pid() { pgrep -xf "$agent link" | head -1; }
 
 echo "Installing the agent with the command from the web interface"
-out="$(install "$(api POST hosts/codes '{}' | jq -r .code)" 2>&1)"
+# --with-docker is for the script alone: the agent must never be handed it. This machine has
+# Docker already, so nothing is installed.
+out="$(install "$(api POST hosts/codes '{}' | jq -r .code)" --with-docker 2>&1)"
 if [ $? = 0 ] && grep -q "The agent is running" <<<"$out"; then pass "the install command finishes"; else fail "the install command" "$out"; fi
+if grep -q "Docker is ready for apps" <<<"$out"; then pass "with --with-docker it also looks after Docker"; else fail "the install command with --with-docker" "$out"; fi
+out="$(curl -fsSk --pinnedpubkey "$pin" "$url/agent/v1/install.sh" | $(command -v sudo) sh -s -- --only-docker 2>&1)"
+if [ $? = 0 ] && grep -q "Docker is ready" <<<"$out"; then pass "--only-docker needs no code and leaves the agent alone"; else fail "the command with --only-docker" "$out"; fi
 check "systemd runs the service, and starts it at boot" sh -c "systemctl is-active --quiet ibramenu-agent.service && systemctl is-enabled --quiet ibramenu-agent.service"
 name="$(. /etc/os-release && echo "$PRETTY_NAME")"
 if wait_for '.connected and .facts != null'; then

@@ -8,9 +8,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const app = (id: string, name: string, more: object = {}) => ({
+  id,
+  name,
+  summary: `${name} does its thing.`,
+  category: "media",
+  maintainers: ["Sycotix"],
+  architectures: ["amd64"],
+  memoryMb: 1024,
+  recipe: "a".repeat(64),
+  images: [`example/${id}:1`],
+  inputs: [],
+  storage: [],
+  access: [],
+  hasWeb: true,
+  ...more,
+});
+const catalogue = {
+  apps: [
+    app("jellyfin", "Jellyfin", { memoryMb: 2048 }),
+    app("sonarr", "Sonarr"),
+    app("portainer", "Portainer", { access: [{ type: "docker-socket", reason: "It manages Docker." }] }),
+    app("unpackerr", "Unpackerr", { inputs: [{ name: "SONARR_API_KEY", type: "password", label: "Sonarr API key", required: true }] }),
+  ],
+  bundles: [{ id: "media", name: "Media server", summary: "Watch and download.", apps: ["jellyfin", "sonarr", "portainer"] }],
+};
+
 /** Lets the server give these answers, in this order. */
 function serverAnswers(...answers: [code: number, body: object][]) {
-  const fetch = vi.fn(async (_path: string, _options?: RequestInit) => {
+  const fetch = vi.fn(async (path: string, _options?: RequestInit) => {
+    // The apps to choose from are the same at any moment.
+    if (path === "/api/v1/catalogue") return new Response(JSON.stringify(catalogue), { status: 200 });
     const next = answers.shift();
     if (!next) throw new TypeError("no connection");
     return new Response(JSON.stringify(next[1]), { status: next[0] });
@@ -200,6 +228,15 @@ test("sets up the new server when the agent port is open", async () => {
   type("Name", "media-1");
   fireEvent.click(screen.getByLabelText("Install Docker, ready for apps"));
   expect(screen.getByText(/Docker in a container is advanced/)).toBeTruthy();
+  // A bundle ticks its apps. One that needs extra access can't go on a new server.
+  fireEvent.click(await screen.findByRole("button", { name: /Media server/ }));
+  expect(screen.getByText(/2 apps chosen\. Together they recommend about 3\.0 GiB of memory, and this server gets 2048 MB\./).textContent).toContain(
+    "Give it more memory above",
+  );
+  expect((screen.getByLabelText(/Portainer/) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText(/Unpackerr/) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/Sonarr/));
+  fireEvent.click(screen.getByLabelText(/Sonarr/));
   type("Address of this IBRAMENU", "ibramenu.lan/path");
   press("Review");
   expect((await screen.findByRole("alert")).textContent).toContain("Enter the address of this IBRAMENU");
@@ -208,12 +245,15 @@ test("sets up the new server when the agent port is open", async () => {
   expect(await screen.findByText("Create the container media-1 with ID 105 on pve1?")).toBeTruthy();
   expect(screen.getByText(/The agent connects to https:\/\/ibramenu.lan:8443\./)).toBeTruthy();
   expect(screen.getByText("Docker in a container needs one setting that only root on the node can change.")).toBeTruthy();
+  expect(screen.getByText(/installs these 2 apps with default settings, one after the other: Jellyfin, Sonarr\./)).toBeTruthy();
   press("Yes, create this container");
   await screen.findByText("docker-2 (virtual machine 105)");
-  expect(JSON.parse(String(fetch.mock.calls[4]?.[1]?.body)).setup).toEqual({
+  const sent = fetch.mock.calls.find(([path, options]) => path === "/api/v1/create-runs" && options?.method === "POST");
+  expect(JSON.parse(String(sent?.[1]?.body)).setup).toEqual({
     level: "manage",
     docker: true,
     server: "https://ibramenu.lan:8443",
+    apps: ["jellyfin", "sonarr"],
   });
 });
 
@@ -328,4 +368,40 @@ test("a finished machine with a console password gets a reminder", async () => {
   expect(await screen.findByText("About the console password.")).toBeTruthy();
   expect(screen.getByText("PasswordAuthentication no")).toBeTruthy();
   expect(document.body.textContent).not.toContain("correct-horse");
+});
+
+test("a run says which apps were installed and which weren't", async () => {
+  const done = {
+    ...run,
+    state: "ok",
+    hostId: 4,
+    setup: { level: "manage", docker: true, server: "https://localhost:8443", apps: ["jellyfin", "sonarr"] },
+    appSet: {
+      id: 2,
+      hostId: 4,
+      hostName: "docker-2",
+      user: "Ada",
+      state: "partly",
+      detail: "Installed 1 of 2 apps. Not installed: Sonarr. Each one below says why.",
+      startedAt: 1798440100,
+      finishedAt: 1798440200,
+      items: [
+        { app: "jellyfin", name: "Jellyfin", state: "ok" },
+        { app: "sonarr", name: "Sonarr", state: "failed", detail: "Web interface port: port 8989 is already in use on this host. Choose another." },
+      ],
+    },
+    steps: [
+      { name: "clone", state: "ok" },
+      { name: "docker", state: "ok" },
+      { name: "apps", state: "attention", detail: "Installed 1 of 2 apps. Not installed: Sonarr. Each one below says why." },
+      { name: "backup", state: "ok" },
+    ],
+  };
+  open([200, { connections: [withToken] }], [200, { runs: [done], setupPort: "8443" }]);
+  const steps = within(await screen.findByRole("list", { name: "Steps for docker-2" }));
+  expect(steps.getByText("Install the apps")).toBeTruthy();
+  expect(steps.getByText("Installed").className).toBe("good");
+  expect(steps.getByText("Not installed").className).toBe("bad");
+  expect(steps.getByText(/port 8989 is already in use/)).toBeTruthy();
+  expect(screen.getByText(/Open each new app now and set up its first account/)).toBeTruthy();
 });

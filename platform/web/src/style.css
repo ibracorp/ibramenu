@@ -42,9 +42,11 @@
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
     section.agent-updates  the panel above the server tiles that says agents are out of date
+    .app-picker          bundles to choose in one go, and a tick box for every app; see AppPicker.tsx
     .search              the quick search over the page; .search-button opens it from the bar; see Search.tsx
     button.sort          a column heading that sorts its table; .sort-by is the same choice on a phone
     .elsewhere           where IBRAMENU's own backups are kept; .same warns that they share its disk
+    .theme-switch        the button that switches between light and dark; see ThemeSwitch.tsx and theme.ts
 */
 
 :root {
@@ -71,6 +73,15 @@
   --round: 0.75rem;
   --round-small: 0.5rem;
   --quick: 150ms ease;
+}
+
+/* A person who chose light or dark gets it whatever the device says. Every colour above is light-dark(). */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -2596,6 +2607,81 @@ main.wide section.agent-updates {
   margin: 1rem 0 0;
 }
 
+/* Choosing several apps: bundles as large buttons, then every app with a tick box, in as many columns as fit. */
+.app-picker {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.app-picker .bundles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.5rem;
+}
+
+.app-picker .bundles button {
+  display: grid;
+  gap: 0.125rem;
+  align-content: start;
+  justify-items: start;
+  min-height: 0;
+  padding: 0.625rem 0.875rem;
+  text-align: left;
+  white-space: normal;
+}
+
+.app-picker .bundles button span {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.app-picker ul.pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.125rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-picker ul.pick label {
+  display: block;
+  padding: 0.25rem 0;
+  font-weight: 400;
+}
+
+.app-picker ul.pick small {
+  font-size: 0.8125rem;
+}
+
+.app-picker details.more ul.pick {
+  margin-top: 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .app-picker ul.pick label {
+    padding: 0.625rem 0;
+  }
+}
+
+fieldset.apps-choice {
+  min-width: 0;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.apps-choice legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+fieldset.apps-choice p {
+  margin: 0.25rem 0 0;
+}
+
 /*
   A column heading that sorts its table. It looks like the other headings; an
   arrow shows which way the table is sorted. On a phone a table has no
@@ -2688,8 +2774,41 @@ th[aria-sort="descending"] button.sort::after {
   color: var(--text);
 }
 
-.search-button + .name {
+.search-button ~ .name {
   margin-left: 0;
+}
+
+/* Light or dark: a round button like the search, with the current choice as its icon. */
+.theme-switch > .menu > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  color: var(--muted);
+  border-color: var(--line);
+  border-radius: 999px;
+}
+
+.theme-switch > .menu > button:hover {
+  color: var(--text);
+}
+
+.theme-switch [aria-checked="true"] {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* Before signing in there is no bar, so the button sits in the corner. */
+.entrance {
+  position: relative;
+}
+
+.entrance > .theme-switch {
+  position: absolute;
+  top: 0.75rem;
+  right: 1rem;
 }
 
 kbd {
@@ -2831,7 +2950,7 @@ kbd {
 }
 
 /* Where the bar is full, the button is its icon alone. */
-@media (max-width: 90rem) {
+@media (max-width: 96rem) {
   .search-button span,
   .search-button kbd {
     display: none;
@@ -2844,9 +2963,20 @@ kbd {
   }
 }
 
-@media (min-width: 64.0625rem) and (max-width: 90rem) {
+@media (min-width: 64.0625rem) and (max-width: 96rem) {
   header {
-    column-gap: 0.875rem;
+    column-gap: 0.75rem;
+  }
+
+  header nav.pages a {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* A laptop's bar has no room to spare: a long name is cut short instead of pushing Sign out to a second line. */
+@media (min-width: 64.0625rem) and (max-width: 85rem) {
+  header .name {
+    max-width: 5.5rem;
   }
 }
 
@@ -2863,8 +2993,26 @@ kbd {
     column-gap: 0.625rem;
   }
 
+  /* The name gives way to the buttons: it is on the Account page. A role that limits what the person can do stays. */
   header .name {
     max-width: 28vw;
+    font-size: 0;
+  }
+
+  header .name .note {
+    margin-left: 0;
+    font-size: 0.75rem;
+  }
+
+  header .name:not(:has(.note)) {
+    display: none;
+  }
+}
+
+/* The smallest phones. */
+@media (max-width: 23rem) {
+  header {
+    column-gap: 0.375rem;
   }
 
   header > button:last-of-type {
@@ -2905,6 +3053,7 @@ kbd {
   .search-back {
     animation: none;
   }
+}
 
 /* Where IBRAMENU's scheduled backups are kept. .same warns that they share its disk. */
 .elsewhere {

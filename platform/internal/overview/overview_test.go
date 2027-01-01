@@ -58,7 +58,13 @@ type fakeProxmox struct {
 	inventory   proxmox.Inventory
 	tasks       []proxmox.BackupTask
 	tasksErr    error
+	updates     []proxmox.NodeUpdates
+	updatesErr  error
 	reads       int
+}
+
+func (f *fakeProxmox) NodeUpdates(context.Context, int64) ([]proxmox.NodeUpdates, error) {
+	return f.updates, f.updatesErr
 }
 
 func (f *fakeProxmox) List(context.Context) ([]proxmox.Connection, error) { return f.connections, nil }
@@ -284,5 +290,57 @@ func TestAgentsThatAreOutOfDate(t *testing.T) {
 	linux.list = linux.list[:1]
 	if got, err := New(linux, &fakeProxmox{}, nil).Read(t.Context()); err != nil || got.Agents != nil {
 		t.Errorf("with every agent up to date: %+v, %v", got.Agents, err)
+	}
+}
+
+func TestProxmoxNodeUpdates(t *testing.T) {
+	hidden := "Proxmox VE older than 9.2.31 doesn't show them to a read-only account. Update Proxmox on that node, and they'll show here."
+	servers := &fakeProxmox{
+		connections: []proxmox.Connection{{ID: 1, Address: "https://pve.example:8006"}},
+		inventory:   proxmox.Inventory{Nodes: []proxmox.Node{{Name: "pve1", Online: true}}},
+		updates: []proxmox.NodeUpdates{
+			{Node: "pve1", State: proxmox.UpdatesRead, Count: 12},
+			{Node: "pve2", State: proxmox.UpdatesRead},
+			{Node: "pve3", State: proxmox.UpdatesRead, Count: 1},
+			{Node: "pve4", State: proxmox.UpdatesHidden, Problem: hidden},
+			{Node: "pve5", State: proxmox.UpdatesFailed, Problem: "The node didn't answer the question."},
+			{Node: "pve6", State: proxmox.UpdatesHidden, Problem: hidden},
+		},
+	}
+	read := func() ProxmoxServer {
+		t.Helper()
+		overview, err := New(&fakeLinux{}, servers, nil).Read(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return overview.Proxmox[0]
+	}
+	pve := read()
+	want := `info updates: 12 updates are pending on node pve1. Install them from that node's Updates page in Proxmox.
+info updates: 1 update is pending on node pve3. Install them from that node's Updates page in Proxmox.
+attention updates: Couldn't check pending updates on node pve5. The node didn't answer the question.
+info updates: Can't see pending updates on nodes pve4, pve6. ` + strings.Replace(hidden, "that node", "those nodes", 1)
+	if got := texts(pve.Issues); got != want {
+		t.Errorf("got\n%s", got)
+	}
+	if pve.Updates == nil || *pve.Updates != 13 || len(pve.UpdateNotes) != 1 || !strings.HasPrefix(pve.UpdateNotes[0], "Can't see pending updates on nodes pve4, pve6.") {
+		t.Errorf("pve: %+v", pve)
+	}
+
+	// Updates that can't be seen are never counted as none.
+	servers.updates = servers.updates[3:4:4]
+	if pve = read(); pve.Updates != nil || len(pve.UpdateNotes) != 1 || pve.Level != Info {
+		t.Errorf("hidden only: %+v", pve)
+	}
+	servers.updates, servers.updatesErr = nil, errors.New("private")
+	pve = read()
+	if got := texts(pve.Issues); pve.Updates != nil || !pve.Reachable ||
+		got != "attention updates: Couldn't check the pending updates of its nodes. Something went wrong in IBRAMENU. The server's log has the details." {
+		t.Errorf("failed: %+v\n%s", pve, got)
+	}
+	// Nothing pending anywhere is worth no line.
+	servers.updates, servers.updatesErr = []proxmox.NodeUpdates{{Node: "pve1", State: proxmox.UpdatesRead}}, nil
+	if pve = read(); pve.Updates == nil || *pve.Updates != 0 || len(pve.Issues) != 0 || pve.Level != Fine {
+		t.Errorf("none pending: %+v", pve)
 	}
 }

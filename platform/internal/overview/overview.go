@@ -116,8 +116,15 @@ type ProxmoxServer struct {
 	// ended, or 0 if Proxmox's list of recent tasks has none.
 	LastBackup int64 `json:"lastBackup,omitempty"`
 	// FailedBackups counts the guests and jobs whose latest backup failed.
-	FailedBackups int     `json:"failedBackups"`
-	Issues        []Issue `json:"issues"`
+	FailedBackups int `json:"failedBackups"`
+	// Updates is how many updates of Proxmox itself are pending on its
+	// nodes. Left out when no node's updates could be read, which is not
+	// the same as none pending.
+	Updates *int `json:"updates,omitempty"`
+	// UpdateNotes says, for each node whose updates Proxmox does not show
+	// to IBRAMENU, why and what to do about it.
+	UpdateNotes []string `json:"updateNotes"`
+	Issues      []Issue  `json:"issues"`
 }
 
 // Check is the latest scheduled check that finished.
@@ -168,6 +175,7 @@ type Servers interface {
 	List(ctx context.Context) ([]proxmox.Connection, error)
 	Inventory(ctx context.Context, id int64) (proxmox.Inventory, error)
 	BackupTasks(ctx context.Context, id int64) ([]proxmox.BackupTask, error)
+	NodeUpdates(ctx context.Context, id int64) ([]proxmox.NodeUpdates, error)
 }
 
 // Checks is what the overview needs from the schedules.
@@ -475,7 +483,7 @@ func guestName(guest proxmox.Guest) string {
 }
 
 func (s *Service) readConnection(ctx context.Context, connection proxmox.Connection) ProxmoxServer {
-	server := ProxmoxServer{ID: connection.ID, Name: strings.TrimPrefix(connection.Address, "https://"), Version: connection.Version, Issues: []Issue{}}
+	server := ProxmoxServer{ID: connection.ID, Name: strings.TrimPrefix(connection.Address, "https://"), Version: connection.Version, UpdateNotes: []string{}, Issues: []Issue{}}
 	add := func(level, area, format string, args ...any) {
 		server.Issues = append(server.Issues, Issue{Level: level, Area: area, Text: fmt.Sprintf(format, args...)})
 	}
@@ -488,8 +496,11 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 		wg       sync.WaitGroup
 		tasks    []proxmox.BackupTask
 		tasksErr error
+		nodes    []proxmox.NodeUpdates
+		nodesErr error
 	)
 	wg.Go(func() { tasks, tasksErr = s.servers.BackupTasks(ctx, connection.ID) })
+	wg.Go(func() { nodes, nodesErr = s.servers.NodeUpdates(ctx, connection.ID) })
 	inventory, err := s.servers.Inventory(ctx, connection.ID)
 	wg.Wait()
 	if err != nil {
@@ -593,6 +604,45 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 			}
 			add(Attention, Backups, "The latest backup of %s failed. Proxmox reported: %s", name, task.Status)
 		}
+	}
+
+	// Updates of Proxmox itself. They are shown, and never installed from here.
+	if nodesErr != nil {
+		add(Attention, Updates, "Couldn't check the pending updates of its nodes. %s", problemText(nodesErr))
+	}
+	// Nodes that are hidden for the same reason share one line.
+	var reasons []string
+	hidden := map[string][]string{}
+	for _, node := range nodes {
+		switch node.State {
+		case proxmox.UpdatesRead:
+			if server.Updates == nil {
+				server.Updates = new(int)
+			}
+			*server.Updates += node.Count
+			if node.Count > 0 {
+				add(Info, Updates, "%s pending on node %s. Install them from that node's Updates page in Proxmox.",
+					count(node.Count, "update is", "updates are"), node.Node)
+			}
+		case proxmox.UpdatesHidden:
+			if hidden[node.Problem] == nil {
+				reasons = append(reasons, node.Problem)
+			}
+			hidden[node.Problem] = append(hidden[node.Problem], node.Node)
+		default:
+			add(Attention, Updates, "Couldn't check pending updates on node %s. %s", node.Node, node.Problem)
+		}
+	}
+	for _, reason := range reasons {
+		// Not knowing is said in so many words: it must never read as "none".
+		where := "node " + hidden[reason][0]
+		if len(hidden[reason]) > 1 {
+			where = "nodes " + named(hidden[reason])
+			reason = strings.Replace(reason, "on that node", "on those nodes", 1)
+		}
+		text := fmt.Sprintf("Can't see pending updates on %s. %s", where, reason)
+		server.UpdateNotes = append(server.UpdateNotes, text)
+		add(Info, Updates, "%s", text)
 	}
 	server.Level = worst(server.Issues)
 	return server
