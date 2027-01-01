@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
@@ -41,7 +42,7 @@ const giveUpAfter = 24 * time.Hour
 // Step is one thing that a run does.
 type Step struct {
 	// Name is "create", "clone", "configure", "resize", "keyctl", "start",
-	// "address", "agent", "docker", "key" or "backup", and "stop" or
+	// "address", "agent", "docker", "key", "apps" or "backup", and "stop" or
 	// "delete" when the person has the new guest removed again.
 	Name string `json:"name"`
 	// State is "waiting", "running", "ok", "skipped", "failed", "unknown"
@@ -90,15 +91,21 @@ type Run struct {
 	ConsolePassword bool `json:"consolePassword,omitempty"`
 	// AsksAddress says that the person may have to say where the new
 	// server is, and can correct that.
-	AsksAddress bool   `json:"asksAddress,omitempty"`
-	StartedAt   int64  `json:"startedAt"`
-	FinishedAt  int64  `json:"finishedAt,omitempty"`
-	Steps       []Step `json:"steps"`
+	AsksAddress bool `json:"asksAddress,omitempty"`
+	// HostID is the Linux server that the new guest became, once its agent
+	// is installed. AppSet is how installing its apps went.
+	HostID     int64         `json:"hostId,omitempty"`
+	AppSet     *hosts.AppSet `json:"appSet,omitempty"`
+	StartedAt  int64         `json:"startedAt"`
+	FinishedAt int64         `json:"finishedAt,omitempty"`
+	Steps      []Step        `json:"steps"`
 
 	mark    string
 	spec    proxmox.Spec
 	key     []byte // the temporary private key, encrypted
 	hostKey string
+	hostID  int64
+	appSet  int64
 }
 
 // Service keeps the runs and takes their steps.
@@ -145,6 +152,9 @@ func stepsFor(spec proxmox.Spec, setup *Setup) []string {
 			steps = append(steps, "docker")
 		}
 		steps = append(steps, "key")
+		if len(setup.Apps) > 0 {
+			steps = append(steps, "apps")
+		}
 	}
 	return append(steps, "backup")
 }
@@ -285,8 +295,8 @@ func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 	run := Run{ID: id, Steps: []Step{}}
 	var spec, setup string
 	err := s.db.QueryRowContext(ctx, `SELECT connection_id, address, user, kind, node, guest_id, name, mark, spec, setup, setup_key, host_address, host_key,
-		state, started_at, finished_at FROM create_runs WHERE id = ?`, id).Scan(&run.ConnectionID, &run.Address, &run.User, &run.Kind, &run.Node,
-		&run.GuestID, &run.Name, &run.mark, &spec, &setup, &run.key, &run.HostAddress, &run.hostKey, &run.State, &run.StartedAt, &run.FinishedAt)
+		state, started_at, finished_at, host_id, app_set FROM create_runs WHERE id = ?`, id).Scan(&run.ConnectionID, &run.Address, &run.User, &run.Kind, &run.Node,
+		&run.GuestID, &run.Name, &run.mark, &spec, &setup, &run.key, &run.HostAddress, &run.hostKey, &run.State, &run.StartedAt, &run.FinishedAt, &run.hostID, &run.appSet)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, ErrNotFound
 	} else if err != nil {
@@ -298,6 +308,15 @@ func (s *Service) run(ctx context.Context, id int64) (Run, error) {
 	if setup != "" {
 		run.Setup = &Setup{}
 		if err := json.Unmarshal([]byte(setup), run.Setup); err != nil {
+			return Run{}, err
+		}
+	}
+	run.HostID = run.hostID
+	if run.appSet != 0 && s.hosts != nil {
+		// A set whose record is gone is simply not shown.
+		if set, err := s.hosts.AppSetByID(ctx, run.appSet); err == nil {
+			run.AppSet = &set
+		} else if !errors.Is(err, hosts.ErrNotFound) {
 			return Run{}, err
 		}
 	}
@@ -449,7 +468,12 @@ func (s *Service) begin(ctx context.Context, run Run, step Step) error {
 	}
 	upid, note, skipped, err := s.take(ctx, run, step)
 	var ask asking
+	var look heed
 	switch {
+	case errors.As(err, &look):
+		_, err := s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'attention', detail = ?, finished_at = ? WHERE run_id = ? AND position = ?",
+			string(look), s.now().Unix(), run.ID, step.position)
+		return err
 	case errors.Is(err, errNotYet):
 		_, err := s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'waiting', detail = ? WHERE run_id = ? AND position = ?", note, run.ID, step.position)
 		return err
@@ -485,6 +509,11 @@ func (s *Service) begin(ctx context.Context, run Run, step Step) error {
 // started, or a note if there was nothing to wait for.
 func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note string, skipped bool, err error) {
 	id, spec := run.ConnectionID, run.spec
+	if step.Name == "apps" {
+		// Apps are installed through the new server's agent. Proxmox is not asked.
+		note, err = s.installApps(ctx, run, step)
+		return "", note, false, err
+	}
 	// What is there now decides, so that a step can be taken a second time.
 	found, err := s.proxmox.Find(ctx, id, run.Node, run.Kind, run.GuestID, run.mark)
 	if err != nil {

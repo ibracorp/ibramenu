@@ -41,6 +41,7 @@
     .cards.servers       servers as tiles beside each other; a tile with an open panel takes the full width
     dl.facts             a few named values in a tile, two beside each other
     details.more         the lesser facts of a tile, closed until asked for
+    .app-picker          bundles to choose in one go, and a tick box for every app; see AppPicker.tsx
     .search              the quick search over the page; .search-button opens it from the bar; see Search.tsx
     button.sort          a column heading that sorts its table; .sort-by is the same choice on a phone
     .elsewhere           where IBRAMENU's own backups are kept; .same warns that they share its disk
@@ -2565,6 +2566,81 @@ details.more p {
   }
 }
 
+/* Choosing several apps: bundles as large buttons, then every app with a tick box, in as many columns as fit. */
+.app-picker {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.app-picker .bundles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.5rem;
+}
+
+.app-picker .bundles button {
+  display: grid;
+  gap: 0.125rem;
+  align-content: start;
+  justify-items: start;
+  min-height: 0;
+  padding: 0.625rem 0.875rem;
+  text-align: left;
+  white-space: normal;
+}
+
+.app-picker .bundles button span {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.app-picker ul.pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.125rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-picker ul.pick label {
+  display: block;
+  padding: 0.25rem 0;
+  font-weight: 400;
+}
+
+.app-picker ul.pick small {
+  font-size: 0.8125rem;
+}
+
+.app-picker details.more ul.pick {
+  margin-top: 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .app-picker ul.pick label {
+    padding: 0.625rem 0;
+  }
+}
+
+fieldset.apps-choice {
+  min-width: 0;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.apps-choice legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+fieldset.apps-choice p {
+  margin: 0.25rem 0 0;
+}
+
 /*
   A column heading that sorts its table. It looks like the other headings; an
   arrow shows which way the table is sorted. On a phone a table has no
@@ -2936,6 +3012,7 @@ kbd {
   .search-back {
     animation: none;
   }
+}
 
 /* Where IBRAMENU's scheduled backups are kept. .same warns that they share its disk. */
 .elsewhere {
