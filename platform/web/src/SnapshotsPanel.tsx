@@ -158,6 +158,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            check={(value) => (value === name ? undefined : `That isn't the guest's name. Type ${name}.`)}
           />
           <Field name={field("password")} label="Your password" type="password" autoComplete="current-password" />
         </Form>
@@ -181,6 +182,11 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
             autoCapitalize="none"
             spellCheck={false}
             maxLength={40}
+            check={(value) =>
+              /^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(value)
+                ? undefined
+                : "A snapshot name must start with a letter and be 2 to 40 letters, digits, dashes and underscores."
+            }
           />
           <Field name={field("description")} label="Description" required={false} autoComplete="off" maxLength={200} />
         </Form>

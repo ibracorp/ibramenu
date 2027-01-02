@@ -11,7 +11,7 @@ import {
   type Account,
   type TwoFactorSetup,
 } from "./api";
-import { Field, Form } from "./Form";
+import { Field, Form, sameAs } from "./Form";
 import { PageLink } from "./PageLink";
 import { PeopleSection, roleHints } from "./PeopleSection";
 import { roleWords, useCan } from "./Role";
@@ -79,7 +79,13 @@ function PasswordSection() {
           minLength={12}
           maxLength={256}
         />
-        <Field name="repeat-password" label="Confirm new password" type="password" autoComplete="new-password" />
+        <Field
+          name="repeat-password"
+          label="Confirm new password"
+          type="password"
+          autoComplete="new-password"
+          check={sameAs("new-password", "The two new passwords don't match.")}
+        />
       </Form>
     </section>
   );

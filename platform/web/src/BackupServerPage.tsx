@@ -21,7 +21,7 @@ import {
 import { copyText, selectText } from "./copyText";
 import { DemoContext, NotInDemo } from "./Demo";
 import { useCan } from "./Role";
-import { Field, Form } from "./Form";
+import { Field, Form, tokenId } from "./Form";
 import { formatBytes, formatTime, formatUse } from "./format";
 import { fewRows, matches, NoMatch, TableTools } from "./TableTools";
 
@@ -686,6 +686,7 @@ function AddBackupServer({ onAdded }: { onAdded: () => Promise<void> }) {
             name="pbsTokenId"
             label="Token ID"
             hint="For example ibramenu@pbs!ibramenu."
+            check={tokenId("ibramenu@pbs!ibramenu")}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

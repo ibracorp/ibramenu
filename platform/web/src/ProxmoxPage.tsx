@@ -15,7 +15,7 @@ import {
   type ProxmoxAnswer,
   type ProxmoxRequest,
 } from "./api";
-import { Field, Form } from "./Form";
+import { Field, Form, tokenId } from "./Form";
 import { InventoryView } from "./InventoryView";
 import { LevelProblems, SetupCommand } from "./ProxmoxSetup";
 
@@ -317,6 +317,7 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
         name={`actionTokenId-${id}`}
         label="Action token ID"
         hint="For example ibramenu-actions@pve!actions."
+        check={tokenId("ibramenu-actions@pve!actions")}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
@@ -469,6 +470,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
                 name="tokenId"
                 label="Token ID"
                 hint="For example ibramenu@pve!ibramenu."
+                check={tokenId("ibramenu@pve!ibramenu")}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}

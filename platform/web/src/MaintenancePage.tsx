@@ -15,7 +15,7 @@ import {
   type Protect,
   type StepName,
 } from "./api";
-import { Field, Form } from "./Form";
+import { Field, Form, ownZone, ZoneField } from "./Form";
 import { formatTime } from "./format";
 import { ReportPanel } from "./ReportPanel";
 
@@ -103,14 +103,7 @@ const runWords: Record<ScheduleRun["state"], string> = {
   skipped: "Skipped",
 };
 
-/** The time zone of this browser, such as "Australia/Sydney". */
-export function ownZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
+export { ownZone };
 
 /** Says on which days a schedule runs, such as "Monday to Friday". */
 export function daysText(days: number[]): string {
@@ -844,15 +837,10 @@ function ScheduleForm({ kind, schedule, servers, storages, onSaved }: FormProps)
         value={values.time}
         onChange={(event) => set({ time: event.target.value })}
       />
-      <Field
+      <ZoneField
         name={field("zone")}
-        label="Time zone"
-        className="short"
         value={values.zone}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        onChange={(event) => set({ zone: event.target.value.trim() })}
+        onChange={(zone) => set({ zone })}
         hint="The time above is in this time zone, whatever the clock on the IBRAMENU server says."
       />
       {patch ? (
