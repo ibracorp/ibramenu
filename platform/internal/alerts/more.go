@@ -22,6 +22,7 @@ const (
 	Certificate = "certificate" // IBRAMENU's own HTTPS certificate is about to run out
 	Version     = "version"     // a newer IBRAMENU has been released
 	Summary     = "summary"     // the weekly summary
+	SignIn      = "signin"      // someone is guessing the password of an account
 )
 
 const (

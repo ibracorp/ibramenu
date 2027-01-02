@@ -616,3 +616,37 @@ func TestAWorkflowLeavesTheSnapshotsOfARemovedWorkflowWithItsNumber(t *testing.T
 		}
 	}
 }
+
+// The danger this guards against: a server that was taken over reports a
+// neighbour's hardware address, and the workflow snapshots, backs up and
+// prunes the neighbour's guest in its name.
+func TestAWorkflowOnlyActsOnTheGuestAServerWasLinkedTo(t *testing.T) {
+	st := flowSite(t)
+	sch := chain()
+	sch.Steps = []string{StepSnapshot, StepCheck}
+	st.on(sch)
+	st.clock.set(monday.Add(time.Hour))
+	st.tick()
+	if got, want := st.pve.done(), "snapshot ibramenu-wf1-run1 of 100 as schedule: Safe updates; snapshot ibramenu-wf1-run1 of 101 as schedule: Safe updates"; got != want {
+		t.Fatalf("the first run asked Proxmox for:\n%s", got)
+	}
+
+	// beta now reports alpha's address and not its own.
+	facts := *st.hosts.list[1].Facts
+	facts.MACs = []string{"bc:24:11:00:00:01"}
+	st.hosts.list[1].Facts = &facts
+	if _, err := st.s.RunNow(t.Context(), 1, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st.s.working.Wait()
+	// Guest 100 got one more snapshot, for alpha. Nothing was done to any
+	// guest for beta.
+	if got := strings.TrimPrefix(st.pve.done(), "snapshot ibramenu-wf1-run1 of 100 as schedule: Safe updates; snapshot ibramenu-wf1-run1 of 101 as schedule: Safe updates; "); got != "snapshot ibramenu-wf1-run2 of 100 as schedule: Safe updates" {
+		t.Errorf("the second run asked Proxmox for: %s", got)
+	}
+	report := st.report(st.runs()[0].ID)
+	if want := "beta: attention: Skipped: this server has a network hardware address of a Proxmox guest that it isn't linked to, so there was no snapshot to take first. " +
+		"An administrator can confirm the guest on the Linux servers page."; !strings.Contains(report, want) {
+		t.Errorf("the report lacks %q:\n%s", want, report)
+	}
+}

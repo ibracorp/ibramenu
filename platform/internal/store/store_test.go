@@ -464,7 +464,7 @@ func TestADatabaseOfPreview2IsUpdated(t *testing.T) {
 		"SELECT * FROM schedule_runs ORDER BY id",
 		"SELECT * FROM linux_jobs ORDER BY id",
 		"SELECT * FROM linux_patch_runs ORDER BY id",
-		"SELECT * FROM linux_patch_steps ORDER BY id",
+		"SELECT id, run_id, position, host_id, host_name, packages, state, detail, job_id, failed_before, check_from, reboot_required, finished_at FROM linux_patch_steps ORDER BY id",
 		"SELECT * FROM jobs ORDER BY id",
 		"SELECT * FROM users ORDER BY id",
 		"SELECT * FROM settings ORDER BY 1",
@@ -549,6 +549,18 @@ func TestADatabaseOfPreview2IsUpdated(t *testing.T) {
 	if _, err := db.Exec(numberedOnce["proxmox_connections"], "https://new.example:8006"); err == nil {
 		t.Error("two connections with the same address were accepted")
 	}
+	// Update 25: nothing is linked or refused yet, the patch runs of
+	// before never looked at containers, and nobody has a known network.
+	for query, want := range map[string]string{
+		"SELECT count(*) FROM linux_guest_links":                                    "0",
+		"SELECT count(*) FROM sign_in_places":                                       "0",
+		"SELECT count(*) FROM linux_patch_steps WHERE containers_before <> ''":      "0",
+		"SELECT count(*) FROM pragma_index_list('linux_guest_links') WHERE partial": "2",
+	} {
+		if got := texts(t, db, query); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: got %q, want %s", query, got, want)
+		}
+	}
 	if problems := texts(t, db, "PRAGMA foreign_key_check"); len(problems) > 0 {
 		t.Errorf("foreign keys: %q", problems)
 	}
@@ -593,5 +605,35 @@ func TestAnUpdatedDatabaseHasTheTablesOfANewOne(t *testing.T) {
 	}
 	if left := texts(t, updated, "SELECT name FROM sqlite_master WHERE name LIKE '%\\_new' ESCAPE '\\'"); len(left) > 0 {
 		t.Errorf("left behind: %q", left)
+	}
+}
+
+// A place for alerts that was told about everything also hears of password
+// guessing after update 25, and one with a narrower choice keeps it.
+func TestUpdate25AddsPasswordGuessingToPlacesThatHearEverything(t *testing.T) {
+	dir := preview2(t)
+	before, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "ibramenu.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, events := range map[string]string{
+		"all":  "backup,linux,proxmox,guest,disk,check,patch,certificate,version,summary",
+		"some": "backup,linux",
+		"one":  "summary",
+	} {
+		if _, err := before.Exec("INSERT INTO alert_channels (name, kind, events, created_by, created_at) VALUES (?, 'discord', ?, 'u', 1)", name, events); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before.Close()
+	db, err := Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	got := texts(t, db, "SELECT name, events FROM alert_channels ORDER BY name")
+	want := []string{"all|backup,linux,proxmox,guest,disk,check,patch,certificate,version,summary,signin", "one|summary", "some|backup,linux"}
+	if !slices.Equal(got, want) {
+		t.Errorf("alert places:\n got %q\nwant %q", got, want)
 	}
 }
