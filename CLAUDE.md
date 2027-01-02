@@ -24,8 +24,9 @@ People will find the same things in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Nothing is merged, tagged, released or published without the maintainer's say.
 - GitHub holds a merge until its checks pass: "Menu checks" for `main`, "Platform checks" for
   `v3`, and "Owner approval" for both. "Owner approval" waits for the maintainer's own click on
-  everything for `main`, and in `v3` on the agent, the release and install files, `.github/`
-  and the rule files such as this one
+  everything for `main`, and in `v3` on the agent, the release and install files, the app
+  recipes in `platform/catalogue/`, `platform/go.mod` and `go.sum`, `.github/` and the rule
+  files such as this one
   ([CONTRIBUTING.md](CONTRIBUTING.md#how-merges-are-guarded)). Never approve it, and never look
   for a way around it: say that the pull request is waiting. No other workflow or program may
   report a result under one of those three names.
