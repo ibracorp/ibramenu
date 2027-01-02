@@ -97,5 +97,7 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
   agent code after a version was signed makes its signatures in `release/signatures` stale.
 - In a web test, a click right after `findBy...` can come before the page listens:
   put `await act(async () => {})` before it. A test that renders twice resets the address between.
-- Never give a count `role="status"`: the style sheet puts a spinner on it.
+- The spinner comes from the class `working`, beside `role="status"`, and only while something
+  is being fetched or done. A message about something that has finished ("Saved", "Test sent")
+  has the role without the class. `src/style.test.ts` checks both ways.
 - A comment directly inside a JSX fragment must be `{/* */}`, or it is shown as text.

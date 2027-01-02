@@ -27,7 +27,9 @@ decides what exists and who has access.
 
 The role is checked by the server for every request. The pages leave out the buttons a person may
 not use, but that is only for comfort: asking the server directly is refused the same way, and a
-refused change is written to the audit log.
+refused change is written to the audit log. Past 20 refused requests of one account in ten minutes,
+one line says that more follow and the rest is only in the server's log, so that nobody can fill
+the audit log and bury other lines in it.
 
 Roles in IBRAMENU are separate from what IBRAMENU itself may do on a server. An operator can only
 start a guest if the Proxmox connection has actions turned on, and only restart a service if that

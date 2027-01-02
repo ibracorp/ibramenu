@@ -15,6 +15,15 @@ For people who want to know what IBRAMENU does under the bonnet before they trus
   wrong box. Past 30 in ten minutes, one line says that more follow and the rest is in the
   server's log, so that a stranger can't fill the audit log.
 - After five wrong attempts, an address waits a minute, and then longer each time, up to 15 minutes.
+- Wrong passwords are also counted for each account, from all addresses together, because someone
+  with many addresses gets five tries from each. After 20 wrong passwords for one account within
+  an hour, tries from addresses that never signed in to that account are held back to one a
+  minute, all of them together, until an hour has passed without a wrong password. An address
+  that you signed in from before is not held back, so your own guesser can't lock you out at home.
+  From a new place you may have to wait for a turn while it lasts, and
+  `ibramenu reset-password` always works. The audit log says when it starts, and the alert
+  "Someone may be guessing a password" tells you. IBRAMENU remembers the 20 newest networks that
+  each account signed in from.
 - A new password is only accepted together with the current one, with the same limit on wrong
   attempts. It ends every other session, so a device that was signed in with the old password is
   not any more.

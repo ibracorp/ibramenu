@@ -1,8 +1,12 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 )
@@ -53,13 +57,66 @@ func (s *server) forbid(w http.ResponseWriter, r *http.Request, what string) {
 		if len(path) > 200 {
 			path = append(path[:200], '…')
 		}
-		s.record(r, user.Name, "use "+r.Method+" "+string(path), "IBRAMENU", "refused: the account is "+user.Role.Word())
+		switch listed, first := s.refusals.next(user.ID, time.Now()); {
+		case listed:
+			s.record(r, user.Name, "use "+r.Method+" "+string(path), "IBRAMENU", "refused: the account is "+user.Role.Word())
+		case first:
+			s.record(r, user.Name, "use what the account may not", "IBRAMENU", fmt.Sprintf("refused: more than %d refused requests in %d minutes. The rest is in the server's log for now.",
+				refusalsListed, int(refusalsEvery/time.Minute)))
+		default:
+			slog.Info("a request was refused and not listed", "user", user.Name, "method", r.Method, "path", string(path), "address", r.RemoteAddr)
+		}
 	}
 	message := "Your account is " + user.Role.Word() + ", so it can't do that. Ask an administrator."
 	if what != "" {
 		message = "Your account is " + user.Role.Word() + ", so it can't " + what + ". Ask an administrator."
 	}
 	writeJSON(w, http.StatusForbidden, problem{message})
+}
+
+// refusals limits how many refused requests of one account are written to
+// the audit log. Every signed-in person can cause such a line, also a
+// viewer, and the log is not theirs to fill and bury other lines in: past
+// the limit, one line says that more follow, and the rest is only in the
+// server's log until the time is up. Each account is counted by itself, so
+// that one account can't hide what another does.
+type refusals struct {
+	mu     sync.Mutex
+	counts map[int64]*refusalCount
+}
+
+type refusalCount struct {
+	since time.Time
+	count int
+}
+
+const (
+	refusalsListed = 20
+	refusalsEvery  = 10 * time.Minute
+)
+
+// next reports whether an account's next refused request is listed, and
+// whether it is the first one that is not.
+func (f *refusals) next(account int64, now time.Time) (listed, first bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.counts == nil {
+		f.counts = map[int64]*refusalCount{}
+	}
+	c := f.counts[account]
+	if c == nil || now.Sub(c.since) >= refusalsEvery {
+		// Counts whose time is up go, so the list stays as short as the
+		// number of accounts that were refused lately.
+		for id, old := range f.counts {
+			if now.Sub(old.since) >= refusalsEvery {
+				delete(f.counts, id)
+			}
+		}
+		c = &refusalCount{since: now}
+		f.counts[account] = c
+	}
+	c.count++
+	return c.count <= refusalsListed, c.count == refusalsListed+1
 }
 
 func (s *server) listPeople(w http.ResponseWriter, r *http.Request) {

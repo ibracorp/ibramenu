@@ -23,8 +23,30 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   have no label, so Watchtower may have brought you to this version by itself. From here on it
   no longer does. [Update](docs/update.md#if-you-run-watchtower)
 
+- **A Linux server can no longer pass itself off as another Proxmox guest.** Which guest a server
+  is was worked out anew each time from the network address that the server itself reports. A
+  server that someone took over could report a neighbour's address, and a workflow's snapshot or
+  backup, or a shutdown from its tile, would have landed on the neighbour. IBRAMENU now remembers
+  the first match. When a server starts to match another guest, or claims one that is linked
+  already, its tile and Home ask an administrator, and nothing is done to a guest for that server
+  until the answer. You also see the question after you restored a guest as a new one.
+  [Which guest a server is](docs/linux-servers.md#which-guest-a-server-is)
+- **Password guessing from many addresses is slowed down.** Wrong passwords were only counted
+  per address. They are now also counted per account: after 20 within an hour, tries from
+  addresses that never signed in to that account share one try a minute. Where you signed in
+  before, nothing changes for you. A new alert, "Someone may be guessing a password", tells you,
+  and places that were told about everything get it without a change.
+  [How sign-in works](docs/how-it-works.md)
+- **Refused requests can no longer fill the audit log.** Past 20 refused requests of one account
+  in ten minutes, one line says that more follow.
+
 ### Fixed
 
+- **A patch run notices containers that don't come back.** An update of Docker restarts every
+  container, and a run used to call the server healthy as long as no service had failed. It now
+  notes which containers ran before the updates and stops at a server where one of them is gone,
+  not running or unhealthy two minutes later.
+  [Patch several servers in a row](docs/linux-servers.md#patch-several-servers-in-a-row)
 - **A schedule can no longer change a server that nobody chose for it.** When the newest Linux
   server was removed, the next server that was added got its number, and with it a place in the
   patch windows, workflows and checks that had named the removed one. Numbers of servers,
@@ -131,6 +153,16 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   give the command to run on the server.
 - **ClamAV is no longer offered on ARM servers.** Its image only exists for Intel and AMD
   processors, so the install passed the check and then failed at the download.
+- **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or
+  starting a guest on the Proxmox page now says "Restarting…" and then "Restarted" in the
+  guest's own row, under its buttons, and a failure is shown there too, with the reason. Before,
+  it was only a line in "Latest actions" under the whole table. A server's tile says the same
+  right under its Power button. The line stays until you dismiss it or do the next thing. Other
+  pages follow.
+- **The keyboard keeps its place.** The question before a reboot, a shut down or a stop takes
+  the focus when it opens, Escape answers "Cancel", and afterwards the focus is back on the
+  button you pressed, instead of at the top of the page. In the Power menu and the theme menu,
+  the arrow keys, Home and End move through the choices.
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.

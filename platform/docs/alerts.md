@@ -29,6 +29,8 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
 - **IBRAMENU's HTTPS certificate is about to run out**: [your own certificate](https.md) ends
   within 14 days, again within 3 days, and when it has ended. The certificate that IBRAMENU
   makes for itself is renewed without your help and never alerts.
+- **Someone may be guessing a password**: one account got 20 wrong passwords within an hour,
+  from any number of addresses. Once per bout of guessing. [What IBRAMENU does then](how-it-works.md)
 - **A new IBRAMENU version is out**: once per version, with a link to what is new. This needs
   the daily [look for a new version](update.md), which is on unless you turned it off.
 - **The weekly summary**: see below.

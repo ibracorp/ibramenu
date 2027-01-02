@@ -315,3 +315,97 @@ func TestAWrongPasswordNamesTheAccountForTheAuditLogOnly(t *testing.T) {
 		}
 	}
 }
+
+// The guessing this guards against: someone with many addresses gets five
+// tries from each, which is hundreds of thousands of passwords an hour at
+// one account.
+func TestGuessesAtOneAccountFromManyAddressesAreHeldBack(t *testing.T) {
+	s, db := newService(t)
+	setUp(t, s) // Ada signs in from 192.0.2.1
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	guess := func(n int, password string) error {
+		_, _, err := s.SignIn(t.Context(), fmt.Sprintf("198.51.%d.%d:1", n/250, n%250+1), "Ada", password, "")
+		return err
+	}
+
+	// Twenty wrong passwords, each from another address, go through, and
+	// the twentieth says that the account is being guessed at.
+	for n := range guessesFree {
+		var wrong WrongPassword
+		if err := guess(n, "wrong"); !errors.As(err, &wrong) || wrong.Account != "Ada" {
+			t.Fatalf("guess %d: %v", n+1, err)
+		} else if wrong.Guessing != (n == guessesFree-1) {
+			t.Errorf("guess %d says guessing=%v", n+1, wrong.Guessing)
+		}
+	}
+	// From then on, addresses that never signed in to the account share
+	// one try a minute, and the others aren't even looked at: not with the
+	// right password either.
+	if err := guess(100, "wrong"); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("the first try after the limit: %v", err)
+	}
+	for n := 101; n < 120; n++ {
+		if err := guess(n, goodPassword); !errors.As(err, new(TooManyAttempts)) {
+			t.Fatalf("a stranger's try within the minute: %v", err)
+		}
+	}
+	// A name without an account is held back in the same way, so the wait
+	// doesn't tell which names exist.
+	for n := range guessesFree + 5 {
+		_, _, err := s.SignIn(t.Context(), fmt.Sprintf("203.0.113.%d:1", n+1), "nobody", "wrong", "")
+		if held := errors.As(err, new(TooManyAttempts)); held != (n > guessesFree) {
+			t.Errorf("guess %d at a name without an account: %v", n+1, err)
+		}
+	}
+
+	// Ada is not locked out where she signed in before.
+	if _, _, err := s.SignIn(t.Context(), "192.0.2.1:9", "Ada", goodPassword, ""); err != nil {
+		t.Fatalf("the owner from a known address: %v", err)
+	}
+	// A minute later one stranger gets a try, and the right password from a
+	// new place works then. That place is known from now on.
+	now = now.Add(strangerEvery + time.Second)
+	if _, _, err := s.SignIn(t.Context(), "[2001:db8:1:2::5]:1", "Ada", goodPassword, ""); err != nil {
+		t.Fatalf("the owner from a new address, a minute later: %v", err)
+	}
+	if err := guess(200, "wrong"); !errors.As(err, new(TooManyAttempts)) {
+		t.Fatalf("a stranger right after that turn was taken: %v", err)
+	}
+	if _, _, err := s.SignIn(t.Context(), "[2001:db8:1:2::99]:1", "Ada", goodPassword, ""); err != nil {
+		t.Errorf("the owner from the new network again, within the minute: %v", err)
+	}
+	var places string
+	if err := db.QueryRow("SELECT group_concat(network, ' ') FROM (SELECT network FROM sign_in_places WHERE user_id = 1 ORDER BY network)").Scan(&places); err != nil ||
+		places != "192.0.2.1/32 2001:db8:1:2::/64" {
+		t.Errorf("known networks: %q, %v", places, err)
+	}
+
+	// An hour after the last wrong password, it is over.
+	now = now.Add(guessesForget + time.Minute)
+	if err := guess(300, "wrong"); !errors.Is(err, ErrWrongPassword) {
+		t.Errorf("a wrong password an hour later: %v", err)
+	}
+	if err := guess(301, goodPassword); err != nil {
+		t.Errorf("a stranger with the right password an hour later: %v", err)
+	}
+}
+
+func TestOnlyTheNewestNetworksOfAnAccountAreKept(t *testing.T) {
+	s, db := newService(t)
+	setUp(t, s)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	for n := range keptPlaces + 5 {
+		now = now.Add(time.Second)
+		if err := s.rememberPlace(t.Context(), 1, fmt.Sprintf("198.51.100.%d:1", n+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	var oldest string
+	if err := db.QueryRow("SELECT count(*), (SELECT network FROM sign_in_places ORDER BY at LIMIT 1) FROM sign_in_places").Scan(&count, &oldest); err != nil ||
+		count != keptPlaces || oldest != "198.51.100.6/32" {
+		t.Errorf("%d networks kept, the oldest is %s (error %v)", count, oldest, err)
+	}
+}
