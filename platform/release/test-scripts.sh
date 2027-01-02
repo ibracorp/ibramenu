@@ -53,6 +53,9 @@ says "other links stay as they are" "](https://example.org/docs/x)" release/note
 out="$(release/notes.sh 3.0.0-preview.2 "$work/changes.md")"
 if [ "$(head -1 <<<"$out")" = "1 January 2027." ] && ! grep -q "First\|New thing" <<<"$out" && grep -qF "blob/v3.0.0-preview.2/platform/PREVIEW.md" <<<"$out"; then
     pass "a version with a heading gets its own lines only"; else fail "a version with a heading gets its own lines only" "$out"; fi
+here="$PWD"
+says "a changelog that is named from another folder is found there, as the release workflow names it" "**New thing.**" \
+    sh -c 'cd "$1" && "$2/release/notes.sh" 3.0.0-preview.3 changes.md' - "$work" "$here"
 says "a changelog without such lines is refused" "has no lines" release/notes.sh 3.0.0-preview.3 /dev/null
 
 echo "Signing, in a scratch copy of the code"

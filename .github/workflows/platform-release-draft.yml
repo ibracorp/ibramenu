@@ -16,10 +16,18 @@ name: Platform release draft
 # A version that is signed again before it is published is prepared again,
 # and its older draft is replaced. A published version is never replaced.
 
+#
+# It starts when signatures with their commit arrive in v3. After a fault in
+# this workflow was fixed, it is started again by hand: Actions, "Platform
+# release draft", Run workflow, on the branch v3. That needs no new
+# signature. Each run builds a new image, and the draft names the one it
+# was made with: try the image of the draft that you publish.
+
 on:
   push:
     branches: [v3]
     paths: ["platform/release/signatures/*/commit"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +37,7 @@ concurrency: platform-release-draft
 jobs:
   draft:
     name: Draft the release
-    if: github.repository == 'ibracorp/ibramenu'
+    if: github.repository == 'ibracorp/ibramenu' && github.ref == 'refs/heads/v3'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -222,6 +230,13 @@ jobs:
       #   gh attestation verify oci://ghcr.io/ibracorp/ibramenu:VERSION --owner ibracorp
       #   gh attestation verify proxmox-install.sh --owner ibracorp
       # The draft exists by now, so a problem here must not fail the release.
+      # The statement about the image is stored beside the image, which needs a sign-in to the registry.
+      - name: Sign in to the registry for the statement
+        if: steps.find.outputs.version != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
       - name: Sign a statement of where the image came from
         if: steps.find.outputs.version != ''
         continue-on-error: true
@@ -241,3 +256,6 @@ jobs:
             /tmp/programs/install.sh
             /tmp/programs/proxmox-install.sh
             /tmp/programs/compose.yaml
+      - name: Sign out of the registry
+        if: always()
+        run: docker logout ghcr.io || true
