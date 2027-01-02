@@ -83,7 +83,7 @@ jobs:
           # CONTRIBUTING.md and tests/test-owner-approval.sh.
           guarded='^\.github/|^\.claude/|(^|/)CLAUDE\.md$|(^|/)CODEOWNERS$|^CONTRIBUTING\.md$|^SECURITY\.md$'
           guarded+='|^platform/release/|^platform/packaging/|^platform/Dockerfile$|^platform/\.dockerignore$|^platform/compose\.yaml$'
-          guarded+='|^platform/cmd/ibramenu-agent/|^platform/cmd/ibramenu-release/|^platform/internal/agent/'
+          guarded+='|^platform/cmd/ibramenu-agent/|^platform/cmd/ibramenu-release/|^platform/internal/agent/|^platform/internal/hosts/install\.sh$'
 
           say() {
             gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state="$1" -f context="Owner approval" \

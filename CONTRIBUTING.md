@@ -60,6 +60,7 @@ people's servers and what the rules are:
   and `platform/compose.yaml`
 - the agent: `platform/cmd/ibramenu-agent/`, `platform/internal/agent/` and
   `platform/cmd/ibramenu-release/`
+- `platform/internal/hosts/install.sh`, the script that runs as root on every server you add
 - the rule files: `CONTRIBUTING.md`, `SECURITY.md`, every `CLAUDE.md`, `CODEOWNERS` and
   `.claude/`
 
