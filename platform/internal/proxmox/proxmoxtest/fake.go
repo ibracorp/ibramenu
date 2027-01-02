@@ -139,6 +139,19 @@ type Server struct {
 	// Sys.Modify. UpdatesBroken are the nodes that give no answer about them.
 	Updates       map[string][]map[string]any
 	UpdatesBroken map[string]bool
+	// NodeTasks is each node's own history of tasks, by the node's name,
+	// newest first: the answer of /nodes/{node}/tasks. A node without an
+	// entry answers with its tasks in ClusterTasks. NodeTasksBroken are the
+	// nodes that refuse the question.
+	NodeTasks       map[string][]map[string]any
+	NodeTasksBroken map[string]bool
+	// Repositories says, by the node's name, which of Proxmox's standard
+	// package repositories are turned on: "enterprise", "no-subscription",
+	// "test". A node without an entry has only "no-subscription" on.
+	// Subscriptions is the status of each node's subscription. Without an
+	// entry it is "notfound", as on a node that never had one.
+	Repositories  map[string]map[string]bool
+	Subscriptions map[string]string
 	// newCards counts the network cards that got a new hardware address.
 	newCards int
 	// Addresses are the addresses that running guests got from the network,
@@ -498,6 +511,111 @@ func New() *Server {
 			return
 		}
 		http.Error(w, "no such task", http.StatusInternalServerError)
+	})
+	// Like Proxmox: whoever started a task may stop it, and anyone else needs
+	// Sys.Modify on the node. A task that has ended is left as it is.
+	mux.HandleFunc("DELETE /api2/json/nodes/{node}/tasks/{upid}", func(w http.ResponseWriter, r *http.Request) {
+		who := token(w, r)
+		if who == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		owner := map[string]string{"read": TokenID, "action": ActionTokenID, "create": CreateTokenID}[who]
+		rights := map[string]any{"read": s.Rights, "action": s.ActionRights, "create": s.CreateRights}[who]
+		for _, task := range s.tasks {
+			if task.UPID != r.PathValue("upid") || task.Node != r.PathValue("node") {
+				continue
+			}
+			if !strings.HasSuffix(task.UPID, ":"+owner+":") && !may(rights, "Sys.Modify") {
+				http.Error(w, "Permission check failed (/nodes/"+task.Node+", Sys.Modify)", http.StatusForbidden)
+				return
+			}
+			if task.Exit == "" {
+				s.finish(task, "interrupted by signal")
+			}
+			send(w, nil)
+			return
+		}
+		http.Error(w, "no such task", http.StatusBadRequest)
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/tasks", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		node := r.PathValue("node")
+		if s.NodeTasksBroken[node] {
+			http.Error(w, "No route to host", 595)
+			return
+		}
+		all, own := s.NodeTasks[node]
+		if !own {
+			for _, task := range s.ClusterTasks {
+				if task["node"] == node {
+					all = append(all, task)
+				}
+			}
+		}
+		// The start of a task, or its end for a test that gives only that.
+		began := func(task map[string]any) int64 {
+			for _, name := range []string{"starttime", "endtime"} {
+				if at, err := strconv.ParseInt(fmt.Sprint(task[name]), 10, 64); err == nil {
+					return at
+				}
+			}
+			return 0
+		}
+		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+		limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+		if err != nil {
+			limit = 50
+		}
+		list := []map[string]any{}
+		for _, task := range all {
+			if kind := r.URL.Query().Get("typefilter"); kind != "" && task["type"] != kind || began(task) < since {
+				continue
+			}
+			// The history holds what has ended.
+			if _, ended := task["endtime"]; ended && len(list) < limit {
+				list = append(list, task)
+			}
+		}
+		send(w, list)
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/apt/repositories", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		on, known := s.Repositories[r.PathValue("node")]
+		if !known {
+			on = map[string]bool{"no-subscription": true}
+		}
+		standard := []map[string]any{}
+		for _, handle := range []string{"enterprise", "no-subscription", "test"} {
+			one := map[string]any{"handle": handle, "name": handle}
+			// Proxmox leaves the status out for a repository that is not set up.
+			if status, set := on[handle]; set {
+				one["status"] = status
+			}
+			standard = append(standard, one)
+		}
+		send(w, map[string]any{"files": []any{}, "errors": []any{}, "infos": []any{}, "digest": "0", "standard-repos": standard})
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/subscription", func(w http.ResponseWriter, r *http.Request) {
+		if token(w, r) == "" {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		status := s.Subscriptions[r.PathValue("node")]
+		if status == "" {
+			status = "notfound"
+		}
+		send(w, map[string]any{"status": status, "message": "There is no subscription key"})
 	})
 	mux.HandleFunc("GET /api2/json/nodes", func(w http.ResponseWriter, r *http.Request) {
 		if token(w, r) == "" {

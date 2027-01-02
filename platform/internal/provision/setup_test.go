@@ -212,7 +212,12 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 	f := newFixture(t)
 	shell := f.withSetup(t)
 	shell.unreachable = 2 // still starting
-	if _, err := f.service.Start(t.Context(), f.id, machine(), manage(true), "Ada"); err != nil {
+	// The template's network card has the firewall on and a VLAN tag, and
+	// the person asks for the QEMU guest agent.
+	f.fake.Configs[9000]["net0"] = "virtio,bridge=vmbr0,firewall=1,tag=20"
+	spec, on := machine(), true
+	spec.GuestAgent = &on
+	if _, err := f.service.Start(t.Context(), f.id, spec, manage(true), "Ada"); err != nil {
 		t.Fatal(err)
 	}
 	const made = "clone=ok configure=ok resize=ok start=ok"
@@ -231,7 +236,7 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 		t.Errorf("the address is %q, %q", run.HostAddress, run.Steps[4].Detail)
 	}
 	run = f.settle(t, "running: "+made+" address=ok agent=ok docker=waiting key=waiting backup=waiting")
-	if want := `The agent is installed, with access set to "manage". The server's key is SHA256:first.`; run.Steps[5].Detail != want {
+	if want := `The agent is installed, with access set to "manage". The server's key is SHA256:first. The QEMU guest agent is installed too.`; run.Steps[5].Detail != want {
 		t.Errorf("the agent step says %q", run.Steps[5].Detail)
 	}
 	run = f.settle(t, "running: "+made+" address=ok agent=ok docker=ok key=waiting backup=waiting")
@@ -255,19 +260,22 @@ func TestSetUpAVirtualMachineWithDocker(t *testing.T) {
 	if len(tasks[len(tasks)-1].Parameters) != 1 {
 		t.Errorf("the running machine was sent %v", tasks[len(tasks)-1].Parameters)
 	}
-	if card, _ := f.fake.Configs[121]["net0"].(string); card != startedWith || !strings.HasPrefix(card, "virtio=") || !strings.HasSuffix(card, ",bridge=vmbr1") {
+	if card, _ := f.fake.Configs[121]["net0"].(string); card != startedWith || card != "virtio=BC:24:11:00:00:79,bridge=vmbr1,firewall=1,tag=20" {
 		t.Errorf("the network card was %q when the machine started and is %q now", startedWith, card)
 	}
 	if tasks[len(tasks)-1].Action != "config" || strings.Contains(last, "ibramenu-setup") || !strings.HasPrefix(last, "ssh-ed25519%20AAAAC3NzaC1lZDI1NTE5AAAAIHVJ") {
 		t.Errorf("at the end the machine has the keys %q", last)
 	}
 	want := []string{
-		"ada@192.0.2.50: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage'",
+		"ada@192.0.2.50: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage' QGA='1'",
 		"ada@192.0.2.50: set -eu",
 		"ada@192.0.2.50: KEYNAME='" + name + "' FILE='/home/ada/.ssh/authorized_keys'",
 	}
 	if strings.Join(shell.calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the server was asked:\n%s", strings.Join(shell.calls, "\n"))
+	}
+	if f.fake.Configs[121]["agent"] != "1" || !strings.Contains(shell.scripts[0], "apt-get install -y -qq qemu-guest-agent") {
+		t.Errorf("the QEMU guest agent is set to %v in Proxmox", f.fake.Configs[121]["agent"])
 	}
 	if !strings.Contains(shell.scripts[1], "docker-compose-plugin") {
 		t.Errorf("the second script does not install Docker:\n%s", shell.scripts[1])
@@ -329,7 +337,7 @@ func TestSetUpAContainerPausesForDocker(t *testing.T) {
 	if want := "The step failed on the server. Last output: Reading package lists... E: Unable to locate package docker-ce"; run.Steps[5].Detail != want {
 		t.Errorf("the Docker step says %q", run.Steps[5].Detail)
 	}
-	if shell.calls[0] != "root@192.0.2.77: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage'" {
+	if shell.calls[0] != "root@192.0.2.77: SERVER='https://192.0.2.20:8443' PIN='sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' CODE='ABCDEFGHIJKLMNOPQRSTUVWXYZ' LEVEL='manage' QGA='0'" {
 		t.Errorf("the server was asked: %q", shell.calls[0])
 	}
 
@@ -381,7 +389,7 @@ func TestSetUpStopsForAServerThatDoesNotAnswerOrChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.settle(t, "running: "+made+" address=ok agent=ok key=waiting backup=waiting")
-	if !strings.HasSuffix(shell.calls[0], "LEVEL='read-only'") {
+	if !strings.HasSuffix(shell.calls[0], "LEVEL='read-only' QGA='0'") {
 		t.Errorf("the server was asked: %q", shell.calls[0])
 	}
 	// Another machine answers at that address now.
@@ -603,4 +611,53 @@ func ed25519Key(t *testing.T) (ssh.PublicKey, ssh.Signer, error) {
 // given, and ends it well unless the script says "exit".
 func serveSSH(conn net.Conn, config *ssh.ServerConfig, got chan<- string) {
 	provision.ServeTestSSH(conn, config, got)
+}
+
+// slowShell is a server on which a script runs until it is told to end.
+type slowShell struct {
+	began chan struct{}
+	once  sync.Once
+}
+
+func (s *slowShell) Run(ctx context.Context, _ provision.Target, _ string) (string, string, error) {
+	s.once.Do(func() { close(s.began) })
+	<-ctx.Done()
+	return "", "SHA256:first", errors.New("signal: killed")
+}
+
+func TestStopARunWhileItWorksOnTheNewServer(t *testing.T) {
+	f := newFixture(t)
+	f.withSetup(t)
+	shell := &slowShell{began: make(chan struct{})}
+	f.service.SetShell(shell, 0)
+	started, err := f.service.Start(t.Context(), f.id, machine(), manage(false), "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+	}
+	const made = "clone=ok configure=ok resize=ok start=ok address=ok"
+	f.expect(t, "running: "+made+" agent=waiting key=waiting backup=waiting")
+	f.expect(t, "running: "+made+" agent=running key=waiting backup=waiting")
+	<-shell.began
+	run, err := f.service.Stop(t.Context(), started.ID, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.Settle() // the sign-in has ended, and did not write over the stop
+	run, got := f.run(t)
+	if got != "failed: "+made+" agent=stopped key=waiting backup=waiting" ||
+		run.Steps[5].Detail != "Stopped by Ada, in the middle of this step on the new server. What it had begun there may be half done." {
+		t.Errorf("the run is %s, and the step says %q", got, run.Steps[5].Detail)
+	}
+	// Trying again signs in anew.
+	good := &fakeShell{key: "SHA256:first"}
+	f.service.SetShell(good, 0)
+	if _, err := f.service.Retry(t.Context(), started.ID, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, "running: "+made+" agent=ok key=waiting backup=waiting")
 }

@@ -37,7 +37,8 @@ If you limited the token to certain storage, it also needs the storage that hold
 - A **container** is made from a container template on the node. "Download a template" under the
   Template field gets one from Proxmox's own list: see [Download a container template](#download-a-container-template).
   It is never a privileged container. Give it your public SSH key to sign in
-  as root. No password is set, so without a key the only way in is `pct enter ID` in the node's shell.
+  as root. Without a key and without a console password, the only way in is `pct enter ID` in the
+  node's shell.
 - A **virtual machine** is a full copy of a template that has a Cloud-Init drive, which is how
   Proxmox gives the copy its name, address, sign-in name and SSH key. IBRAMENU does not make the
   template. The form shows these commands with your storage and network filled in, under "How do
@@ -51,10 +52,24 @@ If you limited the token to certain storage, it also needs the storage that hold
   qm template 9000
   ```
 
-- **A console password** is optional, for virtual machines only. It is a way in through the
-  machine's console in Proxmox when the network or your key does not work. IBRAMENU passes it to
-  Proxmox once, keeps it encrypted only until then, and never shows or logs it. Use one that you
-  use nowhere else, keep SSH on keys only, and change it with `passwd` if it was ever shared.
+  The copy keeps what the template's network card carries: Proxmox's firewall switch, a VLAN
+  tag, the MTU. Only the network (the bridge) is the one you choose. The form says so under the
+  template when it has the firewall on or a VLAN tag.
+- **QEMU guest agent** is a tick box for virtual machines, on unless you turn it off. With the
+  agent, Proxmox shows the machine's addresses, shuts it down cleanly and pauses its disks for a
+  moment while a backup is taken. IBRAMENU turns the setting on in Proxmox. The agent itself is
+  a package inside the machine, `qemu-guest-agent`: when IBRAMENU
+  [sets the server up](#set-up-the-new-server), it installs it there. With "Just create it",
+  install the package yourself or use a template that brings it. Until the agent runs, Proxmox
+  shows no addresses and waits a moment for it before each shutdown and backup. That is also why
+  a machine with an address from DHCP is still asked for once during setup, unless its template
+  already brings the agent. Unticked, the setting is turned off, also when the template had it on.
+- **A console password** is optional. It is a way in through the console in Proxmox when the
+  network or your key does not work: for the name you chose on a virtual machine, for root on a
+  container. IBRAMENU passes it to Proxmox once, keeps it encrypted only until then, and never
+  shows or logs it. Use one that you use nowhere else, keep SSH on keys only, and change it with
+  `passwd` if it was ever shared. Debian and Ubuntu do not let root sign in over SSH with a
+  password, so on those templates it works on the console only; check other templates yourself.
 - **The public SSH key** is the key of the computer you will sign in from: your own computer, or
   the Proxmox server if you work in its shell. Show it with `cat ~/.ssh/id_*.pub` (on Windows:
   `type $env:USERPROFILE\.ssh\id_*.pub`), which finds the key whichever kind it is: a Proxmox
@@ -64,6 +79,11 @@ If you limited the token to certain storage, it also needs the storage that hold
   computer. The form explains this under "Where do I get this key?".
 - You review everything before anything is sent. Then each step is shown as it happens: create or
   copy, set size and network, grow the disk, start.
+- **Stop** beside a run that is under way ends it at the step it is on, after a question. If
+  Proxmox is working on that step, IBRAMENU asks it to stop its task, and Proxmox clears away
+  what the task had begun, such as a half-made copy. Steps that were finished stay. The run then
+  offers the same three ways on as after a failed step, with "Go on from the stopped step" in
+  place of a retry. A run that is removing a guest can't be stopped.
 - **If a step fails, the run stops there.** The steps before it stay done, and nothing is removed.
   You can try the failed step again (it first looks at what is there, so nothing is made twice),
   keep the guest and finish it in Proxmox, or have IBRAMENU remove it. Removing asks for the name

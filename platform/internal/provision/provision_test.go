@@ -180,10 +180,10 @@ func TestAConsolePasswordIsKeptOnlyUntilProxmoxHasIt(t *testing.T) {
 			t.Errorf("password %q: got %v", wrong, err)
 		}
 	}
-	box := container()
-	box.Password = password
-	if _, err := f.service.Start(t.Context(), f.id, box, nil, "Ada"); !errors.Is(err, proxmox.ErrPassword) {
-		t.Errorf("a container with a password: got %v", err)
+	box, on := container(), true
+	box.GuestAgent = &on
+	if _, err := f.service.Start(t.Context(), f.id, box, nil, "Ada"); !errors.Is(err, proxmox.ErrAgentKind) {
+		t.Errorf("a container with a QEMU guest agent: got %v", err)
 	}
 
 	spec := machine()
@@ -630,5 +630,159 @@ func TestARunThatKeepsCrashingIsStoppedAndCanBeRetried(t *testing.T) {
 	}
 	if run, got := f.run(t); run.State != "running" {
 		t.Errorf("after the retry: %s", got)
+	}
+}
+
+func TestAContainerCanHaveAConsolePassword(t *testing.T) {
+	f := newFixture(t)
+	const password = "correct-horse-battery"
+	spec := container()
+	spec.Password = password
+	started, err := f.service.Start(t.Context(), f.id, spec, nil, "Ada")
+	if err != nil || !started.ConsolePassword {
+		t.Fatalf("got %+v, %v", started, err)
+	}
+	var sealed []byte
+	var row string
+	saved := func() {
+		t.Helper()
+		if err := f.db.QueryRow("SELECT console_password, spec || setup FROM create_runs").Scan(&sealed, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if saved(); len(sealed) == 0 || strings.Contains(string(sealed), password) || strings.Contains(row, password) {
+		t.Errorf("saved: %q, %s", sealed, row)
+	}
+	f.expect(t, "running: create=running start=waiting backup=waiting")
+	if got := f.fake.Tasks()[0].Parameters["password"]; got != password {
+		t.Errorf("the container was created with the password %q", got)
+	}
+	f.fake.Finish("OK")
+	f.expect(t, "running: create=ok start=waiting backup=waiting")
+	f.expect(t, "running: create=ok start=running backup=waiting")
+	if saved(); sealed != nil {
+		t.Errorf("the password is still saved: %q", sealed)
+	}
+	if log := strings.Join(f.auditLog(t), "\n"); strings.Contains(log, password) {
+		t.Errorf("the audit log has the password:\n%s", log)
+	}
+}
+
+func TestTheGuestAgentSettingIsOnlySentWhenItChangesSomething(t *testing.T) {
+	on, off := true, false
+	for _, tt := range []struct {
+		template any
+		asked    *bool
+		want     string
+		sent     bool
+	}{
+		{nil, nil, "", false},                       // left alone
+		{nil, &on, "1", true},                       // turned on
+		{nil, &off, "", false},                      // already off
+		{"1,fstrim_cloned_disks=1", &on, "", false}, // already on: its options stay
+		{"enabled=1", &off, "0", true},              // turned off
+	} {
+		f := newFixture(t)
+		if tt.template != nil {
+			f.fake.Configs[9000]["agent"] = tt.template
+		}
+		spec := machine()
+		spec.GuestAgent = tt.asked
+		if _, err := f.service.Start(t.Context(), f.id, spec, nil, "Ada"); err != nil {
+			t.Fatal(err)
+		}
+		f.service.Advance(t.Context())
+		f.fake.Finish("OK")
+		f.service.Advance(t.Context())
+		f.service.Advance(t.Context())
+		tasks := f.fake.Tasks()
+		got, sent := tasks[len(tasks)-1].Parameters["agent"]
+		if tasks[len(tasks)-1].Action != "config" || got != tt.want || sent != tt.sent {
+			t.Errorf("template %v, asked %v: configure sent agent=%q (%v), want %q (%v)", tt.template, tt.asked, got, sent, tt.want, tt.sent)
+		}
+	}
+}
+
+func TestStopARunWhileProxmoxWorks(t *testing.T) {
+	f := newFixture(t)
+	started, err := f.service.Start(t.Context(), f.id, machine(), nil, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "running: clone=running configure=waiting resize=waiting start=waiting backup=waiting")
+	run, err := f.service.Stop(t.Context(), started.ID, "Grace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.State != "failed" || run.Steps[0].State != "stopped" ||
+		run.Steps[0].Detail != "Stopped by Grace. Proxmox was told to stop what it was doing for this step, and clears away what it had half made." {
+		t.Errorf("the run is %s, its first step %+v", run.State, run.Steps[0])
+	}
+	// Proxmox ended the clone and took the half-made machine away.
+	if tasks := f.fake.Tasks(); tasks[0].Exit != "interrupted by signal" || f.guest(121) != nil {
+		t.Errorf("the task ended with %q and the guest is %v", tasks[0].Exit, f.guest(121))
+	}
+	// Nothing goes on by itself, and a second Stop has nothing to stop.
+	f.expect(t, "failed: clone=stopped configure=waiting resize=waiting start=waiting backup=waiting")
+	if _, err := f.service.Stop(t.Context(), started.ID, "Grace"); !errors.Is(err, provision.ErrNotUnderWay) {
+		t.Errorf("a second stop: got %v", err)
+	}
+	if _, err := f.service.Keep(t.Context(), started.ID, "Grace"); !errors.Is(err, provision.ErrNothingMade) {
+		t.Errorf("keeping a run that made nothing: got %v", err)
+	}
+	if log := f.auditLog(t); !slices.Contains(log, "Ada | create virtual machine | pve vm 121 (docker-2) | stopped at step clone: "+run.Steps[0].Detail) ||
+		!slices.Contains(log, "Grace | stop a create run | pve vm 121 (docker-2) | ok: at step clone") {
+		t.Errorf("the audit log is\n%s", strings.Join(log, "\n"))
+	}
+	// The person tries again, and the machine is made after all.
+	if _, err := f.service.Retry(t.Context(), started.ID, "Grace"); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "running: clone=running configure=waiting resize=waiting start=waiting backup=waiting")
+	f.fake.Finish("OK")
+	f.expect(t, "running: clone=ok configure=waiting resize=waiting start=waiting backup=waiting")
+}
+
+func TestStopARunBetweenSteps(t *testing.T) {
+	f := newFixture(t)
+	started, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "running: create=running start=waiting backup=waiting")
+	f.fake.Finish("OK")
+	f.expect(t, "running: create=ok start=waiting backup=waiting")
+	run, err := f.service.Stop(t.Context(), started.ID, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.State != "failed" || run.Steps[1].State != "stopped" || run.Steps[1].Detail != "Stopped by Ada, before this step began." {
+		t.Errorf("the run is %s, its second step %+v", run.State, run.Steps[1])
+	}
+	if len(f.fake.Tasks()) != 1 || f.guest(120) == nil {
+		t.Error("stopping between two steps touched the guest")
+	}
+	// What was made can be kept as it is.
+	if kept, err := f.service.Keep(t.Context(), started.ID, "Ada"); err != nil || kept.State != "kept" {
+		t.Errorf("got %+v, %v", kept, err)
+	}
+}
+
+func TestStopARunThatProxmoxCannotBeAskedAbout(t *testing.T) {
+	f := newFixture(t)
+	started, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "running: create=running start=waiting backup=waiting")
+	if _, err := f.proxmox.RemoveCreateToken(t.Context(), f.id); err != nil {
+		t.Fatal(err)
+	}
+	// The run stays as it is: nobody stopped the task in Proxmox.
+	if _, err := f.service.Stop(t.Context(), started.ID, "Ada"); !errors.Is(err, proxmox.ErrCreateOff) {
+		t.Errorf("got %v", err)
+	}
+	if _, got := f.run(t); got != "running: create=running start=waiting backup=waiting" {
+		t.Errorf("the run is %s", got)
 	}
 }
