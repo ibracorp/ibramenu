@@ -664,6 +664,8 @@ export interface UpdateList {
   listsAt?: number;
   /** True while another program on the server uses the package manager. */
   busy?: boolean;
+  /** True if an earlier install was stopped halfway, which blocks every install until it is finished. */
+  interrupted?: boolean;
 }
 
 /** Asks the server's agent now. Nothing changes on the server. */
@@ -679,6 +681,7 @@ export interface HostJob {
   action:
     | "install-updates"
     | "refresh-lists"
+    | "finish-install"
     | "restart-service"
     | "update-agent"
     | "reboot"
@@ -712,6 +715,9 @@ export const getHostJobs = async (id: number, signal?: AbortSignal) =>
   (await send<{ jobs: HostJob[] }>("GET", `/hosts/${id}/jobs`, undefined, signal)).jobs;
 
 export const fetchPackageLists = (id: number) => send<HostJob>("POST", `/hosts/${id}/updates/fetch`, {});
+
+/** Finishes an install that was stopped halfway. It removes nothing and brings no newer version. */
+export const finishInstall = (id: number) => send<HostJob>("POST", `/hosts/${id}/updates/finish`, {});
 
 /** Installs exactly these versions. The server installs nothing if one is no longer on offer. */
 export const installUpdates = (id: number, packages: { name: string; version: string }[]) =>

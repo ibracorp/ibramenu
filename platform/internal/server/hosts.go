@@ -175,6 +175,11 @@ func (s *server) fetchHostLists(w http.ResponseWriter, r *http.Request) {
 	s.changeHost(w, r, func(id int64, user string) (any, error) { return s.hosts.FetchLists(r.Context(), id, user) })
 }
 
+// finishHostInstall finishes a package install that was stopped halfway.
+func (s *server) finishHostInstall(w http.ResponseWriter, r *http.Request) {
+	s.changeHost(w, r, func(id int64, user string) (any, error) { return s.hosts.FinishInstall(r.Context(), id, user) })
+}
+
 // installHostUpdates installs the exact versions that the person approved.
 func (s *server) installHostUpdates(w http.ResponseWriter, r *http.Request) {
 	var in struct {

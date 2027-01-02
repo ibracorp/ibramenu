@@ -7,6 +7,7 @@ const checkEvery = 2_000; // milliseconds, while a change is under way
 export const hostActionWords: Record<HostJob["action"], string> = {
   "install-updates": "Install updates",
   "refresh-lists": "Refresh package lists",
+  "finish-install": "Finish the interrupted install",
   "restart-service": "Restart",
   "update-agent": "Update agent",
   reboot: "Reboot",

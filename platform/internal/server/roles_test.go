@@ -49,6 +49,7 @@ var (
 		"POST /api/v1/hosts/{id}/power",
 		"POST /api/v1/hosts/{id}/services/{unit}/restart",
 		"POST /api/v1/hosts/{id}/updates/fetch",
+		"POST /api/v1/hosts/{id}/updates/finish",
 		"POST /api/v1/hosts/{id}/updates/install",
 		"POST /api/v1/patch-runs",
 		"POST /api/v1/patch-runs/{id}/stop",

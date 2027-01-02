@@ -102,6 +102,8 @@ const (
 	UpdatesList    = "updates.list"
 	UpdatesRefresh = "updates.refresh"
 	UpdatesInstall = "updates.install"
+	// UpdatesRepair finishes a package install that was interrupted.
+	UpdatesRepair  = "updates.repair"
 	ServiceRestart = "service.restart"
 	// SystemPower reboots the host or shuts it down.
 	SystemPower = "system.power"
@@ -129,6 +131,7 @@ var Catalogue = map[string]Spec{
 	// Fetching the package lists writes to the host and uses its network.
 	UpdatesRefresh: {Area: System, Min: Manage},
 	UpdatesInstall: {Area: System, Min: Manage},
+	UpdatesRepair:  {Area: System, Min: Manage},
 	ServiceRestart: {Area: Services, Min: Manage},
 	SystemPower:    {Area: System, Min: Manage},
 }
@@ -139,6 +142,9 @@ type AgentFacts struct {
 	Limits  Limits `json:"limits"`
 	// Note says how the agent's last update of itself went, if it went wrong.
 	Note string `json:"note,omitempty"`
+	// PolicyProblem says why the host's policy file can't be used. The
+	// limits are then all "off".
+	PolicyProblem string `json:"policyProblem,omitempty"`
 }
 
 // SystemFacts is the answer to system.info: a chosen set of facts, not
@@ -244,6 +250,9 @@ type UpdateList struct {
 	// Busy is true while another program on the host uses the package
 	// manager, so that updates cannot be installed right now.
 	Busy bool `json:"busy,omitempty"`
+	// Interrupted is true if an earlier install was stopped halfway. The
+	// package manager then refuses every install until that one is finished.
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 // Package is one package at one exact version.

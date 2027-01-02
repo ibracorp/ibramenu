@@ -91,6 +91,12 @@ type Host struct {
 	// Guest is the Proxmox guest that this server is, if IBRAMENU knows a
 	// guest with one of the server's hardware addresses.
 	Guest *GuestRef `json:"guest,omitempty"`
+	// PolicyProblem says why the server's policy file can't be used, in the
+	// agent's words. The limits are then all "off".
+	PolicyProblem string `json:"policyProblem,omitempty"`
+	// TwoMachines is true while two running machines call with this
+	// server's key, such as a guest and its clone. No change is sent then.
+	TwoMachines bool `json:"twoMachines,omitempty"`
 	// Self is true if IBRAMENU itself appears to run on this server, so
 	// that a reboot or a shutdown also interrupts IBRAMENU.
 	Self bool `json:"self,omitempty"`
@@ -163,6 +169,9 @@ type Service struct {
 	requests map[string]request
 	// wake ends the waiting call of a server's agent when there is work.
 	wake map[int64]chan struct{}
+	// missing says since when a running change has been missing from what
+	// its agent says it is working on.
+	missing map[int64]time.Time
 
 	// agentMu guards agentRun, the newest update of several agents.
 	agentMu    sync.Mutex
@@ -179,7 +188,7 @@ type Service struct {
 // new servers download.
 func NewService(ctx context.Context, db *sql.DB, box *secrets.Box, agentDir string) (*Service, error) {
 	s := &Service{db: db, box: box, now: time.Now, agentDir: agentDir, pollWait: pollWait, grace: 15 * time.Second, answer: askWait, settle: settleWait, health: healthWait, agentTrial: agentTrial,
-		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}}
+		queue: map[int64][]request{}, requests: map[string]request{}, wake: map[int64]chan struct{}{}, missing: map[int64]time.Time{}}
 	s.started = s.now()
 	var saved string
 	err := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name = ?", keySetting).Scan(&saved)
@@ -399,7 +408,7 @@ func (s *Service) enrol(ctx context.Context, from, pin, code, name string) (Host
 
 // List returns every Linux server, by name.
 func (s *Service) List(ctx context.Context) ([]Host, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, enrolled_at, last_seen, agent_version, agent_note, limits, facts, facts_at, facts_problem
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, enrolled_at, last_seen, agent_version, agent_note, limits, facts, facts_at, facts_problem, policy_problem, clash_at
 		FROM linux_hosts ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, err
@@ -411,9 +420,11 @@ func (s *Service) List(ctx context.Context) ([]Host, error) {
 	for rows.Next() {
 		var h Host
 		var limits, facts string
-		if err := rows.Scan(&h.ID, &h.Name, &h.EnrolledAt, &h.LastSeen, &h.AgentVersion, &h.AgentNote, &limits, &facts, &h.FactsAt, &h.Problem); err != nil {
+		var clashAt int64
+		if err := rows.Scan(&h.ID, &h.Name, &h.EnrolledAt, &h.LastSeen, &h.AgentVersion, &h.AgentNote, &limits, &facts, &h.FactsAt, &h.Problem, &h.PolicyProblem, &clashAt); err != nil {
 			return nil, err
 		}
+		h.TwoMachines = clashes(clashAt, now)
 		// An agent calls again as soon as a call ends, so two missed calls
 		// mean that it is gone.
 		h.Connected = h.LastSeen > 0 && now.Sub(time.Unix(h.LastSeen, 0)) < s.away()

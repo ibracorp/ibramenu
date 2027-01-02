@@ -9,13 +9,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
@@ -134,6 +137,10 @@ type Link struct {
 	// Connected is called after each call that the server answered. It may be nil.
 	Connected func()
 
+	// Machine tells this running agent from any other. Empty means a new
+	// random value, which is what the agent uses. Tests set it.
+	Machine string
+
 	// Waits between attempts. Zero means the normal values.
 	MinWait, MaxWait time.Duration
 }
@@ -148,6 +155,43 @@ type hello struct {
 	Limits  ops.Limits `json:"limits"`
 	// Note says how the agent's last update of itself went, if it went wrong.
 	Note string `json:"note,omitempty"`
+	// PolicyProblem says why the host's policy file can't be used.
+	PolicyProblem string `json:"policyProblem,omitempty"`
+	// Running names the changes that this agent took from the server and
+	// has not delivered an answer for yet: those it is working on, and
+	// those whose answer waits to be sent. It is always sent, also when it
+	// is empty, so the server can end a change that it handed out and that
+	// this agent knows nothing about: the hand-over was lost, or the agent
+	// was restarted while it worked.
+	Running []string `json:"running"`
+	// Machine is made up anew each time this half of the agent starts, so
+	// no two running agents share one. The server tells by it when two
+	// machines call with the same key, such as a guest and its clone.
+	Machine string `json:"machine,omitempty"`
+}
+
+// active keeps the names of the changes that were taken and not yet answered.
+type active struct {
+	mu  sync.Mutex
+	ids []string
+}
+
+func (a *active) add(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ids = append(a.ids, id)
+}
+
+func (a *active) remove(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ids = slices.DeleteFunc(a.ids, func(have string) bool { return have == id })
+}
+
+func (a *active) list() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string{}, a.ids...)
 }
 
 // Run calls the server until ctx ends.
@@ -196,6 +240,11 @@ func (l *Link) Run(ctx context.Context) error {
 
 	var pending []answer
 	connected := false
+	var running active
+	machine := l.Machine
+	if machine == "" {
+		machine = rand.Text()
+	}
 	// A change can take long, such as installing updates. It runs beside
 	// the calls, so that the server keeps seeing this host meanwhile.
 	changed := make(chan answer, 16)
@@ -221,6 +270,7 @@ func (l *Link) Run(ctx context.Context) error {
 				break
 			}
 			// Delivered, or the server no longer wants it.
+			running.remove(pending[0].ID)
 			pending = pending[1:]
 		}
 		if len(pending) > 0 {
@@ -233,12 +283,13 @@ func (l *Link) Run(ctx context.Context) error {
 
 		// What this host allows is read again for every call, so a change
 		// to the policy file shows up without a restart.
-		in := hello{Version: l.Version}
+		in := hello{Version: l.Version, Running: running.list(), Machine: machine}
 		if info := l.Ask(ops.Request{Op: ops.AgentInfo}); info.OK {
 			var facts ops.AgentFacts
 			if json.Unmarshal(info.Data, &facts) == nil {
 				in.Limits = facts.Limits
 				in.Note = facts.Note
+				in.PolicyProblem = facts.PolicyProblem
 			}
 		}
 		// The wait for work ends early when a change has finished.
@@ -288,6 +339,7 @@ func (l *Link) Run(ctx context.Context) error {
 				continue
 			}
 			if ops.Changes(job.Request.Op) {
+				running.add(job.ID)
 				go func() {
 					changed <- answer{ID: job.ID, Result: l.ask(ctx, job.Request)}
 					select {

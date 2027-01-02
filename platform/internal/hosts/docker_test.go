@@ -120,7 +120,7 @@ func TestAReadOnlyServerKeepsItsContainers(t *testing.T) {
 	if _, err := st.s.DockerProjectUpdate(ctx, host.ID, "ada", "demo", []ops.ApprovedImage{{Image: "nginx:1.27", Digest: dockertest.DigestNew}}); !errors.As(err, &no) {
 		t.Errorf("update: %v", err)
 	}
-	if !strings.Contains(no.Error(), `"docker" to "manage"`) {
+	if !strings.Contains(no.Error(), "ibramenu-agent allow docker=manage") {
 		t.Errorf("for the person: %q", no.Error())
 	}
 	if jobs, _ := st.s.Jobs(ctx, host.ID); len(jobs) != 0 || fake.StateOf(dockertest.IDWeb) != "running" || len(ran.changes()) != 0 {

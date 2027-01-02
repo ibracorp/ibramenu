@@ -104,7 +104,7 @@ func main() {
 }
 
 func executor() *hostexec.Executor {
-	return &hostexec.Executor{Version: version, PolicyPath: policy.Path, StrictPolicy: true, Run: hostexec.RunCommand}
+	return &hostexec.Executor{Version: version, PolicyPath: policy.Path, StrictPolicy: true, Run: hostexec.RunCommand, RunApart: hostexec.RunApart}
 }
 
 func agentIDs() (uid, gid uint32) {

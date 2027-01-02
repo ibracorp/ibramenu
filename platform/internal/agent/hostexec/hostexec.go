@@ -40,6 +40,9 @@ type Executor struct {
 	Root string
 	// Run starts a program and returns its output. Tests replace it.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
+	// RunApart starts a program that must not be stopped halfway, such as
+	// the package manager, apart from the agent's own service. Nil means Run.
+	RunApart func(ctx context.Context, name string, args ...string) ([]byte, error)
 
 	// DockerSocket is where the host's Docker service listens. Empty means
 	// the usual place. RunDocker starts the docker program. Tests replace both.
@@ -65,10 +68,7 @@ type Executor struct {
 // and no shell.
 func RunCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = []string{
-		"PATH=/usr/sbin:/usr/bin:/sbin:/bin",
-		"LANG=C", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
-	}
+	cmd.Env = commandEnv
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	var exit *exec.ExitError
@@ -130,7 +130,15 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 	}
 	pol, err := policy.Load(e.PolicyPath, e.StrictPolicy)
 	if err != nil {
-		// A policy that cannot be trusted allows nothing.
+		// A policy that cannot be trusted allows nothing. The agent still
+		// says so, or IBRAMENU would show every area as off with no reason.
+		if req.Op == ops.AgentInfo && ops.NoParams(req.Params) == nil {
+			facts := ops.AgentFacts{Version: e.Version, Limits: policy.Policy{}.Limits(), PolicyProblem: err.Error()}
+			if e.Note != nil {
+				facts.Note = e.Note()
+			}
+			return done(facts)
+		}
 		return refused("this host's policy cannot be used: %v", err)
 	}
 	if spec.Area != "" {
@@ -186,6 +194,11 @@ func (e *Executor) Do(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.updatesInstall(ctx, p)
+	case ops.UpdatesRepair:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		return e.updatesRepair(ctx)
 	case ops.ServiceRestart:
 		var p ops.RestartRequest
 		if err := ops.Decode(req.Params, &p); err != nil {
@@ -422,12 +435,78 @@ func (e *Executor) packagesBusy() bool {
 	return false
 }
 
+// dpkg writes what it is doing into numbered files in this folder and
+// removes them when it is done. If one is left while nothing holds the
+// lock, dpkg was stopped halfway, and apt refuses every install with "dpkg
+// was interrupted, you must manually run 'dpkg --configure -a'".
+var dpkgJournalRE = regexp.MustCompile(`^[0-9]+$`)
+
+// installInterrupted reports whether an earlier install was stopped halfway.
+func (e *Executor) installInterrupted() bool {
+	entries, err := os.ReadDir(filepath.Join(e.Root, "/var/lib/dpkg/updates"))
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if dpkgJournalRE.MatchString(entry.Name()) {
+			return true
+		}
+	}
+	return false
+}
+
+// apart runs a program that must not be stopped halfway.
+func (e *Executor) apart(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if e.RunApart != nil {
+		return e.RunApart(ctx, name, args...)
+	}
+	return e.Run(ctx, name, args...)
+}
+
+// Options for every apt-get call that installs: keep the settings files
+// that are on the host without asking, and wait two minutes for another
+// program that holds the package manager's lock for a moment.
+var aptOptions = []string{
+	"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold",
+	"-o", "DPkg::Lock::Timeout=120",
+}
+
+// updatesRepair finishes an install that was stopped halfway, the way the
+// package manager itself asks for: it sets up what was unpacked, then
+// installs what is still missing for the packages that are there. It
+// removes nothing and brings no newer version.
+func (e *Executor) updatesRepair(ctx context.Context) ops.Result {
+	if e.packagesBusy() {
+		return refused("the package manager is in use on this host. Wait for it to finish, then try again")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
+	defer cancel()
+	var all []byte
+	out, err := e.apart(ctx, "dpkg", "--configure", "-a", "--force-confdef", "--force-confold")
+	all = append(all, out...)
+	if err != nil {
+		return failedWith(fmt.Errorf("the interrupted install couldn't be finished: %w", err), e.outcome(all))
+	}
+	out, err = e.apart(ctx, "apt-get", append([]string{"install", "--fix-broken", "--yes", "--quiet", "--no-remove"}, aptOptions...)...)
+	all = append(all, out...)
+	if err != nil {
+		return failedWith(fmt.Errorf("the interrupted install is finished, and some packages are still missing parts: %w", err), e.outcome(all))
+	}
+	if e.installInterrupted() {
+		return failedWith(errors.New("the package manager still says that an install was interrupted"), e.outcome(all))
+	}
+	all = append(all, "The interrupted install is finished.\n"...)
+	return done(e.outcome(all))
+}
+
 func (e *Executor) updatesList(ctx context.Context) ops.Result {
 	updates, err := e.simulate(ctx)
 	if err != nil {
 		return failed(err)
 	}
 	list := ops.UpdateList{Updates: updates, RebootRequired: e.rebootRequired(), Busy: e.packagesBusy()}
+	// While the package manager is at work, its journal is not a sign of trouble.
+	list.Interrupted = !list.Busy && e.installInterrupted()
 	// The newest file among the package lists says when they were fetched.
 	dir := filepath.Join(e.Root, "/var/lib/apt/lists")
 	if entries, err := os.ReadDir(dir); err == nil {
@@ -476,11 +555,10 @@ func (e *Executor) updatesInstall(ctx context.Context, p ops.InstallRequest) ops
 	for _, update := range offered {
 		now[update.Name] = update
 	}
-	args := []string{
-		"install", "--yes", "--quiet", "--only-upgrade", "--no-remove",
-		// Keep the settings files that are on the host, without asking.
-		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "--",
+	if !e.packagesBusy() && e.installInterrupted() {
+		return refused("an earlier install on this host was interrupted, so nothing can be installed until it is finished. Use \"Finish the interrupted install\" first")
 	}
+	args := append(append([]string{"install", "--yes", "--quiet", "--only-upgrade", "--no-remove"}, aptOptions...), "--")
 	upgrades := 0
 	for _, pkg := range p.Packages {
 		update, ok := now[pkg.Name]
@@ -500,7 +578,7 @@ func (e *Executor) updatesInstall(ctx context.Context, p ops.InstallRequest) ops
 	// Long, because stopping the package manager halfway is worse than waiting.
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
-	out, err := e.Run(ctx, "apt-get", args...)
+	out, err := e.apart(ctx, "apt-get", args...)
 	if err != nil {
 		return failedWith(fmt.Errorf("not all updates were installed: %w", err), e.outcome(out))
 	}

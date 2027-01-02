@@ -170,7 +170,7 @@ func TestApproveAndInstallUpdates(t *testing.T) {
 		t.Errorf("finished: %+v", done)
 	}
 	changes := ran.changes()
-	if len(changes) != 1 || !strings.HasSuffix(changes[0], "--force-confold -- nginx=1.22.1-10") {
+	if len(changes) != 1 || !strings.HasSuffix(changes[0], "DPkg::Lock::Timeout=120 -- nginx=1.22.1-10") {
 		t.Errorf("it ran %q", changes)
 	}
 
@@ -268,7 +268,7 @@ func TestAReadOnlyServerIsNotAsked(t *testing.T) {
 	if _, err := st.s.RestartService(ctx, host.ID, "ada", "nginx.service"); !errors.As(err, &no) || no.Area != ops.Services {
 		t.Errorf("restart: %v", err)
 	}
-	if !ForPerson(no) || !strings.Contains(no.Error(), `"services" to "manage"`) {
+	if !ForPerson(no) || !strings.Contains(no.Error(), "ibramenu-agent allow services=manage") {
 		t.Errorf("for the person: %q", no.Error())
 	}
 	if _, err := st.s.Power(ctx, host.ID, "ada", "reboot"); !errors.As(err, new(NotAllowed)) {
