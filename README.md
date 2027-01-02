@@ -200,7 +200,7 @@ You need a machine with Docker on the same network as your servers, such as a sm
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
+curl -fsSLO https://github.com/ibracorp/ibramenu/releases/download/v3.0.0-preview.3/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
