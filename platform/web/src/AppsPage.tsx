@@ -1,3 +1,4 @@
+import { AllowCommand } from "./Allow";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHead } from "./PageHead";
 import { useRemembered } from "./remember";
@@ -399,7 +400,7 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
           )}
           {!allowed && can.admin && (
             <p className="muted">
-              Docker is read-only on this server. To install apps from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
+              Docker is read-only on this server. To install apps from here, run <AllowCommand change="docker=manage" /> on the server, as root.
             </p>
           )}
           {view.outdated.length > 0 && (

@@ -3,6 +3,7 @@ package policy
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -44,6 +45,13 @@ func TestChange(t *testing.T) {
 	}
 	if p, err = Change(p, []string{"app-access=", "services=off"}); err != nil || p.AppAccess != nil || p.Services != "off" || p.Docker != "manage" {
 		t.Fatalf("got %+v %v", p, err)
+	}
+	if p, err = Change(p, []string{"app-access+=host-network,host-network", "app-access+=device:/dev/dri", "app-folders+=/tank"}); err != nil ||
+		!slices.Equal(p.AppAccess, []string{"host-network", "device:/dev/dri"}) || !slices.Equal(p.AppFolders, []string{"/mnt", "/tank"}) {
+		t.Fatalf("got %+v %v", p, err)
+	}
+	if fresh, err := Change(Default, []string{"app-folders+=/tank"}); err != nil || !slices.Equal(fresh.AppFolders, []string{"/mnt", "/media", "/srv", "/tank"}) {
+		t.Fatalf("got %+v %v", fresh, err)
 	}
 	for _, bad := range [][]string{nil, {"docker"}, {"docker=root"}, {"shell=manage"}, {"app-access=everything"}, {"app-folders=/"}, {"docker=manage", "system="}} {
 		if _, err := Change(Default, bad); err == nil {

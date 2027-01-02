@@ -518,6 +518,10 @@ export interface Host {
   facts?: SystemFacts;
   /** Why the facts could not be read. */
   problem?: string;
+  /** Why the server's policy file can't be used, in the agent's words. Its limits are then all "off". */
+  policyProblem?: string;
+  /** True while two running machines call with this server's key, such as a guest and its clone. No change is sent then. */
+  twoMachines?: boolean;
   /** The Proxmox guest that this server is, if a connected Proxmox server has it. */
   guest?: GuestRef;
   /** True if IBRAMENU itself appears to run on this server. */

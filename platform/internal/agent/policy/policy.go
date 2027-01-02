@@ -187,8 +187,8 @@ func Save(path string, p Policy) error {
 
 // Change returns the policy with the changes that a person typed, such as
 // "docker=manage" or "app-access=docker-socket,host-network". An empty
-// value for one of the two lists about apps takes the list out. The result
-// has been checked.
+// value for one of the two lists about apps takes the list out, and "+="
+// adds to a list instead of replacing it. The result has been checked.
 func Change(p Policy, changes []string) (Policy, error) {
 	if len(changes) == 0 {
 		return Policy{}, errors.New("say what to change, such as docker=manage")
@@ -215,6 +215,20 @@ func Change(p Policy, changes []string) (Policy, error) {
 			p.AppAccess = list(value)
 		case "app-folders":
 			p.AppFolders = list(value)
+		case "app-access+", "app-folders+":
+			// "app-access+=docker-socket" adds to the list that is there.
+			have := &p.AppAccess
+			if name == "app-folders+" {
+				have = &p.AppFolders
+				if *have == nil {
+					*have = slices.Clone(DefaultAppFolders)
+				}
+			}
+			for _, one := range list(value) {
+				if !slices.Contains(*have, one) {
+					*have = append(*have, one)
+				}
+			}
 		default:
 			return Policy{}, fmt.Errorf("%q is not something a policy has. Use system, services, docker, app-access or app-folders", name)
 		}

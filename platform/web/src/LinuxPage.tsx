@@ -1,3 +1,4 @@
+import { AllowCommand, agentProgram } from "./Allow";
 import { noteAddress, numberAt, parts, useArrival } from "./address";
 import { PageHead } from "./PageHead";
 import { PageLink } from "./PageLink";
@@ -187,6 +188,18 @@ function HostCard({
         </p>
       )}
       {host.agentNote && <p className="bad">{host.agentNote}</p>}
+      {host.twoMachines && (
+        <p className="bad">
+          Two machines are using this server's key, such as a clone or a backup restored beside the original. Changes are paused, because they could land on
+          either. On the copy, run <code>{agentProgram} uninstall</code> as root, then add it as a server of its own. This clears a few minutes after.
+        </p>
+      )}
+      {host.policyProblem && (
+        <p className="bad">
+          This server's policy file can't be used, so everything is off: {host.policyProblem}. Fix the file on the server, or write a new one as root with{" "}
+          <AllowCommand change="--replace system=read-only services=read-only docker=read-only" />.
+        </p>
+      )}
       {newer && (
         <p>
           Agent {newer.version} available.{" "}
@@ -202,7 +215,8 @@ function HostCard({
             )
           ) : (
             <span className="muted">
-              To update from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root.
+              To update from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root. From this version on,{" "}
+              <AllowCommand change="system=manage" /> does the same.
             </span>
           )}
         </p>
@@ -236,9 +250,13 @@ function HostCard({
           )}
           {needsReboot && can.operate && host.connected && !power.actions.includes("reboot") && (
             <p className="muted">
-              {host.guest
-                ? "To reboot it from here, turn on actions for its Proxmox server."
-                : 'To reboot it from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root.'}
+              {host.guest ? (
+                "To reboot it from here, turn on actions for its Proxmox server."
+              ) : (
+                <>
+                  To reboot it from here, run <AllowCommand change="system=manage" /> on that server, as root.
+                </>
+              )}
             </p>
           )}
         </>
@@ -285,7 +303,7 @@ function HostCard({
           {limits && (
             <p className="muted">
               Access: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
-              {levelWords[limits.docker]}. Set on the server, in <code>/etc/ibramenu-agent/policy.json</code>.
+              {levelWords[limits.docker]}. Set on the server, as root, for example with <AllowCommand change="docker=manage" />.
             </p>
           )}
         </details>
@@ -417,7 +435,12 @@ function InstallDocker({ port, manages }: { port: AgentPort; manages: boolean })
       </div>
       <p className="muted">
         If the server reaches this IBRAMENU under another address, replace {new URL(address).hostname} in the command.
-        {manages ? "" : " To install apps from here afterwards, also set \"docker\" to \"manage\" in /etc/ibramenu-agent/policy.json on the server."}
+        {!manages && (
+          <>
+            {" "}
+            To install apps from here afterwards, also run <AllowCommand change="docker=manage" /> on the server, as root.
+          </>
+        )}
       </p>
     </div>
   );

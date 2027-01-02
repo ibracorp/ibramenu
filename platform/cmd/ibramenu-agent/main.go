@@ -241,6 +241,7 @@ func allow(args []string) {
        LEVEL is off, read-only or manage. Name only what you want to change.
        app-access=docker-socket,host-network   extra access that catalogue apps may have (empty: none)
        app-folders=/mnt,/srv                   folders that apps may use (empty: the usual ones)
+       app-access+=host-network                adds to a list instead of replacing it
 `)
 	}
 	fs.Parse(args)

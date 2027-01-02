@@ -140,7 +140,7 @@ test("shows special access with its reason, and how the server would allow it", 
   const panel = within(await screen.findByRole("group", { name: "Install Dozzle" }));
   expect(panel.getByText(/Controls Docker on the server, which amounts to full control of the server/)).toBeTruthy();
   expect(panel.getByText(/Dozzle reads the logs of the other containers/)).toBeTruthy();
-  expect(panel.getByRole("note").textContent).toContain('"docker-socket"');
+  expect(panel.getByRole("note").textContent).toContain("ibramenu-agent allow app-access+=docker-socket");
 });
 
 test("a server that only lets IBRAMENU look offers no changes", async () => {

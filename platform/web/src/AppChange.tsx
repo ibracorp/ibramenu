@@ -1,3 +1,4 @@
+import { AllowCommand } from "./Allow";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ReachNote } from "./Reach";
 import { useCan } from "./Role";
@@ -263,9 +264,8 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
       )}
       {missing.length > 0 && (
         <p role="note">
-          {hostName} doesn't allow apps this access yet, so the check below will be blocked. To allow it, add{" "}
-          <code>{missing.map((access) => `"${access.type}${access.value ? `:${access.value}` : ""}"`).join(", ")}</code> to{" "}
-          <code>"app_access"</code> in <code>/etc/ibramenu-agent/policy.json</code> on {hostName}, as root.
+          {hostName} doesn't allow apps this access yet, so the check below will be blocked. To allow it, run{" "}
+          <AllowCommand change={`app-access+=${missing.map((access) => `${access.type}${access.value ? `:${access.value}` : ""}`).join(",")}`} /> on {hostName}, as root.
         </p>
       )}
       <ul className="plain" aria-label="Storage and resources">
