@@ -42,6 +42,12 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ### Fixed
 
+- **The agent's root commands follow no link in the agent's own folder.** When a server is
+  added, the command hands the agent's key and address file to the agent's unprivileged user.
+  It did so by name, so a program already running as that user could, at that moment, have put
+  a link there and been handed another file of the server. The files are now handed over
+  through the open file, and the folder last. Nothing to do on servers that are already added.
+
 - **A patch run notices containers that don't come back.** An update of Docker restarts every
   container, and a run used to call the server healthy as long as no service had failed. It now
   notes which containers ran before the updates and stops at a server where one of them is gone,

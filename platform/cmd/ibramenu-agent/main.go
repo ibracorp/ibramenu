@@ -193,10 +193,12 @@ func enrol(args []string) {
 		log.Fatalf("could not enrol: %v", err)
 	}
 	raw, _ := json.Marshal(serverInfo{URL: address, Pin: *pin})
-	must(os.WriteFile(serverPath, raw, 0o600))
-	for _, p := range []string{stateDir, keyPath, serverPath} {
-		must(os.Chown(p, int(uid), int(gid)))
-	}
+	// Root never follows a link in this folder, and hands the folder over
+	// last: once it belongs to the agent's user, that user decides what
+	// its names point at.
+	must(trust.WriteOwned(serverPath, raw, int(uid), int(gid)))
+	must(trust.GiveFile(keyPath, int(uid), int(gid)))
+	must(os.Lchown(stateDir, int(uid), int(gid)))
 
 	// The policy is written once, from what the person at this host typed.
 	// An existing policy is never replaced.
@@ -282,7 +284,7 @@ func moveServer(args []string) {
 		fs.Usage()
 		os.Exit(2)
 	}
-	raw, err := os.ReadFile(serverPath)
+	raw, err := trust.ReadPlain(serverPath)
 	if err != nil {
 		log.Fatal("This host isn't enrolled with a server yet. Add it from IBRAMENU first.")
 	}
@@ -307,13 +309,10 @@ func moveServer(args []string) {
 	was := info.URL
 	info.URL = address
 	raw, _ = json.Marshal(info)
-	// Written beside the old file and moved, so that it is never half there.
-	tmp := serverPath + ".new"
-	os.Remove(tmp)
-	must(os.WriteFile(tmp, raw, 0o600))
+	// The folder belongs to the agent's user, so root follows no link
+	// there: see trust.WriteOwned.
 	uid, gid := agentIDs()
-	must(os.Chown(tmp, int(uid), int(gid)))
-	must(os.Rename(tmp, serverPath))
+	must(trust.WriteOwned(serverPath, raw, int(uid), int(gid)))
 	fmt.Printf("This host now calls %s instead of %s.\n", address, was)
 	// The network half reads the address when it starts.
 	if _, err := os.Stat("/run/systemd/system"); err == nil {
@@ -333,7 +332,7 @@ func status() {
 	fmt.Printf("ibramenu-agent %s\n", version)
 	printLimits()
 	// Only root and the agent's user can read which server it is.
-	if raw, err := os.ReadFile(serverPath); err == nil {
+	if raw, err := trust.ReadPlain(serverPath); err == nil {
 		var info serverInfo
 		if json.Unmarshal(raw, &info) == nil {
 			fmt.Printf("Server: %s (key %s)\n", info.URL, info.Pin)

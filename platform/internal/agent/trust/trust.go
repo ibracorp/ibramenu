@@ -148,7 +148,9 @@ func SaveKey(path string, key ed25519.PrivateKey) error {
 
 // LoadKey reads a key written by SaveKey.
 func LoadKey(path string) (ed25519.PrivateKey, error) {
-	raw, err := os.ReadFile(path)
+	// Root reads it too, for "ibramenu-agent server", from a folder that
+	// is not root's: a link there is not followed.
+	raw, err := ReadPlain(path)
 	if err != nil {
 		return nil, err
 	}

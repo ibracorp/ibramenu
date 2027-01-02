@@ -104,6 +104,9 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
 - In the agent, a program that must not be stopped halfway (the package manager) is started
   with `e.apart`, never `e.Run`: it then runs as a systemd service of its own and outlives a
   restart of the agent. Only `test-agent-machine.sh` on GitHub runs that for real.
+- `/var/lib/ibramenu-agent` belongs to the agent's unprivileged user. A command that runs as
+  root never writes, reads or chowns a file there by its name alone, because that user could
+  have put a link in its place: use `trust.WriteOwned`, `trust.GiveFile` and `trust.ReadPlain`.
 - What an agent says in each call (`hello` in `internal/agent/link`) is read by servers of every
   age, and servers hear agents of every age: only add fields, and treat a missing one as "an
   agent from before".
