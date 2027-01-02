@@ -178,6 +178,9 @@ function HostCard({
           </button>
         )}
       </div>
+      {/* Right under the Power button, which is what the person pressed. */}
+      {power.status}
+      {power.question}
       {host.connected ? (
         <p className="good">Connected{host.agentVersion ? `, agent ${host.agentVersion}` : ""}</p>
       ) : (
@@ -333,8 +336,6 @@ function HostCard({
           />
         </div>
       )}
-      {power.status}
-      {power.question}
       {asking && (
         <div className="opened asking">
           <p>
