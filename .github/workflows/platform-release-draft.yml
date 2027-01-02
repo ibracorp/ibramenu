@@ -16,10 +16,29 @@ name: Platform release draft
 # A version that is signed again before it is published is prepared again,
 # and its older draft is replaced. A published version is never replaced.
 
+#
+# It starts when signatures with their commit arrive in v3. It also starts
+# when a change to this file arrives in v3: that is how it runs again after
+# a fault in it was fixed, with no new signature. A fix to a script of
+# platform/release/ alone does not start it, so such a fix also changes the
+# line "Started again" below. With no version waiting, a run does nothing.
+#
+# GitHub shows the "Run workflow" button only for a workflow that is also in
+# the default branch, main. This one is only in v3, so the button is not
+# there until 3.0 is in main.
+#
+# Each run builds a new image, and the draft names the one it was made with:
+# try the image of the draft that you publish.
+#
+# Started again: 2 January 2027, after the notes of 3.0.0-preview.3 were not found.
+
 on:
   push:
     branches: [v3]
-    paths: ["platform/release/signatures/*/commit"]
+    paths:
+      - "platform/release/signatures/*/commit"
+      - ".github/workflows/platform-release-draft.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +48,7 @@ concurrency: platform-release-draft
 jobs:
   draft:
     name: Draft the release
-    if: github.repository == 'ibracorp/ibramenu'
+    if: github.repository == 'ibracorp/ibramenu' && github.ref == 'refs/heads/v3'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -222,6 +241,13 @@ jobs:
       #   gh attestation verify oci://ghcr.io/ibracorp/ibramenu:VERSION --owner ibracorp
       #   gh attestation verify proxmox-install.sh --owner ibracorp
       # The draft exists by now, so a problem here must not fail the release.
+      # The statement about the image is stored beside the image, which needs a sign-in to the registry.
+      - name: Sign in to the registry for the statement
+        if: steps.find.outputs.version != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
       - name: Sign a statement of where the image came from
         if: steps.find.outputs.version != ''
         continue-on-error: true
@@ -241,3 +267,6 @@ jobs:
             /tmp/programs/install.sh
             /tmp/programs/proxmox-install.sh
             /tmp/programs/compose.yaml
+      - name: Sign out of the registry
+        if: always()
+        run: docker logout ghcr.io || true

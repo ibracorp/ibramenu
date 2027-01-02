@@ -9,10 +9,15 @@
 # Links into the guide are made whole, and point at the pages as they are in
 # that version, because a release page is not inside the repository.
 set -eu
-cd "$(dirname "$0")/.."
-
 version="${1:?use: release/notes.sh VERSION [CHANGELOG]}"
-changelog="${2:-CHANGELOG.md}"
+# A changelog that is named is looked for from the folder of the caller, and
+# not from this one: the release workflow names the one of the signed commit.
+case "${2:-}" in
+    "") changelog="$(cd "$(dirname "$0")/.." && pwd)/CHANGELOG.md" ;;
+    /*) changelog="$2" ;;
+    *) changelog="$PWD/$2" ;;
+esac
+[ -r "$changelog" ] || { echo "There is no changelog at $changelog." >&2; exit 1; }
 
 section() { # section HEADING: the lines under "## HEADING", up to the next "## "
     awk -v heading="## $1" '

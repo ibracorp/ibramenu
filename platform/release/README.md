@@ -279,9 +279,18 @@ release does not change that.
 
 - **The draft run failed.** Nothing is public: no tag, no name on an image, no release that
   anyone but the maintainers can see. Read which step stopped under **Actions**. If GitHub had a
-  bad moment, run the failed job again. If the code has to change, merge the fix, sign again at
-  the new commit with the same version, and merge the new signatures: the draft is made again.
-  A version number is only used up once its release is published.
+  bad moment, run the failed job again. If the fault was in the workflow or in a script of
+  `release/`, the fix also changes the line "Started again" at the top of
+  `.github/workflows/platform-release-draft.yml`: a change to that file starts the draft again
+  when it is merged into `v3`. (GitHub has no "Run workflow" button for it, because the workflow
+  is not in `main`.) That needs no new signature, because the release is still built from the
+  commit that was signed. If the code of IBRAMENU itself has to change,
+  merge the fix, sign again at the new commit with the same version, and merge the new
+  signatures: the draft is made again. A version number is only used up once its release is
+  published.
+- **Every run of the draft builds a new image.** The draft's notes and `image-digest.txt` name
+  the image of that run, so try the image that the draft you publish names, not one from an
+  earlier run.
 - **Signed the wrong commit, or a fix has to go in before publishing:** sign again, as above.
   The newest signatures replace the older ones and the older draft.
 - **"The program is not the one that was signed":** the signatures don't belong to the commit
