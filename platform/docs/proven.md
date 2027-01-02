@@ -3,7 +3,7 @@
 <!-- This page is written from proof.yaml by "go test ./docs -run Proven -update". Change that file, not this page. -->
 
 IBRAMENU changes real servers, so this page says plainly how far each feature has been tried.
-It is the only place in the guide that does. Of the 54 features below, **16 are proven on the
+It is the only place in the guide that does. Of the 56 features below, **16 are proven on the
 newest release, 3.0.0-preview.2**, and 16 more were proven on an older one and not tried again since.
 
 - **Checked with every change** is what runs by itself before anything is merged. "Tests with
@@ -58,6 +58,8 @@ foot of the page: that is how a row changes.
 | [Install updates, and patch runs that stop at a failed health check](linux-servers.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Reboot a server that is a Proxmox guest, from Home](linux-servers.md#reboot-shut-down-and-start-a-server) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Reboot or shut down through the agent, on a server that is not a Proxmox guest](linux-servers.md#reboot-shut-down-and-start-a-server) | Tests with stand-ins | Not tried. | No |
+| [The link between a server and its Proxmox guest is remembered, and a change is asked about](linux-servers.md#which-guest-a-server-is) | Tests with stand-ins | Not tried. | No |
+| [A patch run looks at the server's containers before and after](linux-servers.md) | Tests with stand-ins | Not tried. | No |
 | [Update all agents](linux-servers.md#update-the-agent) | Real Docker, tests with stand-ins | Not tried. With every pull request, a real agent of the release before is updated in a container, with signatures of a throwaway key. | No |
 | [Replace an agent by hand](linux-servers.md#replace-an-agent-by-hand) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Add a server with Docker installed by the same command](linux-servers.md) | Tests with stand-ins | Not tried. | No |

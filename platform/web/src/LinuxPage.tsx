@@ -4,6 +4,7 @@ import { PageLink } from "./PageLink";
 import { AgentUpdates, agentsUnderWay } from "./AgentUpdates";
 import { useCan } from "./Role";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ForgetGuestLink, GuestLinkQuestion } from "./GuestLink";
 import { listHosts, newHostCode, removeHost, updateAgent, type AgentPort, type Host, type Level, type LinuxServers } from "./api";
 import { DemoContext, NotInDemo } from "./Demo";
 import { DockerPanel } from "./DockerPanel";
@@ -16,6 +17,7 @@ import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { HostUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
+import { Question } from "./Question";
 
 const refreshEvery = 10_000; // milliseconds
 
@@ -177,6 +179,9 @@ function HostCard({
           </button>
         )}
       </div>
+      {/* Right under the Power button, which is what the person pressed. */}
+      {power.status}
+      {power.question}
       {host.connected ? (
         <p className="good">Connected{host.agentVersion ? `, agent ${host.agentVersion}` : ""}</p>
       ) : (
@@ -256,6 +261,7 @@ function HostCard({
           on node {host.guest.node}
         </p>
       )}
+      <GuestLinkQuestion host={host} onAnswered={onRemoved} />
       <div className="row open-buttons">
         {host.connected && limits && limits.services !== "off" && (
           <button type="button" aria-label={`Services on ${host.name}`} aria-expanded={services} onClick={() => toggle("services", !services, setServices)}>
@@ -282,6 +288,7 @@ function HostCard({
         <details className="more">
           <summary>Details</summary>
           {facts && <p className="muted">Kernel {facts.kernel}</p>}
+          {can.admin && host.guest && <ForgetGuestLink host={host} onForgotten={onRemoved} />}
           {limits && (
             <p className="muted">
               Access: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
@@ -315,22 +322,20 @@ function HostCard({
           />
         </div>
       )}
-      {power.status}
-      {power.question}
       {asking && (
         <div className="opened asking">
-          <p>
-            <strong>Remove {host.name}?</strong> Nothing changes on the server. To uninstall the agent too, run this there as root:
-          </p>
-          <pre>/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall</pre>
-          <div className="row">
-            <button type="button" aria-label={`Yes, remove ${host.name}`} onClick={() => void remove()}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              Keep
-            </button>
-          </div>
+          <Question
+            title={`Remove ${host.name}?`}
+            warning="Nothing changes on the server. To uninstall the agent too, run this there as root:"
+            yes="Yes, remove"
+            yesName={`Yes, remove ${host.name}`}
+            danger
+            cancel="Keep"
+            onYes={() => void remove()}
+            onCancel={() => setAsking(false)}
+          >
+            <pre>/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall</pre>
+          </Question>
         </div>
       )}
       {problem && (

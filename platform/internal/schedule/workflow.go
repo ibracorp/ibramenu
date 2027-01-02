@@ -390,9 +390,14 @@ func (s *Service) flowSnapshots(ctx context.Context, w *flowRun) error {
 	if err != nil {
 		return err
 	}
-	// Which guest a server is: they share the hardware address of a network
-	// interface. Asked now, so that a guest that was just made is found.
-	guests := s.proxmox.AllGuestAddresses(ctx, true)
+	// Which guest a server is: the link that was saved when they first
+	// shared the hardware address of a network interface. Proxmox is asked
+	// now, so that a guest that was just made is found. A server that only
+	// claims to be a guest is left out: see the package guestlink.
+	links, err := s.links.Look(ctx, list, s.proxmox.AllGuestAddresses(ctx, true))
+	if err != nil {
+		return err
+	}
 	for i := range w.flow.Servers {
 		server, sys := &w.flow.Servers[i], &w.report.Systems[i]
 		if server.Out || server.Taken && server.Pruned {
@@ -408,15 +413,21 @@ func (s *Service) flowSnapshots(ctx context.Context, w *flowRun) error {
 			return s.saveFlow(ctx, w)
 		}
 		if server.Guest == 0 {
-			at := slices.IndexFunc(list, func(host hosts.Host) bool { return host.ID == server.HostID })
-			found := false
-			if at >= 0 && list[at].Facts != nil {
-				for _, guest := range guests {
-					if !guest.Guest.Template && slices.ContainsFunc(guest.MACs, func(mac string) bool { return slices.Contains(list[at].Facts.MACs, mac) }) {
-						server.Connection, server.Guest, server.GuestName, found = guest.Connection, guest.Guest.ID, guest.Guest.Name, true
-						break
-					}
+			guest, found := links.Guest[server.HostID]
+			if found {
+				server.Connection, server.Guest, server.GuestName = guest.Connection, guest.Guest.ID, guest.Guest.Name
+			}
+			if _, asked := links.Ask[server.HostID]; !found && asked {
+				server.Out = true
+				what := "snapshot"
+				if w.sch.Protect == ProtectBackup {
+					what = "backup"
 				}
+				sys.add(Attention, Snapshotting, "Skipped: this server has a network hardware address of a Proxmox guest that it isn't linked to, so there was no %s to take first. An administrator can confirm the guest on the Linux servers page.", what)
+				if err := s.saveFlow(ctx, w); err != nil {
+					return err
+				}
+				continue
 			}
 			if !found {
 				how := Info

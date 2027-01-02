@@ -3,6 +3,7 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
@@ -15,6 +16,10 @@ type homeAnswer struct {
 	overview.Overview
 	Interrupted *store.Interruption `json:"interrupted,omitempty"`
 	Alerts      *alertsNotSent      `json:"alerts,omitempty"`
+	// GuestQuestions names the Linux servers that have a hardware address
+	// of a Proxmox guest they are not linked to. Until an administrator
+	// answers, nothing is done to a guest on such a server's behalf.
+	GuestQuestions []string `json:"guestQuestions,omitempty"`
 }
 
 // alertsNotSent counts the alerts that some place hasn't got.
@@ -45,6 +50,14 @@ func (s *server) getOverview(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("the alerts that weren't sent could not be counted", "error", err)
 	} else if waiting+failed > 0 {
 		answer.Alerts = &alertsNotSent{Waiting: waiting, Failed: failed}
+	}
+	if list, err := s.hosts.List(r.Context()); err == nil && slices.ContainsFunc(list, hasMACs) {
+		view := s.lookLinks(r.Context(), list, false, false)
+		for _, host := range list {
+			if _, asks := view.Ask[host.ID]; asks {
+				answer.GuestQuestions = append(answer.GuestQuestions, host.Name)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, answer)
 }

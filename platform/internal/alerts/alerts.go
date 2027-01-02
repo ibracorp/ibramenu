@@ -39,7 +39,7 @@ const (
 )
 
 // AllEvents lists what a channel can be told about, in the order of the page.
-var AllEvents = []string{Backup, Linux, Proxmox, Guest, Disk, Check, Patch, Certificate, Version, Summary}
+var AllEvents = []string{Backup, Linux, Proxmox, Guest, Disk, Check, Patch, Certificate, SignIn, Version, Summary}
 
 // Levels of an alert.
 const (

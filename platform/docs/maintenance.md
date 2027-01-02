@@ -20,8 +20,9 @@ To add one, give it a name and choose:
     [updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) are pending on each
     node.
 - **Which Linux servers**: every one, also the ones you add later, or only the ones you tick.
-- **Days, time of day and time zone.** The time is meant in the zone you name, whatever the clock of
-  the computer that runs IBRAMENU shows. The page shows the next run in your own time.
+- **Days, time of day and time zone.** The time is meant in the zone you choose from the list,
+  which starts with the zone of your own device, whatever the clock of the computer that runs
+  IBRAMENU shows. The page shows the next run in your own time.
 
 **Run now** runs a check at once, whether it is on or off. **Turn off** keeps the schedule and
 stops it from running by itself.
@@ -231,6 +232,8 @@ While it runs, the page says which step it is at. The report lists each server w
 its updates and what the check found. Alerts for "a patch window or workflow has a problem" tell
 you when one failed, was missed or left something to look at.
 
-Which guest a Linux server is, IBRAMENU works out from the hardware address of its network card,
-which the server's agent reports. So a managed server that lies about its address can have the
-snapshot taken of another guest instead of itself. It cannot make a workflow do anything else.
+Which guest a Linux server is, IBRAMENU remembers from the first time the two had the same
+hardware address of a network card. A server that later reports another guest's address is not
+believed: the workflow takes no snapshot or backup for it, leaves it out, and says in the report
+that an administrator has to confirm the guest.
+[Which guest a server is](linux-servers.md#which-guest-a-server-is)

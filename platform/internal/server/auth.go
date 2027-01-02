@@ -13,8 +13,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/alerts"
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
+	"github.com/ibracorp/ibramenu/platform/internal/guestlink"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
@@ -116,6 +118,9 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.record(r, strings.TrimSpace(in.Name), "sign in", "IBRAMENU", "refused: wrong two-factor code, from "+callerOf(r))
 	case errors.As(err, &wrong):
 		s.recordWrongPassword(r, wrong)
+		if wrong.Guessing {
+			s.guessing(r, wrong.Account)
+		}
 	}
 	s.signedIn(w, r, user, token, err)
 }
@@ -171,6 +176,19 @@ func (s *server) recordWrongPassword(r *http.Request, wrong auth.WrongPassword) 
 		s.record(r, "unknown", "sign in", "IBRAMENU", fmt.Sprintf("refused: more than %d wrong passwords in %d minutes. The rest is in the server's log for now.",
 			wrongSignInsListed, int(wrongSignInsEvery/time.Minute)))
 	}
+}
+
+// guessing says, once for each bout of it, that someone is guessing the
+// password of an account: in the audit log whatever else is listed there,
+// and to the places that alerts go to.
+func (s *server) guessing(r *http.Request, account string) {
+	s.record(r, account, "sign in", "IBRAMENU", "refused: many wrong passwords for this account in the last hour. Tries from addresses that never signed in to it are now held back.")
+	s.alerts.Raise(r.Context(), alerts.Event{Kind: alerts.SignIn, Level: alerts.Problem, Title: "Someone may be guessing the password of " + account,
+		Lines: []string{
+			"This account got many wrong passwords in the last hour, the latest from " + callerOf(r) + ".",
+			"Tries from addresses that never signed in to it are now held back to one a minute. Signing in from where you did before works as usual.",
+			"If this wasn't you: the Activity page lists where the tries come from. Give the account a long password and two-factor codes, and don't leave IBRAMENU open to the internet.",
+		}})
 }
 
 func (s *server) signedIn(w http.ResponseWriter, r *http.Request, user auth.User, token string, err error) {
@@ -328,7 +346,9 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, pbs.ErrExists):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
-	case proxmox.ForPerson(err), hosts.ForPerson(err), pbs.ForPerson(err):
+	case errors.Is(err, guestlink.ErrNoMatch):
+		writeJSON(w, http.StatusConflict, problem{err.Error()})
+	case proxmox.ForPerson(err), hosts.ForPerson(err), pbs.ForPerson(err), guestlink.ForPerson(err):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, auth.ErrAlreadySetUp), errors.Is(err, auth.ErrTwoFactorOn), errors.Is(err, auth.ErrTwoFactorOff),
 		errors.Is(err, auth.ErrNoSetup):

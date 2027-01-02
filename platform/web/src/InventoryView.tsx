@@ -1,5 +1,8 @@
 import { noteAddress, numberAt, parts } from "./address";
 import { PageLink } from "./PageLink";
+import { because, Outcome, outcomeOf, type OutcomeState, type OutcomeWords } from "./Outcome";
+import { Question } from "./Question";
+import { useNarrow } from "./phoneTables";
 import { useCan } from "./Role";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -63,6 +66,24 @@ export const actionWords: Record<
   "download-template": { button: "Download", done: "Download template" },
 };
 
+/** For each guest, by its ID: the job that its row follows, or why the server refused. */
+interface Asked {
+  [guest: number]: { job?: number; refused?: string };
+}
+
+/** What a guest's row or panel says while an action runs and once it has ended. */
+const powerWords: Partial<Record<Action, OutcomeWords>> = {
+  snapshot: { working: "Taking the snapshot…", done: "Snapshot taken", failed: "Couldn't take the snapshot" },
+  rollback: { working: "Rolling back…", done: "Rolled back", failed: "Couldn't roll back" },
+  "delete-snapshot": { working: "Deleting the snapshot…", done: "Snapshot deleted", failed: "Couldn't delete the snapshot" },
+  backup: { working: "Backing up…", done: "Backup made", failed: "Couldn't make the backup" },
+  restore: { working: "Restoring as a new guest…", done: "Restored as a new guest", failed: "Couldn't restore the backup" },
+  start: { working: "Starting…", done: "Started", failed: "Couldn't start it" },
+  shutdown: { working: "Shutting down…", done: "Shut down", failed: "Couldn't shut it down" },
+  reboot: { working: "Restarting…", done: "Restarted", failed: "Couldn't restart it" },
+  stop: { working: "Stopping…", done: "Stopped", failed: "Couldn't stop it" },
+};
+
 /** What the person is told as well before an action on the guest that IBRAMENU itself runs in. */
 export const selfWords: Partial<Record<Action, string>> = {
   shutdown:
@@ -106,6 +127,9 @@ export function InventoryView({
   canCreate = false,
 }: InventoryProps) {
   const can = useCan();
+  const narrow = useNarrow();
+  // The guests whose card shows everything on a phone: there a card starts as two lines.
+  const [more, setMore] = useState<ReadonlySet<number>>(new Set());
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -156,7 +180,15 @@ export function InventoryView({
       next ? `/proxmox/${id}/${next.guest}/${next.kind}` : `/proxmox/${id}`,
     );
   };
-  const [actionProblem, setActionProblem] = useState("");
+  // What each guest's row says about the action that was last asked for from it: the number of
+  // the job that is followed, or why the server refused. Kept until dismissed or the next action.
+  const [asked, setAsked] = useState<Asked>({});
+  const forget = (guest: number) =>
+    setAsked((before) =>
+      Object.fromEntries(
+        Object.entries(before).filter(([key]) => Number(key) !== guest),
+      ),
+    );
   // Counts up to read the inventory again, after an action has finished.
   const [round, setRound] = useState(0);
   const working = jobs.some((job) => job.state === "running");
@@ -245,6 +277,7 @@ export function InventoryView({
   async function order(guest: Guest, action: Action, details?: ActionDetails) {
     const job = await actOnGuest(id, guest.id, action, details);
     setJobs((before) => [job, ...before].slice(0, 10));
+    return job;
   }
 
   /** Asks for a backup to be restored as a new guest. */
@@ -254,17 +287,21 @@ export function InventoryView({
     newId: number,
     place: string,
   ) {
+    forget(guest.id);
     const job = await restoreBackup(id, guest.id, volume, newId, place);
     setJobs((before) => [job, ...before].slice(0, 10));
+    setAsked((before) => ({ ...before, [guest.id]: { job: job.id } }));
   }
 
   async function act(guest: Guest, action: Action) {
     closeAsking();
-    setActionProblem("");
+    forget(guest.id);
     try {
-      await order(guest, action);
+      const job = await order(guest, action);
+      setAsked((before) => ({ ...before, [guest.id]: { job: job.id } }));
     } catch (error) {
-      setActionProblem((error as Error).message);
+      const refused = because(powerWords[action]?.failed ?? "That didn't work", (error as Error).message);
+      setAsked((before) => ({ ...before, [guest.id]: { refused } }));
     }
   }
 
@@ -302,6 +339,27 @@ export function InventoryView({
   const { nodes, guests, storage, backupJobs, backupProblem } = inventory;
   const busy = (guest: Guest) =>
     jobs.some((job) => job.state === "running" && job.guestId === guest.id);
+  /** What a guest's row says under its buttons: how the action that was asked for is going, or how it ended. */
+  const said = (guest: Guest): OutcomeState | undefined => {
+    const mine = asked[guest.id];
+    if (mine?.refused) return { state: "failed", text: mine.refused };
+    const running = jobs.find(
+      (job) => job.state === "running" && job.guestId === guest.id,
+    );
+    if (running)
+      return {
+        state: "working",
+        text: powerWords[running.action]?.working ?? "Working…",
+      };
+    const followed = jobs.find((job) => job.id === mine?.job);
+    const words = followed && powerWords[followed.action];
+    return followed && words ? outcomeOf(followed, words) : undefined;
+  };
+  /** The same for a guest's open panel, which already says by itself while something runs: only how it ended. */
+  const ended = (guest: Guest) => {
+    const line = said(guest);
+    return line?.state === "working" ? undefined : line;
+  };
   // Resizing uses the create token and is for administrators. Everything else here uses the action token.
   const canResize = canCreate && can.admin;
   const shown =
@@ -346,31 +404,8 @@ export function InventoryView({
     return `${all.filter((guest) => guest.status === "running").length} of ${all.length}`;
   };
 
-  return (
+  const hostsPart = (
     <>
-      {/* The last inventory stays visible when a refresh fails. */}
-      {problem && <p className="bad">This may be out of date. {problem}</p>}
-      <dl className="tiles">
-        <Tile
-          name="Nodes online"
-          value={`${nodes.filter((node) => node.online).length} of ${nodes.length}`}
-        />
-        <Tile name="Virtual machines running" value={count("vm")} />
-        <Tile name="Containers running" value={count("container")} />
-      </dl>
-
-      <h3>Needs attention</h3>
-      {attention.length === 0 ? (
-        <p className="muted">Nothing needs attention.</p>
-      ) : (
-        <ul className="attention">
-          {attention.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      )}
-
-      {/* Two short tables share a row where the screen is wide enough. */}
       <div className="beside">
         <div>
           <Table
@@ -430,41 +465,26 @@ export function InventoryView({
       </div>
 
       <ProxmoxUsage id={id} guests={guests} />
-
+    </>
+  );
+  const guestsPart = (
+    <>
       <div className="opened" ref={opened}>
         {asking && (
-          <div
-            className="confirm ask"
-            role="group"
-            aria-label="Confirm the action"
+          <Question
+            key={`${asking.guest.id} ${asking.action}`}
+            label="Confirm the action"
+            title={`${actionWords[asking.action].button} ${label(asking.guest)}?`}
+            warning={actionWords[asking.action].warning}
+            yes={`Yes, ${actionWords[asking.action].button.toLowerCase()} ${asking.guest.name || asking.guest.id}`}
+            danger={asking.action === "stop"}
+            onYes={() => void act(asking.guest, asking.action)}
+            onCancel={closeAsking}
           >
-            <p>
-              <strong>
-                {actionWords[asking.action].button} {label(asking.guest)}?
-              </strong>{" "}
-              {actionWords[asking.action].warning}
-            </p>
             {asking.guest.self && selfWords[asking.action] && (
               <p className="bad">{selfWords[asking.action]}</p>
             )}
-            <div className="row">
-              <button
-                type="button"
-                onClick={() => void act(asking.guest, asking.action)}
-              >
-                Yes, {actionWords[asking.action].button.toLowerCase()}{" "}
-                {asking.guest.name || asking.guest.id}
-              </button>
-              <button type="button" onClick={closeAsking}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-        {actionProblem && (
-          <p role="alert" className="bad">
-            {actionProblem}
-          </p>
+          </Question>
         )}
         {shown && canResize && panel?.kind === "resize" && (
           <ResizePanel
@@ -491,7 +511,12 @@ export function InventoryView({
             id={id}
             guest={shown}
             busy={busy(shown)}
-            onOrder={(action, details) => order(shown, action, details)}
+            onOrder={async (action, details) => {
+              forget(shown.id);
+              const job = await order(shown, action, details);
+              setAsked((before) => ({ ...before, [shown.id]: { job: job.id } }));
+            }}
+            result={<Outcome outcome={ended(shown)} onClose={() => forget(shown.id)} />}
             onClose={() => showPanel(undefined)}
           />
         )}
@@ -510,7 +535,12 @@ export function InventoryView({
                   (place.node === "" || place.node === shown.node),
               )
               .map((place) => place.name)}
-            onOrder={(action, details) => order(shown, action, details)}
+            onOrder={async (action, details) => {
+              forget(shown.id);
+              const job = await order(shown, action, details);
+              setAsked((before) => ({ ...before, [shown.id]: { job: job.id } }));
+            }}
+            result={<Outcome outcome={ended(shown)} onClose={() => forget(shown.id)} />}
             canRestore={canCreate}
             onRestore={(volume, newId, place) =>
               restore(shown, volume, newId, place)
@@ -522,6 +552,7 @@ export function InventoryView({
 
       <Table
         title="Virtual machines and containers"
+        className="guests"
         columns={[
           "ID",
           "Name",
@@ -608,9 +639,16 @@ export function InventoryView({
             <tr
               key={guest.id}
               ref={guest.id === named ? namedRow : undefined}
-              className={guest.id === named ? "target" : undefined}
+              className={
+                [
+                  guest.id === named ? "target" : "",
+                  more.has(guest.id) || panel?.guest === guest.id ? "more" : "",
+                ]
+                  .join(" ")
+                  .trim() || undefined
+              }
             >
-              <td>
+              <td className="lesser">
                 {address ? (
                   <a
                     className="outside"
@@ -653,7 +691,7 @@ export function InventoryView({
                   </span>
                 )}
               </th>
-              <td>
+              <td className="lesser">
                 {guest.kind === "vm" ? "VM" : "Container"}
                 {guest.hostId !== undefined && (
                   <>
@@ -666,7 +704,7 @@ export function InventoryView({
                   </>
                 )}
               </td>
-              <td>{guest.node}</td>
+              <td className="lesser">{guest.node}</td>
               <td className={running ? "good" : guest.template ? "" : "muted"}>
                 {guest.template ? "Template" : capital(guest.status)}
               </td>
@@ -674,14 +712,18 @@ export function InventoryView({
                 {running && `${formatPart(guest.cpu)} of ${cpus(guest.cpus)}`}
               </td>
               <td>{running && formatUse(guest.memory, guest.maxMemory)}</td>
-              <td className={guest.noBackup && !guest.template ? "bad" : ""}>
+              <td
+                className={
+                  guest.noBackup && !guest.template ? "bad" : "lesser"
+                }
+              >
                 {!backupProblem && backupCover(guest)}
               </td>
               {(canAct || canResize) && (
                 <td>
-                  {busy(guest) ? (
-                    <span role="status" className="working">Working…</span>
-                  ) : (
+                  {
+                    // The buttons stay while an action runs, switched off: the keyboard keeps its
+                    // place on the one that was pressed, and the line under them says how it goes.
                     <span className="actions">
                       {(canAct && can.operate ? possible(guest) : []).map(
                         (action) => (
@@ -690,17 +732,36 @@ export function InventoryView({
                             type="button"
                             className={action === "stop" ? "danger" : undefined}
                             aria-label={`${actionWords[action].button} ${guest.name || guest.id}`}
+                            aria-disabled={busy(guest)}
                             // Starting harms nothing, so it needs no second click.
                             onClick={() =>
-                              action === "start"
-                                ? void act(guest, action)
-                                : setAsking({ guest, action })
+                              busy(guest)
+                                ? undefined
+                                : action === "start"
+                                  ? void act(guest, action)
+                                  : setAsking({ guest, action })
                             }
                           >
                             {actionWords[action].button}
                           </button>
                         ),
                       )}
+                      {/* Only on a phone, where the card is short until this is pressed. */}
+                      <button
+                        type="button"
+                        className="quiet more-button"
+                        aria-expanded={more.has(guest.id)}
+                        aria-label={`More about ${guest.name || guest.id}`}
+                        onClick={() =>
+                          setMore((before) => {
+                            const next = new Set(before);
+                            if (!next.delete(guest.id)) next.add(guest.id);
+                            return next;
+                          })
+                        }
+                      >
+                        {more.has(guest.id) ? "Less" : "More"}
+                      </button>
                       {!guest.template && guest.status !== "unknown" && (
                         // With Resize there are six buttons, so on a laptop these go on a second line.
                         <span
@@ -742,13 +803,63 @@ export function InventoryView({
                         </span>
                       )}
                     </span>
-                  )}
+                  }
+                  {/* While the guest's panel is open, the panel says it, once. */}
+                  <Outcome
+                    outcome={
+                      panel?.guest === guest.id ? undefined : said(guest)
+                    }
+                    onClose={() => forget(guest.id)}
+                  />
                 </td>
               )}
             </tr>
           );
         })}
       </Table>
+    </>
+  );
+
+  return (
+    <>
+      {/* The last inventory stays visible when a refresh fails. */}
+      {problem && <p className="bad">This may be out of date. {problem}</p>}
+      <dl className="tiles">
+        <Tile
+          name="Nodes online"
+          value={`${nodes.filter((node) => node.online).length} of ${nodes.length}`}
+        />
+        <Tile name="Virtual machines running" value={count("vm")} />
+        <Tile name="Containers running" value={count("container")} />
+      </dl>
+
+      <h3>Needs attention</h3>
+      {attention.length === 0 ? (
+        <p className="muted">Nothing needs attention.</p>
+      ) : (
+        <ul className="attention">
+          {attention.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+
+      {/* Two short tables share a row where the screen is wide enough. */}
+      {narrow ? (
+        // On a phone people come for a guest: the guests are first, and the rest is folded under them.
+        <>
+          {guestsPart}
+          <details className="fold">
+            <summary>Nodes, storage and graphs</summary>
+            {hostsPart}
+          </details>
+        </>
+      ) : (
+        <>
+          {hostsPart}
+          {guestsPart}
+        </>
+      )}
 
       {(canAct || canCreate) && jobs.length > 0 && (
         <Table
@@ -911,6 +1022,8 @@ function Tile({ name, value }: { name: string; value: string }) {
 
 interface TableProps {
   title: string;
+  /** For a table that looks its own way on a phone. */
+  className?: string;
   columns: string[];
   /** Shown in place of the table when it has no rows. */
   empty: string;
@@ -925,6 +1038,7 @@ interface TableProps {
 
 function Table({
   title,
+  className,
   columns,
   empty,
   tools,
@@ -947,7 +1061,7 @@ function Table({
           {tools}
           {/* Wide tables scroll sideways on a phone, and the keyboard can reach them. */}
           <div className="scroll" tabIndex={0} role="region" aria-label={title}>
-            <table>
+            <table className={className}>
               <thead>
                 <tr>
                   {columns.map((column) =>

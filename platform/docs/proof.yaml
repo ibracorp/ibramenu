@@ -126,6 +126,14 @@ areas:
         guide: linux-servers.md#reboot-shut-down-and-start-a-server
         checks: [tests]
         real: {result: none}
+      - name: The link between a server and its Proxmox guest is remembered, and a change is asked about
+        guide: linux-servers.md#which-guest-a-server-is
+        checks: [tests]
+        real: {result: none}
+      - name: A patch run looks at the server's containers before and after
+        guide: linux-servers.md
+        checks: [tests]
+        real: {result: none}
       - name: Update all agents
         guide: linux-servers.md#update-the-agent
         checks: [tests, docker]

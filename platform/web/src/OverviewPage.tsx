@@ -199,6 +199,17 @@ export function OverviewPage() {
 
       {overview.interrupted && <Interrupted last={overview.interrupted} />}
 
+      {overview.guestQuestions && (
+        <p className="agents-notice">
+          <span className="note bad">Proxmox guest</span> {overview.guestQuestions.slice(0, 3).join(", ")}
+          {overview.guestQuestions.length > 3 && ` and ${overview.guestQuestions.length - 3} more`}{" "}
+          {overview.guestQuestions.length === 1 ? "has" : "have"} a network address of a guest that IBRAMENU didn't link{" "}
+          {overview.guestQuestions.length === 1 ? "it" : "them"} to. Nothing is done to a guest for{" "}
+          {overview.guestQuestions.length === 1 ? "that server" : "those servers"} until an administrator confirms it.{" "}
+          <PageLink to="/linux">{can.admin ? "Answer on Linux servers" : "See Linux servers"}</PageLink>
+        </p>
+      )}
+
       {overview.agents && (
         <p className="agents-notice">
           <span className="note">Agents</span> {plural(overview.agents.outdated, "agent is", "agents are")} out of date: {overview.agents.version}{" "}

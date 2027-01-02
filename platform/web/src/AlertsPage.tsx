@@ -22,6 +22,7 @@ import {
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
 import { Menu } from "./Menu";
+import { Question } from "./Question";
 
 const refreshEvery = 10_000; // milliseconds
 
@@ -53,6 +54,11 @@ const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]
     "IBRAMENU's HTTPS certificate is about to run out",
     "an HTTPS certificate that is about to run out",
     "your own certificate, 14 and 3 days before it ends; the one IBRAMENU makes renews itself",
+  ],
+  signin: [
+    "Someone may be guessing a password",
+    "password guessing",
+    "one account gets 20 wrong passwords within an hour, from any number of addresses",
   ],
   version: ["A new IBRAMENU version is out", "new IBRAMENU versions", "once per version, with a link to what's new"],
   summary: ["The weekly summary", "the weekly summary", "once a week: what needs attention, pending updates, backups and the week's alerts"],
@@ -445,17 +451,15 @@ function ChannelCard({ channel, onChanged }: CardProps) {
         </p>
       )}
       {asking && (
-        <div className="confirm ask">
-          <p>Remove {channel.name}? No more alerts are sent there. The list of recent alerts stays.</p>
-          <div className="row">
-            <button type="button" className="danger" onClick={() => void act("remove", () => removeAlertChannel(channel.id))}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              No, keep it
-            </button>
-          </div>
-        </div>
+        <Question
+          title={`Remove ${channel.name}?`}
+          warning="No more alerts are sent there. The list of recent alerts stays."
+          yes="Yes, remove"
+          danger
+          cancel="No, keep it"
+          onYes={() => void act("remove", () => removeAlertChannel(channel.id))}
+          onCancel={() => setAsking(false)}
+        />
       )}
       {changing && (
         <div className="confirm">

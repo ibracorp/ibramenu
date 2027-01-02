@@ -12,9 +12,9 @@ import {
   type Restoring,
   type ScheduledBackups,
 } from "./api";
-import { Field, Form } from "./Form";
+import { Field, Form, sameAs, ZoneField } from "./Form";
 import { formatBytes, formatTime } from "./format";
-import { dayOrder, daysText, dayWords, ownZone } from "./MaintenancePage";
+import { dayOrder, daysText, dayWords } from "./MaintenancePage";
 import { PageLink } from "./PageLink";
 import { useCan } from "./Role";
 
@@ -307,15 +307,7 @@ function ScheduledSection({
               className="short"
               defaultValue={scheduled.time}
             />
-            <Field
-              name="scheduled-zone"
-              label="Time zone"
-              className="short"
-              defaultValue={scheduled.zone || ownZone()}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
+            <ZoneField name="scheduled-zone" value={scheduled.zone} />
             <Field
               name="scheduled-keep"
               label="Backups to keep"
@@ -350,6 +342,7 @@ function ScheduledSection({
               type="password"
               autoComplete="new-password"
               required={!scheduled.hasPassword}
+              check={sameAs("scheduled-backup-password", "The two backup passwords don't match.")}
             />
             <Proof prefix="scheduled" twoFactor={twoFactor} />
           </Form>
@@ -438,7 +431,13 @@ function DownloadSection({ twoFactor }: { twoFactor: boolean }) {
           minLength={12}
           maxLength={256}
         />
-        <Field name="backup-repeat" label="Confirm backup password" type="password" autoComplete="new-password" />
+        <Field
+          name="backup-repeat"
+          label="Confirm backup password"
+          type="password"
+          autoComplete="new-password"
+          check={sameAs("backup-password", "The two backup passwords don't match.")}
+        />
         <Proof prefix="download" twoFactor={twoFactor} />
       </Form>
     </section>
@@ -451,6 +450,9 @@ function RestoreSection({ twoFactor, onDone }: { twoFactor: boolean; onDone: (re
   async function send(values: FormData) {
     if (!file || file.size === 0) {
       throw new Problem("Choose a backup file first.");
+    }
+    if (!values.get("restore-sure")) {
+      throw new Problem("Tick the box to say that this IBRAMENU may be replaced with the backup.");
     }
     onDone(
       await restoreInstallation(file, String(values.get("restore-backup-password")), {
