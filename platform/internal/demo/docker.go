@@ -137,7 +137,7 @@ func (d *docker) publishes(port int) bool {
 	return false
 }
 
-func (d *docker) portFree(port int) bool {
+func (d *docker) portFree(_ string, port int) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return port != 22 && !d.publishes(port)
@@ -246,7 +246,8 @@ func parsePort(text string) (ops.Port, bool) {
 	if len(parts) >= 2 {
 		port.Public, _ = strconv.Atoi(parts[len(parts)-2])
 		port.HostIP = "0.0.0.0"
-		if len(parts) == 3 {
+		// An empty address in front, as recipes write it, is every address.
+		if len(parts) == 3 && parts[0] != "" {
 			port.HostIP = parts[0]
 		}
 	}

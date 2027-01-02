@@ -57,6 +57,8 @@
     button.sort          a column heading that sorts its table; .sort-by is the same choice on a phone
     .elsewhere           where IBRAMENU's own backups are kept; .same warns that they share its disk
     .theme-switch        the button that switches between light and dark; see ThemeSwitch.tsx and theme.ts
+    details.fold         a part of a page that a phone keeps closed under what people came for
+    table.guests         the Proxmox guests; on a phone each card is short until "More" is pressed
 */
 
 :root {
@@ -3356,4 +3358,101 @@ th .note.own {
 .going {
   margin: 0.5rem 0;
   padding-left: 1.25rem;
+}
+
+/* A part of a page that is folded away on a phone, such as the nodes and storage under the guests. */
+details.fold {
+  margin: 1.5rem 0;
+  border: 1px solid var(--line);
+  border-radius: var(--round-small);
+}
+
+details.fold > summary {
+  min-height: 2.75rem;
+  padding: 0.625rem 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+details.fold[open] {
+  padding: 0 0.875rem 0.875rem;
+}
+
+details.fold[open] > summary {
+  margin: 0 -0.875rem;
+}
+
+/* Only a phone's guest card has a "More" button. */
+.more-button {
+  display: none;
+}
+
+/*
+  The Proxmox guests on a phone. People come here to restart one guest, so a card is short:
+  its name and state, how busy it is, and the power buttons. "More" shows the rest of the card:
+  ID, type, node, backup, and Snapshots, Backups and Resize. A guest without a backup job keeps
+  saying so on the short card.
+*/
+@media (max-width: 64rem) {
+  .more-button {
+    display: inline-flex;
+    margin-left: auto;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > td.lesser,
+  table.guests > tbody > tr:has(.more-button):not(.more) .links {
+    display: none;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > th {
+    flex: 1 1 8rem;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > td[data-label] {
+    padding-top: 0;
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > td[data-label].good,
+  table.guests > tbody > tr:has(.more-button):not(.more) > td[data-label].bad {
+    color: inherit;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > td[data-label]::after {
+    display: none;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > td:has(button) {
+    flex: 1 0 100%;
+    margin-top: 0.25rem;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) > td[data-label] {
+    flex: 0 1 auto;
+  }
+
+  table.guests > tbody > tr > td:has(button) > .actions {
+    flex: 1 1 100%;
+  }
+
+  /* Four buttons fit one line of a phone. */
+  table.guests > tbody > tr:has(.more-button):not(.more) > td button {
+    padding-inline: 0.5rem;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) .actions {
+    gap: 0.25rem;
+  }
+
+  table.guests > tbody > tr:has(.more-button):not(.more) .more-button {
+    padding-inline: 0.25rem;
+  }
 }

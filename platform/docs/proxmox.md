@@ -100,7 +100,8 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
 ```
 
 - **Start** happens at once. **Shut down**, **Restart** and **Stop** ask first. Stop is like pulling
-  the power cord, so try Shut down first.
+  the power cord, so try Shut down first. The guest's own row says how it is going and how it
+  ended, under the buttons, and a failure is shown there with its reason.
 - **Snapshots** on a guest lists its snapshots and takes a new one. The memory of a running virtual
   machine is not included, so a snapshot is like the state after a power cut at that moment.
   If Proxmox can't take snapshots of a guest (its disk is on storage without snapshot support, or a

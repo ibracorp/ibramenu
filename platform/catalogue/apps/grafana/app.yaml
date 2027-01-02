@@ -29,6 +29,11 @@ health:
   path: /api/health
   start_seconds: 120
 
+first_run:
+  start: password
+  notes: >-
+    Grafana starts with the account admin and the password admin, and asks for
+    a new password at the first sign-in. Sign in straight after installing.
+
 upgrade:
   backup_first: true
-  notes: Grafana starts with the account admin and the password admin, and asks for a new password at the first sign-in. Sign in straight after installing.

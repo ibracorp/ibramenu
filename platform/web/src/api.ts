@@ -1170,6 +1170,10 @@ export interface CatalogueApp {
   start?: "open" | "setup" | "password" | "signup";
   /** What to know straight after installing. */
   firstRun?: string;
+  /** True if the app publishes ports of its own, so the address they listen on can be chosen. */
+  binds?: boolean;
+  /** True if scheduled app updates leave this app to a person. */
+  updateByHand?: boolean;
   /** IBRAMENU 2 had this app, so an existing install can be taken over. */
   version2?: boolean;
   version2Notes?: string;
@@ -1243,6 +1247,10 @@ export interface HostApp {
   address?: string;
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
+  /** The one address of the server that its ports listen on. Nothing means every address. */
+  bind?: string;
+  /** True if that address is the server itself, so no other device can open the app. */
+  local?: boolean;
   updateReady?: boolean;
   // An update exists, and the server's agent must be updated before it can be installed.
   updateWaits?: boolean;
@@ -1291,6 +1299,8 @@ export interface AppPlan {
   images?: string[];
   /** The folders that the app of IBRAMENU 2 uses now. */
   mounts?: string[];
+  /** The addresses the server has, for the choice of which one the app listens on. */
+  addresses?: string[];
 }
 
 export const planApp = (id: number, app: string, mode: AppMode, values: Record<string, string>, skipData = false) =>

@@ -34,6 +34,11 @@ health:
   path: /v1/health
   start_seconds: 60
 
+first_run:
+  start: open
+  notes: >-
+    Anyone who can reach ntfy can read and send messages until you add users.
+    See "Access control" in the ntfy guide.
+
 upgrade:
   backup_first: false
-  notes: Anyone who can reach ntfy can read and send messages until you add users. See "Access control" in the ntfy guide.

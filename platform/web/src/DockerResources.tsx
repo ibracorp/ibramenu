@@ -15,6 +15,7 @@ import {
 import { formatBytes, formatTime } from "./format";
 import { Question } from "./Question";
 import { fewRows, matches, NoMatch, SortHeading, TableTools, useSort } from "./TableTools";
+import { Question } from "./Question";
 
 type Shown =
   | { kind: "images"; images: DockerImage[] }
@@ -209,20 +210,16 @@ export function DockerResources({
             </div>
           )}
           {asking && (
-            <>
-              <p>
-                Update {forProject(asking).map((image) => image.image).join(", ")} in the Compose project {asking} on {name}?
-                Compose pulls the images and recreates their containers, which are briefly unavailable. Volumes and folders are kept. Changes made to the Compose file since then take effect too. If a registry's image changes meanwhile, nothing is changed.
-              </p>
-              <div className="row">
-                <button type="button" onClick={() => void update(asking, forProject(asking))}>
-                  Yes, update
-                </button>
-                <button type="button" onClick={() => setAsking("")}>
-                  Cancel
-                </button>
-              </div>
-            </>
+            <Question
+              key={asking}
+              title={`Update ${forProject(asking)
+                .map((image) => image.image)
+                .join(", ")} in the Compose project ${asking} on ${name}?`}
+              warning="Compose pulls the images and recreates their containers, which are briefly unavailable. Volumes and folders are kept. Changes made to the Compose file since then take effect too. If a registry's image changes meanwhile, nothing is changed."
+              yes="Yes, update"
+              onYes={() => void update(asking, forProject(asking))}
+              onCancel={() => setAsking("")}
+            />
           )}
         </>
       )}

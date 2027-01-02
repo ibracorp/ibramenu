@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -65,6 +66,7 @@ type point struct {
 	CreatedAt int64    `json:"createdAt"`
 	Reason    string   `json:"reason"`
 	Recipe    string   `json:"recipe"`
+	Runs      string   `json:"runs,omitempty"` // as in the app's record
 	Images    []string `json:"images"`
 	// DataSaved is false if the person chose to update without a copy.
 	DataSaved bool        `json:"dataSaved"`
@@ -280,8 +282,23 @@ func (m *Manager) checkPoint(ctx context.Context, w *work) {
 	if w.req.Mode != ops.AppUpdate || w.rec == nil || w.rec.Recipe == w.print {
 		return
 	}
+	// A recipe that was only reworded runs what the app runs now.
+	if ran := m.ranFrom(w.rec, w.print); ran != "" && ran == w.runs {
+		return
+	}
 	w.point = true
 	kept := readEnv(filepath.Join(m.stateDir(w.recipe.ID), ".env"))
+	// The same images can't change the data into something that the
+	// current version doesn't read, so there is nothing to copy for.
+	values := map[string]string{}
+	for _, s := range w.settings {
+		values[s.Name] = s.Value
+	}
+	before := images(readFile(filepath.Join(m.stateDir(w.recipe.ID), "compose.yaml")), kept)
+	if after := images(w.compose, values); len(before) > 0 && slices.Equal(before, after) {
+		w.check(ops.CheckOK, "The app keeps the version it has: only its recipe's settings change. A restore point of the current settings is saved, and the app's data isn't copied because nothing changes it.")
+		return
+	}
 	places, volumes := dataPlaces(w.recipe, kept)
 	for _, label := range volumes {
 		w.check(ops.CheckWarn, "%s is in a Docker volume, which restore points don't cover yet. Undoing this update won't bring that data back.", label)
@@ -341,7 +358,7 @@ func (m *Manager) savePoint(ctx context.Context, out io.Writer, recipe *catalogu
 		return nil, err
 	}
 	values := readEnv(filepath.Join(files, ".env"))
-	p := &point{ID: pointID, App: id, CreatedAt: m.now().Unix(), Reason: reason, Recipe: rec.Recipe,
+	p := &point{ID: pointID, App: id, CreatedAt: m.now().Unix(), Reason: reason, Recipe: rec.Recipe, Runs: rec.Runs,
 		Images: images(readFile(filepath.Join(files, "compose.yaml")), values), Data: []pointData{}}
 	if p.Images == nil {
 		p.Images = []string{}
@@ -792,7 +809,7 @@ func (m *Manager) usePoint(rec *record, p *point) error {
 	if err := m.copyToFolder(rec.Folder, state); err != nil {
 		return err
 	}
-	rec.Recipe, rec.State, rec.Detail = p.Recipe, ops.AppInstalled, ""
+	rec.Recipe, rec.Runs, rec.State, rec.Detail = p.Recipe, p.Runs, ops.AppInstalled, ""
 	return m.save(rec)
 }
 

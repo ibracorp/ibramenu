@@ -74,6 +74,16 @@ button, so that nobody has to look for the result:
   Tick boxes and fields among its children arrive in `onYes`. If `onYes` returns a promise that
   fails, the message is shown in the box. Show one question per card at a time.
 
+**Forms** check their fields the same way everywhere (`Form.tsx`). Use `Form` with `Field`, or
+`CheckedForm` where a plain `<form>` would stand. A field says what is wrong under itself once
+the person has left it, and every field does once the button was pressed. The form isn't sent
+while something is wrong, and the first such field gets the focus. The browser's own bubbles
+are off. `required` (on unless `required={false}`), `minLength`, `type="number"` with `min` and
+`max`, `type="email"` and `type="url"` are checked by themselves. Give a field a `check` for a
+rule of its own: `sameAs("password", "The two passwords don't match.")`, `tokenId(...)`, or a
+function that answers a full sentence. A tick box that must be ticked is checked in `onSend`. A
+time zone is chosen with `ZoneField`, never typed.
+
 `Menu` (`Menu.tsx`) follows the same rule: the arrow keys, Home and End move through its
 choices, and the focus returns to its button.
 

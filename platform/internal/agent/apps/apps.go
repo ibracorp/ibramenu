@@ -64,8 +64,12 @@ type Manager struct {
 	Containers func(ctx context.Context) ([]Container, error)
 	// Run starts the docker program and writes what it prints to out.
 	Run func(ctx context.Context, out io.Writer, args ...string) error
-	// PortFree reports whether nothing listens on a port of this host.
-	PortFree func(port int) bool
+	// PortFree reports whether nothing listens on a port of this host, on
+	// one of its addresses or, with an empty address, on any of them.
+	PortFree func(address string, port int) bool
+	// Addresses lists the addresses this host has on its network cards.
+	// Nil means the host's own answer.
+	Addresses func() []string
 	// Answers asks an address on this host and returns the status code.
 	Answers func(ctx context.Context, address string) int
 	// HostAddress returns the address people reach this host at, and
@@ -127,8 +131,8 @@ func RunDocker(ctx context.Context, out io.Writer, args ...string) error {
 }
 
 // PortFree is the normal check of a port: free if this program can listen on it.
-func PortFree(port int) bool {
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+func PortFree(address string, port int) bool {
+	ln, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(port)))
 	if err != nil {
 		return false
 	}
@@ -173,6 +177,47 @@ func HostAddress() string {
 	return "127.0.0.1"
 }
 
+// Addresses lists the addresses of this host's network cards that an app
+// could listen on, IPv4 first. The host's own loopback address, addresses
+// that only work on one cable (link-local) and Docker's own networks are
+// left out.
+func Addresses() []string {
+	cards, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var four, six []string
+	for _, card := range cards {
+		if card.Flags&net.FlagUp == 0 || card.Flags&net.FlagLoopback != 0 ||
+			strings.HasPrefix(card.Name, "docker") || strings.HasPrefix(card.Name, "br-") || strings.HasPrefix(card.Name, "veth") {
+			continue
+		}
+		addrs, err := card.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			network, ok := addr.(*net.IPNet)
+			if !ok || network.IP.IsLoopback() || network.IP.IsLinkLocalUnicast() || network.IP.IsUnspecified() || network.IP.IsMulticast() {
+				continue
+			}
+			if network.IP.To4() != nil {
+				four = append(four, network.IP.String())
+			} else {
+				six = append(six, network.IP.String())
+			}
+		}
+	}
+	return append(four, six...)
+}
+
+func (m *Manager) addresses() []string {
+	if m.Addresses != nil {
+		return m.Addresses()
+	}
+	return Addresses()
+}
+
 // TimeZone reads the host's time zone, such as "Australia/Sydney".
 func TimeZone() string {
 	if raw, err := os.ReadFile("/etc/timezone"); err == nil {
@@ -194,6 +239,9 @@ func TimeZone() string {
 type record struct {
 	ID     string `json:"id"`
 	Recipe string `json:"recipe"`
+	// Runs names what that recipe runs (catalogue.RunFingerprint). Empty in
+	// a record that an agent wrote before there was such a thing.
+	Runs   string `json:"runs,omitempty"`
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	Folder string `json:"folder"`
@@ -272,6 +320,25 @@ func (m *Manager) recipe(id string) (*catalogue.Recipe, string, []byte, error) {
 	return rec, print, compose, nil
 }
 
+// runs names what the agent's recipe of an app runs.
+func (m *Manager) runs(id string) string {
+	print, err := catalogue.RunFingerprint(m.recipes(), id)
+	if err != nil {
+		return ""
+	}
+	return print
+}
+
+// ranFrom names what the recipe an app was installed from runs. A record
+// from before that was written down says it only if the app is on the
+// recipe of today.
+func (m *Manager) ranFrom(rec *record, print string) string {
+	if rec.Runs == "" && rec.Recipe == print {
+		return m.runs(rec.ID)
+	}
+	return rec.Runs
+}
+
 // isLegacy reports whether IBRAMENU 2 installed the recipe's app on this
 // host: its folder is there with a Compose file in it.
 func (m *Manager) isLegacy(r *catalogue.Recipe) bool {
@@ -317,7 +384,7 @@ func (m *Manager) List(ctx context.Context, pol policy.Policy) (ops.AppList, err
 			}
 			continue
 		}
-		app := ops.App{ID: id, State: rec.State, Folder: rec.Folder, Recipe: rec.Recipe, Detail: rec.Detail, ChangedAt: rec.ChangedAt, Values: map[string]string{}}
+		app := ops.App{ID: id, State: rec.State, Folder: rec.Folder, Recipe: rec.Recipe, Runs: m.ranFrom(rec, print), Detail: rec.Detail, ChangedAt: rec.ChangedAt, Values: map[string]string{}}
 		count(&app, func(c Container) bool { return c.Project == id })
 		kept := readEnv(filepath.Join(m.stateDir(id), ".env"))
 		secret := map[string]bool{}

@@ -46,9 +46,15 @@ health:
   path: /status.php
   start_seconds: 300
 
+first_run:
+  start: setup
+  notes: >-
+    You create the administrator account in the browser the first time you
+    open Nextcloud, so open it straight after installing.
+
 upgrade:
   backup_first: true
   notes: >-
     Nextcloud must be upgraded one major version at a time, for example from
-    34 to 35 and then to 36. You create the administrator account in the
-    browser the first time you open Nextcloud, so open it straight after installing.
+    34 to 35 and then to 36.
+  manual: true

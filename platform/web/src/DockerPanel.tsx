@@ -19,6 +19,7 @@ import { DockerResources } from "./DockerResources";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
 import { matches, NoMatch, SortHeading, TableTools, useSort, useTableTools } from "./TableTools";
+import { Question } from "./Question";
 
 const logLines = 200;
 
@@ -339,17 +340,14 @@ export function DockerPanel({ id, name, canManage: allowed, offer }: { id: numbe
         </>
       )}
       {asking && (
-        <>
-          <p>{confirmWords(asking, name)}</p>
-          <div className="row">
-            <button type="button" onClick={() => void act(asking)}>
-              Yes, {asking.action}
-            </button>
-            <button type="button" onClick={() => setAsking(undefined)}>
-              Cancel
-            </button>
-          </div>
-        </>
+        <Question
+          key={`${asking.action} ${asking.project ?? asking.container?.name ?? ""}`}
+          label="Confirm the action"
+          title={confirmWords(asking, name)}
+          yes={`Yes, ${asking.action}`}
+          onYes={() => void act(asking)}
+          onCancel={() => setAsking(undefined)}
+        />
       )}
       {actionProblem && (
         <p role="alert" className="bad">

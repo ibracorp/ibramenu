@@ -20,8 +20,9 @@ To add one, give it a name and choose:
     [updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) are pending on each
     node.
 - **Which Linux servers**: every one, also the ones you add later, or only the ones you tick.
-- **Days, time of day and time zone.** The time is meant in the zone you name, whatever the clock of
-  the computer that runs IBRAMENU shows. The page shows the next run in your own time.
+- **Days, time of day and time zone.** The time is meant in the zone you choose from the list,
+  which starts with the zone of your own device, whatever the clock of the computer that runs
+  IBRAMENU shows. The page shows the next run in your own time.
 
 **Run now** runs a check at once, whether it is on or off. **Turn off** keeps the schedule and
 stops it from running by itself.
@@ -213,8 +214,9 @@ else, add a workflow with only this step. A new workflow leaves it out until you
   the server's agent must be of that version too. Until the agent is updated, the app's card says
   "update available once the agent is updated", and the report says the same.
 - **What it leaves to you**, with a line in the report:
-  - An app whose update comes with notes to read first, such as Authentik, which must be upgraded
-    one release at a time.
+  - An app whose recipe says to update it by hand: Authentik and Nextcloud, which must be
+    upgraded one version at a time, and Immich, whose release notes are to be read before a major
+    version. Other apps are updated also when their recipe has a note.
   - An app that keeps data in a Docker volume, which a restore point doesn't cover, unless this
     run took a snapshot or backup of the server first.
   - An app whose check doesn't pass, for example because the disk has no room for the copy of

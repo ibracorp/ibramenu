@@ -45,6 +45,15 @@ var AccessTypes = map[string]bool{
 	"host-path":     true,  // a fixed file or folder of the server, for example /etc/localtime
 }
 
+// Starts are the ways an app can be at its first start, for first_run.start.
+var Starts = []string{
+	"open",     // no sign-in: whoever reaches it can use it
+	"setup",    // the first visitor creates the administrator or runs the setup
+	"password", // it starts with a password that everyone can look up
+	"signup",   // every visitor can create an account
+	"own",      // it has its own sign-in from the start, or is made to face the internet
+}
+
 // BuiltIns are values IBRAMENU fills in for every app. The text is the value
 // used when a recipe is tried out without IBRAMENU.
 var BuiltIns = map[string]string{
@@ -53,6 +62,15 @@ var BuiltIns = map[string]string{
 	"PGID":           "1000",      // group that owns the app's files
 	"HOST_ADDRESS":   "127.0.0.1", // address people reach the server at
 	"SHARED_NETWORK": "ibranet",   // Docker network shared with reverse proxies
+	"BIND_ADDRESS":   "",          // address of the server the app's ports listen on; empty for all of them
+}
+
+// builtInNames lists BuiltIns in the order they are written to the .env file.
+var builtInNames = []string{"TZ", "PUID", "PGID", "HOST_ADDRESS", "SHARED_NETWORK", "BIND_ADDRESS"}
+
+func isBuiltIn(name string) bool {
+	_, ok := BuiltIns[name]
+	return ok
 }
 
 var (
@@ -116,7 +134,7 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 		switch {
 		case !variableName.MatchString(name):
 			c.add(field, "names use capital letters, digits and underscores, for example WEB_PORT")
-		case BuiltIns[name] != "":
+		case isBuiltIn(name):
 			c.add(field, "%s is filled in by IBRAMENU, so a recipe cannot define it", name)
 		case names[name] != "":
 			c.add(field, "%s is already used as %s", name, names[name])
@@ -206,7 +224,7 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 			if match[1] != "" {
 				continue // "$${NAME}" stands for a real "${NAME}"
 			}
-			if kind := names[match[2]]; kind != "an input" && kind != "a secret" && BuiltIns[match[2]] == "" {
+			if kind := names[match[2]]; kind != "an input" && kind != "a secret" && !isBuiltIn(match[2]) {
 				c.add(field, "content uses ${%s}, which is not an input, a secret or one of IBRAMENU's own values. Write $${%s} if the app itself reads it", match[2], match[2])
 			}
 		}
@@ -249,6 +267,15 @@ func checkApp(r *Recipe, folder, file string) []Problem {
 		seenAccess[a.Type+" "+a.Value] = true
 	}
 
+	if r.FirstRun.Start != "" && !contains(Starts, r.FirstRun.Start) {
+		c.add("first_run.start", "must be one of: %s", strings.Join(Starts, ", "))
+	}
+	if notes := strings.TrimSpace(r.FirstRun.Notes); notes != "" && len(notes) < 20 || len(notes) > 600 {
+		c.add("first_run.notes", "say in one to three sentences, at most 600 characters, what to do straight after installing")
+	}
+	if r.Upgrade.Manual && strings.TrimSpace(r.Upgrade.Notes) == "" {
+		c.add("upgrade.manual", "an app that is updated by hand needs upgrade.notes that say what to read or do first")
+	}
 	if r.Upgrade.BackupFirst == nil {
 		c.add("upgrade.backup_first", "say whether to back up the app's storage before an upgrade: true or false")
 	}

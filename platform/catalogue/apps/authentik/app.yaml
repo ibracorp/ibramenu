@@ -60,9 +60,12 @@ access:
   - type: docker-socket
     reason: Authentik starts and updates its own helper containers, called outposts, through Docker.
 
+first_run:
+  start: setup
+
 upgrade:
   backup_first: true
   notes: >-
-    Authentik must be upgraded one release at a time. IBRAMENU 2 installed
-    version 2022.7, which is too old to be taken over by this recipe. Upgrade
-    such an install step by step first, following Authentik's release notes.
+    Authentik must be upgraded one release at a time. Read its release notes
+    before each update.
+  manual: true

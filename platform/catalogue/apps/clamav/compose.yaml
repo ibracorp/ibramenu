@@ -9,7 +9,7 @@ services:
     volumes:
       - "${SIGNATURES_DIR}:/var/lib/clamav"
     ports:
-      - "${SCANNER_PORT}:3310"
+      - "${BIND_ADDRESS}:${SCANNER_PORT}:3310"
     networks:
       - shared
     restart: unless-stopped

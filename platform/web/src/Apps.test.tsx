@@ -561,3 +561,100 @@ test("a set's form says so when it couldn't read the server's address, and each 
   expect(note.className).toBe("reach");
   expect(note.textContent).toContain("IBRAMENU couldn't read the address of media, so it can't tell whether the internet can reach it. If it can, so can Ollama.");
 });
+
+test("an app can be kept to one address of the server, or to the server itself", async () => {
+  const fetch = serverAt({
+    ...base("manage"),
+    "GET /catalogue": [200, { apps: [dozzle, { ...sonarr, binds: true, published: true, start: "setup" }] }],
+    "POST /hosts/4/apps/sonarr/plan": [200, plan([...usual, { name: "BIND_ADDRESS", from: "default" }], { addresses: ["8.8.4.4", "100.64.0.7"] })],
+    "POST /hosts/4/apps/sonarr/apply": [202, { ...job, action: "app-install", subject: "Sonarr" }],
+  });
+  await openApps();
+  press("Install Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Install Sonarr" }));
+  const where = (await panel.findByLabelText("Where it can be opened from")) as HTMLSelectElement;
+  await panel.findByRole("option", { name: "Only 100.64.0.7" });
+  expect(where.value).toBe("");
+  expect([...where.options].map((option) => option.text)).toEqual(["Every address of media", "Only 8.8.4.4", "Only 100.64.0.7", "Only media itself"]);
+  expect(panel.getByText(/Sonarr answers on every address media has/)).toBeTruthy();
+
+  // Nothing chosen, nothing sent.
+  press("Check on media");
+  await panel.findByText("Docker Compose 2.40 is installed.");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/plan").at(-1)).toEqual({ mode: "install", values: {} });
+
+  // One address: the note about who can reach the app goes by that address.
+  fireEvent.change(where, { target: { value: "8.8.4.4" } });
+  expect(panel.getByText(/Sonarr only answers on 8.8.4.4/)).toBeTruthy();
+  press("Check on media");
+  expect((await panel.findByRole("note", { name: "Who can reach this" })).textContent).toContain("8.8.4.4 is an address on the internet");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/plan").at(-1)).toEqual({ mode: "install", values: { BIND_ADDRESS: "8.8.4.4" } });
+
+  // The server itself: nobody else reaches it, so there is nothing to warn about.
+  fireEvent.change(where, { target: { value: "127.0.0.1" } });
+  expect(panel.getByText(/Other devices can't open Sonarr/)).toBeTruthy();
+  press("Check on media");
+  await panel.findByText("Docker Compose 2.40 is installed.");
+  expect(panel.queryByRole("note", { name: "Who can reach this" })).toBeNull();
+  press("Install Sonarr on media");
+  await screen.findByText("Waiting for the server");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "install", recipe: "a".repeat(64), values: { BIND_ADDRESS: "127.0.0.1" } }]);
+});
+
+test("an app on one address can be put back on every address", async () => {
+  const fetch = serverAt({
+    ...base("manage", [onServer({ bind: "100.64.0.7", values: { WEB_PORT: "8989" }, address: "http://100.64.0.7:8989/" })]),
+    "GET /catalogue": [200, { apps: [dozzle, { ...sonarr, binds: true }] }],
+    "POST /hosts/4/apps/sonarr/plan": [200, plan([{ name: "BIND_ADDRESS", value: "100.64.0.7", from: "kept" }, { name: "WEB_PORT", value: "8989", from: "kept" }, { name: "MEDIA_PATH", value: "/mnt/media", from: "kept" }], { mode: "update", addresses: ["192.0.2.10", "100.64.0.7"] })],
+  });
+  await openApps();
+  expect(screen.getByText(/only on 100.64.0.7/)).toBeTruthy();
+  press("Change Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Update or change Sonarr" }));
+  const where = (await panel.findByLabelText("Where it can be opened from")) as HTMLSelectElement;
+  await panel.findByRole("option", { name: "Only 192.0.2.10" });
+  expect(where.value).toBe("100.64.0.7");
+  fireEvent.change(where, { target: { value: "" } });
+  press("Check on media");
+  await panel.findByText("Docker Compose 2.40 is installed.");
+  expect(sent(fetch, "/hosts/4/apps/sonarr/plan").at(-1)).toEqual({ mode: "update", values: { BIND_ADDRESS: "" } });
+});
+
+test("an app that uses the server's network has no address to choose", async () => {
+  serverAt({ ...base("manage"), "POST /hosts/4/apps/sonarr/plan": [200, plan(usual)] });
+  await openApps();
+  press("Install Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Install Sonarr" }));
+  await panel.findByLabelText("Address people use to reach this server");
+  expect(panel.queryByLabelText("Where it can be opened from")).toBeNull();
+});
+
+test("an installed app keeps its first steps on its tile, and says when it only answers on the server", async () => {
+  const recent = Math.floor(Date.now() / 1000) - 600;
+  serverAt({
+    ...base("manage", [onServer({ changedAt: recent, local: true, bind: "127.0.0.1" }), { id: "dozzle", name: "Dozzle", state: "installed", folder: "/opt/appdata/dozzle", containers: 1, running: 1, changedAt: 1_700_000_000, address: "http://192.0.2.10:8080/" }]),
+    "GET /catalogue": [200, { apps: [{ ...dozzle, firstRun: "Dozzle has no sign-in and shows the logs of every container." }, { ...sonarr, binds: true, firstRun: "The first person to open Sonarr becomes its administrator." }] }],
+  });
+  await openApps();
+  const fresh = screen.getByText("The first person to open Sonarr becomes its administrator.").closest("details");
+  const old = screen.getByText("Dozzle has no sign-in and shows the logs of every container.").closest("details");
+  // Open on the day of the install, and a click away after that.
+  expect(fresh?.open).toBe(true);
+  expect(old?.open).toBe(false);
+  expect(screen.getAllByText("First steps")).toHaveLength(2);
+  expect(screen.getByText(/only on this server/)).toBeTruthy();
+  // An app that only answers on the server has no link to open.
+  expect(screen.getAllByRole("link", { name: "Open" })).toHaveLength(1);
+});
+
+test("an app that is updated by hand says that schedules leave it alone", async () => {
+  serverAt({
+    ...base("manage", [onServer({ updateReady: true })]),
+    "GET /catalogue": [200, { apps: [dozzle, { ...sonarr, upgradeNotes: "Sonarr must be upgraded one major version at a time.", updateByHand: true }] }],
+    "POST /hosts/4/apps/sonarr/plan": [200, plan(usual, { mode: "update" })],
+  });
+  await openApps();
+  press("Update Sonarr");
+  const panel = within(await screen.findByRole("group", { name: "Update or change Sonarr" }));
+  expect(panel.getByText(/one major version at a time. Scheduled app updates leave Sonarr to you for that reason./)).toBeTruthy();
+});

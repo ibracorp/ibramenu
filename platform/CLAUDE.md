@@ -90,12 +90,17 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
 
 - `npm run build` deletes `web/dist/.gitkeep`. `make build` puts it back: don't commit it away.
 - Shell scripts inside Go strings (`internal/provision/setup.go`): no apostrophes.
-- Recipe text in `catalogue/apps` is part of each recipe's fingerprint. Changing it makes
-  connected agents report a different catalogue until they update, so reword recipes only
-  together with an agent release.
-- A new recipe that opens a port is added to `firstStart` in `internal/hosts/firstrun.go`, with
-  how it starts (no sign-in, first visitor becomes the administrator, a known password). The
-  install form's warning about a public address is built from it, and a test fails without it.
+- A recipe has two fingerprints (`catalogue/fingerprint.go`). `Fingerprint` is every byte:
+  changing a recipe in any way makes connected agents report a different catalogue until they
+  update, so recipes change only together with an agent release. `RunFingerprint` is what the
+  recipe runs, and only a change to that offers people an update. A new field of `app.yaml`
+  that changes what is written to a server must be added to it.
+- A recipe that opens a port says how it starts under `first_run.start` in its `app.yaml` (no
+  sign-in, first visitor becomes the administrator, a known password). The install form's
+  warning about a public address is built from it, and the recipe checks fail without it.
+  Notes about the first start go under `first_run.notes`, never under `upgrade.notes`.
+- A published port is written `"${BIND_ADDRESS}:${WEB_PORT}:8989"`. An empty `BIND_ADDRESS`
+  must keep meaning every address: Compose then reads the line as it read `"${WEB_PORT}:8989"`.
 - In the agent, a program that must not be stopped halfway (the package manager) is started
   with `e.apart`, never `e.Run`: it then runs as a systemd service of its own and outlives a
   restart of the agent. Only `test-agent-machine.sh` on GitHub runs that for real.

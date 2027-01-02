@@ -85,8 +85,9 @@
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
-- An app's port is opened on every address of its server, and IBRAMENU can't limit it to one
-  yet. The warning before an install goes by one IPv4 address of the server: it doesn't see
+- An app's port is opened on every address of its server unless you choose one on its form.
+  Several apps installed in one go, and the apps of a new server, always start on every
+  address. The warning before an install goes by one IPv4 address of the server: it doesn't see
   IPv6 addresses, a router that forwards a port, or a firewall in front of the server.
   [Who can reach an app](apps.md#who-can-reach-an-app)
 - Installing several apps at once, choosing apps while creating a server, and installing Docker

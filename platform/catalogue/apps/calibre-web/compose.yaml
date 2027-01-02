@@ -12,7 +12,7 @@ services:
       - "${CONFIG_DIR}:/config"
       - "${BOOKS_PATH}:/books"
     ports:
-      - "${WEB_PORT}:8083"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8083"
     networks:
       - shared
     restart: unless-stopped

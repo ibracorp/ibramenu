@@ -169,9 +169,37 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   project's images, IBRAMENU looks at its containers 20 seconds later. If one keeps restarting,
   has stopped with an error or fails its health check, the update is shown as failed, with the
   container's name. [Docker](docs/docker.md)
+- **Choose where an app can be opened from.** An app's port used to be open on every address
+  its server has. The form of each app now has **Where it can be opened from**: every address,
+  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
+  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
+  on the same server, choose the server itself. You can change it later under **Change**.
+  Several apps installed in one go still start on every address.
+  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
+- **First steps stay with the app.** What to do straight after installing, such as a starting
+  password to change, is now on each installed app's tile under **First steps**, not only on
+  the install form.
+- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
+  other peers can connect and downloads and seeding reach full speed. Forward it on your
+  router. An installed qBittorrent gets it with its next update.
 
 ### Changed
 
+- **Scheduled app updates skip three apps, not twenty.** A workflow used to leave every app
+  with a note in its recipe to you, and most of those notes were about the first start, not
+  about updates. Now only apps marked as updated by hand are left: Authentik, Nextcloud and
+  Immich. If you turned on "Update apps", the next run updates the others too.
+  [Workflows](docs/maintenance.md)
+- **A corrected word in a recipe is no longer an update.** "Update available" now appears only
+  when an app would run something else: a newer version or another setting. And an update that
+  keeps the app's version doesn't stop the app to copy its data.
+- **Every app shows "update available" once after this version**, because each recipe gained
+  the setting for its address. The app stays on every address, and where its version stays
+  the same, the update copies no data. [When an app has an update](docs/apps.md#when-an-app-has-an-update)
+- **Code Server and Vaultwarden say how to read their generated password**: the first steps
+  give the command to run on the server.
+- **ClamAV is no longer offered on ARM servers.** Its image only exists for Intel and AMD
+  processors, so the install passed the check and then failed at the download.
 - **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or
   starting a guest on the Proxmox page now says "Restarting…" and then "Restarted" in the
   guest's own row, under its buttons, and a failure is shown there too, with the reason. Before,
@@ -182,6 +210,22 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   the focus when it opens, Escape answers "Cancel", and afterwards the focus is back on the
   button you pressed, instead of at the top of the page. In the Power menu and the theme menu,
   the arrow keys, Home and End move through the choices.
+- **Every form checks its fields the same way.** A field says what is wrong under itself as soon
+  as you leave it, in plain words: "Use at least 12 characters. That's 5 so far.", "The two
+  passwords don't match.", "Enter a number from 1 to 60.". Before, most forms showed the
+  browser's own bubble, or only answered after the button was pressed. A form with something
+  wrong in it isn't sent, and the first such field gets the focus.
+- **Time zones are chosen from a list** on Maintenance and for scheduled backups, starting with
+  the zone of your own device. Nobody has to type "Australia/Sydney" exactly any more.
+- **On a phone, the Proxmox page starts with your guests.** Each guest is a short card with its
+  name, state, use and power buttons, about a third as tall as before. "More" shows the rest of
+  the card, with Snapshots, Backups and Resize. Nodes, storage and graphs are folded under the
+  guests. [The menu, and IBRAMENU on a phone](docs/first-setup.md#the-menu-and-ibramenu-on-a-phone)
+- **More actions say how they went, where you pressed.** A snapshot or a backup says "Snapshot
+  taken" or why it failed inside its panel. Adding or changing a schedule says so where the form
+  was. A schedule's card asks one thing at a time: opening "Remove" closes "Change". The
+  questions before removing a server, an alert place or a schedule, restarting a service,
+  installing updates and updating containers keep the keyboard's place as well.
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.

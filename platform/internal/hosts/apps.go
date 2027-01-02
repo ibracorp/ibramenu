@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"slices"
 	"sort"
@@ -103,7 +104,11 @@ type CatalogueApp struct {
 	Needs         []string `json:"needs,omitempty"` // apps that must be installed first
 	// Recipe names the exact content of the recipe. It goes back with an
 	// install, so that what is installed is what was shown here.
-	Recipe  string             `json:"recipe"`
+	Recipe string `json:"recipe"`
+	// Runs names what the recipe runs, its words left out. An installed
+	// app has an update when it was installed from a recipe that ran
+	// something else.
+	Runs    string             `json:"-"`
 	Images  []string           `json:"images"`
 	Inputs  []CatalogueInput   `json:"inputs"`
 	Secrets []string           `json:"secrets,omitempty"` // what the passwords it creates are for
@@ -118,11 +123,16 @@ type CatalogueApp struct {
 	// "signup" (anyone can create an account), or nothing.
 	Published bool   `json:"published,omitempty"`
 	Start     string `json:"start,omitempty"`
+	// Binds is true if the app publishes ports of its own, so that the
+	// person can choose which address of the server they listen on.
+	Binds bool `json:"binds,omitempty"`
 	// FirstRun is what to know straight after installing, shown at install.
 	FirstRun string `json:"firstRun,omitempty"`
-	// BackupFirst and UpgradeNotes are shown before an update.
+	// BackupFirst and UpgradeNotes are shown before an update. UpdateByHand
+	// is true for an app whose updates a schedule leaves to a person.
 	BackupFirst  bool   `json:"backupFirst,omitempty"`
 	UpgradeNotes string `json:"upgradeNotes,omitempty"`
+	UpdateByHand bool   `json:"updateByHand,omitempty"`
 	// Version2 is true if IBRAMENU 2 had this app, so that an existing
 	// install can be taken over. Version2Notes is what to know before.
 	Version2      bool   `json:"version2,omitempty"`
@@ -152,14 +162,16 @@ func Catalogue() []CatalogueApp {
 		for _, id := range catalogue.IDs(apps) {
 			r, problems := catalogue.Load(apps, id)
 			print, err := catalogue.Fingerprint(apps, id)
-			if r == nil || len(problems) > 0 || err != nil {
+			runs, runsErr := catalogue.RunFingerprint(apps, id)
+			if r == nil || len(problems) > 0 || err != nil || runsErr != nil {
 				continue // the catalogue's own checks keep this from happening
 			}
 			app := CatalogueApp{
 				ID: r.ID, Name: r.Name, Summary: r.Summary, Description: strings.TrimSpace(r.Description), Category: r.Category, Website: r.Website,
 				Maintainers: r.Maintainers, Credits: r.Credits, Architectures: r.Architectures, MemoryMB: r.Requires.MemoryMB, Needs: r.Requires.Apps,
-				Recipe: print, Images: []string{}, Inputs: []CatalogueInput{}, Storage: []CatalogueStorage{}, Access: []CatalogueAccess{},
+				Recipe: print, Runs: runs, Images: []string{}, Inputs: []CatalogueInput{}, Storage: []CatalogueStorage{}, Access: []CatalogueAccess{},
 				UpgradeNotes: strings.TrimSpace(r.Upgrade.Notes), BackupFirst: r.Upgrade.BackupFirst != nil && *r.Upgrade.BackupFirst,
+				UpdateByHand: r.Upgrade.Manual,
 			}
 			app.Accounts, app.Untested = r.Requires.Accounts, slices.Contains(neverStarted, r.ID)
 			for _, other := range r.Conflicts {
@@ -210,14 +222,15 @@ func Catalogue() []CatalogueApp {
 					for _, service := range file.Services {
 						app.Images = append(app.Images, service.Image)
 						app.Published = app.Published || len(service.Ports) > 0 || service.NetworkMode == "host"
+						app.Binds = app.Binds || len(service.Ports) > 0
 					}
 					sort.Strings(app.Images)
 				}
 			}
-			if app.Published {
-				app.Start = firstStart[app.ID]
+			if app.Published && r.FirstRun.Start != "own" {
+				app.Start = r.FirstRun.Start
 			}
-			app.FirstRun = firstRun(app.ID, app.Name, app.Start, app.UpgradeNotes)
+			app.FirstRun = firstRun(app.Name, app.Start, strings.Join(strings.Fields(r.FirstRun.Notes), " "))
 			catalogueApps = append(catalogueApps, app)
 		}
 	})
@@ -243,8 +256,14 @@ type HostApp struct {
 	Name string `json:"name"`
 	// Address is where the app's web interface answers, if it has one.
 	Address string `json:"address,omitempty"`
+	// Bind is the one address of the server that the app's ports listen on.
+	// Empty means every address the server has. Local is true if that
+	// address is the server itself, so that no other device can open the app.
+	Bind  string `json:"bind,omitempty"`
+	Local bool   `json:"local,omitempty"`
 	// UpdateReady is true if this IBRAMENU and the server's agent have a
-	// newer recipe than the one the app was installed from.
+	// recipe that runs something else than the one the app was installed
+	// from. A recipe that was only reworded is no update.
 	UpdateReady bool `json:"updateReady,omitempty"`
 	// UpdateWaits is true if this IBRAMENU has another recipe than the one
 	// the app was installed from, and the server's agent does not have that
@@ -341,8 +360,19 @@ func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
 		}}
 		if app.WebPort >= 1 && app.WebPort <= 65535 {
 			item.WebPort = app.WebPort
+		}
+		// An app that listens on one address is opened there, and an app
+		// that only listens on the server itself has no link.
+		if bind := net.ParseIP(app.Values["BIND_ADDRESS"]); bind != nil && known.Binds {
+			item.Bind, item.Local = bind.String(), bind.IsLoopback()
+		}
+		if item.WebPort != 0 && !item.Local {
+			at := app.Values["HOST_ADDRESS"]
+			if item.Bind != "" {
+				at = item.Bind
+			}
 			// Only an address that is a plain name or number becomes a link.
-			if at := app.Values["HOST_ADDRESS"]; known.HasWeb && hostAddressRE.MatchString(at) {
+			if known.HasWeb && hostAddressRE.MatchString(at) {
 				if strings.Contains(at, ":") {
 					at = "[" + at + "]"
 				}
@@ -364,7 +394,12 @@ func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {
 		}
 		if ops.ValidFingerprint(app.Recipe) {
 			item.Recipe = app.Recipe
-			item.UpdateReady, item.UpdateWaits = updateState(app.State, app.Recipe, known.Recipe, slices.Contains(out.Outdated, app.ID))
+			installed, current := app.Recipe, known.Recipe
+			if ops.ValidFingerprint(app.Runs) {
+				// The agent knows what the app's recipe ran, so words don't count.
+				installed, current = app.Runs, known.Runs
+			}
+			item.UpdateReady, item.UpdateWaits = updateState(app.State, installed, current, slices.Contains(out.Outdated, app.ID))
 		}
 		out.Apps = append(out.Apps, item)
 	}
@@ -419,6 +454,11 @@ func (s *Service) AppPlan(ctx context.Context, id int64, app, mode string, value
 	}
 	plan := ops.AppPlan{App: app, Mode: mode, OK: answer.OK, Folder: clean(answer.Folder, 300),
 		Checks: []ops.AppCheck{}, Values: []ops.AppValue{}, Steps: cleanList(answer.Steps, 400), Images: cleanList(answer.Images, 400), Mounts: cleanList(answer.Mounts, 400)}
+	for _, address := range answer.Addresses {
+		if ip := net.ParseIP(address); ip != nil && len(plan.Addresses) < 50 {
+			plan.Addresses = append(plan.Addresses, ip.String())
+		}
+	}
 	for _, check := range answer.Checks {
 		if len(plan.Checks) == 50 {
 			break

@@ -23,6 +23,14 @@ const builtIns: CatalogueInput[] = [
   { name: "SHARED_NETWORK", type: "text", label: "Docker network shared with your reverse proxy", advanced: true },
 ];
 
+/** The built-in value that says which address of the server an app's ports listen on. */
+const bindName = "BIND_ADDRESS";
+
+/** Whether an address is the server itself, which no other device can reach. */
+function isLocal(address: string): boolean {
+  return address.startsWith("127.") || address === "::1";
+}
+
 const modeWords: Record<AppMode, { title: string; button: string }> = {
   install: { title: "Install", button: "Install" },
   update: { title: "Update or change", button: "Update" },
@@ -58,6 +66,8 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
   const [usual, setUsual] = useState<Record<string, string>>();
   const [values, setValues] = useState<Record<string, string>>({});
   const [plan, setPlan] = useState<AppPlan>();
+  // The addresses the server says it has, for the choice of where the app listens.
+  const [addresses, setAddresses] = useState<string[]>([]);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   // An update to a newer version copies the app's data first, unless the
@@ -66,6 +76,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
   const [copyData, setCopyData] = useState(true);
   const skipData = newer && !copyData;
   const words = modeWords[mode];
+  const bind = (values[bindName] ?? "").trim();
   const inputs = [...app.inputs, ...builtIns];
   // An operator updates an app as it is. Its settings are for administrators.
   const can = useCan();
@@ -95,6 +106,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           if (!value.secret && value.value !== undefined) known[value.name] = value.value;
         }
         setUsual(known);
+        setAddresses(first.addresses ?? []);
         setValues((before) => ({ ...before, ...known }));
       })
       .catch(() => {
@@ -120,6 +132,8 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
       const value = (values[input.name] ?? "").trim();
       if (value !== "" && value !== usual?.[input.name]) out[input.name] = value;
     }
+    // Every address is written as nothing, so this one is also sent when it is empty.
+    if (app.binds && bind !== (usual?.[bindName] ?? "")) out[bindName] = bind;
     return out;
   }
 
@@ -135,7 +149,9 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     setBusy(true);
     setProblem("");
     try {
-      setPlan(await planApp(hostId, app.id, mode, chosen(), skipData));
+      const checked = await planApp(hostId, app.id, mode, chosen(), skipData);
+      if ((checked.addresses ?? []).length > 0) setAddresses(checked.addresses ?? []);
+      setPlan(checked);
     } catch (error) {
       setPlan(undefined);
       setProblem((error as Error).message);
@@ -192,6 +208,32 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     );
   };
 
+  // Where the app's ports listen: every address of the server, one of them, or the server itself.
+  const places = [...addresses];
+  if (bind !== "" && !isLocal(bind) && !places.includes(bind)) places.push(bind);
+  const local = isLocal(bind) ? bind : "127.0.0.1";
+  const bindField = (
+    <div className="field">
+      <label htmlFor="app-bind">Where it can be opened from</label>
+      <select id="app-bind" value={bind} aria-describedby="app-bind-hint" onChange={(event) => set(bindName, event.target.value)}>
+        <option value="">Every address of {hostName}</option>
+        {places.map((address) => (
+          <option key={address} value={address}>
+            Only {address}
+          </option>
+        ))}
+        <option value={local}>Only {hostName} itself</option>
+      </select>
+      <p id="app-bind-hint" className="muted">
+        {bind === ""
+          ? `${app.name} answers on every address ${hostName} has. Choose one, such as its Tailscale address, to keep the app off the others.`
+          : isLocal(bind)
+            ? `Other devices can't open ${app.name}. Choose this when a reverse proxy or a tunnel on ${hostName} sits in front of it.`
+            : `${app.name} only answers on ${bind}. If ${hostName} gets another address later, change this, or the app won't start.`}
+      </p>
+    </div>
+  );
+
   // The address the server itself reports, not one typed into the form: apps are
   // opened on every address the server has, whatever the links are built from.
   const address = usual?.HOST_ADDRESS ?? plan?.values.find((value) => value.name === "HOST_ADDRESS" && value.from === "default")?.value;
@@ -239,7 +281,12 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           version, its settings and a copy of its data. If the update goes wrong, you can undo it from this page.
         </p>
       )}
-      {mode === "update" && app.upgradeNotes && <p>{app.upgradeNotes}</p>}
+      {mode === "update" && app.upgradeNotes && (
+        <p>
+          {app.upgradeNotes}
+          {app.updateByHand && ` Scheduled app updates leave ${app.name} to you for that reason.`}
+        </p>
+      )}
       {mode !== "update" && app.firstRun && (
         <p role="note">
           <strong>After installing.</strong> {app.firstRun}
@@ -290,6 +337,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
           <>
             {!usual && <p role="status" className="working">Loading defaults from {hostName}…</p>}
             {basic.map(field)}
+            {app.binds && bindField}
             <details>
               <summary>Advanced settings</summary>
               {advanced.map(field)}
@@ -348,7 +396,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
               </li>
             ))}
           </ul>
-          {mode !== "update" && <ReachNote address={address} hostName={hostName} apps={[app]} />}
+          {mode !== "update" && !isLocal(bind) && <ReachNote address={bind || address} hostName={hostName} apps={[app]} />}
           {(plan.images ?? []).length > 0 && (
             <p>
               Versions: <code className="wrap">{plan.images?.join(", ")}</code>
