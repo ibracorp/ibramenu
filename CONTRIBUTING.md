@@ -61,6 +61,8 @@ people's servers and what the rules are:
 - the agent: `platform/cmd/ibramenu-agent/`, `platform/internal/agent/` and
   `platform/cmd/ibramenu-release/`
 - `platform/internal/hosts/install.sh`, the script that runs as root on every server you add
+- `platform/catalogue/` (the app recipes and their checks) and `platform/go.mod` and
+  `platform/go.sum`, because they are built into the agent
 - the rule files: `CONTRIBUTING.md`, `SECURITY.md`, every `CLAUDE.md`, `CODEOWNERS` and
   `.claude/`
 

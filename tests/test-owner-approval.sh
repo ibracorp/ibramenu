@@ -155,7 +155,8 @@ for file in \
     platform/packaging/public-demo/wall platform/Dockerfile platform/.dockerignore platform/compose.yaml \
     platform/cmd/ibramenu-agent/main.go platform/cmd/ibramenu-release/main.go \
     platform/internal/agent/apps/install.go platform/internal/agent/trust/trust.go \
-    platform/internal/hosts/install.sh; do
+    platform/internal/hosts/install.sh \
+    platform/catalogue/check.go platform/catalogue/apps/radarr/recipe.yaml platform/go.mod platform/go.sum; do
     new_case; pull 1 v3 platform/docs/install.md "$file"
     expect true "$file for v3"
 done
@@ -164,7 +165,8 @@ done
 new_case; pull 1 v3 docs/.github/notes.md platform/docs/release/notes.md platform/Dockerfile.md \
     platform/internal/agents/list.go platform/cmd/ibramenu/main.go platform/docs/CLAUDE.md.txt \
     platform/web/compose.yaml notes/.claude/x platform/internal/hosts/install.sh.go \
-    platform/internal/hosts/install.go
+    platform/internal/hosts/install.go platform/docs/catalogue/apps.md platform/go.work \
+    platform/web/go.mod platform/internal/catalogue/list.go
 expect false "names that only look guarded"
 
 new_case; pull 1 v3 "platform/internal/agent/link/link.go>platform/internal/link/link.go"
