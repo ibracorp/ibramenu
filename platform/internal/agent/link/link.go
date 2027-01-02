@@ -329,7 +329,7 @@ func (l *Link) Run(ctx context.Context) error {
 		}
 		if err != nil {
 			connected = false
-			if ctx.Err() != nil || !pause("cannot reach the server") {
+			if ctx.Err() != nil || !pause("cannot reach the server at "+l.Server+" ("+brief(err)+")") {
 				break
 			}
 			continue
@@ -386,4 +386,17 @@ func (l *Link) ask(ctx context.Context, req ops.Request) ops.Result {
 		}
 	}
 	return l.Ask(req)
+}
+
+// brief is an error in few words, for the log.
+func brief(err error) string {
+	text := err.Error()
+	// Go puts the whole request in front: Post "https://…": what went wrong.
+	if i := strings.LastIndex(text, "\": "); i >= 0 {
+		text = text[i+3:]
+	}
+	if len(text) > 200 {
+		text = text[:200]
+	}
+	return text
 }

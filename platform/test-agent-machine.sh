@@ -133,7 +133,7 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl start ibramenu-test.service
 first="$(systemctl show -p MainPID --value ibramenu-test.service)"
-echo '{"system":"manage","services":"manage","docker":"off"}' | sudo tee /etc/ibramenu-agent/policy.json >/dev/null
+check "root allows changes with one command" sudo "$agent" allow system=manage services=manage docker=off
 if wait_for '.connected and .limits.services == "manage"' 60; then pass "root allows changes in the policy file, and IBRAMENU sees it"; else fail "the new limit shows" "$(host)"; fi
 api POST "hosts/$id/services/ibramenu-test.service/restart" '{}' >/dev/null
 out="$(job_ends)"
@@ -147,6 +147,24 @@ api POST "hosts/$id/updates/install" '{"packages":[{"name":"bash","version":"0.0
 out="$(job_ends)"
 if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "no longer offered at the approved version" <<<"$out"; then
     pass "a version that the package manager does not offer is not installed"; else fail "a version that is not offered" "$out"; fi
+
+echo "An install that was interrupted, with the real dpkg and apt"
+# What dpkg leaves behind when it is stopped halfway: a numbered file of its journal.
+sudo sh -c ': >/var/lib/dpkg/updates/0001'
+if [ "$(api GET "hosts/$id/updates" | jq .interrupted)" = true ]; then pass "IBRAMENU sees that an install was interrupted"; else fail "an interrupted install shows" "$(api GET "hosts/$id/updates" | head -c 300)"; fi
+api POST "hosts/$id/updates/install" '{"packages":[{"name":"bash","version":"0.0.1"}]}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = failed ] && grep -q "Finish the interrupted install" <<<"$out"; then
+    pass "nothing is installed until it is finished"; else fail "an install on top of an interrupted one" "$out"; fi
+api POST "hosts/$id/updates/finish" '{}' >/dev/null
+out="$(job_ends)"
+if [ "$(jq -r .state <<<"$out")" = ok ] && grep -q "The interrupted install is finished" <<<"$out" && grep -q "0 upgraded" <<<"$out" &&
+    [ -z "$(sudo ls /var/lib/dpkg/updates)" ] && [ "$(api GET "hosts/$id/updates" | jq '.interrupted // false')" = false ]; then
+    pass "\"Finish the interrupted install\" repairs it with the real dpkg and apt, and shows what they printed"; else fail "finishing an interrupted install" "$out"; fi
+# The package manager ran as a service of its own, so a restart of the agent can't stop it halfway.
+if sudo journalctl --since "-10 min" --no-pager 2>/dev/null | grep -q "IBRAMENU agent: apt-get"; then
+    pass "the package manager ran outside the agent's service"; else fail "the package manager ran apart" "$(sudo journalctl --since '-10 min' --no-pager | grep -i ibramenu | tail -5)"; fi
+check "nothing of it is left behind" sh -c "! ls /run/ibramenu-agent-apart-* 2>/dev/null | grep -q . && ! systemctl list-units --all --no-legend 'ibramenu-agent-apart-*' | grep -q ."
 check "while this went on, the machine stayed connected" [ "$(host | jq .connected)" = true ]
 
 if ! command -v docker >/dev/null || ! sudo docker compose version >/dev/null 2>&1; then
