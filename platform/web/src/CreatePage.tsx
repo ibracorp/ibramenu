@@ -30,6 +30,7 @@ import { formatBytes, formatTime } from "./format";
 import { agentAddress } from "./LinuxPage";
 import { PageLink } from "./PageLink";
 import { TemplateDownload } from "./TemplateDownload";
+import { Question } from "./Question";
 
 const checkEvery = 2_000; // milliseconds, while a run is under way
 
@@ -1365,34 +1366,28 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
         </div>
       )}
       {asking && stopped && (
-        <div className="confirm ask">
-          <Form
-            button="Yes, delete it"
-            onSend={async (values) => {
-              onChanged(
-                await removeCreateRun(run.id, String(values.get(`confirm-${run.id}`)), String(values.get(`password-${run.id}`))),
-              );
-              setAsking(false);
-            }}
-            extra={
-              <button type="button" onClick={() => setAsking(false)}>
-                Keep it
-              </button>
-            }
-          >
-            <p>
-              <strong>Delete {title}?</strong> It's stopped and deleted along with its disks. This can't be undone. IBRAMENU first checks it's the guest this run created.
-            </p>
-            <Field
-              name={`confirm-${run.id}`}
-              label={`Type ${run.name} to confirm`}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-            <Field name={`password-${run.id}`} label="Your password" type="password" autoComplete="current-password" />
-          </Form>
-        </div>
+        <Question
+          title={`Delete ${title}?`}
+          warning="It's stopped and deleted along with its disks. This can't be undone. IBRAMENU first checks it's the guest this run created."
+          yes="Yes, delete it"
+          danger
+          cancel="Keep it"
+          onYes={async (values) => {
+            onChanged(await removeCreateRun(run.id, String(values.get(`confirm-${run.id}`)), String(values.get(`password-${run.id}`))));
+            setAsking(false);
+          }}
+          onCancel={() => setAsking(false)}
+        >
+          <Field
+            name={`confirm-${run.id}`}
+            label={`Type ${run.name} to confirm`}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            check={(value) => (value === run.name ? undefined : `That isn't its name. Type ${run.name}.`)}
+          />
+          <Field name={`password-${run.id}`} label="Your password" type="password" autoComplete="current-password" />
+        </Question>
       )}
       {problem && (
         <p role="alert" className="bad">

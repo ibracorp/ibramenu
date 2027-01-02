@@ -1,11 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { CheckedForm } from "./Form";
 
 interface QuestionProps {
   /** The question itself, shown in bold: "Reboot media?" */
   title: ReactNode;
   /** What answering yes does, on the same line as the question. */
   warning?: ReactNode;
-  /** More lines, tick boxes or fields, between the question and its buttons. */
+  /**
+   * More lines, tick boxes or fields, between the question and its buttons. A <Field> is checked
+   * before the answer is taken, as in any form: a question that needs the password is a Question
+   * with a password Field.
+   */
   children?: ReactNode;
   /** The button that says yes: "Yes, reboot". */
   yes: string;
@@ -64,7 +69,6 @@ export function Question({ title, warning, children, yes, yesName, danger, onYes
   }, []);
 
   async function answer(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
     if (busy) return;
     setProblem("");
     try {
@@ -94,7 +98,7 @@ export function Question({ title, warning, children, yes, yesName, danger, onYes
       ref={box}
       onKeyDown={keys}
     >
-      <form onSubmit={(event) => void answer(event)} noValidate>
+      <CheckedForm onSubmit={(event) => void answer(event)}>
         <p>
           <strong id={titleId}>{title}</strong>
           {warning && <> {warning}</>}
@@ -113,7 +117,7 @@ export function Question({ title, warning, children, yes, yesName, danger, onYes
             {cancel}
           </button>
         </div>
-      </form>
+      </CheckedForm>
     </div>
   );
 }

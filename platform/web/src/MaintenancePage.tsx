@@ -1,5 +1,5 @@
 import { noteAddress, numberAt, parts } from "./address";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import {
   listSchedules,
@@ -480,42 +480,30 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
         <p className="muted">Off. It only runs when you press Run now.</p>
       )}
       {starting && !running && (
-        <div className="confirm ask">
-          <p>
-            Run {schedule.name} now? It starts right away and changes your servers. {scopeText(schedule, servers)}. A server whose snapshot or backup fails gets no updates. It never reboots a server.
-          </p>
-          <Form
-            button="Yes, run it now"
-            onSend={async (values) => {
-              await runSchedule(schedule.id, String(values.get(`run-${schedule.id}`) ?? ""));
-              setStarting(false);
-              await onChanged();
-            }}
-            extra={
-              <button type="button" onClick={() => setStarting(false)}>
-                No, not now
-              </button>
-            }
-          >
-            <Field name={`run-${schedule.id}`} label="Confirm with your password" type="password" autoComplete="current-password" />
-          </Form>
-        </div>
+        <Question
+          title={`Run ${schedule.name} now?`}
+          warning={`It starts right away and changes your servers. ${scopeText(schedule, servers)}. A server whose snapshot or backup fails gets no updates. It never reboots a server.`}
+          yes="Yes, run it now"
+          cancel="No, not now"
+          onYes={async (values) => {
+            await runSchedule(schedule.id, String(values.get(`run-${schedule.id}`) ?? ""));
+            setStarting(false);
+            await onChanged();
+          }}
+          onCancel={() => setStarting(false)}
+        >
+          <Field name={`run-${schedule.id}`} label="Confirm with your password" type="password" autoComplete="current-password" />
+        </Question>
       )}
       {confirming && !schedule.enabled && flow && (
-        <div className="confirm ask">
-          <p>
-            Once it&apos;s on, {schedule.name} runs unattended. A server whose snapshot can&apos;t be taken gets no updates, and the others carry on. It never reboots or rolls back a server: the report names each snapshot, and you decide.{schedule.steps?.includes("apps") && " Apps with an update ready are updated one at a time, each with a restore point first."} Each server&apos;s own limit still applies.
-          </p>
-          <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged} />
-        </div>
+        <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged}>
+          Once it&apos;s on, it runs unattended. A server whose snapshot can&apos;t be taken gets no updates, and the others carry on. It never reboots or rolls back a server: the report names each snapshot, and you decide.{schedule.steps?.includes("apps") && " Apps with an update ready are updated one at a time, each with a restore point first."} Each server&apos;s own limit still applies.
+        </TurnOn>
       )}
       {confirming && !schedule.enabled && patch && (
-        <div className="confirm ask">
-          <p>
-            Once it's on, {schedule.name} installs updates unattended, one server at a time. It stops at the first server that fails its check or when the window ends, and never reboots a server. Each server&apos;s own limit still applies.
-          </p>
-          <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged} />
-        </div>
+        <TurnOn schedule={schedule} onDone={() => setConfirming(false)} onChanged={onChanged}>
+          Once it&apos;s on, it installs updates unattended, one server at a time. It stops at the first server that fails its check or when the window ends, and never reboots a server. Each server&apos;s own limit still applies.
+        </TurnOn>
       )}
       {last && (
         <p className={stateClass(last)}>
@@ -563,23 +551,22 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
 }
 
 /** Asks for the password before a patch window or a workflow is turned on. */
-function TurnOn({ schedule, onDone, onChanged }: { schedule: Schedule; onDone: () => void; onChanged: () => Promise<void> }) {
+function TurnOn({ schedule, onDone, onChanged, children }: { schedule: Schedule; onDone: () => void; onChanged: () => Promise<void>; children: ReactNode }) {
   return (
-    <Form
-      button="Yes, turn it on"
-      onSend={async (values) => {
+    <Question
+      title={`Turn on ${schedule.name}?`}
+      warning={children}
+      yes="Yes, turn it on"
+      cancel="No, leave it off"
+      onYes={async (values) => {
         await switchSchedule(schedule.id, true, String(values.get(`turn-on-${schedule.id}`) ?? ""));
         onDone();
         await onChanged();
       }}
-      extra={
-        <button type="button" onClick={onDone}>
-          No, leave it off
-        </button>
-      }
+      onCancel={onDone}
     >
       <Field name={`turn-on-${schedule.id}`} label="Confirm with your password" type="password" autoComplete="current-password" />
-    </Form>
+    </Question>
   );
 }
 

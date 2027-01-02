@@ -148,6 +148,11 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   was. A schedule's card asks one thing at a time: opening "Remove" closes "Change". The
   questions before removing a server, an alert place or a schedule, restarting a service,
   installing updates and updating containers keep the keyboard's place as well.
+- **Questions that ask for your password work the same way as every other question.** Running
+  a schedule now, turning on a patch window or a workflow, rolling back to or deleting a
+  snapshot, deleting a guest that a create run made, and removing a person: each takes the
+  focus when it opens, Escape answers "Cancel", an empty or wrong field says so under itself,
+  and the focus goes back to the button you pressed.
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.
