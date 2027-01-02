@@ -19,7 +19,7 @@ Bash menu? See [Moving from IBRAMENU 2](moving-from-2.md).
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
+curl -fsSLO https://github.com/ibracorp/ibramenu/releases/download/v3.0.0-preview.3/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
@@ -36,7 +36,7 @@ For a machine with systemd, such as Debian or Ubuntu, on Intel/AMD or ARM (64-bi
 `curl` or `wget`, and nothing else: no Go, no Node.js, nothing to build.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/packaging/install.sh
+curl -fsSLO https://github.com/ibracorp/ibramenu/releases/download/v3.0.0-preview.3/install.sh
 less install.sh       # optional: read it before you run it
 sudo sh install.sh
 ```
@@ -87,7 +87,7 @@ in. It can write to its data folder and nowhere else.
 For a Proxmox VE 9 node. In the node's shell (select the node in Proxmox, then **Shell**), as root:
 
 ```bash
-wget https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/packaging/proxmox-install.sh
+wget https://github.com/ibracorp/ibramenu/releases/download/v3.0.0-preview.3/proxmox-install.sh
 less proxmox-install.sh       # read it before you run it: it is short, and it runs as root on your node
 bash proxmox-install.sh
 ```

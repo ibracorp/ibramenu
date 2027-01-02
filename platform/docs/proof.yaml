@@ -43,7 +43,7 @@ areas:
       - name: Start, shut down, restart and stop a guest
         guide: proxmox.md
         checks: [tests]
-        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "Restart, from a phone. Shut down was refused while updates were being installed, as it should be."}
       - name: Take, roll back to and delete a snapshot
         guide: proxmox.md
         checks: [tests]
@@ -75,11 +75,11 @@ areas:
       - name: A backup job that is turned off is shown as no cover
         guide: proxmox.md
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: Stop a backup, a restore, a template download or a create run
         guide: proxmox.md#stop-a-backup-a-restore-or-a-download
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "A backup was stopped. A restore, a template download and a create run were not."}
       - name: Confirm a server's changed certificate
         guide: proxmox.md#when-a-servers-certificate-changes
         checks: [tests]
@@ -91,7 +91,7 @@ areas:
       - name: The guest that IBRAMENU itself runs in is marked and protected
         guide: proxmox.md
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: Alert for a guest that stopped by itself
         guide: alerts.md
         checks: [tests]
@@ -110,11 +110,11 @@ areas:
       - name: A container or a virtual machine from a template, set up as a managed server
         guide: create.md
         checks: [tests]
-        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "A container."}
       - name: A console password for a new container
         guide: create.md
         checks: [tests]
-        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: The QEMU guest agent tick box, with the agent installed during setup
         guide: create.md
         checks: [tests]
@@ -137,7 +137,7 @@ areas:
       - name: Install updates, and patch runs that stop at a failed health check
         guide: linux-servers.md
         checks: [tests, docker]
-        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "A patch run of two servers carried on after IBRAMENU was restarted in the middle of it. No check failed."}
       - name: Reboot a server that is a Proxmox guest, from Home
         guide: linux-servers.md#reboot-shut-down-and-start-a-server
         checks: [tests]
@@ -177,7 +177,7 @@ areas:
       - name: Update all agents
         guide: linux-servers.md#update-the-agent
         checks: [tests, docker]
-        real: {result: none, note: "With every pull request, a real agent of the release before is updated in a container, with signatures of a throwaway key."}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "From the agents of 3.0.0-preview.2, with the signatures of this release."}
       - name: Replace an agent by hand
         guide: linux-servers.md#replace-an-agent-by-hand
         checks: [tests]
@@ -208,7 +208,7 @@ areas:
       - name: Install, change and remove an app from the catalogue
         guide: apps.md
         checks: [tests, docker]
-        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "Installed and updated. Nothing was removed."}
       - name: Take over an app that IBRAMENU 2 installed
         guide: moving-from-2.md
         checks: [tests, docker]
@@ -228,7 +228,7 @@ areas:
       - name: Keep an app to one address of its server
         guide: apps.md#keep-an-app-to-one-address
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "Only the server itself."}
       - name: Traefik, SWAG and Cloudflare Tunnel with a real domain
         guide: apps.md
         checks: [tests]
@@ -255,7 +255,7 @@ areas:
       - name: An alert when an app stops working
         guide: alerts.md
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: An alert for a run that hangs
         guide: maintenance.md#when-a-run-hangs
         checks: [tests]
@@ -263,7 +263,7 @@ areas:
       - name: Alerts that arrive on a phone
         guide: alerts.md
         checks: [tests]
-        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "Which kinds of alert were used was not said."}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "The alert for an app that stopped."}
       - name: Each kind of alert against its real service (Discord, email, ntfy, Telegram, a webhook)
         guide: alerts.md
         checks: [tests]
@@ -274,7 +274,7 @@ areas:
       - name: Install from the image with Docker
         guide: install.md
         checks: [docker]
-        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: Install without Docker, with the script
         guide: install.md#without-docker
         checks: [systemd]
@@ -286,7 +286,7 @@ areas:
       - name: Update from the release before, and go back
         guide: update.md
         checks: [docker]
-        real: {result: none, note: "With every pull request, the release before is updated to the new code on the same data and put back. The owner's own move to 3.0.0-preview.2 came from a build of the code, which is another path."}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "The update, with the image of this release before it was published. Going back was not tried."}
       - name: HTTPS with the certificate that IBRAMENU makes
         guide: https.md
         checks: [tests, docker]
