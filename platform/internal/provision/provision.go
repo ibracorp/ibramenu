@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
@@ -115,6 +116,8 @@ type Service struct {
 	now     func() time.Time
 	// One step at a time, also when a person and the clock ask at once.
 	mu sync.Mutex
+	// How often the work on each run crashed in a row.
+	strikes guard.Strikes
 
 	// What setting up a new server needs. Without box it is turned off.
 	box       *secrets.Box
@@ -416,10 +419,53 @@ func (s *Service) Advance(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.advance(ctx, id); err != nil && ctx.Err() == nil {
-			slog.Error("a run could not go on", "run", id, "error", err)
+		giveUp := s.strikes.Try("creating a guest", id, func() {
+			if err := s.advance(ctx, id); err != nil && ctx.Err() == nil {
+				slog.Error("a run could not go on", "run", id, "error", err)
+			}
+		})
+		if giveUp {
+			if err := s.giveUp(ctx, id); err != nil {
+				slog.Error("a run that kept crashing could not be ended", "run", id, "error", err)
+			}
 		}
 	}
+}
+
+// giveUp stops a run after the work on it crashed again and again, so that
+// the runs after it go on. It reads as little as it can, because something
+// about this run is what crashes. The step it stopped at can be retried.
+func (s *Service) giveUp(ctx context.Context, id int64) error {
+	now := s.now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var user, name, kind, state string
+	if err := tx.QueryRowContext(ctx, "SELECT user, name, kind, state FROM create_runs WHERE id = ? AND state IN ('running', 'removing')", id).
+		Scan(&user, &name, &kind, &state); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE create_runs SET state = 'failed', finished_at = ? WHERE id = ?", now, id); err != nil {
+		return err
+	}
+	// The step that was under way, or else the one that was next. The steps
+	// that remove the guest wait until someone asks for that.
+	removing := "name NOT IN ('stop', 'delete')"
+	if state == "removing" {
+		removing = "name IN ('stop', 'delete')"
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE create_steps SET state = 'failed', detail = ?, finished_at = ? WHERE run_id = ? AND position =
+		(SELECT min(position) FROM create_steps WHERE run_id = ? AND state IN ('waiting', 'starting', 'running') AND `+removing+")",
+		guard.GaveUp, now, id, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.audit(ctx, user, auditName(kind), name, "failed: "+guard.GaveUp)
+	return nil
 }
 
 func (s *Service) advance(ctx context.Context, id int64) error {

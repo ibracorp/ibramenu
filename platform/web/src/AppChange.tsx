@@ -288,7 +288,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
         <h4>Settings</h4>
         {can.admin ? (
           <>
-            {!usual && <p role="status">Loading defaults from {hostName}…</p>}
+            {!usual && <p role="status" className="working">Loading defaults from {hostName}…</p>}
             {basic.map(field)}
             <details>
               <summary>Advanced settings</summary>

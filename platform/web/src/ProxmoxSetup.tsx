@@ -191,7 +191,7 @@ export function SetupCommand({ id, withLook, control: controlAtFirst = false, cr
             <button type="button" onClick={() => void copy()}>
               {copied === "yes" ? "Copied" : "Copy the command"}
             </button>
-            {/* aria-live, not role="status": that role gets a spinner, and nothing is running here. */}
+            {/* Nothing is running here, so it doesn't get the class "working", which shows a spinner. */}
             <span aria-live="polite" className={copied === "no" ? "bad" : "muted"}>
               {copied === "no" &&
                 "Copy blocked by the browser. The command is selected: press Ctrl+C (Cmd+C on a Mac)."}

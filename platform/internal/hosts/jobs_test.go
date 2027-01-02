@@ -2,7 +2,9 @@ package hosts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -205,6 +207,27 @@ func TestApproveAndInstallUpdates(t *testing.T) {
 		if _, err := st.s.InstallUpdates(ctx, host.ID, "ada", packages); err != ErrPackages {
 			t.Errorf("%v: %v", packages, err)
 		}
+	}
+	// An agent reads 64 KiB of a request and drops a longer one without an
+	// answer, which would leave the server "busy" with nothing happening.
+	var many []ops.Package
+	for i := range 1200 {
+		many = append(many, ops.Package{Name: fmt.Sprintf("linux-modules-extra-6.8.0-%04d-generic", i), Version: "6.8.0-1001.1~24.04.1+esm1"})
+	}
+	var before, after int
+	st.s.db.QueryRow("SELECT count(*) FROM linux_jobs").Scan(&before)
+	if _, err := st.s.InstallUpdates(ctx, host.ID, "ada", many); err != ErrTooManyPkgs || !ForPerson(err) {
+		t.Errorf("1,200 packages: %v", err)
+	}
+	if st.s.db.QueryRow("SELECT count(*) FROM linux_jobs").Scan(&after); after != before {
+		t.Errorf("a request that is too long was saved: %d jobs, then %d", before, after)
+	}
+	if job, err := st.s.InstallUpdates(ctx, host.ID, "ada", many[:500]); err != nil {
+		t.Errorf("500 packages: %v", err)
+	} else if raw, _ := json.Marshal(many[:500]); len(raw) > maxRequest {
+		t.Errorf("500 packages take %d bytes", len(raw))
+	} else if done := st.finished(host.ID); done.ID != job.ID {
+		t.Errorf("the install of 500 packages ended as %+v", done)
 	}
 	for _, unit := range []string{"nginx", "--now.service", "a b.service", ""} {
 		if _, err := st.s.RestartService(ctx, host.ID, "ada", unit); err != ErrUnit {

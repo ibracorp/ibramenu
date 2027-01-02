@@ -80,3 +80,32 @@ func TestATaskThatEndsByItselfIsNotStartedAgain(t *testing.T) {
 		t.Errorf("started %d times", got)
 	}
 }
+
+func TestAThingThatKeepsCrashingIsGivenUp(t *testing.T) {
+	var strikes Strikes
+	crash := func() { panic("broken") }
+	for try := 1; try < Limit; try++ {
+		if strikes.Try("a test", 7, crash) {
+			t.Fatalf("given up after %d crashes", try)
+		}
+	}
+	// Another thing crashing does not count against this one.
+	if strikes.Try("a test", 8, crash) {
+		t.Fatal("given up on another thing")
+	}
+	if !strikes.Try("a test", 7, crash) {
+		t.Fatalf("not given up after %d crashes", Limit)
+	}
+	// Work that goes well in between starts the count again.
+	for try := 1; try < Limit; try++ {
+		strikes.Try("a test", 7, crash)
+	}
+	if strikes.Try("a test", 7, func() {}) {
+		t.Fatal("given up without a crash")
+	}
+	for try := 1; try < Limit; try++ {
+		if strikes.Try("a test", 7, crash) {
+			t.Fatalf("crashes from before the good try were counted, at %d", try)
+		}
+	}
+}

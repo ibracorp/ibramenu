@@ -169,7 +169,7 @@ test("sends a test, changes a channel without its secret, turns it off and remov
   render(<App />);
   const row = within(within(await screen.findByRole("list", { name: "Recent alerts" })).getByText("web-01 isn't responding").closest("li")!);
   expect(row.getByText("Homelab: Sent")).toBeTruthy();
-  expect(row.getByText("Pager: Not sent yet, trying again soon. Discord refused the message (HTTP 500).")).toBeTruthy();
+  expect(row.getByText("Pager: Not sent yet. IBRAMENU keeps trying for a day. Discord refused the message (HTTP 500).")).toBeTruthy();
 
   // A test that fails says why, and one that works says where to look.
   press("Send a test to My email");

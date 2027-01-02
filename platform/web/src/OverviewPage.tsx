@@ -64,6 +64,14 @@ function Containers({ server }: { server: OverviewLinux }) {
 }
 
 /** The home page: how everything is, pending updates and backups, at a glance. */
+/** What the home page says about alerts that didn't get to a place, such as Discord during an outage. */
+export function notSent({ waiting, failed }: { waiting: number; failed: number }): string {
+  const sentences: string[] = [];
+  if (waiting > 0) sentences.push(`${plural(waiting, "alert hasn't", "alerts haven't")} been sent yet. IBRAMENU keeps trying for a day.`);
+  if (failed > 0) sentences.push(`${plural(failed, "alert", "alerts")} couldn't be sent in the last day.`);
+  return sentences.join(" ");
+}
+
 export function OverviewPage() {
   const can = useCan();
   // While the list of what is left to set up is on the page, it is what says where to start.
@@ -123,7 +131,7 @@ export function OverviewPage() {
             {problem}
           </p>
         ) : (
-          <p role="status">Checking your servers…</p>
+          <p role="status" className="working">Checking your servers…</p>
         )}
       </>
     );
@@ -200,6 +208,13 @@ export function OverviewPage() {
           ) : (
             <PageLink to="/linux">{overview.agents.ready > 0 ? "Update all agents" : "See what to do"}</PageLink>
           )}
+        </p>
+      )}
+
+      {overview.alerts && (
+        <p className="agents-notice">
+          <span className="note">Alerts</span> {notSent(overview.alerts)}{" "}
+          {can.admin ? <PageLink to="/alerts">See why</PageLink> : <span className="muted">An administrator can see why.</span>}
         </p>
       )}
 

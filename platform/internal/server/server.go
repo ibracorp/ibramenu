@@ -92,6 +92,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	// A rollback or a stop-mode backup of the guest that IBRAMENU runs in is
 	// refused wherever it is asked for, also by a workflow.
 	proxmoxService.OwnGuest = s.ownGuest
+	proxmoxService.Installing = s.installingGuest
 	for _, option := range options {
 		option(s)
 	}

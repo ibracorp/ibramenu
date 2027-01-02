@@ -97,7 +97,7 @@ export function ActivityPage() {
           {problem}
         </p>
       )}
-      {!jobs && !problem && <p role="status">Loading…</p>}
+      {!jobs && !problem && <p role="status" className="working">Loading…</p>}
 
       {jobs && total > 0 && (
         <>

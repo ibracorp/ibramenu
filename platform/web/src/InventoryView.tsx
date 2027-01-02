@@ -295,7 +295,7 @@ export function InventoryView({
     return problem ? (
       <p className="bad">{problem}</p>
     ) : (
-      <p role="status">Loading inventory…</p>
+      <p role="status" className="working">Loading inventory…</p>
     );
   }
 
@@ -680,7 +680,7 @@ export function InventoryView({
               {(canAct || canResize) && (
                 <td>
                   {busy(guest) ? (
-                    <span role="status">Working…</span>
+                    <span role="status" className="working">Working…</span>
                   ) : (
                     <span className="actions">
                       {(canAct && can.operate ? possible(guest) : []).map(

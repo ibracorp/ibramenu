@@ -188,7 +188,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
           <h3>
             Patch run of {formatTime(run.startedAt)}, started by {run.user}
           </h3>
-          <p role={busy ? "status" : undefined} className={run.state === "ok" ? "good" : busy ? undefined : "bad"}>
+          <p role={busy ? "status" : undefined} className={run.state === "ok" ? "good" : busy ? "working" : "bad"}>
             {runWords[run.state] ?? run.state}
           </p>
           {run.detail && <p className="wrap">{run.detail}</p>}
@@ -238,7 +238,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
         <div className="confirm">
           <h3>Servers and pending updates</h3>
           {asked > 0 && (
-            <p role="status">
+            <p role="status" className="working">
               Checking server {asked} of {able.length}…
             </p>
           )}
@@ -305,7 +305,7 @@ export function PatchRunPanel({ hosts, run, onChanged }: { hosts: Host[]; run?: 
                   </p>
                 </>
               )}
-              {progress && <p role="status">{progress}</p>}
+              {progress && <p role="status" className="working">{progress}</p>}
               <div className="row">
                 <button type="button" aria-disabled={sending} onClick={() => !sending && void start()}>
                   Yes, start the patch run

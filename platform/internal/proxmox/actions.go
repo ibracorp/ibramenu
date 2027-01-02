@@ -40,6 +40,15 @@ var (
 	ErrNodeOff        = errors.New("This guest's node isn't responding, so nothing can be done with it right now.")
 )
 
+// InstallRunning says that a guest can't be shut down, restarted, stopped
+// or backed up in stop mode now, because IBRAMENU is installing updates on
+// the Linux server that it is.
+type InstallRunning struct{ Server string }
+
+func (e InstallRunning) Error() string {
+	return "IBRAMENU is installing updates on " + e.Server + " right now. Turning it off halfway can leave its package manager broken, so wait until the install has finished. If it can't wait, do it in Proxmox itself."
+}
+
 // MissingRight says that Proxmox refused an action, and which right the
 // action token needs for it.
 type MissingRight struct{ Right string }
@@ -334,6 +343,13 @@ func (s *Service) Act(ctx context.Context, id int64, guestID int, order Order, u
 	}
 	if own != nil && s.OwnGuest != nil && s.OwnGuest(ctx, id, guest.ID) {
 		return refuse(own)
+	}
+	// A package manager that is cut off halfway leaves a server that can
+	// neither be patched nor repaired from IBRAMENU.
+	if powersOff := order.Action == "shutdown" || order.Action == "reboot" || order.Action == "stop" || kind.backup && order.Mode == "stop"; powersOff && s.Installing != nil {
+		if server, busy := s.Installing(ctx, id, guest.ID); busy {
+			return refuse(InstallRunning{server})
+		}
 	}
 	api := "/nodes/" + url.PathEscape(guest.Node) + "/qemu/" + strconv.Itoa(guest.ID)
 	if guest.Kind == "container" {
@@ -818,10 +834,7 @@ func (s *Service) CheckJobs(ctx context.Context) {
 			}
 		}
 	}()
-	for _, j := range jobs {
-		if ctx.Err() != nil {
-			return
-		}
+	check := func(j running) {
 		key := by{j.connection, actions[j.action].byCreateToken()}
 		client, tried := clients[key]
 		if !tried {
@@ -839,13 +852,13 @@ func (s *Service) CheckJobs(ctx context.Context) {
 				err = nil // client stays nil
 			} else if err != nil {
 				slog.Warn("a job could not be checked", "job", j.id, "error", err)
-				continue
+				return
 			}
 			clients[key] = client
 		}
 		if client == nil {
 			s.finish(ctx, j.id, "running", "unknown", "The connection was removed before the action finished.")
-			continue
+			return
 		}
 		var task struct{ Status, ExitStatus string }
 		taskCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -864,6 +877,16 @@ func (s *Service) CheckJobs(ctx context.Context) {
 			s.finish(ctx, j.id, "running", "ok", "Proxmox finished with warnings. See its task history for details.")
 		default:
 			s.finish(ctx, j.id, "running", "failed", snapshotFailure(j.action, j.kind, clean(task.ExitStatus)))
+		}
+	}
+	for _, j := range jobs {
+		if ctx.Err() != nil {
+			return
+		}
+		// A job whose answer IBRAMENU can't cope with must not keep the
+		// jobs after it from being followed, or block its guest for good.
+		if s.jobStrikes.Try("following a job in Proxmox", j.id, func() { check(j) }) {
+			s.finish(ctx, j.id, "running", "unknown", "IBRAMENU ran into an error of its own while following this, and stopped. Check the task history in Proxmox, and please report the lines in IBRAMENU's log.")
 		}
 	}
 }

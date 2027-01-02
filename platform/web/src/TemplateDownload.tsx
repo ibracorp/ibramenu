@@ -91,7 +91,7 @@ export function TemplateDownload({ id, node, have, onDone }: Props) {
   if (!catalogue) {
     return (
       <div className="confirm">
-        <p role="status">Loading the templates Proxmox offers…</p>
+        <p role="status" className="working">Loading the templates Proxmox offers…</p>
       </div>
     );
   }
@@ -202,7 +202,7 @@ export function TemplateDownload({ id, node, have, onDone }: Props) {
         </div>
       )}
       {running ? (
-        <p role="status">Downloading to {storage} on {node}…</p>
+        <p role="status" className="working">Downloading to {storage} on {node}…</p>
       ) : (
         <div className="row">
           <button type="button" aria-disabled={sending} onClick={() => !sending && void start()}>

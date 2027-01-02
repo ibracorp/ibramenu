@@ -79,7 +79,7 @@ export function LinuxPage() {
           {servers ? `This may be out of date. ${problem}` : problem}
         </p>
       )}
-      {!servers && !problem && <p role="status">Loading…</p>}
+      {!servers && !problem && <p role="status" className="working">Loading…</p>}
       {servers && <AgentUpdates hosts={servers.hosts} run={servers.agentRun} onChanged={load} />}
       {servers && servers.hosts.length > 0 && (
         <ul className="cards servers">

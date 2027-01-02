@@ -185,7 +185,7 @@ export function usePower(host: Host, allowed: boolean, agent: AgentJobs, onChang
       </p>
     );
   } else if (job?.job.state === "running") {
-    status = <p role="status">{words[job.action].running}</p>;
+    status = <p role="status" className="working">{words[job.action].running}</p>;
   } else if (job?.job.state === "ok") {
     // A finished action leaves the tile after a while: the tile itself shows how the server is.
     if (Date.now() / 1000 - (job.job.finishedAt ?? 0) < doneFor) status = <p className="muted">{words[job.action].done}</p>;

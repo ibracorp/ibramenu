@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/alerts/alertstest"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
@@ -322,16 +323,44 @@ func TestAFailedAlertIsTriedAgain(t *testing.T) {
 	if got := state(); len(d.got()) != 1 || got.State != "pending" || got.Detail != "Discord refused the message (HTTP 500)." {
 		t.Fatalf("after one attempt: %d requests, %+v", len(d.got()), got)
 	}
+	// The waits grow to half an hour, and it is tried for a day: an outage
+	// of some hours must not lose the alert.
+	raised := *f.clock
 	for _, wait := range retryAfter {
-		f.later(wait)
+		f.later(wait - time.Second)
+		f.SendPending(t.Context()) // a second too early
+		f.later(time.Second)
 		f.SendPending(t.Context())
 	}
-	if got := state(); len(d.got()) != maxAttempts || got.State != "failed" {
-		t.Fatalf("after all attempts: %d requests, %+v", len(d.got()), got)
+	if got := state(); len(d.got()) != 1+len(retryAfter) || got.State != "pending" {
+		t.Fatalf("after the growing waits: %d requests, %+v", len(d.got()), got)
+	}
+	for f.clock.Sub(raised) < keepTrying-time.Hour {
+		f.later(retryAfter[len(retryAfter)-1])
+		f.SendPending(t.Context())
+	}
+	if got := state(); got.State != "pending" {
+		t.Fatalf("after 23 hours: %+v", got)
+	}
+	// One last attempt when the day is over, not a wait past it.
+	f.later(keepTrying - f.clock.Sub(raised) - time.Second)
+	before := len(d.got())
+	f.SendPending(t.Context())
+	if got := state(); len(d.got()) != before+1 || got.State != "pending" {
+		t.Fatalf("just before the day is over: %d new requests, %+v", len(d.got())-before, got)
+	}
+	f.later(time.Second)
+	f.SendPending(t.Context())
+	all := len(d.got())
+	if got := state(); all != before+2 || got.State != "failed" || got.Detail != "Discord refused the message (HTTP 500)." {
+		t.Fatalf("after a day: %d new requests, %+v", all-before, got)
+	}
+	if waiting, failed, err := f.NotSent(t.Context()); err != nil || waiting != 0 || failed != 1 {
+		t.Errorf("not sent: %d waiting, %d failed, %v", waiting, failed, err)
 	}
 	f.later(time.Hour)
 	f.SendPending(t.Context())
-	if len(d.got()) != maxAttempts {
+	if len(d.got()) != all {
 		t.Error("a failed alert was tried again")
 	}
 	list, _ := f.List(t.Context())
@@ -342,11 +371,41 @@ func TestAFailedAlertIsTriedAgain(t *testing.T) {
 	// The second attempt works.
 	f.Raise(t.Context(), Event{Kind: Linux, Level: Problem, Title: "down again"})
 	f.SendPending(t.Context())
+	if waiting, _, err := f.NotSent(t.Context()); err != nil || waiting != 1 {
+		t.Errorf("not sent: %d waiting, %v", waiting, err)
+	}
 	d.answer(http.StatusNoContent)
 	f.later(retryAfter[0])
 	f.SendPending(t.Context())
 	if got := state(); got.State != "sent" || got.Detail != "" {
 		t.Errorf("got %+v", got)
+	}
+	if last := d.got()[len(d.got())-1]; strings.Contains(last, "couldn't be sent until now") {
+		t.Errorf("an alert that is 30 seconds late says so: %s", last)
+	}
+	if waiting, _, err := f.NotSent(t.Context()); err != nil || waiting != 0 {
+		t.Errorf("not sent after it went out: %d waiting, %v", waiting, err)
+	}
+
+	// One that gets through after an outage says when it happened, in the
+	// time zone of the weekly summary.
+	if _, err := f.SaveSettings(t.Context(), "ada", Settings{SummaryDay: 1, SummaryTime: "08:00", Zone: "Australia/Sydney"}); err != nil {
+		t.Fatal(err)
+	}
+	*f.clock = time.Date(2027, 1, 1, 15, 30, 0, 0, time.UTC)
+	d.answer(http.StatusInternalServerError)
+	f.Raise(t.Context(), Event{Kind: Linux, Level: Problem, Title: "down during an outage"})
+	f.SendPending(t.Context())
+	d.answer(http.StatusNoContent)
+	f.later(3 * time.Hour)
+	f.SendPending(t.Context())
+	if last := d.got()[len(d.got())-1]; state().State != "sent" ||
+		!strings.Contains(last, "This happened on 2 January at 02:30 (AEDT). It couldn't be sent until now.") {
+		t.Errorf("the late alert says %s", last)
+	}
+	// What is saved, and shown under Recent alerts with its own time, stays as it was.
+	if recent, _ := f.Recent(t.Context(), 1); len(recent[0].Lines) != 0 {
+		t.Errorf("the saved alert gained lines: %v", recent[0].Lines)
 	}
 
 	// A webhook that Discord no longer knows, and a Discord that cannot be
@@ -363,7 +422,7 @@ func TestAFailedAlertIsTriedAgain(t *testing.T) {
 	}
 	var audit string
 	f.db.QueryRow("SELECT group_concat(user || ': ' || action || ' ' || result, '; ') FROM audit_log WHERE action LIKE 'send%'").Scan(&audit)
-	if strings.Contains(audit, "SECRET") || !strings.Contains(audit, "alerts: send alert failed after 4 attempts: Discord refused the message (HTTP 500).") ||
+	if strings.Contains(audit, "SECRET") || !strings.Contains(audit, " attempts in a day: Discord refused the message (HTTP 500).") ||
 		!strings.Contains(audit, "ada: send test alert failed: Discord doesn't know this webhook.") {
 		t.Errorf("the audit log says %q", audit)
 	}
@@ -506,5 +565,37 @@ func TestEmailSignsInOnAnEncryptedConnectionOnly(t *testing.T) {
 	defer cancel()
 	if err := f.Test(ctx, c.ID, "ada"); !errors.As(err, new(NotSent)) || !strings.Contains(err.Error(), "choose STARTTLS") {
 		t.Errorf("TLS against a STARTTLS port gave %v", err)
+	}
+}
+
+// crashing stands for a fault of IBRAMENU's own while it sends an alert.
+type crashing struct{}
+
+func (crashing) RoundTrip(*http.Request) (*http.Response, error) { panic("a fault of IBRAMENU's own") }
+
+// One alert that can't be sent without a crash used to hold up every
+// alert after it, at every look.
+func TestAnAlertThatKeepsCrashingIsGivenUpAndTheOthersGoOut(t *testing.T) {
+	f := newFixture(t)
+	d := f.fakeDiscord(t)
+	f.add(t, discordChannel(Linux))
+	working := f.http.Transport
+	f.Raise(t.Context(), Event{Kind: Linux, Level: Problem, Title: "the one that crashes"})
+	f.http.Transport = crashing{}
+	for range guard.Limit {
+		f.SendPending(t.Context())
+	}
+	f.http.Transport = working
+	f.Raise(t.Context(), Event{Kind: Linux, Level: Problem, Title: "the one after it"})
+	f.SendPending(t.Context())
+	recent, err := f.Recent(t.Context(), 2)
+	if err != nil || len(recent) != 2 {
+		t.Fatal(recent, err)
+	}
+	if got := recent[0].Deliveries[0]; got.State != "sent" || len(d.got()) != 1 {
+		t.Errorf("the alert after it: %+v, %d requests", got, len(d.got()))
+	}
+	if got := recent[1].Deliveries[0]; got.State != "failed" || !strings.Contains(got.Detail, "an error of its own") {
+		t.Errorf("the alert that crashed: %+v", got)
 	}
 }

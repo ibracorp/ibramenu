@@ -185,7 +185,7 @@ export function Search({ pages, onClose, onSignOut }: SearchProps) {
           ))}
           {flat.length === 0 && !reading && <p className="empty">Nothing matches "{words}".</p>}
         </div>
-        {reading && <p role="status">Looking through your servers…</p>}
+        {reading && <p role="status" className="working">Looking through your servers…</p>}
         {!reading && missed.length > 0 && (
           <p className="bad search-note">Couldn't read {missed.join(", ")}, so some results may be missing.</p>
         )}

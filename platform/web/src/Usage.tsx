@@ -283,7 +283,7 @@ function UsageGraphs({ load, metrics, label, whyEmpty, note, children, onClose }
           {problem}
         </p>
       )}
-      {!history && !problem && <p role="status">Loading graphs…</p>}
+      {!history && !problem && <p role="status" className="working">Loading graphs…</p>}
       {history && groups.length === 0 && (
         <p className="muted">
           Nothing was recorded in {hours === 24 ? "the last 24 hours" : "the last 7 days"}. Usage is recorded every 5 minutes. {whyEmpty}

@@ -246,7 +246,7 @@ export function MaintenancePage() {
           {data ? `This may be out of date. ${problem}` : problem}
         </p>
       )}
-      {!data && !problem && <p role="status">Loading…</p>}
+      {!data && !problem && <p role="status" className="working">Loading…</p>}
       {data && (
         <>
           <div className="row section-head">

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/provision"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
@@ -592,5 +593,42 @@ func TestCreateOptions(t *testing.T) {
 	if template := node.VMTemplates[0]; template.ID != 9000 || template.Name != "debian-13-template" || !template.CloudInit ||
 		template.DiskGB != 8 || template.Cores != 2 || template.MemoryMB != 2048 {
 		t.Errorf("the template is %+v", template)
+	}
+}
+
+// A run that IBRAMENU can't work on without crashing used to be tried for
+// good, and every other run waited behind it.
+func TestARunThatKeepsCrashingIsStoppedAndCanBeRetried(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.service.Start(t.Context(), f.id, container(), nil, "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.service.CrashNext(guard.Limit)
+	for try := 1; try < guard.Limit; try++ {
+		f.service.Advance(t.Context())
+		if run, _ := f.run(t); run.State != "running" {
+			t.Fatalf("after %d crashes the run is %s", try, run.State)
+		}
+	}
+	f.service.Advance(t.Context())
+	run, got := f.run(t)
+	if run.State != "failed" || run.FinishedAt == 0 {
+		t.Fatalf("after %d crashes: %s", guard.Limit, got)
+	}
+	var stopped []string
+	for _, step := range run.Steps {
+		if step.State == "failed" && step.Detail == guard.GaveUp {
+			stopped = append(stopped, step.Name)
+		}
+	}
+	if len(stopped) != 1 {
+		t.Fatalf("the steps it stopped at are %v: %s", stopped, got)
+	}
+	// Nothing is taken back, and the step can be tried again.
+	if _, err := f.service.Retry(t.Context(), run.ID, "Ada"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if run, got := f.run(t); run.State != "running" {
+		t.Errorf("after the retry: %s", got)
 	}
 }

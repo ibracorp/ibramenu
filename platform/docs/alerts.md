@@ -106,9 +106,13 @@ If IBRAMENU was off at the time, the summary is sent when it is back, up to a da
 
 **Send a test** sends a message now and says why if that fails. Do this once after adding a place.
 
-If a place does not answer, IBRAMENU tries again after 30 seconds, 2 minutes and 10 minutes, and
-then gives up on that alert. **Recent alerts** lists the last alerts with where each went, and why
-one was not sent. An alert that waits when IBRAMENU stops is sent after the next start.
+If a place does not answer, IBRAMENU tries again after 30 seconds, 2 minutes and 10 minutes, then
+every half hour, for a day after the alert was raised. Only then does it give up on that alert,
+so an internet or mail outage of some hours loses nothing. An alert that arrives more than 15
+minutes late ends with a line that says when it happened. While alerts are waiting, and for a
+day after one was given up, the Home page says so. **Recent alerts** lists the last alerts with
+where each went, and why one was not sent. An alert that waits when IBRAMENU stops is sent after
+the next start.
 
 An alert names your servers and says what is wrong with them. Discord alerts pass through
 Discord, and everyone who can read the channel sees them. Email travels like any other email.

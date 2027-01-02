@@ -236,7 +236,7 @@ export function DockerPanel({ id, name, canManage: allowed, offer }: { id: numbe
           {problem}
         </p>
       )}
-      {!view && !problem && <p role="status">Loading…</p>}
+      {!view && !problem && <p role="status" className="working">Loading…</p>}
       {facts && !facts.installed && (
         <p className="muted">
           Docker isn't installed on this server, or it isn't using the default socket <code>/var/run/docker.sock</code>.

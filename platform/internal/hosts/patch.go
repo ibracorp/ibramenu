@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
 const (
@@ -243,12 +244,51 @@ func (s *Service) Advance(ctx context.Context) {
 	if errors.Is(err, sql.ErrNoRows) || ctx.Err() != nil {
 		return
 	}
-	if err == nil {
-		err = s.advance(ctx, id)
-	}
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		slog.Error("the patch run could not go on", "error", err)
+		return
 	}
+	giveUp := s.patchStrikes.Try("a patch run", id, func() {
+		if err := s.advance(ctx, id); err != nil && ctx.Err() == nil {
+			slog.Error("the patch run could not go on", "error", err)
+		}
+	})
+	if giveUp {
+		if err := s.giveUpPatchRun(ctx, id); err != nil {
+			slog.Error("a patch run that kept crashing could not be ended", "run", id, "error", err)
+		}
+	}
+}
+
+// giveUpPatchRun ends a run after the work on it crashed again and again.
+// While it counts as running, no other patch run can start. It reads as
+// little as it can, because something about this run is what crashes.
+func (s *Service) giveUpPatchRun(ctx context.Context, id int64) error {
+	now := s.now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var user string
+	if err := tx.QueryRowContext(ctx, "UPDATE linux_patch_runs SET state = 'failed', detail = ?, finished_at = ? WHERE id = ? AND state IN ('running', 'stopping') RETURNING user",
+		guard.GaveUp, now, id).Scan(&user); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE linux_patch_steps SET state = 'failed', finished_at = ?,
+		detail = 'IBRAMENU stopped following this server. Check on the server whether its updates were installed.'
+		WHERE run_id = ? AND state IN ('installing', 'checking')`, now, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE linux_patch_steps SET state = 'skipped', detail = 'Not touched, because the run was stopped.', finished_at = ?
+		WHERE run_id = ? AND state = 'waiting'`, now, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.audit(ctx, user, "patch run", fmt.Sprintf("patch run %d", id), "failed: "+guard.GaveUp)
+	return nil
 }
 
 func (s *Service) advance(ctx context.Context, id int64) error {

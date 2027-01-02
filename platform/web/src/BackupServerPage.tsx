@@ -83,7 +83,7 @@ export function BackupServerPage() {
           {problem}
         </p>
       )}
-      {!connections && !problem && <p role="status">Loading…</p>}
+      {!connections && !problem && <p role="status" className="working">Loading…</p>}
       {connections && connections.length > 0 && (
         <ul className="cards">
           {connections.map((connection) => (
@@ -179,7 +179,7 @@ function ServerView({ id, name }: { id: number; name: string }) {
     };
   }, [id, asked]);
 
-  if (!overview) return problem ? <p className="bad">{problem}</p> : <p role="status">Reading the backup server…</p>;
+  if (!overview) return problem ? <p className="bad">{problem}</p> : <p role="status" className="working">Reading the backup server…</p>;
 
   const attention = overview.findings.filter((finding) => finding.level === "attention");
   return (
@@ -459,7 +459,7 @@ function Contents({ id, store }: { id: number; store: string }) {
   }, [id, store]);
 
   if (problem) return <p className="bad">{problem}</p>;
-  if (!contents) return <p role="status">Reading the backups. On a large datastore this takes a moment…</p>;
+  if (!contents) return <p role="status" className="working">Reading the backups. On a large datastore this takes a moment…</p>;
   if (contents.groups.length === 0) return <p className="muted">This datastore has no backups that the token can see.</p>;
 
   const namespaces = contents.groups.some((group) => group.namespace);

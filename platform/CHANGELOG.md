@@ -74,6 +74,29 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   or a scheduled run ended the whole program, and could do so again at every start. It is now
   written to the log, and everything else carries on.
   [Something else](docs/troubleshooting.md#something-else)
+- **A run that IBRAMENU can't work on no longer blocks the others.** If a patch run, an update of
+  all agents, an install of several apps, a new guest, a job in Proxmox or an alert makes IBRAMENU
+  run into a fault of its own three times in a row, it is ended as failed and says so. Before,
+  it was tried for good and held up everything of its kind.
+  [Something else](docs/troubleshooting.md#something-else)
+- **A server is no longer turned off in the middle of installing updates.** Shut down, Restart,
+  Stop and a stop-mode backup through Proxmox were offered while IBRAMENU was installing updates
+  on that guest, which can leave its package manager broken. IBRAMENU now refuses them until
+  the install has finished, from the server's tile, the Proxmox page, a workflow and a schedule.
+  [Reboot, shut down and start a server](docs/linux-servers.md#reboot-shut-down-and-start-a-server)
+- **Very many updates at once no longer block a server.** A request of more than about 1,000
+  packages was too long for the agent, which dropped it without an answer, so the server stayed
+  "busy" for 70 minutes with nothing happening. IBRAMENU now says at once that it is too many
+  and asks you to install about 500 at a time.
+  [Install updates](docs/linux-servers.md#install-updates-and-restart-a-service)
+- **Alerts survive an outage.** An alert that couldn't be sent was given up after about 12
+  minutes, so a night without internet lost every alert raised in it. IBRAMENU now keeps trying
+  for a day, with waits that grow to half an hour. An alert that arrives more than 15 minutes
+  late says when it happened, and the Home page says when alerts are waiting or couldn't be
+  sent. [Alerts](docs/alerts.md)
+- **Finished messages no longer show a loading ring.** "Your password has been changed", "Test
+  sent", the result of a resize and other messages about something that was over had a ring
+  beside them that turned for ever, as if IBRAMENU were still working.
 
 ### Changed
 

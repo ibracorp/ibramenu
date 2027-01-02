@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
 )
@@ -197,6 +200,81 @@ func TestARemovedServerLeavesItsSchedulesAndItsNumberIsNotUsedAgain(t *testing.T
 	read()
 	if sch := list.Schedules[1]; sch.Enabled || len(sch.Servers) != 0 {
 		t.Errorf("after a new server was added: %+v", sch)
+	}
+}
+
+// A package manager that loses power halfway leaves a server that can
+// neither be patched nor repaired from IBRAMENU. So a guest is not shut
+// down, restarted, stopped or backed up in stop mode through Proxmox while
+// IBRAMENU installs updates on the Linux server that it is.
+func TestAGuestIsNotTurnedOffWhileItsUpdatesAreInstalled(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	s.send("POST", "/api/v1/proxmox", `{"address":"`+fake.Address()+`","tokenId":"`+proxmoxtest.TokenID+`","secret":"`+
+		proxmoxtest.Secret+`","fingerprint":"`+fake.Fingerprint()+`"}`, signedIn)
+	s.send("PUT", "/api/v1/proxmox/1/action-token", `{"tokenId":"`+proxmoxtest.ActionTokenID+`","secret":"`+proxmoxtest.ActionSecret+`"}`, signedIn)
+	// The Linux server "docker" is the VM 100.
+	s.addHost("docker", "pin-1", `{"hostname":"docker","virtualization":"kvm","macs":["bc:24:11:2e:c5:4b"]}`)
+	act := func(guest int, body string) *httptest.ResponseRecorder {
+		return s.send("POST", "/api/v1/proxmox/1/guests/"+strconv.Itoa(guest)+"/actions", body, signedIn)
+	}
+	done := func() { // the jobs in Proxmox so far have ended
+		t.Helper()
+		fake.Finish("OK")
+		if _, err := s.db.Exec("UPDATE jobs SET state = 'ok' WHERE state IN ('starting', 'running')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install := func(state string) {
+		t.Helper()
+		if _, err := s.db.Exec("DELETE FROM linux_jobs"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`INSERT INTO linux_jobs (host_id, host_name, user, action, subject, request, token, state, started_at)
+			VALUES (1, 'docker', 'admin', 'install-updates', '12 packages', '', 'token', ?, ?)`, state, time.Now().Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refusal := `{"error":"` + proxmox.InstallRunning{Server: "docker"}.Error() + `"}`
+
+	for _, state := range []string{"queued", "running"} {
+		install(state)
+		before := len(fake.Tasks())
+		for _, body := range []string{`{"action":"shutdown"}`, `{"action":"reboot"}`, `{"action":"stop"}`, `{"action":"backup","storage":"backups","mode":"stop"}`} {
+			s.expect(act(100, body), 409, refusal)
+		}
+		if tasks := fake.Tasks(); len(tasks) != before {
+			t.Errorf("an install that is %s: Proxmox was asked anyway: %+v", state, tasks[before:])
+		}
+	}
+	var refused int
+	if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE result = ?", "refused: "+proxmox.InstallRunning{Server: "docker"}.Error()).Scan(&refused); err != nil || refused != 8 {
+		t.Errorf("the audit log has %d refusals, want 8 (%v)", refused, err)
+	}
+	// What leaves the guest running is fine, and so is every other guest.
+	if w := act(100, `{"action":"backup","storage":"backups","mode":"snapshot"}`); w.Code != 202 {
+		t.Errorf("a snapshot-mode backup during an install: %d %s", w.Code, w.Body)
+	}
+	done()
+	if w := act(201, `{"action":"shutdown"}`); w.Code != 202 {
+		t.Errorf("shutting down another guest: %d %s", w.Code, w.Body)
+	}
+	done()
+	// Another kind of change on the server holds nothing up, and neither
+	// does an install that has ended.
+	if _, err := s.db.Exec("UPDATE linux_jobs SET action = 'refresh-lists'"); err != nil {
+		t.Fatal(err)
+	}
+	if w := act(100, `{"action":"backup","storage":"backups","mode":"stop"}`); w.Code != 202 {
+		t.Errorf("a stop-mode backup while the package lists are fetched: %d %s", w.Code, w.Body)
+	}
+	done()
+	install("ok")
+	if w := act(100, `{"action":"shutdown"}`); w.Code != 202 {
+		t.Errorf("a shutdown after the install: %d %s", w.Code, w.Body)
 	}
 }
 

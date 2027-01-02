@@ -10,6 +10,7 @@ import (
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
 // How a server gets a newer agent.
@@ -237,8 +238,27 @@ func (s *Service) endAgentRun(ctx context.Context, state, detail string) {
 	s.audit(ctx, run.User, "update all agents", "", result)
 }
 
-// advanceAgentRun moves the run one step along, if it can. Watch calls it
-// every few seconds.
+// watchAgentRun moves the run one step along and ends it if that keeps
+// crashing, because no other update of all agents and no patch run can
+// start while it is under way. Watch calls it every few seconds.
+func (s *Service) watchAgentRun(ctx context.Context) {
+	if !s.agentStrikes.Try("the update of all agents", 0, func() { s.advanceAgentRun(ctx) }) {
+		return
+	}
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
+	if !agentRunActive(s.agentRun) {
+		return
+	}
+	for i := range s.agentRun.Steps {
+		if step := &s.agentRun.Steps[i]; step.State == "updating" {
+			step.State, step.Detail = "failed", "IBRAMENU stopped following this server. Its tile shows which agent it has now."
+		}
+	}
+	s.endAgentRun(ctx, "failed", guard.GaveUp)
+}
+
+// advanceAgentRun moves the run one step along, if it can.
 func (s *Service) advanceAgentRun(ctx context.Context) {
 	s.agentMu.Lock()
 	defer s.agentMu.Unlock()

@@ -114,7 +114,7 @@ function CreateForAdmin() {
           {problem}
         </p>
       )}
-      {!connections && !problem && <p role="status">Loading…</p>}
+      {!connections && !problem && <p role="status" className="working">Loading…</p>}
       {connections && connected.length === 0 && (
         <p className="empty">
           {connections.length === 0
@@ -594,7 +594,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       </p>
     );
   }
-  if (!options || !typed) return <p role="status">Loading templates and storage from Proxmox…</p>;
+  if (!options || !typed) return <p role="status" className="working">Loading templates and storage from Proxmox…</p>;
   if (options.nodes.length === 0) return <p className="empty">None of this server's nodes are online.</p>;
 
   const node = options.nodes.find((n) => n.name === typed.node);
@@ -1184,7 +1184,9 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
                 ? "bad"
                 : run.state === "removed" || run.state === "kept"
                   ? "muted"
-                  : undefined
+                  : underWay(run)
+                    ? "working"
+                    : undefined
           }
         >
           {runStates[run.state] ?? run.state}

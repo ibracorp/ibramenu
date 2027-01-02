@@ -82,7 +82,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
           {problem}
         </p>
       )}
-      {!list && !problem && <p role="status">Loading…</p>}
+      {!list && !problem && <p role="status" className="working">Loading…</p>}
       {list && (
         <>
           <p className={security > 0 ? "bad" : "muted"}>

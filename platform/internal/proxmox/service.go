@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/guard"
 	"github.com/ibracorp/ibramenu/platform/internal/secrets"
 )
 
@@ -40,7 +41,7 @@ func ForPerson(err error) bool {
 	}
 	return errors.As(err, new(Unreachable)) || errors.As(err, new(Untrusted)) || errors.As(err, new(CanChange)) ||
 		errors.As(err, new(Declined)) || errors.As(err, new(MoreThanNeeded)) || errors.As(err, new(MissingRight)) || errors.As(err, new(CreateProblem)) ||
-		errors.As(err, new(CantSnapshot))
+		errors.As(err, new(CantSnapshot)) || errors.As(err, new(InstallRunning))
 }
 
 // Connection is a Proxmox server that IBRAMENU can read. It never includes the
@@ -76,6 +77,8 @@ type Request struct {
 type Service struct {
 	db  *sql.DB
 	box *secrets.Box
+	// jobStrikes counts how often following each job crashed in a row.
+	jobStrikes guard.Strikes
 	// addresses remembers the hardware addresses of each connection's guests.
 	addresses guestAddresses
 	// snapshotChecks remembers which guests Proxmox cannot take a snapshot of.
@@ -84,6 +87,10 @@ type Service struct {
 	// a connection. Nil means that nobody can tell. Set it before the
 	// service is used.
 	OwnGuest func(ctx context.Context, connection int64, guest int) bool
+	// Installing reports whether a guest is a Linux server on which
+	// IBRAMENU is installing updates right now, and names that server.
+	// Nil: nothing is known about Linux servers.
+	Installing func(ctx context.Context, connection int64, guest int) (server string, busy bool)
 }
 
 // NewService returns a Service. box encrypts the secrets of the tokens.

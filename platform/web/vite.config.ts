@@ -6,5 +6,6 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   // During development, the Go server answers the API.
   server: { proxy: { "/api": "http://127.0.0.1:8090" } },
-  test: { environment: "jsdom", setupFiles: "./src/testSetup.ts" },
+  // css: the tests of the style sheet read it as text, which is empty without this.
+  test: { environment: "jsdom", setupFiles: "./src/testSetup.ts", css: true },
 });

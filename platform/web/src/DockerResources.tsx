@@ -127,7 +127,7 @@ export function DockerResources({
         {button("networks", "Networks")}
         {button("volumes", "Volumes")}
       </div>
-      {loading && <p role="status">{loading === "updates" ? "Checking the registries…" : "Loading…"}</p>}
+      {loading && <p role="status" className="working">{loading === "updates" ? "Checking the registries…" : "Loading…"}</p>}
       {problem && (
         <p role="alert" className="bad">
           {problem}
