@@ -71,7 +71,11 @@ func TestMistakesAreFound(t *testing.T) {
 		// What keeps installs repeatable.
 		{"latest image", "sonarr", "compose.yaml", "sonarr:4.0.20", "sonarr:latest", "instead of latest"},
 		{"image without version", "sonarr", "compose.yaml", "sonarr:4.0.20", "sonarr", "needs a version"},
-		{"fixed port", "sonarr", "compose.yaml", `"${WEB_PORT}:8989"`, `"8989:8989"`, "input of type port"},
+		{"fixed port", "sonarr", "compose.yaml", `"${BIND_ADDRESS}:${WEB_PORT}:8989"`, `"8989:8989"`, "input of type port"},
+		{"port on every address, always", "sonarr", "compose.yaml", `"${BIND_ADDRESS}:${WEB_PORT}:8989"`, `"${WEB_PORT}:8989"`, "choose the address it listens on"},
+		{"port on a fixed address", "sonarr", "compose.yaml", `"${BIND_ADDRESS}:${WEB_PORT}:8989"`, `"0.0.0.0:${WEB_PORT}:8989"`, "choose the address it listens on"},
+		{"another port inside the container", "qbittorrent", "compose.yaml", `${TORRENT_PORT}:${TORRENT_PORT}/udp`, `${TORRENT_PORT}:${WEB_PORT}/udp`, "must know its own port"},
+		{"takes the listening address as an input", "sonarr", "app.yaml", "inputs:", "inputs:\n  BIND_ADDRESS:\n    type: text\n    label: Address\n    default: x", "filled in by IBRAMENU"},
 		{"unknown value", "sonarr", "compose.yaml", "TZ: ${TZ}", "TZ: ${TIMEZONE}", "${TIMEZONE} is not declared"},
 		{"default inside compose", "sonarr", "compose.yaml", "TZ: ${TZ}", "TZ: ${TZ:-UTC}", "Defaults belong in app.yaml"},
 		{"other project name", "sonarr", "compose.yaml", "name: sonarr", "name: tv", `must be "sonarr"`},
@@ -106,6 +110,13 @@ func TestMistakesAreFound(t *testing.T) {
 		{"short secret", "linkwarden", "app.yaml", "length: 48", "length: 8", "between 16 and 128"},
 		{"default from a later input", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${POSTGRES_VERSION}", "listed earlier"},
 		{"default from a secret", "linkwarden", "app.yaml", "${HOST_ADDRESS}:${WEB_PORT}", "${HOST_ADDRESS}:${WEB_PORT}/${NEXTAUTH_SECRET}", "listed earlier"},
+
+		// What people are told after installing and before updating.
+		{"opens a port without saying how it starts", "sonarr", "app.yaml", "first_run:\n  start: setup\n", "", "say what a visitor finds"},
+		{"unknown way to start", "sonarr", "app.yaml", "start: setup", "start: wizard", "must be one of: open, setup, password, signup, own"},
+		{"no port, but a way to start", "unpackerr", "app.yaml", "upgrade:", "first_run:\n  start: open\nupgrade:", "opens no port"},
+		{"first steps of two words", "sonarr", "app.yaml", "start: setup", "start: setup\n  notes: Open it.", "what to do straight after installing"},
+		{"updated by hand without a reason", "sonarr", "app.yaml", "backup_first: true", "backup_first: true\n  manual: true", "needs upgrade.notes"},
 
 		// Values in settings files, accounts and apps that exclude each other.
 		{"file uses an unknown value", "swag", "app.yaml", "dns_cloudflare_api_token = ${CLOUDFLARE_API_TOKEN}", "dns_cloudflare_api_token = ${CLOUDFLARE_API_TOKEN} ${NOPE}", "content uses ${NOPE}"},
@@ -306,5 +317,79 @@ func TestSettings(t *testing.T) {
 	}
 	if text, _ := EnvFile([]Setting{{Name: "A", Value: "two words"}, {Name: "B", Value: "/mnt/media"}}); text != "A='two words'\nB=/mnt/media\n" {
 		t.Errorf("EnvFile = %q", text)
+	}
+}
+
+// What an app runs decides whether there is an update. Words don't.
+func TestRunFingerprint(t *testing.T) {
+	print := func(apps fs.FS) (whole, runs string) {
+		t.Helper()
+		whole, err := Fingerprint(apps, "qbittorrent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runs, err = RunFingerprint(apps, "qbittorrent"); err != nil {
+			t.Fatal(err)
+		}
+		return whole, runs
+	}
+	whole, runs := print(Apps())
+	if whole == runs || len(runs) != 64 {
+		t.Fatalf("fingerprints %s and %s", whole, runs)
+	}
+	for _, change := range []struct{ name, file, old, new string }{
+		{"the summary", "app.yaml", "summary: Downloads torrents", "summary: Fetches torrents"},
+		{"a label", "app.yaml", "label: Web interface port", "label: Port of the web interface"},
+		{"help", "app.yaml", "help: The folder on the server", "help: A folder on the server"},
+		{"first steps", "app.yaml", "start: own", "start: setup"},
+		{"architectures", "app.yaml", "architectures: [amd64, arm64]", "architectures: [amd64]"},
+		{"a comment and the layout", "app.yaml", "inputs:", "# What people choose.\n\ninputs:"},
+		{"a comment in the Compose file", "compose.yaml", "services:", "# One container.\nservices:"},
+	} {
+		other, same := print(changed(t, "qbittorrent", change.file, change.old, change.new))
+		if other == whole || same != runs {
+			t.Errorf("%s: the whole fingerprint changed: %v, what runs changed: %v", change.name, other != whole, same != runs)
+		}
+	}
+	for _, change := range []struct{ name, file, old, new string }{
+		{"the image", "compose.yaml", "qbittorrent:release-", "qbittorrent:next-"},
+		{"a default", "app.yaml", "default: 6881", "default: 6882"},
+		{"the health check", "app.yaml", "start_seconds: 90", "start_seconds: 120"},
+		{"a storage folder", "app.yaml", "folder: ./config", "folder: ./settings"},
+		{"a port", "compose.yaml", ":8080\"", ":8081\""},
+	} {
+		if _, other := print(changed(t, "qbittorrent", change.file, change.old, change.new)); other == runs {
+			t.Errorf("%s changed, and what runs is said to be the same", change.name)
+		}
+	}
+}
+
+// An empty address publishes a port on every address, as a recipe without
+// one did, so an app that is updated to this form is not made again.
+func TestBindAddressIsWritten(t *testing.T) {
+	recipe, problems := Load(Apps(), "sonarr")
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	usual, err := recipe.Settings(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := EnvFile(usual); !strings.Contains(text, "\nBIND_ADDRESS=\n") {
+		t.Errorf("the usual .env file: %q", text)
+	}
+	chosen, err := recipe.Settings(map[string]string{"BIND_ADDRESS": "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := EnvFile(chosen); !strings.Contains(text, "\nBIND_ADDRESS=127.0.0.1\n") {
+		t.Errorf("the .env file: %q", text)
+	}
+	compose, _ := Compose(Apps(), "sonarr")
+	if !PublishesPorts(compose) {
+		t.Error("Sonarr publishes a port")
+	}
+	if compose, _ := Compose(Apps(), "plex"); PublishesPorts(compose) {
+		t.Error("Plex uses the server's network and publishes no port of its own")
 	}
 }

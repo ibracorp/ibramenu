@@ -40,6 +40,11 @@ health:
   path: /health
   start_seconds: 300
 
+first_run:
+  start: setup
+  notes: >-
+    The first account you create in the browser becomes the administrator, so
+    open Open WebUI straight after installing.
+
 upgrade:
   backup_first: true
-  notes: The first account you create in the browser becomes the administrator, so open Open WebUI straight after installing.

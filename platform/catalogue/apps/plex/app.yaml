@@ -49,6 +49,9 @@ access:
   - type: host-network
     reason: Plex finds players and is found by them on your home network, which needs the server's own network.
 
+first_run:
+  start: own
+
 upgrade:
   backup_first: true
 

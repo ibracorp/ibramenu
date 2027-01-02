@@ -21,7 +21,7 @@ var serviceSettings = []string{
 }
 
 var (
-	publishedPort = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]*)\}:\d+(/(tcp|udp))?$`)
+	publishedPort = regexp.MustCompile(`^\$\{BIND_ADDRESS\}:\$\{([A-Z][A-Z0-9_]*)\}:(\d+|\$\{([A-Z][A-Z0-9_]*)\})(/(tcp|udp))?$`)
 	wholeVariable = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]*)\}$`)
 	volumeName    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 )
@@ -128,8 +128,8 @@ func checkCompose(r *Recipe, data []byte, file string) []Problem {
 		}
 		for _, port := range stringList(c, field+".ports", service["ports"]) {
 			match := publishedPort.FindStringSubmatch(port)
-			if match == nil || kinds[match[1]] != "port" {
-				c.add(field+".ports", "%q: write \"${NAME}:1234\", where NAME is an input of type port, so that people can change the port", port)
+			if match == nil || kinds[match[1]] != "port" || match[3] != "" && match[3] != match[1] {
+				c.add(field+".ports", "%q: write \"${BIND_ADDRESS}:${NAME}:1234\", where NAME is an input of type port, so that people can change the port and choose the address it listens on. For an app that must know its own port, \"${BIND_ADDRESS}:${NAME}:${NAME}\"", port)
 				continue
 			}
 			published[match[1]] = true
@@ -238,6 +238,12 @@ func checkCompose(r *Recipe, data []byte, file string) []Problem {
 	}
 	if r.Web != nil && kinds[r.Web.Port] == "port" && !published[r.Web.Port] {
 		app("web.port", "compose.yaml does not publish ${%s}", r.Web.Port)
+	}
+	switch opens := len(published) > 0 || r.usesHostNetwork(); {
+	case opens && r.FirstRun.Start == "":
+		app("first_run.start", "the app opens a port, so say what a visitor finds before it is set up: %s", strings.Join(Starts, ", "))
+	case !opens && r.FirstRun.Start != "":
+		app("first_run.start", "the app opens no port, so leave this out")
 	}
 	if r.Health != nil && kinds[r.Health.Port] == "port" && !published[r.Health.Port] {
 		app("health.port", "compose.yaml does not publish ${%s}", r.Health.Port)

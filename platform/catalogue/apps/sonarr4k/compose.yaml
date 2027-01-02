@@ -12,7 +12,7 @@ services:
       - "${CONFIG_DIR}:/config"
       - "${MEDIA_PATH}:/media"
     ports:
-      - "${WEB_PORT}:8989"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8989"
     networks:
       - shared
     restart: unless-stopped

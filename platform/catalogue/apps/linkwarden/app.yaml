@@ -58,6 +58,9 @@ health:
   path: /login
   start_seconds: 180
 
+first_run:
+  start: signup
+
 upgrade:
   backup_first: true
 

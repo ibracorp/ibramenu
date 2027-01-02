@@ -34,5 +34,8 @@ health:
   path: /ping
   start_seconds: 90
 
+first_run:
+  start: setup
+
 upgrade:
   backup_first: true

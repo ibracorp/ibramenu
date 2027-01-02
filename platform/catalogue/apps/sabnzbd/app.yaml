@@ -35,6 +35,12 @@ health:
   path: /
   start_seconds: 90
 
+first_run:
+  start: setup
+  notes: >-
+    The first person to open SABnzbd runs its setup wizard, and it has no
+    password until you set one under Config, General.
+
 upgrade:
   backup_first: true
 

@@ -53,7 +53,7 @@ services:
       - "${EXPORT_DIR}:/usr/src/paperless/export"
       - "${CONSUME_DIR}:/usr/src/paperless/consume"
     ports:
-      - "${WEB_PORT}:8000"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8000"
     networks:
       - default
       - shared

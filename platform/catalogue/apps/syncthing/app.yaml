@@ -39,6 +39,11 @@ health:
   path: /rest/noauth/health
   start_seconds: 90
 
+first_run:
+  start: open
+  notes: >-
+    Syncthing has no password until you set one. Open it straight after
+    installing and set one under Actions, Settings, GUI.
+
 upgrade:
   backup_first: true
-  notes: Syncthing has no password until you set one. Open it straight after installing and set one under Actions, Settings, GUI.

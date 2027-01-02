@@ -31,7 +31,7 @@ services:
     volumes:
       - "${DATA_DIR}:/data/data"
     ports:
-      - "${WEB_PORT}:3000"
+      - "${BIND_ADDRESS}:${WEB_PORT}:3000"
     networks:
       - default
       - shared

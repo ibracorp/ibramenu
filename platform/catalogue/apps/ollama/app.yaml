@@ -26,6 +26,12 @@ health:
   path: /
   start_seconds: 90
 
+first_run:
+  start: open
+  notes: >-
+    Models run on the processor. A graphics card is not passed through, so
+    large models answer slowly. Ollama has no password, so keep its port
+    inside your network.
+
 upgrade:
   backup_first: false
-  notes: Models run on the processor. A graphics card is not passed through, so large models answer slowly. Ollama has no password, so keep its port inside your network.

@@ -12,7 +12,7 @@ services:
     volumes:
       - "${CONFIG_DIR}:/app/config"
     ports:
-      - "${WEB_PORT}:3000"
+      - "${BIND_ADDRESS}:${WEB_PORT}:3000"
     networks:
       - shared
     restart: unless-stopped
