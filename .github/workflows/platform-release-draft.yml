@@ -17,16 +17,27 @@ name: Platform release draft
 # and its older draft is replaced. A published version is never replaced.
 
 #
-# It starts when signatures with their commit arrive in v3. After a fault in
-# this workflow was fixed, it is started again by hand: Actions, "Platform
-# release draft", Run workflow, on the branch v3. That needs no new
-# signature. Each run builds a new image, and the draft names the one it
-# was made with: try the image of the draft that you publish.
+# It starts when signatures with their commit arrive in v3. It also starts
+# when a change to this file arrives in v3: that is how it runs again after
+# a fault in it was fixed, with no new signature. A fix to a script of
+# platform/release/ alone does not start it, so such a fix also changes the
+# line "Started again" below. With no version waiting, a run does nothing.
+#
+# GitHub shows the "Run workflow" button only for a workflow that is also in
+# the default branch, main. This one is only in v3, so the button is not
+# there until 3.0 is in main.
+#
+# Each run builds a new image, and the draft names the one it was made with:
+# try the image of the draft that you publish.
+#
+# Started again: 2 January 2027, after the notes of 3.0.0-preview.3 were not found.
 
 on:
   push:
     branches: [v3]
-    paths: ["platform/release/signatures/*/commit"]
+    paths:
+      - "platform/release/signatures/*/commit"
+      - ".github/workflows/platform-release-draft.yml"
   workflow_dispatch:
 
 permissions:
