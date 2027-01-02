@@ -79,7 +79,7 @@ areas:
       - name: Stop a backup, a restore, a template download or a create run
         guide: proxmox.md#stop-a-backup-a-restore-or-a-download
         checks: [tests]
-        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "A backup was stopped. A restore, a template download and a create run were not."}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "A backup and a create run were stopped. A restore and a template download were not."}
       - name: Confirm a server's changed certificate
         guide: proxmox.md#when-a-servers-certificate-changes
         checks: [tests]
@@ -118,7 +118,7 @@ areas:
       - name: The QEMU guest agent tick box, with the agent installed during setup
         guide: create.md
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: A new virtual machine keeps its template's firewall and VLAN settings, and a restored copy does not start at boot
         guide: create.md
         checks: [tests]
@@ -169,7 +169,7 @@ areas:
       - name: The commands that change what a server allows and where IBRAMENU is
         guide: linux-servers.md#change-what-a-server-allows
         checks: [tests, docker, systemd]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02, note: "The command that changes what a server allows. The one that says where IBRAMENU is was not tried."}
       - name: Every disk of a server is shown and watched
         guide: linux-servers.md
         checks: [tests]
@@ -204,7 +204,7 @@ areas:
       - name: Remove unused images
         guide: docker.md#remove-unused-images
         checks: [tests]
-        real: {result: none}
+        real: {result: worked, version: 3.0.0-preview.3, date: 2027-01-02}
       - name: Install, change and remove an app from the catalogue
         guide: apps.md
         checks: [tests, docker]

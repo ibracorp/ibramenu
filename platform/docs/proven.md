@@ -3,7 +3,7 @@
 <!-- This page is written from proof.yaml by "go test ./docs -run Proven -update". Change that file, not this page. -->
 
 IBRAMENU changes real servers, so this page says plainly how far each feature has been tried.
-It is the only place in the guide that does. Of the 72 features below, **14 are proven on the
+It is the only place in the guide that does. Of the 72 features below, **17 are proven on the
 newest release, 3.0.0-preview.3**, and 25 more were proven on an older one and not tried again since.
 
 - **Checked with every change** is what runs by itself before anything is merged. "Tests with
@@ -37,7 +37,7 @@ foot of the page: that is how a row changes.
 | [Tags, and links into the Proxmox web interface](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | On 3.0.0-preview.2 |
 | [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | On 3.0.0-preview.2 |
 | [A backup job that is turned off is shown as no cover](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. | **Yes** |
-| [Stop a backup, a restore, a template download or a create run](proxmox.md#stop-a-backup-a-restore-or-a-download) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. A backup was stopped. A restore, a template download and a create run were not. | **Yes** |
+| [Stop a backup, a restore, a template download or a create run](proxmox.md#stop-a-backup-a-restore-or-a-download) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. A backup and a create run were stopped. A restore and a template download were not. | **Yes** |
 | [Confirm a server's changed certificate](proxmox.md#when-a-servers-certificate-changes) | Tests with stand-ins | Not tried. | No |
 | [The warning for a node that can't check for updates, and "Last backup" read from each node's history](proxmox.md) | Tests with stand-ins | Not tried. | No |
 | [The guest that IBRAMENU itself runs in is marked and protected](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. | **Yes** |
@@ -51,7 +51,7 @@ foot of the page: that is how a row changes.
 |---|---|---|---|
 | [A container or a virtual machine from a template, set up as a managed server](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. A container. | **Yes** |
 | [A console password for a new container](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. | **Yes** |
-| [The QEMU guest agent tick box, with the agent installed during setup](create.md) | Tests with stand-ins | Not tried. | No |
+| [The QEMU guest agent tick box, with the agent installed during setup](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. | **Yes** |
 | [A new virtual machine keeps its template's firewall and VLAN settings, and a restored copy does not start at boot](create.md) | Tests with stand-ins | Not tried. | No |
 | [A new virtual machine with Docker and a bundle of apps](create.md#install-apps-on-the-new-server) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | On 3.0.0-preview.2 |
 
@@ -68,7 +68,7 @@ foot of the page: that is how a row changes.
 | [A change that got lost ends after a minute](linux-servers.md#install-updates-and-restart-a-service) | Tests with stand-ins | Not tried. | No |
 | [Two machines with one server's key are noticed, and changes wait](linux-servers.md#a-clone-or-a-restored-copy-of-a-server) | Tests with stand-ins | Not tried. | No |
 | [Updates are installed outside the agent's service, and an interrupted install can be finished](linux-servers.md#install-updates-and-restart-a-service) | Real Docker, real systemd, tests with stand-ins | Not tried. With every pull request, an interrupted install is finished with the real package manager of Ubuntu under real systemd. | No |
-| [The commands that change what a server allows and where IBRAMENU is](linux-servers.md#change-what-a-server-allows) | Real Docker, real systemd, tests with stand-ins | Not tried. | No |
+| [The commands that change what a server allows and where IBRAMENU is](linux-servers.md#change-what-a-server-allows) | Real Docker, real systemd, tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. The command that changes what a server allows. The one that says where IBRAMENU is was not tried. | **Yes** |
 | [Every disk of a server is shown and watched](linux-servers.md) | Tests with stand-ins | Not tried. | No |
 | [Update all agents](linux-servers.md#update-the-agent) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. From the agents of 3.0.0-preview.2, with the signatures of this release. | **Yes** |
 | [Replace an agent by hand](linux-servers.md#replace-an-agent-by-hand) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | On 3.0.0-preview.2 |
@@ -81,7 +81,7 @@ foot of the page: that is how a row changes.
 | [Compose projects, containers, logs, images, networks and volumes](docker.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Start, stop, restart and update containers](docker.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [An update of a project's images fails when a container doesn't come up](docker.md) | Tests with stand-ins | Not tried. | No |
-| [Remove unused images](docker.md#remove-unused-images) | Tests with stand-ins | Not tried. | No |
+| [Remove unused images](docker.md#remove-unused-images) | Tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. | **Yes** |
 | [Install, change and remove an app from the catalogue](apps.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.3, 2 January 2027. Installed and updated. Nothing was removed. | **Yes** |
 | [Take over an app that IBRAMENU 2 installed](moving-from-2.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Undo an app update](apps.md) | Real Docker, tests with stand-ins | Not tried. With every pull request, a real app is updated and the update undone with real Docker. | No |
