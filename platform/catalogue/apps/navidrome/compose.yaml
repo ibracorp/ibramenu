@@ -11,7 +11,7 @@ services:
       - "${DATA_DIR}:/data"
       - "${MUSIC_PATH}:/music:ro"
     ports:
-      - "${WEB_PORT}:4533"
+      - "${BIND_ADDRESS}:${WEB_PORT}:4533"
     networks:
       - shared
     restart: unless-stopped

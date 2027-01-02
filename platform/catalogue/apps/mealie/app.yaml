@@ -34,6 +34,11 @@ health:
   path: /api/app/about
   start_seconds: 180
 
+first_run:
+  start: password
+  notes: >-
+    Open Mealie straight after installing and follow its first-time setup,
+    which replaces the built-in starting account.
+
 upgrade:
   backup_first: true
-  notes: Open Mealie straight after installing and follow its first-time setup, which replaces the built-in starting account.

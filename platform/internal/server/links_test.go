@@ -308,6 +308,50 @@ func TestHomeSaysWhatTheLastStartEnded(t *testing.T) {
 	}
 }
 
+// What ran by itself in the last day is on Home.
+func TestHomeSaysWhatRanOvernight(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	// Nothing ran: nothing is said.
+	if w := s.send("GET", "/api/v1/overview", "", signedIn); w.Code != 200 || strings.Contains(w.Body.String(), "automation") {
+		t.Fatalf("before: %d %s", w.Code, w.Body)
+	}
+	now := time.Now().Unix()
+	for _, run := range []struct {
+		name, kind, state, detail string
+		started, finished         int64
+	}{
+		{"Old check", "check", "ok", "Nothing needs attention.", now - 30*3600, now - 30*3600},
+		{"Safe update night", "workflow", "running", "Step 1 of 3", now - 7*3600, 0},
+		{"Nightly check", "check", "attention", "2 things need attention.", now - 3600, now - 3500},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO schedule_runs (schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, attention)
+			VALUES (?, ?, ?, 'schedule', ?, ?, ?, ?, ?, 2)`, len(run.name), run.name, run.kind, run.started, run.started, run.finished, run.state, run.detail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := s.send("GET", "/api/v1/overview", "", signedIn)
+	var answer struct {
+		Automation struct {
+			Runs []struct {
+				Name, State, Detail string
+				At                  int64
+				Slow                bool
+			}
+			Backup any
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	runs := answer.Automation.Runs
+	if len(runs) != 2 || runs[0].Name != "Nightly check" || runs[0].State != "attention" || runs[0].At != now-3500 ||
+		runs[1].Name != "Safe update night" || !runs[1].Slow || runs[1].At != now-7*3600 || answer.Automation.Backup != nil {
+		t.Errorf("automation: %+v", answer.Automation)
+	}
+}
+
 // The danger this guards against: a server that was taken over reports a
 // neighbour's hardware address, and a shutdown or a snapshot meant for it
 // lands on the neighbour's guest.

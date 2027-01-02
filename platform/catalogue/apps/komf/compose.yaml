@@ -14,7 +14,7 @@ services:
     volumes:
       - "${CONFIG_DIR}:/config"
     ports:
-      - "${API_PORT}:8085"
+      - "${BIND_ADDRESS}:${API_PORT}:8085"
     networks:
       - shared
     restart: unless-stopped

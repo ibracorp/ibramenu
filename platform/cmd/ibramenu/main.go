@@ -246,6 +246,12 @@ func run(ctx context.Context, args []string) error {
 		if event, worth := alerts.FromRun(run); worth {
 			alertService.Raise(ctx, event)
 		}
+		alertService.Forget(ctx, alerts.SlowRunKey(run))
+	})
+	// A run that hangs holds its schedule, and every later run is skipped
+	// without a word. So it is worth an alert of its own, once.
+	schedules.OnSlow(func(ctx context.Context, run schedule.Run) {
+		alertService.RaiseOnce(ctx, alerts.SlowRunKey(run), alerts.FromSlowRun(run, time.Now()))
 	})
 	// Right after a start the servers need a moment to find IBRAMENU again.
 	schedules.WaitWhile(hostService.Reconnecting)
@@ -340,9 +346,13 @@ func run(ctx context.Context, args []string) error {
 	// chose, and tells them when that fails.
 	if !demoMode {
 		scheduled := backup.NewScheduler(db, box, paths, cfg.BackupDir, version)
-		scheduled.OnFailure(func(ctx context.Context, reason string) {
+		scheduled.OnFailure(func(ctx context.Context, failure backup.Failure) {
 			alertService.Raise(ctx, alerts.Event{Kind: alerts.Backup, About: alerts.OwnBackup, Level: alerts.Problem, Title: "IBRAMENU couldn't back itself up",
-				Lines: []string{reason, "No new backup of IBRAMENU was saved. Open Settings, then Backup, and press Back up now once it's fixed."}})
+				Lines: failure.Lines()})
+		})
+		scheduled.OnRecovered(func(ctx context.Context) {
+			alertService.Raise(ctx, alerts.Event{Kind: alerts.Backup, About: alerts.OwnBackup, Level: alerts.Recovered, Title: "IBRAMENU backed itself up after all",
+				Lines: []string{"Trying again worked. The new backup was read back and checked."}})
 		})
 		options = append(options, server.WithScheduledBackups(scheduled))
 		go guard.Keep(ctx, "backing up IBRAMENU on its schedule", scheduled.Watch)

@@ -36,6 +36,7 @@ type Recipe struct {
 	Web           *Web     `yaml:"web"`
 	Health        *Health  `yaml:"health"`
 	Access        []Access `yaml:"access"`
+	FirstRun      FirstRun `yaml:"first_run"`
 	Upgrade       Upgrade  `yaml:"upgrade"`
 	Legacy        *Legacy  `yaml:"legacy"`
 }
@@ -110,10 +111,25 @@ type Access struct {
 	Reason string `yaml:"reason"`
 }
 
+// FirstRun says what the app is like straight after it is installed.
+type FirstRun struct {
+	// Start is what someone who reaches the new app finds, before its owner
+	// has set it up: one of Starts. An app that opens a port must say it.
+	Start string `yaml:"start"`
+	// Notes are the first steps, in a sentence or two. Without them, people
+	// are told what Start means in general words.
+	Notes string `yaml:"notes"`
+}
+
 // Upgrade says how to move the app to a newer recipe.
 type Upgrade struct {
-	BackupFirst *bool  `yaml:"backup_first"`
-	Notes       string `yaml:"notes"`
+	BackupFirst *bool `yaml:"backup_first"`
+	// Notes are shown before an update. They are about moving to a newer
+	// version only: what to do after installing belongs under first_run.
+	Notes string `yaml:"notes"`
+	// Manual is true for an app whose updates a person must start, because
+	// there is something to read or to do first. A schedule leaves it alone.
+	Manual bool `yaml:"manual"`
 }
 
 // Legacy says how IBRAMENU 2.x installed the app, so that an existing install
@@ -210,6 +226,35 @@ func (r *Recipe) input(name string) *Input {
 		}
 	}
 	return nil
+}
+
+// Publishes reports whether the app can be reached from outside its own
+// containers: compose.yaml publishes a port, or the app uses the server's
+// network directly.
+func (r *Recipe) Publishes(compose []byte) bool {
+	if r.usesHostNetwork() {
+		return true
+	}
+	return PublishesPorts(compose)
+}
+
+// PublishesPorts reports whether a Compose file publishes a port, which is
+// what the address an app listens on applies to.
+func PublishesPorts(compose []byte) bool {
+	var file struct {
+		Services map[string]struct {
+			Ports []any `yaml:"ports"`
+		} `yaml:"services"`
+	}
+	if yaml.Unmarshal(compose, &file) != nil {
+		return false
+	}
+	for _, service := range file.Services {
+		if len(service.Ports) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // usesHostNetwork reports whether the recipe declares that the app uses the

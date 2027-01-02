@@ -10,7 +10,7 @@ services:
     volumes:
       - "${DATA_DIR}:/data"
     ports:
-      - "${WEB_PORT}:80"
+      - "${BIND_ADDRESS}:${WEB_PORT}:80"
     networks:
       - shared
     restart: unless-stopped

@@ -12,10 +12,10 @@ services:
     volumes:
       - "${DATA_DIR}:/var/syncthing"
     ports:
-      - "${WEB_PORT}:8384"
-      - "${SYNC_PORT}:22000/tcp"
-      - "${SYNC_PORT}:22000/udp"
-      - "${DISCOVERY_PORT}:21027/udp"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8384"
+      - "${BIND_ADDRESS}:${SYNC_PORT}:22000/tcp"
+      - "${BIND_ADDRESS}:${SYNC_PORT}:22000/udp"
+      - "${BIND_ADDRESS}:${DISCOVERY_PORT}:21027/udp"
     networks:
       - shared
     restart: unless-stopped

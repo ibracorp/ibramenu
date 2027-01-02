@@ -59,7 +59,8 @@ files: ...                      # settings files the app needs to start; optiona
 web: { port: WEB_PORT, path: / }             # the link shown after installing; optional
 health: { port: WEB_PORT, path: /ping, start_seconds: 90 }
 access: ...                     # special access, shown before installing
-upgrade: { backup_first: true, notes: "..." }
+first_run: { start: setup, notes: "..." }    # what the app is like straight after installing
+upgrade: { backup_first: true, notes: "...", manual: true }   # notes and manual are optional
 legacy: ...                     # how IBRAMENU 2 installed the app; optional
 ```
 
@@ -77,6 +78,7 @@ IBRAMENU also fills in these for every app:
 | `PUID`, `PGID` | User and group that own the app's files |
 | `HOST_ADDRESS` | Address people reach the server at |
 | `SHARED_NETWORK` | Docker network shared with reverse proxies (`ibranet` in version 2) |
+| `BIND_ADDRESS` | The address of the server that the app's ports listen on. Empty, the usual, for every address |
 
 ### inputs
 
@@ -171,6 +173,38 @@ access:
 
 The checks fail when `compose.yaml` uses access that is not listed, and also when access is listed that it does not use.
 
+### first_run and upgrade
+
+`first_run` is about the first minutes of a new install. People see it on the install form, and it stays on the app's tile under **First steps**.
+
+```yaml
+first_run:
+  start: setup
+  notes: >-
+    The first account you register in the browser becomes the administrator,
+    so open Gitea straight after installing.
+```
+
+`start` says what someone who reaches the new app finds, before its owner has set it up. An app that opens a port, or uses the server's network, must say it. The warning about a server with a public address is built from it.
+
+| `start` | The app, when it is new |
+| --- | --- |
+| `open` | Has no sign-in: whoever reaches it can use it |
+| `setup` | Hands the administrator account, or the first-time setup, to the first visitor |
+| `password` | Starts with a password that anyone can look up |
+| `signup` | Lets every visitor create an account |
+| `own` | Has its own sign-in from the first start, or is made to face the internet |
+
+`notes` are the first steps, in one to three sentences: a starting password to change, a setting to turn on, where to read a password that was generated on the server. Without notes, people are told in general words what `start` means, so leave them out when there is nothing more to say.
+
+`upgrade.notes` are shown before an update, and are only about moving to a newer version. `upgrade.manual: true` marks an app whose updates a person must start, because there is something to read or do first, as with an app that must be upgraded one major version at a time. Scheduled app updates leave such an app alone and say so in their report. It needs `notes`.
+
+### What counts as an update
+
+An installed app has an update when the recipe **runs something else** than the one it was installed from: another `compose.yaml` (comments and layout aside), or another input, secret, storage folder, settings file, `web`, `health` or kind of `access`. Names, labels, help, reasons and notes, credits, `architectures`, `requires`, `conflicts` and `legacy` don't count. So correcting a word in a recipe doesn't offer anybody an update, and doesn't stop anybody's app.
+
+An update that keeps every image as it is saves a restore point of the settings and does not copy the app's data.
+
 ### health
 
 The address that answers when the app works: IBRAMENU asks `http://server:port/path` and accepts any answer from 200 to 399. `start_seconds` is how long the first start may take.
@@ -188,7 +222,7 @@ Write a normal Compose file, within these rules. They keep installs repeatable a
 - Every image has a version, and not `latest`. A tag that moves within one major version, such as `postgres:16`, is fine.
 - `container_name` is the id, or starts with the id and a dash.
 - `restart` is `unless-stopped` or `always`.
-- Published ports are written `"${WEB_PORT}:8989"`, with an input of type `port`.
+- Published ports are written `"${BIND_ADDRESS}:${WEB_PORT}:8989"`, with an input of type `port`. `${BIND_ADDRESS}` lets the person choose which address of the server the port listens on. An app that must know its own port, as a torrent client does, writes the input on both sides: `"${BIND_ADDRESS}:${TORRENT_PORT}:${TORRENT_PORT}/udp"`.
 - A volume's source is `${NAME}` for a folder under `storage` or an input of type `path`, or a volume listed under `storage`. Fixed paths of the server need `access`.
 - Only `${NAME}` is supported, with a name from `app.yaml`. Defaults belong in `app.yaml`. Write `$$` for a real dollar sign.
 - To be reachable by a reverse proxy, join the shared network:

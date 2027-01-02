@@ -11,7 +11,7 @@ services:
       - "${METADATA_DIR}:/metadata"
       - "${MEDIA_PATH}:/media"
     ports:
-      - "${WEB_PORT}:80"
+      - "${BIND_ADDRESS}:${WEB_PORT}:80"
     networks:
       - shared
     restart: unless-stopped

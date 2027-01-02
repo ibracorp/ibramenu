@@ -44,8 +44,12 @@ health:
   path: /api/server/ping
   start_seconds: 300
 
+first_run:
+  start: setup
+
 upgrade:
   backup_first: true
   notes: >-
     Read Immich's release notes before a new major version. Your photos are
     only safe with a backup of both the photo folder and the database.
+  manual: true

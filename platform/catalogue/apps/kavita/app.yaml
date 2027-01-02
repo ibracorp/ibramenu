@@ -34,6 +34,11 @@ health:
   path: /api/health
   start_seconds: 120
 
+first_run:
+  start: setup
+  notes: >-
+    The first account you create in the browser becomes the administrator, so
+    open Kavita straight after installing.
+
 upgrade:
   backup_first: true
-  notes: The first account you create in the browser becomes the administrator, so open Kavita straight after installing.

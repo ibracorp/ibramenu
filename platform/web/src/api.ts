@@ -1191,6 +1191,10 @@ export interface CatalogueApp {
   start?: "open" | "setup" | "password" | "signup";
   /** What to know straight after installing. */
   firstRun?: string;
+  /** True if the app publishes ports of its own, so the address they listen on can be chosen. */
+  binds?: boolean;
+  /** True if scheduled app updates leave this app to a person. */
+  updateByHand?: boolean;
   /** IBRAMENU 2 had this app, so an existing install can be taken over. */
   version2?: boolean;
   version2Notes?: string;
@@ -1264,6 +1268,10 @@ export interface HostApp {
   address?: string;
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
+  /** The one address of the server that its ports listen on. Nothing means every address. */
+  bind?: string;
+  /** True if that address is the server itself, so no other device can open the app. */
+  local?: boolean;
   updateReady?: boolean;
   // An update exists, and the server's agent must be updated before it can be installed.
   updateWaits?: boolean;
@@ -1312,6 +1320,8 @@ export interface AppPlan {
   images?: string[];
   /** The folders that the app of IBRAMENU 2 uses now. */
   mounts?: string[];
+  /** The addresses the server has, for the choice of which one the app listens on. */
+  addresses?: string[];
 }
 
 export const planApp = (id: number, app: string, mode: AppMode, values: Record<string, string>, skipData = false) =>
@@ -1424,6 +1434,8 @@ export interface ScheduleRun {
   state: "running" | "ok" | "attention" | "failed" | "missed" | "skipped";
   detail?: string;
   attention: number;
+  /** Still running long after it should have ended. An alert was sent, and nothing was stopped. */
+  slow?: boolean;
   /** Only when one run is asked for. */
   report?: Report;
 }
@@ -1496,7 +1508,13 @@ export interface ScheduledBackups extends BackupPlan {
   sameDisk: boolean;
   /** Unix time of the next backup. Missing while it is off. */
   nextDue?: number;
-  last?: { at: number; ok: boolean; detail?: string; name?: string };
+  /**
+   * How the latest backup to the folder went. checked: it was read back and passed the checks of a
+   * restore. retryAt: when a failed planned backup is tried again.
+   */
+  last?: { at: number; ok: boolean; detail?: string; name?: string; checked?: boolean; retryAt?: number };
+  /** True when a planned backup is hours late and nothing says why. */
+  overdue?: boolean;
   copies: SavedBackup[];
 }
 
@@ -2013,8 +2031,37 @@ export interface Overview {
    * IBRAMENU was off for over an hour (from is when it last ran). Missing after three days.
    */
   interrupted?: { at: number; from?: number; restored?: boolean; ended: string[] };
+  /** What ran by itself in the last day. Missing when nothing did and IBRAMENU's own backup has nothing to say. */
+  automation?: { runs: NightRun[]; more?: number; backup?: OwnBackup };
   /** The Linux servers that wait for an administrator to say which Proxmox guest they are. Missing: none. */
   guestQuestions?: string[];
+}
+
+/** A scheduled check, patch window or workflow that ran in the last day, is running, or didn't run. */
+export interface NightRun {
+  runId: number;
+  name: string;
+  kind: "check" | "patch" | "workflow";
+  state: ScheduleRun["state"];
+  detail?: string;
+  /** When it ended, or began if it is still running. */
+  at: number;
+  attention: number;
+  /** Still running long after it should have ended. */
+  slow?: boolean;
+  /** A person started it with Run now. */
+  byHand?: boolean;
+}
+
+/** The latest backup of IBRAMENU to its folder: made in the last day, failed, or overdue. */
+export interface OwnBackup {
+  /** Missing if no backup was ever tried. */
+  at?: number;
+  ok: boolean;
+  checked?: boolean;
+  detail?: string;
+  retryAt?: number;
+  overdue?: boolean;
 }
 
 export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);

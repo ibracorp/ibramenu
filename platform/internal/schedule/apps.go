@@ -23,7 +23,7 @@ import (
 // page, from its restore point.
 //
 // It leaves to a person what a person should decide: an update that comes
-// with notes to read, and an app whose data a restore point cannot cover
+// that its recipe marks as updated by hand, and an app whose data a restore point cannot cover
 // unless the run took a snapshot or backup of the whole server first.
 
 // Updating is what a finding about a workflow's app updates is about.
@@ -287,8 +287,8 @@ func skippedWords(n int) string {
 // leftToAPerson says why an app's update is not installed by a workflow, or
 // nothing if it can be.
 func (s *Service) leftToAPerson(app hosts.CatalogueApp, server *flowServer) string {
-	if app.UpgradeNotes != "" {
-		return "its update comes with notes to read first."
+	if app.UpdateByHand {
+		return "its updates are installed by hand, because there are notes to read first."
 	}
 	for _, storage := range app.Storage {
 		// A restore point copies folders. With a snapshot or backup of the
