@@ -18,6 +18,8 @@ import {
 import { Field, Form, ownZone, ZoneField } from "./Form";
 import { formatTime } from "./format";
 import { ReportPanel } from "./ReportPanel";
+import { Question } from "./Question";
+import { useOutcome } from "./Outcome";
 
 const refreshEvery = 10_000; // milliseconds
 
@@ -196,6 +198,7 @@ export function MaintenancePage() {
     noteAddress(run === undefined ? "/maintenance" : `/maintenance/report/${run}`);
   };
   const [adding, setAdding] = useState<Kind>();
+  const added = useOutcome();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -247,7 +250,11 @@ export function MaintenancePage() {
             {can.admin && (
               <div className="row">
                 {(["check", "patch", "workflow"] as const).map((kind) => (
-                  <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => setAdding(adding === kind ? undefined : kind)}>
+                  <button key={kind} type="button" aria-expanded={adding === kind} onClick={() => {
+                      added.clear();
+                      setAdding(adding === kind ? undefined : kind);
+                    }}
+                  >
                     {addWords[kind]}
                   </button>
                 ))}
@@ -261,11 +268,18 @@ export function MaintenancePage() {
               servers={data.servers}
               storages={data.backupStorages ?? []}
               onSaved={async () => {
+                const kind = adding;
                 setAdding(undefined);
                 await load();
+                // The form has closed: this line says that it worked, where the form was.
+                added.set({
+                  state: "done",
+                  text: kind === "check" ? "Added. It's in the list below." : "Added, turned off. Turn it on in the list below when you're ready.",
+                });
               }}
             />
           )}
+          {added.line}
           {data.schedules.length === 0 ? (
             <p className="empty">No schedule yet. {can.admin ? "Add one with the buttons above." : "An administrator can add one."}</p>
           ) : (
@@ -362,6 +376,15 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
   const [problem, setProblem] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [starting, setStarting] = useState(false);
+  const saved = useOutcome();
+  /** Opens one of the card's questions or its form and closes the others: a card asks one thing at a time. */
+  const open = (which: "changing" | "asking" | "confirming" | "starting" | "") => {
+    saved.clear();
+    setChanging(which === "changing");
+    setAsking(which === "asking");
+    setConfirming(which === "confirming");
+    setStarting(which === "starting");
+  };
   // An operator runs a schedule now. When it runs by itself, and what it does, is for administrators.
   const can = useCan();
   const patch = schedule.kind === "patch";
@@ -405,13 +428,13 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
             aria-label={`Run now: ${schedule.name}`}
             aria-disabled={running}
             aria-expanded={starting}
-            onClick={() => !running && setStarting(!starting)}
+            onClick={() => !running && open(starting ? "" : "starting")}
           >
             Run now
           </button>
         )}
         {!can.admin ? null : changes && !schedule.enabled ? (
-          <button type="button" aria-label={`Turn on ${schedule.name}`} aria-expanded={confirming} onClick={() => setConfirming(!confirming)}>
+          <button type="button" aria-label={`Turn on ${schedule.name}`} aria-expanded={confirming} onClick={() => open(confirming ? "" : "confirming")}>
             Turn on
           </button>
         ) : (
@@ -425,15 +448,16 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
         )}
         {can.admin && (
           <>
-            <button type="button" aria-label={`Change ${schedule.name}`} aria-expanded={changing} onClick={() => setChanging(!changing)}>
+            <button type="button" aria-label={`Change ${schedule.name}`} aria-expanded={changing} onClick={() => open(changing ? "" : "changing")}>
               Change
             </button>
-            <button type="button" className="quiet" aria-label={`Remove ${schedule.name}`} onClick={() => setAsking(true)}>
+            <button type="button" className="quiet" aria-label={`Remove ${schedule.name}`} onClick={() => open("asking")}>
               Remove
             </button>
           </>
         )}
       </div>
+      {saved.line}
       {flow && <Chain steps={schedule.steps ?? []} protect={schedule.protect} />}
       {flow && schedule.steps?.includes("snapshot") && (schedule.protect ?? "snapshot") === "snapshot" && (
         <NoSnapshot servers={servers.filter((server) => schedule.allServers || schedule.servers.includes(server.id))} />
@@ -509,17 +533,15 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
         </p>
       )}
       {asking && (
-        <div className="confirm ask">
-          <p>Remove the schedule {schedule.name}? Its results stay in the list below.</p>
-          <div className="row">
-            <button type="button" className="danger" onClick={() => void act(() => removeSchedule(schedule.id))}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              No, keep it
-            </button>
-          </div>
-        </div>
+        <Question
+          title={`Remove the schedule ${schedule.name}?`}
+          warning="Its results stay in the list below."
+          yes="Yes, remove"
+          danger
+          cancel="No, keep it"
+          onYes={() => void act(() => removeSchedule(schedule.id))}
+          onCancel={() => setAsking(false)}
+        />
       )}
       {changing && (
         <div className="confirm">
@@ -531,6 +553,7 @@ function ScheduleCard({ schedule, servers, storages, onChanged, onReport }: Card
             onSaved={async () => {
               setChanging(false);
               await onChanged();
+              saved.set({ state: "done", text: "Changes saved." });
             }}
           />
         </div>

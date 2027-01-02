@@ -497,11 +497,15 @@ test("takes a snapshot, and asks for the guest's name and the password before ro
   press("Take snapshot");
   expect(await screen.findByText("Take snapshot before-update")).toBeTruthy();
   expect(sent()).toEqual([{ action: "snapshot", snapshot: "before-update", description: "Before the update" }]);
+  const panel = within(screen.getByRole("group", { name: "Snapshots of docker (100)" }));
 
   // When it is done, the list is read again.
   snapshots = [old, { name: "before-update", description: "Before the update", time: 1798511400, memory: false }];
   jobs = [{ ...jobs[0], state: "ok" }];
   expect(await screen.findByRole("rowheader", { name: "before-update" }, { timeout: 4000 })).toBeTruthy();
+  // The panel says how it ended, under the button that was pressed, and the guest's row leaves it to the panel.
+  expect(panel.getByText("Snapshot taken").getAttribute("role")).toBe("status");
+  expect(screen.getAllByText("Snapshot taken")).toHaveLength(1);
 
   // Rolling back explains what is lost, and a wrong password is refused by the server.
   press("Roll back to clean-install");

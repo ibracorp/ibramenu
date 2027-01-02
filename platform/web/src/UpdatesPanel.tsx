@@ -4,6 +4,7 @@ import { fetchPackageLists, getUpdates, installUpdates, type Update, type Update
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
 import { fewRows, matches, NoMatch, SortHeading, TableTools, useSort, useTableTools } from "./TableTools";
+import { Question } from "./Question";
 
 const staleAfter = 24 * 3600; // seconds after which the package lists count as old
 
@@ -189,40 +190,28 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
                 Refresh package lists
               </button>
             )}
-            {canManage && chosen.length > 0 && !asking && (
-              <button type="button" aria-disabled={busy || sending} onClick={() => !busy && setAsking(true)}>
+            {canManage && chosen.length > 0 && (
+              // The button stays while its question is open, so that the keyboard can come back to it.
+              <button type="button" aria-disabled={busy || sending || asking} onClick={() => !busy && !sending && setAsking(true)}>
                 Install {chosen.length} {chosen.length === 1 ? "update" : "updates"}
               </button>
             )}
           </div>
           {asking && (
-            <>
-              <p>
-                Install {chosen.length === 1 ? chosen.map((update) => `${update.name} ${update.new}`) : `these ${chosen.length} updates`}{" "}
-                on{" "}
-                {name}? The server installs exactly the versions listed here. If one is no longer available by then, nothing is installed. Services affected by an update may restart. Config files on the server are kept.
-              </p>
-              <div className="row">
-                <button
-                  type="button"
-                  aria-disabled={sending}
-                  onClick={() =>
-                    !sending &&
-                    void change(() =>
-                      installUpdates(
-                        id,
-                        chosen.map((update) => ({ name: update.name, version: update.new })),
-                      ),
-                    )
-                  }
-                >
-                  Yes, install
-                </button>
-                <button type="button" onClick={() => setAsking(false)}>
-                  Cancel
-                </button>
-              </div>
-            </>
+            <Question
+              title={`Install ${chosen.length === 1 ? chosen.map((update) => `${update.name} ${update.new}`).join("") : `these ${chosen.length} updates`} on ${name}?`}
+              warning="The server installs exactly the versions listed here. If one is no longer available by then, nothing is installed. Services affected by an update may restart. Config files on the server are kept."
+              yes="Yes, install"
+              onYes={() =>
+                change(() =>
+                  installUpdates(
+                    id,
+                    chosen.map((update) => ({ name: update.name, version: update.new })),
+                  ),
+                )
+              }
+              onCancel={() => setAsking(false)}
+            />
           )}
         </>
       )}

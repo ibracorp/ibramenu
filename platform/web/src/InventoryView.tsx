@@ -71,8 +71,13 @@ interface Asked {
   [guest: number]: { job?: number; refused?: string };
 }
 
-/** What a guest's row says while a power action runs and once it has ended. */
+/** What a guest's row or panel says while an action runs and once it has ended. */
 const powerWords: Partial<Record<Action, OutcomeWords>> = {
+  snapshot: { working: "Taking the snapshot…", done: "Snapshot taken", failed: "Couldn't take the snapshot" },
+  rollback: { working: "Rolling back…", done: "Rolled back", failed: "Couldn't roll back" },
+  "delete-snapshot": { working: "Deleting the snapshot…", done: "Snapshot deleted", failed: "Couldn't delete the snapshot" },
+  backup: { working: "Backing up…", done: "Backup made", failed: "Couldn't make the backup" },
+  restore: { working: "Restoring as a new guest…", done: "Restored as a new guest", failed: "Couldn't restore the backup" },
   start: { working: "Starting…", done: "Started", failed: "Couldn't start it" },
   shutdown: { working: "Shutting down…", done: "Shut down", failed: "Couldn't shut it down" },
   reboot: { working: "Restarting…", done: "Restarted", failed: "Couldn't restart it" },
@@ -282,8 +287,10 @@ export function InventoryView({
     newId: number,
     place: string,
   ) {
+    forget(guest.id);
     const job = await restoreBackup(id, guest.id, volume, newId, place);
     setJobs((before) => [job, ...before].slice(0, 10));
+    setAsked((before) => ({ ...before, [guest.id]: { job: job.id } }));
   }
 
   async function act(guest: Guest, action: Action) {
@@ -347,6 +354,11 @@ export function InventoryView({
     const followed = jobs.find((job) => job.id === mine?.job);
     const words = followed && powerWords[followed.action];
     return followed && words ? outcomeOf(followed, words) : undefined;
+  };
+  /** The same for a guest's open panel, which already says by itself while something runs: only how it ended. */
+  const ended = (guest: Guest) => {
+    const line = said(guest);
+    return line?.state === "working" ? undefined : line;
   };
   // Resizing uses the create token and is for administrators. Everything else here uses the action token.
   const canResize = canCreate && can.admin;
@@ -500,8 +512,11 @@ export function InventoryView({
             guest={shown}
             busy={busy(shown)}
             onOrder={async (action, details) => {
-              await order(shown, action, details);
+              forget(shown.id);
+              const job = await order(shown, action, details);
+              setAsked((before) => ({ ...before, [shown.id]: { job: job.id } }));
             }}
+            result={<Outcome outcome={ended(shown)} onClose={() => forget(shown.id)} />}
             onClose={() => showPanel(undefined)}
           />
         )}
@@ -521,8 +536,11 @@ export function InventoryView({
               )
               .map((place) => place.name)}
             onOrder={async (action, details) => {
-              await order(shown, action, details);
+              forget(shown.id);
+              const job = await order(shown, action, details);
+              setAsked((before) => ({ ...before, [shown.id]: { job: job.id } }));
             }}
+            result={<Outcome outcome={ended(shown)} onClose={() => forget(shown.id)} />}
             canRestore={canCreate}
             onRestore={(volume, newId, place) =>
               restore(shown, volume, newId, place)
@@ -786,8 +804,11 @@ export function InventoryView({
                       )}
                     </span>
                   }
+                  {/* While the guest's panel is open, the panel says it, once. */}
                   <Outcome
-                    outcome={said(guest)}
+                    outcome={
+                      panel?.guest === guest.id ? undefined : said(guest)
+                    }
                     onClose={() => forget(guest.id)}
                   />
                 </td>
