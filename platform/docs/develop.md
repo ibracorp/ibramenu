@@ -57,6 +57,26 @@ package of the web interface), write the licence files again with
 `go test ./internal/credits -update` and commit them. The tests fail until they fit. A part
 whose licence doesn't allow it to be shared under the GPL can't go in.
 
+## Buttons that change something
+
+Two shared pieces in `web/src` make every action answer the same way. Use them for any new
+button, so that nobody has to look for the result:
+
+- **`Outcome`** (`Outcome.tsx`) is the short line beside the button that was pressed:
+  "Restarting…" with the spinner, then "Restarted", or "Couldn't restart it: …" with the output
+  behind "Show output". Put it right next to the button, not at the foot of the page. For an
+  action that is over when its request is answered, `useOutcome()` gives you `run(words, action)`
+  and the line. For a job that the page follows, keep the job and show
+  `<Outcome outcome={outcomeOf(job, words)} />`. Keep the button on the page while its action
+  runs, with `aria-disabled`, so that the keyboard stays on it.
+- **`Question`** (`Question.tsx`) is the box that asks "are you sure?". It takes the focus when
+  it opens, Escape says no, and when it closes the focus goes back to the button that opened it.
+  Tick boxes and fields among its children arrive in `onYes`. If `onYes` returns a promise that
+  fails, the message is shown in the box. Show one question per card at a time.
+
+`Menu` (`Menu.tsx`) follows the same rule: the arrow keys, Home and End move through its
+choices, and the focus returns to its button.
+
 Please send pull requests for 3.0 to `v3`, not `main`. A change that people will see or do
 something with gets a line in [CHANGELOG.md](../CHANGELOG.md) under "Not released yet", and its
 page of the guide is updated in the same pull request.

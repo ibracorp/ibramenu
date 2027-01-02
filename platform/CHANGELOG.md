@@ -119,6 +119,16 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   link to its report, and the scheduled backup of IBRAMENU itself. Before, Home only named the
   last check. A failed backup of IBRAMENU stays there until the next one works, and a planned
   backup that is two hours late shows as overdue. [The home page](docs/first-setup.md#the-home-page)
+- **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or
+  starting a guest on the Proxmox page now says "Restarting…" and then "Restarted" in the
+  guest's own row, under its buttons, and a failure is shown there too, with the reason. Before,
+  it was only a line in "Latest actions" under the whole table. A server's tile says the same
+  right under its Power button. The line stays until you dismiss it or do the next thing. Other
+  pages follow.
+- **The keyboard keeps its place.** The question before a reboot, a shut down or a stop takes
+  the focus when it opens, Escape answers "Cancel", and afterwards the focus is back on the
+  button you pressed, instead of at the top of the page. In the Power menu and the theme menu,
+  the arrow keys, Home and End move through the choices.
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.
