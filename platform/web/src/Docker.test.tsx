@@ -192,6 +192,45 @@ test("checks for image updates and updates a project's approved images", async (
   expect(images[1]?.children[3]?.textContent).toBe("demo-web-1");
 });
 
+test("removes the images that nothing uses, after showing which", async () => {
+  const unused = "sha256:" + "a".repeat(64);
+  const fetch = serverAt({
+    ...base("manage"),
+    "GET /hosts/4/docker/images": [200, {
+      images: [
+        { id: unused, tags: ["nginx:1.25"], size: 2 ** 30, created: 0 },
+        { id: "sha256:" + "b".repeat(64), tags: ["nginx:1.27"], size: 2 ** 20, created: 0, usedBy: ["demo-web-1"] },
+        { id: "sha256:" + "c".repeat(64), tags: ["louislam/uptime-kuma:1"], size: 2 ** 20, created: 0, keptFor: "uptime-kuma" },
+      ],
+    }],
+    "POST /hosts/4/docker/images/remove": [202, { ...job, action: "docker-images-remove", subject: "1 unused image" }],
+  });
+  await openDocker();
+  press("Images");
+  expect((await screen.findByText(/One image isn't used by any container/)).textContent).toContain("1.0 GiB");
+  expect(screen.getByText("Kept to undo an update of uptime-kuma")).toBeTruthy();
+  press("Remove unused images");
+  expect(screen.getByText("Remove this unused image from media?")).toBeTruthy();
+  expect(screen.getByText("No container and no volume is touched. An image that something needs later is downloaded again.")).toBeTruthy();
+  expect(screen.getByText("nginx:1.25, 1.0 GiB")).toBeTruthy();
+  expect(fetch.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  press("Yes, remove");
+  await screen.findByText("Remove 1 unused image");
+  const sent = fetch.mock.calls.find(([path]) => path.endsWith("/docker/images/remove"));
+  expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ ids: [unused] });
+});
+
+test("offers no removal of images where Docker is read-only", async () => {
+  serverAt({
+    ...base("read-only"),
+    "GET /hosts/4/docker/images": [200, { images: [{ id: "sha256:" + "a".repeat(64), tags: ["nginx:1.25"], size: 2 ** 30, created: 0 }] }],
+  });
+  await openDocker();
+  press("Images");
+  await screen.findByText(/One image isn't used by any container/);
+  expect(screen.queryByText("Remove unused images")).toBeNull();
+});
+
 test("updates no images on a server without the Compose plugin", async () => {
   serverAt({
     ...base("manage"),

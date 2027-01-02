@@ -46,6 +46,8 @@ type docker struct {
 	// outdated holds, for an image, what its registry is said to have now.
 	outdated map[string]string
 	made     int
+	// spare are images that no container uses, left behind by updates.
+	spare []ops.Image
 	// wait pauses, so that a change takes as long as a person expects.
 	wait func(time.Duration)
 }
@@ -597,6 +599,7 @@ func (d *docker) do(req ops.Request) ops.Result {
 			list.Images = append(list.Images, ops.Image{ID: "sha256:" + id, Tags: []string{name}, Size: 60<<20 + size%(700<<20),
 				Created: created, UsedBy: d.usedBy(func(b *box) bool { return b.Image == name })})
 		}
+		list.Images = append(list.Images, d.spare...)
 		return done(list)
 	case ops.DockerNetworks:
 		list := ops.NetworkList{Networks: []ops.Network{
@@ -697,6 +700,34 @@ func (d *docker) do(req ops.Request) ops.Result {
 				}
 			}
 		}
+		return done(ops.Outcome{Output: text.String()})
+	case ops.DockerImagesRemove:
+		var p ops.ImagesRemoveRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		var text strings.Builder
+		removed, kept, freed := 0, 0, int64(0)
+		for _, id := range p.IDs {
+			i := slices.IndexFunc(d.spare, func(image ops.Image) bool { return image.ID == id })
+			switch {
+			case i < 0:
+				fmt.Fprintf(&text, "%s is gone already, or in use now.\n", id[:19])
+			case !d.spare[i].Unused():
+				kept++
+				fmt.Fprintf(&text, "Kept %s: a restore point of %s goes back to it.\n", d.spare[i].Tags[0], d.spare[i].KeptFor)
+			default:
+				name := id[:19]
+				if len(d.spare[i].Tags) > 0 {
+					name = d.spare[i].Tags[0]
+				}
+				removed++
+				freed += d.spare[i].Size
+				fmt.Fprintf(&text, "Removed %s.\n", name)
+				d.spare = slices.Delete(d.spare, i, i+1)
+			}
+		}
+		fmt.Fprintf(&text, "%d removed, %d kept. Images share parts, so up to %.1f GB was freed.\n", removed, kept, float64(freed)/(1<<30))
 		return done(ops.Outcome{Output: text.String()})
 	}
 	return refused("%s is planned and not built yet", req.Op)

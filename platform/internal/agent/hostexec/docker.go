@@ -214,6 +214,12 @@ func (e *Executor) docker(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.dockerProjectUpdate(ctx, p)
+	case ops.DockerImagesRemove:
+		var p ops.ImagesRemoveRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		return e.dockerImagesRemove(ctx, p)
 	default:
 		return refused("%s is planned and not built yet", req.Op)
 	}
@@ -618,14 +624,29 @@ func usedBy(containers []rawContainer, pick func(rawContainer) []string) map[str
 	return used
 }
 
+// plainImage writes the name of an image the way Docker lists it, so that
+// "docker.io/library/nginx" and "nginx:latest" are one name.
+func plainImage(name string) string {
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "docker.io/"), "library/")
+	if last := name[strings.LastIndex(name, "/")+1:]; !strings.ContainsAny(last, ":@") {
+		name += ":latest"
+	}
+	return name
+}
+
 func (e *Executor) dockerImages(ctx context.Context) (ops.ImageList, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var raw []struct {
-		ID       string `json:"Id"`
-		RepoTags []string
-		Size     int64
-		Created  int64
+		ID          string `json:"Id"`
+		RepoTags    []string
+		RepoDigests []string
+		Size        int64
+		Created     int64
+	}
+	kept := map[string]string{}
+	for image, app := range e.appManager().KeptImages() {
+		kept[plainImage(image)] = app
 	}
 	if err := e.dockerGet(ctx, "/images/json", nil, &raw); err != nil {
 		return ops.ImageList{}, err
@@ -647,12 +668,91 @@ func (e *Executor) dockerImages(ctx context.Context) (ops.ImageList, error) {
 				out.Tags = append(out.Tags, short(tag, 300))
 			}
 		}
+		// Every name counts here, also one past the twenty that are shown.
+		for _, name := range append(image.RepoTags, image.RepoDigests...) {
+			if app, ok := kept[plainImage(name)]; ok {
+				out.KeptFor = app
+			}
+		}
 		answer.Images = append(answer.Images, out)
 	}
 	var cut bool
 	answer.Images, cut = fit(answer.Images, func(l []ops.Image) any { return ops.ImageList{Images: l, Cut: true} })
 	answer.Cut = answer.Cut || cut
 	return answer, nil
+}
+
+// dockerImagesRemove removes the chosen images that nothing uses. The list
+// is read again first, so an image that a container was made from since,
+// or that a restore point goes back to, stays. Nothing is forced: Docker
+// itself refuses an image that is in use.
+func (e *Executor) dockerImagesRemove(ctx context.Context, p ops.ImagesRemoveRequest) ops.Result {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	list, err := e.dockerImages(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	if list.Cut {
+		return failed(errors.New("this server has more images than one list holds, so which ones are unused can't be told for sure. Nothing was removed"))
+	}
+	known := map[string]ops.Image{}
+	for _, image := range list.Images {
+		known[image.ID] = image
+	}
+	var out bytes.Buffer
+	removed, kept, freed := 0, 0, int64(0)
+	for _, id := range p.IDs {
+		image, ok := known[id]
+		name := id[:19]
+		if len(image.Tags) > 0 {
+			name = image.Tags[0]
+		}
+		switch {
+		case !ok:
+			fmt.Fprintf(&out, "%s is gone already.\n", name)
+			continue
+		case len(image.UsedBy) > 0:
+			kept++
+			fmt.Fprintf(&out, "Kept %s: %s uses it now.\n", name, strings.Join(image.UsedBy, ", "))
+			continue
+		case image.KeptFor != "":
+			kept++
+			fmt.Fprintf(&out, "Kept %s: a restore point of %s goes back to it.\n", name, image.KeptFor)
+			continue
+		}
+		// An image with names is removed name by name, which Docker does
+		// without being forced. The last name takes the image with it.
+		targets := image.Tags
+		if len(targets) == 0 {
+			targets = []string{id}
+		}
+		var problem error
+		for _, target := range targets {
+			resp, err := e.dockerCall(ctx, http.MethodDelete, "/images/"+target, nil)
+			if err != nil {
+				problem = err
+				break
+			}
+			resp.Body.Close()
+		}
+		if problem != nil {
+			kept++
+			fmt.Fprintf(&out, "Kept %s: %s.\n", name, problem)
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		removed++
+		freed += image.Size
+		fmt.Fprintf(&out, "Removed %s.\n", name)
+	}
+	fmt.Fprintf(&out, "%d removed, %d kept. Images share parts, so up to %.1f GB was freed.\n", removed, kept, float64(freed)/(1<<30))
+	if removed == 0 && kept > 0 {
+		return failedWith(errors.New("none of the chosen images could be removed"), said(out.Bytes()))
+	}
+	return done(said(out.Bytes()))
 }
 
 func (e *Executor) dockerNetworks(ctx context.Context) (ops.NetworkList, error) {

@@ -34,6 +34,12 @@ type Fake struct {
 	// WebStatus is what the list says about the web container. Empty
 	// means up and unhealthy.
 	WebStatus string
+	// Images is the list of images, if the usual two are not wanted.
+	// Stuck names images that can't be removed, with Docker's reason, and
+	// Removed is what was removed, in order.
+	Images  []map[string]any
+	Stuck   map[string]string
+	Removed []string
 	// TTY makes the containers have a terminal, so that logs come as plain text.
 	TTY bool
 	// Dir is the folder of the Compose project, and Socket is where to ask.
@@ -97,6 +103,17 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			list = append(list[:2:2], list[2])
 		}
 		reply(list)
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/images/"):
+		name := strings.TrimPrefix(path, "/images/")
+		if f.Stuck[name] != "" {
+			w.WriteHeader(http.StatusConflict)
+			reply(map[string]string{"message": f.Stuck[name]})
+			return
+		}
+		f.Removed = append(f.Removed, name)
+		reply([]map[string]string{{"Untagged": name}})
+	case path == "/images/json" && f.Images != nil:
+		reply(f.Images)
 	case path == "/images/json":
 		reply([]map[string]any{
 			{"Id": "sha256:web", "RepoTags": []string{"nginx:1.27"}, "Size": 1000, "Created": 5},

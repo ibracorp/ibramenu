@@ -190,6 +190,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Operator, "POST /api/v1/hosts/{id}/docker/containers/{container}/actions", s.actOnHostContainer)
 	s.route(private, auth.Operator, "POST /api/v1/hosts/{id}/docker/projects/{project}/actions", s.actOnHostProject)
 	s.route(private, auth.Operator, "POST /api/v1/hosts/{id}/docker/projects/{project}/update", s.updateHostProject)
+	s.route(private, auth.Operator, "POST /api/v1/hosts/{id}/docker/images/remove", s.removeHostImages)
 	s.route(private, auth.Viewer, "GET /api/v1/catalogue", s.appCatalogue)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/apps", s.hostApps)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/apps/progress", s.hostAppProgress)

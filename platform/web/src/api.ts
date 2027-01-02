@@ -719,6 +719,7 @@ export interface HostJob {
     | "docker-project-stop"
     | "docker-project-restart"
     | "docker-project-update"
+    | "docker-images-remove"
     | "app-install"
     | "app-update"
     | "app-adopt"
@@ -862,6 +863,8 @@ export interface DockerImage {
   size: number;
   created: number;
   usedBy?: string[];
+  /** The app whose restore point goes back to this image. Such an image is never removed. */
+  keptFor?: string;
 }
 
 export interface DockerNetwork {
@@ -927,6 +930,9 @@ export const actOnProject = (id: number, project: string, action: ContainerActio
  * Downloads exactly these images and makes the project's containers again
  * from them. The server changes nothing if a registry has something else by then.
  */
+/** Removes images that nothing uses. The server looks again and keeps what is in use by then. */
+export const removeImages = (id: number, ids: string[]) => send<HostJob>("POST", `/hosts/${id}/docker/images/remove`, { ids });
+
 export const updateProject = (id: number, project: string, images: { image: string; digest: string }[]) =>
   send<HostJob>("POST", `/hosts/${id}/docker/projects/${encodeURIComponent(project)}/update`, { images });
 

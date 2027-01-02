@@ -390,6 +390,7 @@ export function DockerPanel({ id, name, canManage: allowed, offer }: { id: numbe
           id={id}
           name={name}
           canUpdate={canManage && Boolean(facts.compose)}
+          canRemove={canManage}
           whyNot={canManage ? "This server has no Compose plugin, so images can't be updated from here." : ""}
           busy={busy}
           onStarted={started}

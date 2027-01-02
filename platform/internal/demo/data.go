@@ -162,6 +162,15 @@ func machines(dir, version string) ([]*machine, error) {
 		}
 	}
 
+	// Earlier updates left images behind that nothing uses.
+	longAgo := time.Now().Add(-40 * 24 * time.Hour).Unix()
+	web.docker.spare = []ops.Image{
+		{ID: "sha256:" + digestOf("image", "uptime-kuma-old"), Tags: []string{"louislam/uptime-kuma:1.23.15"}, Size: 432 << 20, Created: longAgo, KeptFor: "uptime-kuma"},
+		{ID: "sha256:" + digestOf("image", "caddy-old"), Tags: []string{"caddy:2.9"}, Size: 48 << 20, Created: longAgo - 30*86400},
+		{ID: "sha256:" + digestOf("image", "postgres-old"), Tags: []string{"postgres:16"}, Size: 438 << 20, Created: longAgo - 90*86400},
+		{ID: "sha256:" + digestOf("image", "left-over"), Size: 214 << 20, Created: longAgo - 12*86400},
+	}
+
 	// media: updates are pending, a service has failed, and IBRAMENU 2
 	// left an app behind that can be taken over.
 	mediaPolicy := manage

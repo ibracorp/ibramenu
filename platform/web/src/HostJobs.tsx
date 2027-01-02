@@ -19,6 +19,7 @@ export const hostActionWords: Record<HostJob["action"], string> = {
   "docker-project-stop": "Stop project",
   "docker-project-restart": "Restart project",
   "docker-project-update": "Update images in",
+  "docker-images-remove": "Remove",
   "app-install": "Install",
   "app-update": "Update",
   "app-adopt": "Take over",

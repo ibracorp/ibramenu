@@ -47,6 +47,7 @@ var (
 		"POST /api/v1/hosts/{id}/docker/containers/{container}/actions",
 		"POST /api/v1/hosts/{id}/docker/projects/{project}/actions",
 		"POST /api/v1/hosts/{id}/docker/projects/{project}/update",
+		"POST /api/v1/hosts/{id}/docker/images/remove",
 		"POST /api/v1/hosts/{id}/power",
 		"POST /api/v1/hosts/{id}/services/{unit}/restart",
 		"POST /api/v1/hosts/{id}/updates/fetch",

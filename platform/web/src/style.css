@@ -3351,3 +3351,9 @@ th .note.own {
 .interrupted button {
   margin-top: 0.5rem;
 }
+
+/* What a question would remove, as a short list inside its box. */
+.going {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}

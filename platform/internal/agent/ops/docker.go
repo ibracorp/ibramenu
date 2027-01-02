@@ -23,6 +23,9 @@ const (
 	DockerContainerAct  = "docker.container.act"
 	DockerProjectAct    = "docker.project.act"
 	DockerProjectUpdate = "docker.project.update"
+	// DockerImagesRemove removes images that a person chose from the list
+	// of those that nothing uses. It never touches a container or a volume.
+	DockerImagesRemove = "docker.images.remove"
 )
 
 func init() {
@@ -31,7 +34,7 @@ func init() {
 	for _, op := range []string{DockerInfo, DockerContainers, DockerContainer, DockerLogs, DockerImages, DockerNetworks, DockerVolumes, DockerImageCheck} {
 		Catalogue[op] = Spec{Area: Docker, Min: ReadOnly}
 	}
-	for _, op := range []string{DockerContainerAct, DockerProjectAct, DockerProjectUpdate} {
+	for _, op := range []string{DockerContainerAct, DockerProjectAct, DockerProjectUpdate, DockerImagesRemove} {
 		Catalogue[op] = Spec{Area: Docker, Min: Manage}
 	}
 }
@@ -199,6 +202,39 @@ type Image struct {
 	Created int64    `json:"created"` // Unix time
 	// UsedBy names the containers that were made from it.
 	UsedBy []string `json:"usedBy,omitempty"`
+	// KeptFor is the app from the catalogue that has a restore point which
+	// goes back to this image. Such an image is never removed.
+	KeptFor string `json:"keptFor,omitempty"`
+}
+
+// Unused reports whether nothing needs the image: no container was made
+// from it, running or stopped, and no restore point goes back to it.
+func (i Image) Unused() bool { return len(i.UsedBy) == 0 && i.KeptFor == "" }
+
+// MaxRemoved is the most images that one request may remove.
+const MaxRemoved = 500
+
+// ImagesRemoveRequest removes these images, which a person saw in a list
+// and chose. The agent removes only those that are still unused by then.
+type ImagesRemoveRequest struct {
+	IDs []string `json:"ids"` // each "sha256:…"
+}
+
+func (p ImagesRemoveRequest) Validate() error {
+	if len(p.IDs) == 0 || len(p.IDs) > MaxRemoved {
+		return fmt.Errorf("the list needs 1 to %d images", MaxRemoved)
+	}
+	seen := map[string]bool{}
+	for _, id := range p.IDs {
+		if !ValidDigest(id) {
+			return fmt.Errorf("%q does not name an image", id)
+		}
+		if seen[id] {
+			return fmt.Errorf("%s is named twice", id)
+		}
+		seen[id] = true
+	}
+	return nil
 }
 
 // MaxListed is the most images, networks or volumes that one answer lists.
