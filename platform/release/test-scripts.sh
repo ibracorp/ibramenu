@@ -125,7 +125,10 @@ says "without the commit, the signatures no longer fit the newest code" "must be
 g checkout -q -- . 
 says "signing again before publishing is allowed" "ibramenu-signatures 3.0.0-preview.999" sign 3.0.0-preview.999 <"$work/key"
 g tag v3.0.0-preview.999 "$commit" && g push -q origin v3.0.0-preview.999
-[ -z "$("$code/platform/release/waiting.sh" 2>&1)" ] && pass "once its tag exists, the version no longer waits" || fail "once its tag exists, the version no longer waits"
+# Only this test's own version is looked at: the code may hold a real version that
+# is signed and waits for its release, which has no tag in this scratch copy.
+waits="$("$code/platform/release/waiting.sh" 2>&1)" && ! grep -q '^3\.0\.0-preview\.999 ' <<<"$waits" &&
+    pass "once its tag exists, the version no longer waits" || fail "once its tag exists, the version no longer waits" "$waits"
 says "and its signatures can't be replaced" "published already" take <<<"$block"
 
 echo
