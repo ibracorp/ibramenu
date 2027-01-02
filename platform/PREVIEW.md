@@ -10,8 +10,8 @@ beside 3.0.
 ## Before you start
 
 - **Use it on things you can afford to lose.** Start with a test guest, a spare server or a
-  snapshot. IBRAMENU can stop guests, delete snapshots, install updates and remove apps, and it
-  has had one full test on a real server so far.
+  snapshot. IBRAMENU can stop guests, delete snapshots, install updates and remove apps, and real
+  machines so far are one Proxmox server and its guests: [What is proven](docs/proven.md).
 - **Keep it on a network you trust, and never on the internet.** Use it on your own network, over
   a VPN such as Tailscale or WireGuard, or behind a reverse proxy. From 3.0.0-preview.2 the web
   interface encrypts itself with HTTPS, so nobody on the network can read your password or change
@@ -127,7 +127,8 @@ and updates it from then on.
 
 ## What works
 
-Tried on a real server with Proxmox VE 9:
+[What is proven](docs/proven.md) says for each of these how far it has been tried, in the checks
+and on real machines. Read it before you trust a feature with something that matters.
 
 - **Proxmox:** connect a server with one command that sets up its accounts. Overview of nodes,
   guests, storage and backup jobs, and what needs attention. Start, shut down, restart and stop
@@ -142,7 +143,7 @@ Tried on a real server with Proxmox VE 9:
   IBRAMENU 2 installed.
 - **Maintenance:** scheduled checks with a report, patch windows, and workflows that back up,
   update and check each server in a row.
-- **New in the second preview, and tried on that server too:** Home with what needs attention,
+- **New in the second preview:** Home with what needs attention,
   restoring a backup as a new guest, a new virtual machine with Docker and a bundle of apps,
   reboot from Home, alerts on a phone, installing to a phone's home screen, downloading a
   container template and resizing a guest.
@@ -166,10 +167,9 @@ Tried on a real server with Proxmox VE 9:
   nobody has run them with a real domain.
 - **Proxmox VE 9 is the supported version.** Proxmox VE 8 has reached its end of life and is not
   tested: it may work, but update the node first.
-- **Not tried on real machines yet:** clusters, a node that is off, and ARM servers. Also
-  **Update all agents**, the one-command install on a Proxmox node beyond its dry run, undoing
-  an app update, and installing several apps at once on a server you already have.
-  They work in the tests. Reports from these are especially welcome.
+- **Whatever [What is proven](docs/proven.md) marks "No".** Today that includes clusters, a
+  node that is off, ARM servers, **Update all agents**, undoing an app update, and installing
+  several apps at once. They pass the checks. Reports from these are especially welcome.
 - **Things can change between previews.** Read the release notes before you update.
 
 Everything that is not built yet is listed under

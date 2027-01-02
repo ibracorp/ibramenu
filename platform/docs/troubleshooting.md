@@ -41,9 +41,13 @@ the last section says what to send, and what to keep to yourself.
 - **"Couldn't reach ..."** The machine that runs IBRAMENU can't connect to that address on port
   8006. Try it from that machine: `curl -k https://<address>:8006/api2/json/version`. A firewall,
   a VPN that is down or a changed address are the usual reasons.
-- **"This server's certificate isn't the one you confirmed."** If you replaced the certificate
-  or reinstalled the node, remove the connection and connect it again. If you did not, find out
-  why before you continue.
+- **"This server's certificate isn't the one you confirmed."** Proxmox renews its own
+  certificate from time to time, and you may have replaced it. An administrator presses
+  "Confirm the new certificate" where the server is listed, compares the fingerprint with the
+  one Proxmox shows, and confirms with their password:
+  [When a server's certificate changes](proxmox.md#when-a-servers-certificate-changes). If the
+  fingerprints differ, find out why before you continue. If you reinstalled the node, remove
+  the connection and connect it again.
 - **"Proxmox rejected the token."** The token was deleted or changed on the node. Remove the
   connection and connect it again with the command the page shows.
 - **Buttons to start, stop or snapshot a guest are missing.** Actions are off for this server

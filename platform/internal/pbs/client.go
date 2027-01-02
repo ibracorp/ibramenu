@@ -54,7 +54,8 @@ func (e MoreThanRead) Error() string { return "This token can do more than read.
 // is safe to show them.
 func ForPerson(err error) bool {
 	for _, known := range []error{ErrAddress, ErrTokenID, ErrSecret, ErrRefused, ErrNoRights, ErrForbidden, ErrNotPBS,
-		ErrExists, ErrNotFound, ErrUnsealed, ErrNoStore, proxmox.ErrFingerprint, proxmox.ErrCertChanged} {
+		ErrExists, ErrNotFound, ErrUnsealed, ErrNoStore, proxmox.ErrFingerprint, proxmox.ErrCertChanged,
+		proxmox.ErrCertSame, proxmox.ErrCertMoved, proxmox.ErrCertToken} {
 		if errors.Is(err, known) {
 			return true
 		}

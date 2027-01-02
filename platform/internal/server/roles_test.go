@@ -56,14 +56,17 @@ var (
 		"POST /api/v1/patch-runs",
 		"POST /api/v1/patch-runs/{id}/stop",
 		"POST /api/v1/proxmox/{id}/guests/{guest}/actions", // not what can't be undone: see TestOperatorLimits
+		"POST /api/v1/proxmox/{id}/jobs/{job}/stop",        // a backup only: see TestStopAJob
 		"POST /api/v1/schedules/{id}/run",
 	}
 	// What only an administrator may read.
 	adminReads = []string{
 		"GET /api/v1/backup",
+		"GET /api/v1/backup-servers/{id}/certificate",
 		"GET /api/v1/backup/saved/{name}",
 		"GET /api/v1/diagnostics",
 		"GET /api/v1/people",
+		"GET /api/v1/proxmox/{id}/certificate",
 		"GET /api/v1/proxmox/{id}/create-options",
 		"GET /api/v1/proxmox/{id}/guests/{guest}/size",
 		"GET /api/v1/proxmox/{id}/nodes/{node}/templates",

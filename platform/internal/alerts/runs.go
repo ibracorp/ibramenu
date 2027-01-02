@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 )
@@ -64,4 +65,26 @@ func FromRun(run schedule.Run) (Event, bool) {
 		e.Lines = append(e.Lines, "The full report is on the Maintenance page.")
 	}
 	return e, true
+}
+
+// SlowRunKey names a run that hangs, for RaiseOnce and Forget.
+func SlowRunKey(run schedule.Run) string {
+	return fmt.Sprintf("slowrun:%d:%d", run.ID, run.StartedAt)
+}
+
+// FromSlowRun says what to tell people about a run that is still going long
+// after it should have ended.
+func FromSlowRun(run schedule.Run, now time.Time) Event {
+	e := Event{Kind: Check, Level: Problem}
+	if run.Kind != schedule.Check {
+		e.Kind = Patch
+	}
+	e.Title = fmt.Sprintf("%s is still running after %s", run.ScheduleName, schedule.Lasted(now.Sub(time.Unix(run.StartedAt, 0))))
+	if run.Detail != "" {
+		e.Lines = append(e.Lines, "Where it is: "+run.Detail)
+	}
+	e.Lines = append(e.Lines,
+		"It should have finished by now. Nothing was stopped, and until it ends its next runs are skipped.",
+		"Open Maintenance to see how far it got. If a task in Proxmox or an update on a server is stuck, end it there and the run carries on.")
+	return e
 }

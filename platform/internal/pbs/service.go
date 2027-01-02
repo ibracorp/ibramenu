@@ -24,6 +24,9 @@ type Connection struct {
 	// Version is filled in when the server answers, and Problem when it does not.
 	Version string `json:"version,omitempty"`
 	Problem string `json:"problem,omitempty"`
+	// CertChanged says that the problem is a certificate other than the one
+	// that was confirmed, which an administrator can confirm anew.
+	CertChanged bool `json:"certChanged,omitempty"`
 }
 
 // Request is what a person enters to connect a server.
@@ -146,6 +149,7 @@ func (s *Service) List(ctx context.Context) ([]Connection, error) {
 			}
 			if err = saved(err); err != nil {
 				c.Version, c.Problem = "", problemText(err, c.Address)
+				c.CertChanged = errors.Is(err, proxmox.ErrCertChanged)
 			}
 		})
 	}
@@ -187,6 +191,62 @@ func saved(err error) error {
 		return proxmox.ErrCertChanged
 	}
 	return err
+}
+
+// SeenCertificate says which certificate a connected server shows now. It
+// sends nothing to the server, and no token.
+func (s *Service) SeenCertificate(ctx context.Context, id int64) (proxmox.Certificate, error) {
+	var address, fingerprint string
+	err := s.db.QueryRowContext(ctx, "SELECT address, fingerprint FROM pbs_connections WHERE id = ?", id).Scan(&address, &fingerprint)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proxmox.Certificate{}, ErrNotFound
+	} else if err != nil {
+		return proxmox.Certificate{}, err
+	}
+	return proxmox.SeenCertificate(ctx, address, fingerprint)
+}
+
+// ConfirmCertificate makes the certificate that a connected server shows
+// now the one IBRAMENU accepts for it, and returns the server's address.
+// confirmed is the fingerprint the administrator saw and compared. The
+// saved token is only sent to a server with exactly that certificate, and
+// the change is only kept if that server accepts the token.
+func (s *Service) ConfirmCertificate(ctx context.Context, id int64, confirmed string) (string, error) {
+	var address, tokenID, fingerprint string
+	var sealed []byte
+	err := s.db.QueryRowContext(ctx, "SELECT address, token_id, secret, fingerprint FROM pbs_connections WHERE id = ?", id).
+		Scan(&address, &tokenID, &sealed, &fingerprint)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	} else if err != nil {
+		return "", err
+	}
+	pin, err := proxmox.PinFor(ctx, address, fingerprint, confirmed)
+	if err != nil {
+		return "", err
+	}
+	secret, err := s.box.Open(sealed, purpose(address))
+	if err != nil {
+		return "", ErrUnsealed
+	}
+	client := newClient(address, tokenID, secret, pin)
+	defer client.close()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	// The version is public, so the token is checked with its privileges.
+	if _, err = client.version(ctx); err == nil {
+		_, _, err = client.rights(ctx)
+	}
+	switch {
+	case errors.Is(err, ErrRefused):
+		return "", proxmox.ErrCertToken
+	case errors.Is(err, proxmox.ErrCertChanged), errors.As(err, new(proxmox.Untrusted)):
+		return "", proxmox.ErrCertMoved
+	case err != nil:
+		return "", err
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE pbs_connections SET fingerprint = ? WHERE id = ?", pin, id)
+	return address, err
 }
 
 // Remove forgets a connection and its token, and returns its address.

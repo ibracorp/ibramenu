@@ -257,7 +257,7 @@ const (
 
 var refusals = []refusal{
 	{"POST", regexp.MustCompile(`^/api/v1/proxmox(/setup-command)?$`), noProxmox},
-	{"", regexp.MustCompile(`^/api/v1/proxmox/[^/]+(/setup-code|/action-token|/create-token)?$`), noProxmox},
+	{"", regexp.MustCompile(`^/api/v1/proxmox/[^/]+(/setup-code|/action-token|/create-token|/certificate)?$`), noProxmox},
 	{"", regexp.MustCompile(`^/api/v1/backup-servers(/.*)?$`), noBackups},
 	{"POST", regexp.MustCompile(`^/api/v1/hosts/codes$`), noServers},
 	{"DELETE", regexp.MustCompile(`^/api/v1/hosts/[^/]+$`), noServers},

@@ -486,6 +486,10 @@ func guestName(guest proxmox.Guest) string {
 	return fmt.Sprint(guest.ID)
 }
 
+// failedBackupNews is how long a failed backup stays on Home as the latest
+// word about a guest or a node.
+const failedBackupNews = 3 * 24 * time.Hour
+
 func (s *Service) readConnection(ctx context.Context, connection proxmox.Connection) ProxmoxServer {
 	server := ProxmoxServer{ID: connection.ID, Name: strings.TrimPrefix(connection.Address, "https://"), Version: connection.Version, UpdateNotes: []string{}, Issues: []Issue{}}
 	add := func(level, area, format string, args ...any) {
@@ -587,8 +591,14 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 			if task.GuestID != 0 {
 				key = fmt.Sprint(task.GuestID)
 			}
-			if task.Failed {
+			// The history goes back a week. A failure from days ago is old
+			// news on this page, and a job for the whole node may have
+			// backed that guest up since.
+			if task.Failed && task.EndedAt >= s.now().Add(-failedBackupNews).Unix() {
 				failed[key] = task
+				continue
+			}
+			if task.Failed {
 				continue
 			}
 			delete(failed, key)
@@ -634,6 +644,11 @@ func (s *Service) readConnection(ctx context.Context, connection proxmox.Connect
 				add(Info, Updates, "%s pending on node %s. Install them from that node's Updates page in Proxmox.",
 					count(node.Count, "update is", "updates are"), node.Node)
 			}
+		case proxmox.UpdatesStale:
+			// Not counted: a number that can be too low must not read as the total.
+			text := proxmox.StaleUpdatesLine(node)
+			server.UpdateNotes = append(server.UpdateNotes, text)
+			add(Attention, Updates, "%s", text)
 		case proxmox.UpdatesHidden:
 			if hidden[node.Problem] == nil {
 				reasons = append(reasons, node.Problem)

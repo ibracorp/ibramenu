@@ -742,6 +742,19 @@ td button {
   font-size: 0.8125rem;
 }
 
+/* A question inside a table cell, such as the one before a running backup is stopped. */
+.confirm.ask .field {
+  margin-bottom: 0.75rem;
+}
+
+td > .confirm.ask {
+  max-width: 34rem;
+  margin-top: 0.375rem;
+  color: var(--text);
+  font-weight: 400;
+  white-space: normal;
+}
+
 td button + button {
   margin-left: 0.375rem;
 }

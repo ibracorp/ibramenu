@@ -122,7 +122,11 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
   the copy, or take over from a broken guest once you are sure. You choose the ID and the storage
   for its disks. The new guest stays off until you start it. It has the name and settings from the
   backup, with new MAC addresses: if it uses a static IP address, change it on one of the two
-  before you run both. Restoring creates a guest, so it needs "Create guests" to be turned on for
+  before you run both. One setting is changed: if the original starts when its node boots,
+  IBRAMENU turns "Start at boot" off for the copy once the restore is done, so that the two do
+  not start side by side at the next reboot. The result of the restore says so. Turn it on again
+  in Proxmox, under the guest's Options, once only one of them is left. If IBRAMENU could not
+  turn it off, the result says that instead, with what to do. Restoring creates a guest, so it needs "Create guests" to be turned on for
   the server. IBRAMENU does not restore over a guest that exists; do that in Proxmox itself.
 - The **Activity** page lists every action on every server, and the audit log: who did what, to
   which system, and the result, including what was refused. Under "Linux servers and Docker" it
@@ -143,6 +147,43 @@ pveum acl modify /storage --users ibramenu-actions@pve --roles IbramenuPower
   Then no guest is marked and nothing is refused: do not shut that guest down unless you can
   start it again from Proxmox.
 
+### Stop a backup, a restore or a download
+
+A backup, a restore and a template download can run for a long time. While one runs, "Latest
+actions" and the Activity page show **Stop** beside it. It asks first, then asks Proxmox to stop
+the task, and the action ends as "Stopped by" with your name.
+
+- Proxmox removes what the task had begun: the backup file that was half written, the guest that
+  was half restored, the part of a template that was downloaded. If a backup had shut the guest
+  down, Proxmox starts it again. Should a half-restored guest still be listed, delete it in
+  Proxmox.
+- Whoever may start it may stop it: an operator a backup, an administrator a restore or a
+  download as well.
+- It needs no new privilege. Proxmox lets the token that started a task stop it.
+- Other actions have no Stop. A snapshot or a rollback that is stopped halfway would leave the
+  guest worse off than letting it end, and they are short.
+- A backup that a Proxmox backup job started is not IBRAMENU's to stop: do that in Proxmox.
+
+## When a server's certificate changes
+
+IBRAMENU only talks to a server that shows the certificate you confirmed when you connected it.
+A Proxmox node renews its own certificate by itself before it runs out, and you may replace it,
+for example with one from Let's Encrypt. From then on the server is listed with "This server's
+certificate isn't the one you confirmed", and nothing is sent to it.
+
+An administrator sees **Confirm the new certificate** there. It shows the fingerprint of the
+certificate the server has now. Compare it with the one Proxmox shows for `pve-ssl.pem` under
+your node, System, Certificates (on a Backup Server: Dashboard, Show Fingerprint), then confirm
+with your password. The tokens, settings and history of the connection stay as they are.
+
+- If the two fingerprints differ, do not confirm. Something stands between IBRAMENU and your
+  server, or the address now belongs to another machine.
+- The saved tokens are only sent to a server with exactly the certificate you confirmed, and the
+  change is only kept if that server accepts the read-only token. A server that was reinstalled
+  does not know the token: remove the connection and connect it again.
+- A certificate that the system trusts by itself, such as one from Let's Encrypt, has no
+  fingerprint to compare and is not pinned, because it is renewed every few months.
+
 ## Pending updates of Proxmox itself
 
 **Home** shows how many updates are pending on the nodes of each Proxmox server, in the column
@@ -159,6 +200,25 @@ IBRAMENU only shows them. To install them, open the node in Proxmox, go to **Upd
 - **Security updates aren't marked.** Proxmox doesn't say which updates are security updates, so
   pending updates on a node are shown as worth knowing, not as needing attention.
 - **A node that is offline isn't asked.** It is already listed as offline.
+
+### A node that can't check for updates
+
+The list is only worth something if the node's daily check for updates works. On a node where it
+doesn't, an empty list would read as "up to date". IBRAMENU looks at three things, all with its
+read-only token, and says "Node NAME can't check for updates properly" on Home and in a
+scheduled check, with the reason:
+
+- **The enterprise repository is turned on and the node has no active subscription.** This is
+  how Proxmox installs. The repository refuses the node, so the whole check fails. In Proxmox,
+  open the node's Updates, Repositories, add the No-Subscription repository and turn the
+  enterprise one off, or add a subscription.
+- **No Proxmox repository is turned on.** The node hears of Debian's updates and never of
+  Proxmox's own. Add the No-Subscription repository in the same place.
+- **The last check failed** for another reason. Open the node's Updates in Proxmox and press
+  Refresh to see why.
+
+Such a node isn't counted into the number on Home, because that number could be too low. What
+IBRAMENU can't read about a node counts as nothing found.
 
 ### "Can't see pending updates"
 

@@ -45,6 +45,7 @@ const (
 	ErrSSHKey       = CreateProblem("That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub or id_rsa.pub.")
 	ErrKeyNeeded    = CreateProblem("A virtual machine needs your public SSH key, because that's the only way to sign in to it.")
 	ErrPassword     = CreateProblem("A console password must be 12 to 64 characters, with no line breaks. Leave it empty if you don't want one.")
+	ErrAgentKind    = CreateProblem("The QEMU guest agent is for virtual machines. A container doesn't need one.")
 	ErrLoginName    = CreateProblem("The username can be up to 32 lowercase letters, digits, dashes and underscores, must start with a letter, and can't be root.")
 	ErrNoCloudInit  = CreateProblem("This template has no Cloud-Init drive, so Proxmox can't give the new machine its name, address and key. Add one to the template in Proxmox, under Hardware.")
 	ErrNotOurs      = CreateProblem("This guest wasn't created by this run, so IBRAMENU won't touch it.")
@@ -179,13 +180,18 @@ type Spec struct {
 	Login string `json:"login,omitempty"`
 	// SSHKey is the person's public key. A public key is no secret.
 	SSHKey string `json:"sshKey,omitempty"`
-	// Password is an optional password for the console of a new virtual
-	// machine. It is a secret: a run takes it out before it saves the rest.
+	// Password is an optional password for the console of the new guest: of
+	// the login name on a virtual machine, of root in a container. It is a
+	// secret: a run takes it out before it saves the rest.
 	Password string `json:"password,omitempty"`
 	// HasPassword says that the machine was given a console password.
 	HasPassword bool `json:"hasPassword,omitempty"`
 	// OnBoot starts the guest when its node starts.
 	OnBoot bool `json:"onBoot"`
+	// GuestAgent turns the QEMU guest agent of a new virtual machine on or
+	// off in Proxmox. Left out, the machine keeps what its template has.
+	// Proxmox then expects the program qemu-guest-agent inside the machine.
+	GuestAgent *bool `json:"guestAgent,omitempty"`
 
 	// These are filled in by CheckSpec for a virtual machine, from its template.
 	Disk     string `json:"disk,omitempty"`     // the disk that is grown, such as scsi0
@@ -240,6 +246,12 @@ type VMTemplate struct {
 	DiskGB   int `json:"diskGb"`
 	Cores    int `json:"cores"`
 	MemoryMB int `json:"memoryMb"`
+	// GuestAgent is true if the QEMU guest agent is turned on for it.
+	GuestAgent bool `json:"guestAgent"`
+	// Firewall is true if Proxmox's firewall is on for its network card, and
+	// VLAN is the tag of that card, or 0. A new machine keeps both.
+	Firewall bool `json:"firewall"`
+	VLAN     int  `json:"vlan,omitempty"`
 	// disk is the name of its first disk, and netModel the kind of its network card.
 	disk, netModel string
 }
@@ -392,6 +404,15 @@ func (c *Client) vmTemplate(ctx context.Context, node string, id int) (VMTemplat
 			template.netModel = model
 		}
 	}
+	for _, part := range strings.Split(config["net0"], ",") {
+		switch name, value, _ := strings.Cut(part, "="); name {
+		case "firewall":
+			template.Firewall = value == "1"
+		case "tag":
+			template.VLAN, _ = strconv.Atoi(value)
+		}
+	}
+	template.GuestAgent = AgentOn(config["agent"])
 	// The disk it starts from: the first one in the boot order, or the first disk.
 	var disks []string
 	for name, value := range config {
@@ -482,8 +503,8 @@ func (s *Service) CheckSpec(ctx context.Context, id int64, spec *Spec) error {
 		spec.SSHKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	}
 	spec.HasPassword = spec.Password != ""
-	if spec.Kind == "container" && spec.HasPassword {
-		return ErrPassword // only offered for virtual machines
+	if spec.Kind == "container" && spec.GuestAgent != nil {
+		return ErrAgentKind
 	}
 	if spec.HasPassword && (utf8.RuneCountInString(spec.Password) < 12 || len(spec.Password) > 64 || !utf8.ValidString(spec.Password) ||
 		strings.ContainsFunc(spec.Password, unicode.IsControl)) {
@@ -626,6 +647,10 @@ func (s *Service) CreateContainer(ctx context.Context, id int64, spec Spec, mark
 	if all := keys(spec, setupKey); all != "" {
 		parameters.Set("ssh-public-keys", all)
 	}
+	// The password of root, for the container's console in Proxmox.
+	if spec.Password != "" {
+		parameters.Set("password", spec.Password)
+	}
 	if spec.OnBoot {
 		parameters.Set("onboot", "1")
 	}
@@ -649,7 +674,9 @@ func (s *Service) CloneVM(ctx context.Context, id int64, spec Spec, mark string)
 //
 // The network card keeps the hardware address it has. Sent without one,
 // Proxmox makes a new card with a new address, and a machine that is running
-// loses its network until it is started again.
+// loses its network until it is started again. It also keeps every other
+// setting that the clone took from its template, such as the firewall and a
+// VLAN tag: only the bridge is the person's choice.
 func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey string) (string, error) {
 	reading, err := s.client(ctx, id)
 	if err != nil {
@@ -660,14 +687,10 @@ func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey
 	if err != nil {
 		return "", saved(err)
 	}
-	card := spec.NetModel
-	if model, _, _ := strings.Cut(config["net0"], ","); strings.HasPrefix(model, spec.NetModel+"=") {
-		card = model // such as virtio=BC:24:11:FA:FA:14
-	}
 	parameters := url.Values{
 		"cores":     {strconv.Itoa(spec.Cores)},
 		"memory":    {strconv.Itoa(spec.MemoryMB)},
-		"net0":      {card + ",bridge=" + spec.Bridge},
+		"net0":      {networkCard(config["net0"], spec.NetModel, spec.Bridge)},
 		"ipconfig0": {spec.network()},
 		"ciuser":    {spec.Login},
 		// Proxmox wants the keys encoded once more, with %20 for a space.
@@ -681,7 +704,43 @@ func (s *Service) ConfigureVM(ctx context.Context, id int64, spec Spec, setupKey
 	if spec.Password != "" {
 		parameters.Set("cipassword", spec.Password)
 	}
+	// Only sent when it changes something, so that the options a template
+	// has beside "enabled" stay as they are.
+	if spec.GuestAgent != nil && *spec.GuestAgent != AgentOn(config["agent"]) {
+		parameters.Set("agent", map[bool]string{false: "0", true: "1"}[*spec.GuestAgent])
+	}
 	return s.step(ctx, id, http.MethodPost, guestAPI(spec.Node, "vm", spec.ID)+"/config", parameters)
+}
+
+// AgentOn reports whether the "agent" setting of a virtual machine turns the
+// QEMU guest agent on. Proxmox writes it as "1", "1,fstrim_cloned_disks=1"
+// or "enabled=1".
+func AgentOn(setting string) bool {
+	for _, part := range strings.Split(setting, ",") {
+		if part == "1" || part == "enabled=1" {
+			return true
+		}
+	}
+	return false
+}
+
+// networkCard is the first network card of a cloned machine, as Proxmox has
+// it now, attached to bridge. A machine without a card gets a plain one.
+func networkCard(now, model, bridge string) string {
+	if now == "" {
+		return model + ",bridge=" + bridge
+	}
+	parts := strings.Split(now, ",")
+	placed := false
+	for i, part := range parts {
+		if strings.HasPrefix(part, "bridge=") {
+			parts[i], placed = "bridge="+bridge, true
+		}
+	}
+	if !placed {
+		parts = append(parts, "bridge="+bridge)
+	}
+	return strings.Join(parts, ",")
 }
 
 // ForgetSetupKey leaves a machine with the person's key alone, so that

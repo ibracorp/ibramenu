@@ -66,8 +66,21 @@ Good to know:
 - After each new backup the oldest ones are deleted, down to the number you chose. Only files
   named `ibramenu-backup-DATE-TIME.ibramenu` are ever deleted. Anything else in the folder is left alone.
 - If IBRAMENU was stopped at the planned time, it makes that backup once when it starts again.
-- If a backup can't be saved, the page says why, and an alert goes to every channel that
-  hears about **failed backups**: see [Alerts](alerts.md). The next try is at the next planned time.
+- **Each backup is read back before it is kept.** IBRAMENU opens the new file with the saved
+  password and checks it the way a restore would: the whole file decrypts, every part is there,
+  and the database in it opens and passes its own check. Only then does the file get its name
+  in the folder, and the page says "read back and checked". A file that doesn't pass is deleted
+  and counts as a failed backup. This needs room for one more copy of the database in the data
+  folder for a moment. It proves the file as the folder hands it back at that moment, not that
+  the disk keeps it, so still keep a copy somewhere else.
+- **A planned backup that fails is tried again the same day:** 15 minutes later, and an hour
+  after that. The page says why it failed and when the next try is. An alert goes to every
+  place that hears about **failed backups** at the first failure and, if all three tries fail,
+  at the last one, and another says so when a later try worked: see [Alerts](alerts.md). After
+  three tries, the next one is at the next planned time. A backup you start with **Back up
+  now** is not tried again by itself.
+- [Home](first-setup.md#the-home-page) shows each backup for a day, a failed one until the next
+  one works, and says "Overdue" when a planned backup is two hours late without a reason.
 - IBRAMENU keeps the password for scheduled backups itself, encrypted with the key file like
   the tokens of your servers. It is never shown again. Changing it only affects new backups.
 - Every change of the plan, every backup and every download is in the audit log.

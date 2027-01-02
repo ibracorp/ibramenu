@@ -6,8 +6,8 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
 - **A backup fails**: any backup on a connected Proxmox server, whether a backup job, IBRAMENU or
   someone in Proxmox started it. A backup that ended with warnings was still made, and is not
   reported. Backups that failed before you turned this on are not reported either. A
-  [scheduled backup of IBRAMENU itself](backup.md#scheduled-backups) that couldn't be saved is
-  reported here too.
+  [scheduled backup of IBRAMENU itself](backup.md#scheduled-backups) that couldn't be saved, or
+  couldn't be read back, is reported here too, and so is a later try that worked.
 - **A Linux server stops responding**: its agent has not connected for 5 minutes. A reboot after
   updates is over before that, so it sends nothing.
 - **A Proxmox server or node stops responding**: IBRAMENU cannot reach the server, or a node of
@@ -26,7 +26,8 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
   hear of a full disk, a failed service or security updates, so add a
   [scheduled check](maintenance.md#scheduled-checks) for them. A check that you start with Run now is reported too.
 - **A patch window or workflow has a problem**: it failed, was missed, or left a server that needs
-  a reboot or other attention. One that went through without trouble sends nothing.
+  a reboot or other attention. One that went through without trouble sends nothing. A run of
+  either kind, or a check, that [hangs](maintenance.md#when-a-run-hangs) is reported once.
 - **An app stops working**: an app that you installed from the catalogue worked, and for 3
   minutes now one of its containers is stopped or it no longer answers on its server. You are
   told again when it works. IBRAMENU asks each server once a minute. An app that you changed,

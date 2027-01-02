@@ -63,8 +63,8 @@ func TestPlanIsChecked(t *testing.T) {
 func TestScheduledBackup(t *testing.T) {
 	s, now := scheduler(t)
 	ctx := t.Context()
-	var failures []string
-	s.OnFailure(func(_ context.Context, reason string) { failures = append(failures, reason) })
+	var failures []Failure
+	s.OnFailure(func(_ context.Context, failure Failure) { failures = append(failures, failure) })
 
 	status, err := s.Status(ctx)
 	if err != nil || status.Enabled || status.HasPassword || status.Keep != DefaultKeep || len(status.Copies) != 0 || !status.SameDisk ||
@@ -138,7 +138,7 @@ func TestScheduledBackup(t *testing.T) {
 		t.Fatalf("failures: %v", failures)
 	}
 	var lines int
-	if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE action = 'back up to the folder' AND result = 'ok' AND user = 'schedule: backup'").Scan(&lines); err != nil || lines != 2 {
+	if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE action = 'back up to the folder' AND result = 'ok, read back and checked' AND user = 'schedule: backup'").Scan(&lines); err != nil || lines != 2 {
 		t.Fatalf("audit lines of scheduled backups: %d %v", lines, err)
 	}
 
@@ -162,11 +162,13 @@ func TestScheduledBackup(t *testing.T) {
 	}
 }
 
-func TestFailedBackupIsTold(t *testing.T) {
+func TestFailedBackupIsTriedAgainTheSameDay(t *testing.T) {
 	s, now := scheduler(t)
 	ctx := t.Context()
-	var failures []string
-	s.OnFailure(func(_ context.Context, reason string) { failures = append(failures, reason) })
+	var failures []Failure
+	recovered := 0
+	s.OnFailure(func(_ context.Context, failure Failure) { failures = append(failures, failure) })
+	s.OnRecovered(func(context.Context) { recovered++ })
 	if err := s.Save(ctx, "ada", everyDay, passphrase); err != nil {
 		t.Fatal(err)
 	}
@@ -176,22 +178,222 @@ func TestFailedBackupIsTold(t *testing.T) {
 	}
 	*now = now.Add(24 * time.Hour)
 	s.look(ctx)
-	s.look(ctx) // waits for the next day
+	s.look(ctx) // waits for the second try
 	status, err := s.Status(ctx)
-	if err != nil || status.Last == nil || status.Last.OK || status.Last.Detail != "The backup folder doesn't exist and couldn't be created." {
+	if err != nil || status.Last == nil || status.Last.OK || status.Last.Detail != "The backup folder doesn't exist and couldn't be created." ||
+		status.Last.Try != 1 || status.Last.RetryAt != now.Add(15*time.Minute).Unix() {
 		t.Fatalf("after a failure: %+v %v", status.Last, err)
 	}
-	if len(failures) != 1 || failures[0] != status.Last.Detail {
-		t.Fatalf("told: %v", failures)
+	if len(failures) != 1 || failures[0].Reason != status.Last.Detail || failures[0].Wait != 15*time.Minute ||
+		!strings.Contains(failures[0].Lines()[1], "try again in 15 minutes") {
+		t.Fatalf("told: %+v", failures)
 	}
-	// Once the folder works again, the next day's backup is made.
+	// Not a minute early.
+	*now = now.Add(14 * time.Minute)
+	s.look(ctx)
+	if status, _ = s.Status(ctx); status.Last.Try != 1 {
+		t.Fatalf("tried again early: %+v", status.Last)
+	}
+	// The second try fails too. Nobody is told twice about the same backup.
+	*now = now.Add(time.Minute)
+	s.look(ctx)
+	s.look(ctx)
+	if status, _ = s.Status(ctx); status.Last.Try != 2 || status.Last.RetryAt != now.Add(time.Hour).Unix() || len(failures) != 1 {
+		t.Fatalf("after the second try: %+v, told %d times", status.Last, len(failures))
+	}
+	// The third is the last one, and says so.
+	*now = now.Add(time.Hour)
+	s.look(ctx)
+	s.look(ctx)
+	if status, _ = s.Status(ctx); status.Last.Try != 3 || status.Last.RetryAt != 0 || status.Last.OK {
+		t.Fatalf("after the third try: %+v", status.Last)
+	}
+	if len(failures) != 2 || failures[1].Tries != 3 || failures[1].Wait != 0 || !strings.Contains(failures[1].Lines()[1], "try 3 of today's backup") {
+		t.Fatalf("told at the end: %+v", failures)
+	}
+	*now = now.Add(2 * time.Hour)
+	s.look(ctx)
+	if status, _ = s.Status(ctx); status.Last.Try != 3 || status.Overdue {
+		t.Fatalf("a fourth try, or overdue although the failure says why: %+v", status)
+	}
+	// Once the folder works again, the next day's backup is made. That is
+	// a new backup, not the old one getting better.
 	if err := os.Remove(s.dir); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(24 * time.Hour)
 	s.look(ctx)
-	if status, _ = s.Status(ctx); !status.Last.OK || len(status.Copies) != 1 || len(failures) != 1 {
+	if status, _ = s.Status(ctx); !status.Last.OK || !status.Last.Checked || status.Last.Try != 1 || len(status.Copies) != 1 || len(failures) != 2 || recovered != 0 {
 		t.Fatalf("after it works again: %+v", status)
+	}
+}
+
+func TestBackupThatWorksAtTheSecondTry(t *testing.T) {
+	s, now := scheduler(t)
+	ctx := t.Context()
+	var failures []Failure
+	recovered := 0
+	s.OnFailure(func(_ context.Context, failure Failure) { failures = append(failures, failure) })
+	s.OnRecovered(func(context.Context) { recovered++ })
+	if err := s.Save(ctx, "ada", everyDay, passphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(24 * time.Hour)
+	s.look(ctx)
+	// A person tries in between, and it fails as well: the planned backup
+	// is still owed its second try.
+	*now = now.Add(5 * time.Minute)
+	if last, err := s.Run(ctx, "ada"); err != nil || last.OK || last.Try != 1 || last.RetryAt != now.Add(10*time.Minute).Unix() {
+		t.Fatalf("a try by hand in between: %+v %v", last, err)
+	}
+	if len(failures) != 2 || failures[1].Tries != 0 {
+		t.Fatalf("told: %+v", failures)
+	}
+	// The share is back.
+	if err := os.Remove(s.dir); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(10 * time.Minute)
+	s.look(ctx)
+	s.look(ctx)
+	status, _ := s.Status(ctx)
+	if !status.Last.OK || status.Last.Try != 2 || status.Last.RetryAt != 0 || len(status.Copies) != 1 || recovered != 1 || len(failures) != 2 {
+		t.Fatalf("after the second try: %+v, recovered %d, failures %d", status.Last, recovered, len(failures))
+	}
+	// The next one is tomorrow's.
+	*now = now.Add(2 * time.Hour)
+	s.look(ctx)
+	if status, _ = s.Status(ctx); len(status.Copies) != 1 {
+		t.Fatalf("a second backup the same day: %+v", status.Copies)
+	}
+}
+
+func TestSavingThePlanDropsTheRetry(t *testing.T) {
+	s, now := scheduler(t)
+	ctx := t.Context()
+	if err := s.Save(ctx, "ada", everyDay, passphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(24 * time.Hour)
+	s.look(ctx)
+	*now = now.Add(time.Minute)
+	if err := s.Save(ctx, "ada", everyDay, ""); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(20 * time.Minute)
+	s.look(ctx)
+	if status, _ := s.Status(ctx); status.Last.Try != 1 {
+		t.Fatalf("tried again although the plan was saved since: %+v", status.Last)
+	}
+}
+
+func TestBackupIsReadBack(t *testing.T) {
+	s, now := scheduler(t)
+	ctx := t.Context()
+	if err := s.Save(ctx, "ada", everyDay, passphrase); err != nil {
+		t.Fatal(err)
+	}
+	leftovers := func() []string {
+		t.Helper()
+		var found []string
+		for _, pattern := range []string{filepath.Join(s.dir, ".partial-*"), filepath.Join(s.paths.DataDir, "backup-*")} {
+			names, _ := filepath.Glob(pattern)
+			found = append(found, names...)
+		}
+		return found
+	}
+	// What the folder hands back is not what was written.
+	for name, spoil := range map[string]func(path string){
+		"cut off": func(path string) {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(path, info.Size()-100); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a changed byte": func(path string) {
+			content, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			content[len(content)/2] ^= 0x40
+			if err := os.WriteFile(path, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"empty": func(path string) {
+			if err := os.Truncate(path, 0); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		s.written = spoil
+		*now = now.Add(time.Minute)
+		last, err := s.Run(ctx, "ada")
+		if err != nil || last.OK || last.Checked || !strings.HasPrefix(last.Detail, "The backup was written, but it couldn't be read back") {
+			t.Fatalf("%s: %+v %v", name, last, err)
+		}
+		if status, _ := s.Status(ctx); len(status.Copies) != 0 {
+			t.Fatalf("%s: a backup that can't be read was kept: %+v", name, status.Copies)
+		}
+		if found := leftovers(); len(found) != 0 {
+			t.Fatalf("%s: left behind: %v", name, found)
+		}
+	}
+	// A sound one is kept and says that it was checked.
+	s.written = nil
+	*now = now.Add(time.Minute)
+	last, err := s.Run(ctx, "ada")
+	if err != nil || !last.OK || !last.Checked {
+		t.Fatalf("a sound backup: %+v %v", last, err)
+	}
+	if status, _ := s.Status(ctx); len(status.Copies) != 1 {
+		t.Fatalf("copies: %+v", status.Copies)
+	}
+	if found := leftovers(); len(found) != 0 {
+		t.Fatalf("left behind: %v", found)
+	}
+	var lines int
+	if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE action = 'back up to the folder' AND result LIKE 'failed: The backup was written, but%'").Scan(&lines); err != nil || lines != 3 {
+		t.Fatalf("audit lines: %d %v", lines, err)
+	}
+}
+
+func TestOverdueBackup(t *testing.T) {
+	s, now := scheduler(t)
+	ctx := t.Context()
+	if err := s.Save(ctx, "ada", everyDay, passphrase); err != nil {
+		t.Fatal(err)
+	}
+	// Due at 15:30 UTC. Nothing looks, as if the part that makes backups had stopped.
+	*now = time.Date(2026, 12, 31, 17, 29, 0, 0, time.UTC)
+	if status, _ := s.Status(ctx); status.Overdue {
+		t.Fatal("overdue within two hours")
+	}
+	*now = now.Add(2 * time.Minute)
+	if status, _ := s.Status(ctx); !status.Overdue {
+		t.Fatal("not overdue after two hours")
+	}
+	s.look(ctx)
+	if status, _ := s.Status(ctx); status.Overdue || !status.Last.OK {
+		t.Fatalf("after the backup: %+v", status)
+	}
+	off := everyDay
+	off.Enabled = false
+	if err := s.Save(ctx, "ada", off, ""); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(72 * time.Hour)
+	if status, _ := s.Status(ctx); status.Overdue {
+		t.Fatal("overdue while turned off")
 	}
 }
 

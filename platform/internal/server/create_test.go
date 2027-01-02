@@ -75,9 +75,9 @@ func TestCreateRuns(t *testing.T) {
 		!strings.Contains(w.Body.String(), `"steps":[{"name":"create","state":"waiting"},{"name":"start","state":"waiting"},{"name":"backup","state":"waiting"}]`) {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
-	// A container takes no console password, and an answer never repeats one.
-	if w := s.send("POST", "/api/v1/create-runs", strings.Replace(guest, `{`, `{"password":"correct-horse-battery",`, 1), signedIn); w.Code != 422 ||
-		strings.Contains(w.Body.String(), "correct-horse") {
+	// A console password has rules, and an answer never repeats one.
+	if w := s.send("POST", "/api/v1/create-runs", strings.Replace(guest, `{`, `{"password":"too-short",`, 1), signedIn); w.Code != 422 ||
+		strings.Contains(w.Body.String(), "too-short") {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 	// The mark and the key of the run stay on the server.

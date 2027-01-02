@@ -181,7 +181,7 @@ A bundle is only a list of apps that go well together. Each app is still install
 recipe, exactly as if you had chosen it yourself. The same choice is offered when you
 [create a server](create.md#install-apps-on-the-new-server).
 
-Not yet tried on a real server: so far it has run in the tests and in the demo.
+How far this has been tried: [What is proven](proven.md#docker-and-apps).
 
 The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
 has a newer catalogue than a server, the page says so, and that server needs a newer agent first.

@@ -327,3 +327,38 @@ func TestWhatAScheduledRunTellsPeople(t *testing.T) {
 		t.Errorf("got %d lines: %v", len(event.Lines), event.Lines)
 	}
 }
+
+func TestARunThatHangsIsAlertedAboutOnce(t *testing.T) {
+	f := newFixture(t)
+	f.fakeDiscord(t)
+	f.add(t, discordChannel(Patch))
+	started := f.clock.Add(-6*time.Hour - 10*time.Minute)
+	run := schedule.Run{ID: 7, Kind: schedule.Workflow, State: "running", ScheduleName: "Safe update night", StartedAt: started.Unix(),
+		Detail: "Step 1 of 3 on web: taking a snapshot"}
+	event := FromSlowRun(run, *f.clock)
+	if event.Kind != Patch || event.Level != Problem || event.Title != "Safe update night is still running after 6 hours" ||
+		len(event.Lines) != 3 || event.Lines[0] != "Where it is: Step 1 of 3 on web: taking a snapshot" {
+		t.Fatalf("event: %+v", event)
+	}
+	if check := FromSlowRun(schedule.Run{Kind: schedule.Check, ScheduleName: "Daily", StartedAt: f.clock.Add(-time.Hour).Unix()}, *f.clock); check.Kind != Check ||
+		check.Title != "Daily is still running after 60 minutes" || len(check.Lines) != 2 {
+		t.Fatalf("a check: %+v", check)
+	}
+	// After a restart the schedules tell again. The alert is sent once.
+	for range 3 {
+		f.RaiseOnce(t.Context(), SlowRunKey(run), event)
+	}
+	if recent, err := f.Recent(t.Context(), 10); err != nil || len(recent) != 1 || recent[0].Title != event.Title {
+		t.Fatalf("alerts: %+v %v", recent, err)
+	}
+	// Once the run has ended, nothing is left behind, and a run with the
+	// same number after a restore of an older backup is a new one.
+	f.Forget(t.Context(), SlowRunKey(run))
+	var left int
+	if err := f.db.QueryRow("SELECT count(*) FROM alert_states").Scan(&left); err != nil || left != 0 {
+		t.Fatalf("left behind: %d %v", left, err)
+	}
+	if SlowRunKey(run) == SlowRunKey(schedule.Run{ID: 7, StartedAt: run.StartedAt + 60}) {
+		t.Fatal("two runs share a key")
+	}
+}

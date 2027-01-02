@@ -1,0 +1,337 @@
+# What is proven, feature by feature. This file is the one place that says
+# what was tried on real machines. docs/proven.md is written from it:
+#
+#   go test ./docs -run Proven -update
+#
+# and "go test ./docs" fails when the page and this file differ, or when
+# another page of the guide says by hand what was or wasn't tried.
+#
+# Rules
+# - Write down only what somebody did and said. A test part that was gone
+#   through with no fault reported is "run", never "worked": silence is not
+#   a pass. "worked" needs the words of whoever tried it.
+# - No names of people, machines, addresses or domains. "the project owner"
+#   is enough.
+# - checks: what runs by itself with every pull request.
+#     tests     the project's tests, against stand-ins for Proxmox, Docker or the service
+#     docker    real Docker on GitHub's machines (containers, a real agent, real app updates)
+#     systemd   real systemd on GitHub's machines
+#     browsers  the engines of Chrome, Firefox and Safari
+#     proxmox   a real Proxmox VE on GitHub's machines (nothing yet: see proxmox-trial/)
+# - real.result: what happened on real machines.
+#     worked    tried, and whoever tried it said that it worked
+#     run       gone through, no fault reported, and no pass stated either
+#     fixed     a fault was found there and fixed; the fix has not been tried there
+#     none      not tried, or no record of a try
+#   With "worked", "run" and "fixed": version (the release, or the code that
+#   became it) and date. note is optional, one sentence, shown as it is.
+# - A feature counts as proven when checks has "proxmox" for something that
+#   needs Proxmox, or when real.result is "worked". The page says on which
+#   version, because only the newest release counts for calling it 3.0.
+
+areas:
+  - name: Proxmox
+    features:
+      - name: Connect a Proxmox server with one command
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Overview of nodes, guests, storage and backup jobs, and what needs attention
+        guide: proxmox.md
+        checks: [tests, browsers]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Start, shut down, restart and stop a guest
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Take, roll back to and delete a snapshot
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Back up a guest
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Restore a backup as a new guest
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Resize a guest
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "On an Ubuntu container. The line that says what the guest has afterwards was added after that and has not been looked at there."}
+      - name: Download a container template
+        guide: create.md
+        checks: [tests]
+        real: {result: fixed, version: 3.0.0-preview.2, date: 2027-01-01, note: "A template for another kind of processor was offered, and one that is neither Debian nor Ubuntu could be set up."}
+      - name: Tags, and links into the Proxmox web interface
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Pending updates of Proxmox itself
+        guide: proxmox.md#pending-updates-of-proxmox-itself
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: A backup job that is turned off is shown as no cover
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: none}
+      - name: Stop a backup, a restore, a template download or a create run
+        guide: proxmox.md#stop-a-backup-a-restore-or-a-download
+        checks: [tests]
+        real: {result: none}
+      - name: Confirm a server's changed certificate
+        guide: proxmox.md#when-a-servers-certificate-changes
+        checks: [tests]
+        real: {result: none}
+      - name: The warning for a node that can't check for updates, and "Last backup" read from each node's history
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: none}
+      - name: The guest that IBRAMENU itself runs in is marked and protected
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: none}
+      - name: Alert for a guest that stopped by itself
+        guide: alerts.md
+        checks: [tests]
+        real: {result: none}
+      - name: Proxmox Backup Server page
+        guide: backup-server.md
+        checks: [tests]
+        real: {result: none, note: "The stand-in is built from Proxmox Backup Server's published API."}
+      - name: Clusters, and a node that is off
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: none}
+
+  - name: Create
+    features:
+      - name: A container or a virtual machine from a template, set up as a managed server
+        guide: create.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: A console password for a new container
+        guide: create.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: The QEMU guest agent tick box, with the agent installed during setup
+        guide: create.md
+        checks: [tests]
+        real: {result: none}
+      - name: A new virtual machine keeps its template's firewall and VLAN settings, and a restored copy does not start at boot
+        guide: create.md
+        checks: [tests]
+        real: {result: none}
+      - name: A new virtual machine with Docker and a bundle of apps
+        guide: create.md#install-apps-on-the-new-server
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+
+  - name: Linux servers
+    features:
+      - name: Add a server, and see its system, services and logs
+        guide: linux-servers.md
+        checks: [tests, docker, systemd]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Install updates, and patch runs that stop at a failed health check
+        guide: linux-servers.md
+        checks: [tests, docker]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Reboot a server that is a Proxmox guest, from Home
+        guide: linux-servers.md#reboot-shut-down-and-start-a-server
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Reboot or shut down through the agent, on a server that is not a Proxmox guest
+        guide: linux-servers.md#reboot-shut-down-and-start-a-server
+        checks: [tests]
+        real: {result: none}
+      - name: The link between a server and its Proxmox guest is remembered, and a change is asked about
+        guide: linux-servers.md#which-guest-a-server-is
+        checks: [tests]
+        real: {result: none}
+      - name: A patch run looks at the server's containers before and after
+        guide: linux-servers.md
+        checks: [tests]
+        real: {result: none}
+      - name: A change that got lost ends after a minute
+        guide: linux-servers.md#install-updates-and-restart-a-service
+        checks: [tests]
+        real: {result: none}
+      - name: Two machines with one server's key are noticed, and changes wait
+        guide: linux-servers.md#a-clone-or-a-restored-copy-of-a-server
+        checks: [tests]
+        real: {result: none}
+      - name: Updates are installed outside the agent's service, and an interrupted install can be finished
+        guide: linux-servers.md#install-updates-and-restart-a-service
+        checks: [tests, docker, systemd]
+        real: {result: none, note: "With every pull request, an interrupted install is finished with the real package manager of Ubuntu under real systemd."}
+      - name: The commands that change what a server allows and where IBRAMENU is
+        guide: linux-servers.md#change-what-a-server-allows
+        checks: [tests, docker, systemd]
+        real: {result: none}
+      - name: Every disk of a server is shown and watched
+        guide: linux-servers.md
+        checks: [tests]
+        real: {result: none}
+      - name: Update all agents
+        guide: linux-servers.md#update-the-agent
+        checks: [tests, docker]
+        real: {result: none, note: "With every pull request, a real agent of the release before is updated in a container, with signatures of a throwaway key."}
+      - name: Replace an agent by hand
+        guide: linux-servers.md#replace-an-agent-by-hand
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Add a server with Docker installed by the same command
+        guide: linux-servers.md
+        checks: [tests]
+        real: {result: none}
+
+  - name: Docker and apps
+    features:
+      - name: Compose projects, containers, logs, images, networks and volumes
+        guide: docker.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Start, stop, restart and update containers
+        guide: docker.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: An update of a project's images fails when a container doesn't come up
+        guide: docker.md
+        checks: [tests]
+        real: {result: none}
+      - name: Remove unused images
+        guide: docker.md#remove-unused-images
+        checks: [tests]
+        real: {result: none}
+      - name: Install, change and remove an app from the catalogue
+        guide: apps.md
+        checks: [tests, docker]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Take over an app that IBRAMENU 2 installed
+        guide: moving-from-2.md
+        checks: [tests, docker]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Undo an app update
+        guide: apps.md
+        checks: [tests, docker]
+        real: {result: none, note: "With every pull request, a real app is updated and the update undone with real Docker."}
+      - name: Install several apps at once, with one that fails
+        guide: apps.md#install-several-apps-at-once
+        checks: [tests]
+        real: {result: none}
+      - name: The warning before an app is installed on a public address
+        guide: apps.md#who-can-reach-an-app
+        checks: [tests]
+        real: {result: none}
+      - name: Keep an app to one address of its server
+        guide: apps.md#keep-an-app-to-one-address
+        checks: [tests]
+        real: {result: none}
+      - name: Traefik, SWAG and Cloudflare Tunnel with a real domain
+        guide: apps.md
+        checks: [tests]
+        real: {result: none}
+
+  - name: Maintenance and alerts
+    features:
+      - name: Scheduled checks with a report
+        guide: maintenance.md
+        checks: [tests, docker]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: Patch windows
+        guide: maintenance.md
+        checks: [tests, docker]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: A workflow that backs up, updates the system and the apps, and checks
+        guide: maintenance.md#workflows
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: App updates on a schedule, alone
+        guide: maintenance.md#app-updates-on-a-schedule
+        checks: [tests]
+        real: {result: none}
+      - name: An alert when an app stops working
+        guide: alerts.md
+        checks: [tests]
+        real: {result: none}
+      - name: An alert for a run that hangs
+        guide: maintenance.md#when-a-run-hangs
+        checks: [tests]
+        real: {result: none}
+      - name: Alerts that arrive on a phone
+        guide: alerts.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "Which kinds of alert were used was not said."}
+      - name: Each kind of alert against its real service (Discord, email, ntfy, Telegram, a webhook)
+        guide: alerts.md
+        checks: [tests]
+        real: {result: none}
+
+  - name: IBRAMENU itself
+    features:
+      - name: Install from the image with Docker
+        guide: install.md
+        checks: [docker]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Install without Docker, with the script
+        guide: install.md#without-docker
+        checks: [systemd]
+        real: {result: none}
+      - name: Install on a Proxmox node with one command
+        guide: install.md#on-proxmox-with-one-command
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Update from the release before, and go back
+        guide: update.md
+        checks: [docker]
+        real: {result: none, note: "With every pull request, the release before is updated to the new code on the same data and put back. The owner's own move to 3.0.0-preview.2 came from a build of the code, which is another path."}
+      - name: HTTPS with the certificate that IBRAMENU makes
+        guide: https.md
+        checks: [tests, docker]
+        real: {result: none}
+      - name: Sign-in with two-factor codes
+        guide: people.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: People with roles
+        guide: people.md#people-and-roles
+        checks: [tests]
+        real: {result: none}
+      - name: Back up IBRAMENU to its backup folder
+        guide: backup.md
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "With Back up now. A backup at its scheduled time was not waited for."}
+      - name: Back up IBRAMENU on a schedule, read back and tried again the same day
+        guide: backup.md#scheduled-backups
+        checks: [tests]
+        real: {result: none}
+      - name: Restore IBRAMENU from a backup
+        guide: backup.md
+        checks: [tests]
+        real: {result: none}
+      - name: Home, with what needs attention
+        guide: first-setup.md
+        checks: [tests, browsers]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Install to a phone's home screen
+        guide: first-setup.md#install-it-on-your-phone
+        checks: [browsers]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: Reach IBRAMENU away from home
+        guide: away-from-home.md
+        checks: []
+        real: {result: none}
+      - name: The diagnostics file holds nothing private
+        guide: troubleshooting.md#the-diagnostics-file
+        checks: [tests]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
+      - name: The public demo
+        guide: public-demo.md
+        checks: [tests, docker, browsers]
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "It is online."}
+      - name: ARM servers
+        guide: install.md
+        checks: [tests]
+        real: {result: none, note: "The programs are built for ARM with every pull request, and not run there."}

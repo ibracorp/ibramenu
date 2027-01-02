@@ -10,6 +10,17 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
+### New
+
+- **One page says what is proven.** [What is proven](docs/proven.md) lists every feature with
+  how it is checked automatically and what happened on real machines, and says "No" where
+  nobody has seen it work there. It replaces the sentences about what was tried that were spread
+  over the guide and did not always agree.
+- **A release is complete before it is public.** The image and the packages of a version are
+  now built and tested before its release appears, so an update right after an announcement
+  no longer finds the version before. Each release is also tried as an update from the one
+  before, with a real agent, and back again. [Update](docs/update.md)
+
 ### Security
 
 - **The install commands download from a release.** The guide's commands for `install.sh`,
@@ -40,6 +51,86 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 - **Refused requests can no longer fill the audit log.** Past 20 refused requests of one account
   in ten minutes, one line says that more follow.
 
+### New
+
+- **Stop what runs too long.** A create run has a Stop button while it is under way, and a
+  running backup, restore or template download has one under "Latest actions" and on the
+  Activity page. Each asks first. A stopped create run keeps what was finished, and you can go
+  on from the stopped step, keep the guest or have it removed. Proxmox clears away a half-made
+  backup file or a half-restored guest. [Create](docs/create.md), [Proxmox](docs/proxmox.md#stop-a-backup-a-restore-or-a-download)
+- **QEMU guest agent for new virtual machines.** A tick box on the Create form, on unless you
+  turn it off. IBRAMENU turns the setting on in Proxmox and, when it sets the server up, installs
+  the agent too. Proxmox then shows the machine's addresses, shuts it down cleanly and pauses its
+  disks for a backup. A machine with an address from DHCP is still asked for once, unless its
+  template already brings the agent. [Create](docs/create.md)
+- **A console password for a new container**, optional, like a virtual machine's. It is root's
+  password on the container's console in Proxmox. [Create](docs/create.md)
+- **Confirm a new certificate where the server is listed.** Proxmox renews its own certificate
+  from time to time, and until now the only way on was to remove the server and add it again,
+  which lost its tokens and settings. An administrator now compares the new fingerprint and
+  confirms it with their password, on the Proxmox page and on the Backup Server page.
+  [Proxmox](docs/proxmox.md#when-a-servers-certificate-changes)
+
+- **Choose where an app can be opened from.** An app's port used to be open on every address
+  its server has. The form of each app now has **Where it can be opened from**: every address,
+  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
+  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
+  on the same server, choose the server itself. You can change it later under **Change**.
+  Several apps installed in one go still start on every address.
+  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
+- **First steps stay with the app.** What to do straight after installing, such as a starting
+  password to change, is now on each installed app's tile under **First steps**, not only on
+  the install form.
+- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
+  other peers can connect and downloads and seeding reach full speed. Forward it on your
+  router. An installed qBittorrent gets it with its next update.
+- **Every disk of a Linux server is shown and watched.** Until now IBRAMENU saw only the disk a
+  server starts from. A server's tile now lists each disk of its own, such as one for `/var` or
+  for your media, and the alert "A disk is nearly full", the scheduled check and Home cover
+  them all. A disk that has almost no room left for new files is reported too, which used to
+  look like a disk with space free on which nothing could be saved. A patch run also checks the
+  disk that holds `/var` before it installs. Network shares are left out. This needs the agent
+  of this version. [Alerts](docs/alerts.md)
+- **An alert when an app stops working.** An app from the catalogue that worked and whose
+  container has stopped, or that no longer answers, is reported after three minutes, and again
+  when it works. Until now you only heard of it from a scheduled check. An app that you just
+  changed or stopped from IBRAMENU says nothing. Places that were told about everything get the
+  new alert by themselves. It needs the agent of this version. [Alerts](docs/alerts.md)
+- **Remove unused images.** Old images pile up with every update. The list of images on a
+  server now says how many nothing uses, and one button removes them after showing exactly
+  which. Containers, volumes and the images that an app's restore point goes back to are never
+  touched. [Remove unused images](docs/docker.md#remove-unused-images)
+- **A change that got lost no longer blocks its server for 70 minutes.** If the agent or the
+  server was restarted while a change ran, or the change never arrived, the server used to
+  stay "busy" for 70 minutes, and a patch run waited with it. The agent now says which changes
+  it is working on each time it calls, so such a change ends as "Outcome unknown" about a minute
+  later and the server is free again. An agent update whose answer got lost now counts as done
+  when the new version calls. Needs the agent of this version.
+  [Install updates](docs/linux-servers.md#install-updates-and-restart-a-service)
+- **A clone of a server is noticed.** A cloned guest, or a backup restored beside the original,
+  has the same agent key as the original, so IBRAMENU saw one server and a change could land on
+  either machine. The server's tile now says "Two machines are using this server's key", no
+  change is sent to either, and the tile says how to give the copy its own identity.
+  [A clone or a restored copy](docs/linux-servers.md#a-clone-or-a-restored-copy-of-a-server)
+- **Restarting the agent no longer breaks a package install.** Updates are now installed
+  outside the agent's own service, so they carry on when the agent is restarted or replaced.
+  And when an install was interrupted all the same, **Updates** says so and offers **Finish the
+  interrupted install**, which repairs it without a shell on the server. Before, such a server
+  listed its updates as usual and every install failed.
+- **One command changes what a server allows.** `ibramenu-agent allow docker=manage`, run on the
+  server as root, replaces editing `/etc/ibramenu-agent/policy.json` by hand. It checks before it
+  writes. The pages show the command where they used to show JSON to edit. And a typing mistake
+  in that file no longer looks like "everything is off" with no reason: the server's tile says
+  that the file can't be used, and why.
+  [Change what a server allows](docs/linux-servers.md#change-what-a-server-allows)
+- **IBRAMENU can move without removing every server.** `ibramenu-agent server
+  https://NEW-ADDRESS:8443` tells a server where IBRAMENU is now. The server keeps its entry,
+  its history and its apps. [If IBRAMENU's address changes](docs/linux-servers.md#if-ibramenus-address-changes)
+- **"Updated" no longer covers a container that keeps crashing.** After an update of a
+  project's images, IBRAMENU looks at its containers 20 seconds later. If one keeps restarting,
+  has stopped with an error or fails its health check, the update is shown as failed, with the
+  container's name. [Docker](docs/docker.md)
+
 ### Fixed
 
 - **The agent's root commands follow no link in the agent's own folder.** When a server is
@@ -47,13 +138,42 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   It did so by name, so a program already running as that user could, at that moment, have put
   a link there and been handed another file of the server. The files are now handed over
   through the open file, and the folder last. Nothing to do on servers that are already added.
-
+- **A scheduled backup of IBRAMENU is read back before it is kept.** Until now nothing opened a
+  backup after it was written, so a file that a full or faulty disk had damaged looked like a
+  good one until the day you needed it. Each new backup is now opened with the saved password
+  and checked the way a restore would check it. One that doesn't pass is deleted and reported as
+  failed. [Scheduled backups](docs/backup.md#scheduled-backups)
+- **A planned backup that fails is tried again the same day,** after 15 minutes and again an
+  hour later. Before, the next try was at the next planned time: with a weekly plan, a share
+  that was away for a minute cost a week. You get an alert at the first failure, and another
+  when a later try worked or when all three failed.
+- **A run that hangs no longer stops its schedule quietly.** While a workflow waited for a stuck
+  task in Proxmox, each of its next runs was skipped without a word, for up to a day. A workflow
+  that is still running after 6 hours, a patch window 2 hours after its window closed and a
+  check after an hour now send an alert, once, and show in red on Home and on the Maintenance
+  page. Nothing is stopped. [When a run hangs](docs/maintenance.md#when-a-run-hangs)
 - **A patch run notices containers that don't come back.** An update of Docker restarts every
   container, and a run used to call the server healthy as long as no service had failed. It now
   notes which containers ran before the updates and stops at a server where one of them is gone,
   not running or unhealthy two minutes later, or has had to be started again by Docker since.
   That last part needs the agent of this version, which counts those restarts.
   [Patch several servers in a row](docs/linux-servers.md#patch-several-servers-in-a-row)
+- **A node that can't check for updates says so.** A new Proxmox node without a subscription
+  has the enterprise repository turned on, so its daily check for updates fails and its list
+  stays empty. Home showed that as "0 pending updates". It now says that the node can't check,
+  why, and where in Proxmox to change it, and a scheduled check marks it as needing attention.
+  [Proxmox](docs/proxmox.md#a-node-that-cant-check-for-updates)
+- **"Last backup" no longer forgets last night's backup.** It was read from a list in which
+  Proxmox keeps only the 25 newest finished tasks of each node, of every kind, so on a busy day
+  a backup looked days old, or missing. It is now read from each node's own history, eight days
+  back. A failed backup is reported on Home for three days.
+- **A new virtual machine keeps its template's firewall and VLAN settings.** The network card of
+  the copy was written anew with only its model and network, which dropped the template's
+  firewall switch, VLAN tag and MTU. Only the network changes now, and the form says what is kept.
+- **A restored copy no longer starts by itself at the node's next reboot.** Proxmox gives a
+  restored guest every setting of the original, "Start at boot" included, so after a reboot both
+  ran side by side with the same name and, if static, the same address. IBRAMENU turns "Start at
+  boot" off for the copy and says so. [Proxmox](docs/proxmox.md#start-stop-snapshot-and-back-up-guests)
 - **A schedule can no longer change a server that nobody chose for it.** When the newest Linux
   server was removed, the next server that was added got its number, and with it a place in the
   patch windows, workflows and checks that had named the removed one. Numbers of servers,
@@ -127,70 +247,13 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   sent", the result of a resize and other messages about something that was over had a ring
   beside them that turned for ever, as if IBRAMENU were still working.
 
-### New
-
-- **Every disk of a Linux server is shown and watched.** Until now IBRAMENU saw only the disk a
-  server starts from. A server's tile now lists each disk of its own, such as one for `/var` or
-  for your media, and the alert "A disk is nearly full", the scheduled check and Home cover
-  them all. A disk that has almost no room left for new files is reported too, which used to
-  look like a disk with space free on which nothing could be saved. A patch run also checks the
-  disk that holds `/var` before it installs. Network shares are left out. This needs the agent
-  of this version. [Alerts](docs/alerts.md)
-- **An alert when an app stops working.** An app from the catalogue that worked and whose
-  container has stopped, or that no longer answers, is reported after three minutes, and again
-  when it works. Until now you only heard of it from a scheduled check. An app that you just
-  changed or stopped from IBRAMENU says nothing. Places that were told about everything get the
-  new alert by themselves. It needs the agent of this version. [Alerts](docs/alerts.md)
-- **Remove unused images.** Old images pile up with every update. The list of images on a
-  server now says how many nothing uses, and one button removes them after showing exactly
-  which. Containers, volumes and the images that an app's restore point goes back to are never
-  touched. [Remove unused images](docs/docker.md#remove-unused-images)
-- **A change that got lost no longer blocks its server for 70 minutes.** If the agent or the
-  server was restarted while a change ran, or the change never arrived, the server used to
-  stay "busy" for 70 minutes, and a patch run waited with it. The agent now says which changes
-  it is working on each time it calls, so such a change ends as "Outcome unknown" about a minute
-  later and the server is free again. An agent update whose answer got lost now counts as done
-  when the new version calls. Needs the agent of this version.
-  [Install updates](docs/linux-servers.md#install-updates-and-restart-a-service)
-- **A clone of a server is noticed.** A cloned guest, or a backup restored beside the original,
-  has the same agent key as the original, so IBRAMENU saw one server and a change could land on
-  either machine. The server's tile now says "Two machines are using this server's key", no
-  change is sent to either, and the tile says how to give the copy its own identity.
-  [A clone or a restored copy](docs/linux-servers.md#a-clone-or-a-restored-copy-of-a-server)
-- **Restarting the agent no longer breaks a package install.** Updates are now installed
-  outside the agent's own service, so they carry on when the agent is restarted or replaced.
-  And when an install was interrupted all the same, **Updates** says so and offers **Finish the
-  interrupted install**, which repairs it without a shell on the server. Before, such a server
-  listed its updates as usual and every install failed.
-- **One command changes what a server allows.** `ibramenu-agent allow docker=manage`, run on the
-  server as root, replaces editing `/etc/ibramenu-agent/policy.json` by hand. It checks before it
-  writes. The pages show the command where they used to show JSON to edit. And a typing mistake
-  in that file no longer looks like "everything is off" with no reason: the server's tile says
-  that the file can't be used, and why.
-  [Change what a server allows](docs/linux-servers.md#change-what-a-server-allows)
-- **IBRAMENU can move without removing every server.** `ibramenu-agent server
-  https://NEW-ADDRESS:8443` tells a server where IBRAMENU is now. The server keeps its entry,
-  its history and its apps. [If IBRAMENU's address changes](docs/linux-servers.md#if-ibramenus-address-changes)
-- **"Updated" no longer covers a container that keeps crashing.** After an update of a
-  project's images, IBRAMENU looks at its containers 20 seconds later. If one keeps restarting,
-  has stopped with an error or fails its health check, the update is shown as failed, with the
-  container's name. [Docker](docs/docker.md)
-- **Choose where an app can be opened from.** An app's port used to be open on every address
-  its server has. The form of each app now has **Where it can be opened from**: every address,
-  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
-  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
-  on the same server, choose the server itself. You can change it later under **Change**.
-  Several apps installed in one go still start on every address.
-  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
-- **First steps stay with the app.** What to do straight after installing, such as a starting
-  password to change, is now on each installed app's tile under **First steps**, not only on
-  the install form.
-- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
-  other peers can connect and downloads and seeding reach full speed. Forward it on your
-  router. An installed qBittorrent gets it with its next update.
-
 ### Changed
 
+- **Home shows how the night went.** A new section, "Last 24 hours", lists each scheduled check,
+  patch window and workflow that ran, is still running or was missed, with how it ended and a
+  link to its report, and the scheduled backup of IBRAMENU itself. Before, Home only named the
+  last check. A failed backup of IBRAMENU stays there until the next one works, and a planned
+  backup that is two hours late shows as overdue. [The home page](docs/first-setup.md#the-home-page)
 - **Scheduled app updates skip three apps, not twenty.** A workflow used to leave every app
   with a note in its recipe to you, and most of those notes were about the first start, not
   about updates. Now only apps marked as updated by hand are left: Authentik, Nextcloud and
