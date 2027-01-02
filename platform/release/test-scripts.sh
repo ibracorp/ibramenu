@@ -134,6 +134,36 @@ waits="$("$code/platform/release/waiting.sh" 2>&1)" && ! grep -q '^3\.0\.0-previ
     pass "once its tag exists, the version no longer waits" || fail "once its tag exists, the version no longer waits" "$waits"
 says "and its signatures can't be replaced" "published already" take <<<"$block"
 
+echo "A branch at the signed commit"
+# A stand-in for gh that answers as GitHub does, and writes down what it was asked.
+mkdir -p "$work/bin"
+cat >"$work/bin/gh" <<'END'
+#!/bin/sh
+echo "$*" >>"$GH_ASKED"
+case "$*" in
+    *branches-where-head*) [ -n "${GH_HEADS:-}" ] && echo "$GH_HEADS"; exit 0 ;;
+    *"-X POST"*git/refs*) [ "${GH_MAKE:-yes}" = yes ] ;;
+    *"-X PATCH"*git/refs/heads/*) [ "${GH_MOVE:-no}" = yes ] ;;
+    *) exit 1 ;;
+esac
+END
+chmod +x "$work/bin/gh"
+sha=0123456789abcdef0123456789abcdef01234567
+name_commit() { : >"$work/asked"; PATH="$work/bin:$PATH" GH_ASKED="$work/asked" GITHUB_REPOSITORY=example/ibramenu release/name-commit.sh "$@"; }
+out="$(GH_HEADS=v3 name_commit 3.0.0-preview.999 "$sha" 2>&1)"
+if grep -q "is named by the branch v3" <<<"$out" && ! grep -q "git/refs" "$work/asked"; then
+    pass "a commit that a branch ends at is left alone"; else fail "a commit that a branch ends at is left alone" "$out"; fi
+out="$(name_commit 3.0.0-preview.999 "$sha" 2>&1)"
+if grep -q "Made the branch release-3.0.0-preview.999" <<<"$out" && grep -q "ref=refs/heads/release-3.0.0-preview.999 -f sha=$sha" "$work/asked"; then
+    pass "without one, the branch release-VERSION is made there"; else fail "without one, the branch release-VERSION is made there" "$out"; fi
+out="$(GH_MAKE=no GH_MOVE=yes name_commit 3.0.0-preview.999 "$sha" 2>&1)"
+if grep -q "Moved the branch release-3.0.0-preview.999" <<<"$out"; then
+    pass "a branch from an earlier signing is moved"; else fail "a branch from an earlier signing is moved" "$out"; fi
+if out="$(GH_MAKE=no name_commit 3.0.0-preview.999 "$sha" 2>&1)"; then fail "a refusal stops the release before anything is built" "$out"
+elif grep -q "git push origin $sha:refs/heads/release-3.0.0-preview.999" <<<"$out"; then pass "a refusal stops the release before anything is built, and says what to do"
+else fail "a refusal stops the release before anything is built, and says what to do" "$out"; fi
+says "half a commit is refused" "is not a whole commit" name_commit 3.0.0-preview.999 0123abc
+
 echo
 if [ "$fails" -gt 0 ]; then echo "FAILED: $fails of $checks checks"; exit 1; fi
 echo "ok    signing and preparing a release: $checks checks"

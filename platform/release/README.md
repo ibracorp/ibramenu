@@ -37,6 +37,7 @@ on what was built and tested already.
 | `release/take-signatures.sh` | Turns the pasted lines into `release/signatures/VERSION/`, after checking them |
 | `release/check-signatures.sh` | Builds the agents from the signed commit and checks the signatures. Runs with every pull request |
 | `release/waiting.sh` | Lists the versions that are signed and not published |
+| `release/name-commit.sh` | Makes sure that a branch points at the signed commit, which GitHub asks for |
 | `release/notes.sh` | Takes the release notes of a version out of the changelog |
 | `release/image-tags.sh` | Says which names the image of a version gets |
 | `release/test-scripts.sh` | Tests the scripts above with a throwaway key. Runs with every pull request |
@@ -288,6 +289,13 @@ release does not change that.
   merge the fix, sign again at the new commit with the same version, and merge the new
   signatures: the draft is made again. A version number is only used up once its release is
   published.
+- **"No branch points at the commit":** GitHub refuses a release that a workflow makes on a
+  commit when that commit changes a workflow file and no branch or tag points at it. `v3` moves
+  on after signing, so the draft workflow makes the branch `release-VERSION` at the signed commit
+  before it builds anything. If GitHub does not let it, the run stops in its first minute and
+  shows the one command that makes the branch; run it, then run the failed job again. The
+  branch can be deleted once the release is published. This is what stopped the second try of
+  3.0.0-preview.3, at its very last step.
 - **Every run of the draft builds a new image.** The draft's notes and `image-digest.txt` name
   the image of that run, so try the image that the draft you publish names, not one from an
   earlier run.

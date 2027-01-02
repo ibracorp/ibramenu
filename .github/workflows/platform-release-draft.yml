@@ -31,6 +31,7 @@ name: Platform release draft
 # try the image of the draft that you publish.
 #
 # Started again: 2 January 2027, after the notes of 3.0.0-preview.3 were not found.
+# Changed: 2 January 2027, a branch is made at the signed commit (no version was waiting).
 
 on:
   push:
@@ -60,8 +61,8 @@ jobs:
       attestations: write
     env:
       IMAGE: ghcr.io/ibracorp/ibramenu
-    # The token that may write is given only to the three steps that need it (find, push the
-    # image, make the draft), never to the whole job: the steps between them run npm packages
+    # The token that may write is given only to the steps that need it (find, the branch at the
+    # signed commit, push the image, make the draft, the statement), never to the whole job: the steps between them run npm packages
     # and the code under test, which must not be able to push an image or change a release.
     steps:
       # "tools" is the newest v3, with the signatures and the scripts that
@@ -107,6 +108,15 @@ jobs:
             echo "previous=${previous#v}"
           } >>"$GITHUB_OUTPUT"
           echo "Preparing $version from the commit $commit. The release before is ${previous#v}."
+      # GitHub refuses the draft at the end when no branch points at the signed
+      # commit (release/name-commit.sh says why), so this comes before any building.
+      - name: Make sure that a branch points at the signed commit
+        if: steps.find.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.find.outputs.version }}
+          COMMIT: ${{ steps.find.outputs.commit }}
+        run: tools/platform/release/name-commit.sh "$VERSION" "$COMMIT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.find.outputs.version != ''
         with:
