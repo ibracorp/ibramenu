@@ -10,6 +10,17 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
+### New
+
+- **One page says what is proven.** [What is proven](docs/proven.md) lists every feature with
+  how it is checked automatically and what happened on real machines, and says "No" where
+  nobody has seen it work there. It replaces the sentences about what was tried that were spread
+  over the guide and did not always agree.
+- **A release is complete before it is public.** The image and the packages of a version are
+  now built and tested before its release appears, so an update right after an announcement
+  no longer finds the version before. Each release is also tried as an update from the one
+  before, with a real agent, and back again. [Update](docs/update.md)
+
 ### Security
 
 - **The install commands download from a release.** The guide's commands for `install.sh`,

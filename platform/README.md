@@ -1,8 +1,8 @@
 # IBRAMENU 3.0
 
 The web platform that will follow the Bash menu: one page for your Proxmox VE servers, Linux
-servers, Docker and apps. **This is an early version, for testing.** It has had one full test on
-a real server, so use it on things you can afford to lose.
+servers, Docker and apps. **This is an early version, for testing.** Use it on things you can afford
+to lose: [What is proven](docs/proven.md) says how far each feature has been tried.
 
 It shows the nodes, virtual machines, containers, storage and backup jobs of your Proxmox VE
 servers, and what needs attention. It only reads, until you turn on more. Then it can start, stop,
@@ -46,6 +46,7 @@ and how to report a problem. Coming from the Bash menu? See
 | [Back up and restore IBRAMENU](docs/backup.md) | From the web page or by hand, and moving to a new machine |
 | [When something goes wrong](docs/troubleshooting.md) | Common problems, how to fix them, and how to report one with a diagnostics file |
 | [What it does not do yet](docs/limits.md) | The honest list |
+| [What is proven](docs/proven.md) | How far each feature has been tried, in the checks and on real machines |
 | [How it works](docs/how-it-works.md) | Sign-in, Proxmox connections, the release key and the agent |
 | [Work on IBRAMENU](docs/develop.md) | Build, test and change the code |
 
@@ -75,7 +76,7 @@ sudo sh install.sh
 ```
 
 On a Proxmox VE node, one script creates a small container and installs IBRAMENU in it (from the
-second preview on, and not tried on a real node yet):
+second preview on):
 [On Proxmox, with one command](docs/install.md#on-proxmox-with-one-command).
 
 [Install](docs/install.md) has the details of each, building from the code, and removing it.

@@ -1,0 +1,20 @@
+# Answers for Proxmox VE's unattended installer, for the throwaway machine
+# that proxmox-trial/run.sh starts. SSH_KEY is replaced with a key that is
+# made for that run. The password is never used and the machine is reachable
+# only from the computer that runs it.
+[global]
+keyboard = "en-us"
+country = "us"
+fqdn = "pve.trial.internal"
+mailto = "root@trial.internal"
+timezone = "UTC"
+root-password = "ROOT_PASSWORD"
+root-ssh-keys = ["SSH_KEY"]
+reboot-mode = "power-off"
+
+[network]
+source = "from-dhcp"
+
+[disk-setup]
+filesystem = "ext4"
+disk-list = ["sda"]

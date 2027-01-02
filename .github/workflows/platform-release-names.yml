@@ -1,0 +1,103 @@
+name: Platform release names
+
+# Runs when a release of IBRAMENU 3 is published, and puts the names that
+# people pull on the image: its version, and "preview" (for a full release
+# also "3", "3.0" and "latest"). The image itself was built, pushed without
+# a name and tested when the release was drafted ("Platform release draft"),
+# so nothing is built here: the names are put on exactly that image.
+#
+# A release that was made the older way, by a tag without a draft, has no
+# file image-digest.txt. This leaves it alone: "Platform release" builds it.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency: platform-release-names
+
+jobs:
+  names:
+    name: Name the image
+    if: github.repository == 'ibracorp/ibramenu' && startsWith(github.event.release.tag_name, 'v3.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ibracorp/ibramenu
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Read which image the release was drafted with
+        id: read
+        run: |
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^3\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::The tag must look like v3.0.0-preview.3 or v3.0.1."
+            exit 1
+          fi
+          mkdir -p /tmp/release
+          if ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern image-digest.txt --dir /tmp/release 2>/dev/null; then
+            echo "::notice::The release $TAG was not drafted by \"Platform release draft\". Nothing to name here."
+            exit 0
+          fi
+          image="$(tr -d ' \t\r\n' </tmp/release/image-digest.txt)"
+          if ! [[ "$image" =~ ^ghcr\.io/ibracorp/ibramenu@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image-digest.txt of the release does not name an image of IBRAMENU."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir /tmp/release
+          git tag -l 'v3.*' | sed 's/^v//' | grep -vxF "$version" >/tmp/published || true
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.read.outputs.image != ''
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Check that it is this version, with the agents that were signed
+        if: steps.read.outputs.image != ''
+        env:
+          VERSION: ${{ steps.read.outputs.version }}
+          PULL: ${{ steps.read.outputs.image }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          docker pull "$PULL"
+          docker tag "$PULL" ibramenu:published
+          # The signatures that are attached to the release, checked against
+          # the public key in the code of the tag.
+          mkdir -p "platform/release/signatures/$VERSION"
+          cp /tmp/release/*.sig "platform/release/signatures/$VERSION/"
+          platform/release/check-image.sh ibramenu:published "$VERSION"
+      - name: Put the names on the image
+        if: steps.read.outputs.image != ''
+        env:
+          VERSION: ${{ steps.read.outputs.version }}
+          PULL: ${{ steps.read.outputs.image }}
+        run: |
+          digest="${PULL#*@}"
+          # A version that was published is never replaced. Running this again for the same image is fine.
+          if there="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' 2>/dev/null | jq -r .digest)" &&
+            [ -n "$there" ] && [ "$there" != "$digest" ]; then
+            echo "::error::$IMAGE:$VERSION exists already and is another image. Nothing was changed."
+            exit 1
+          fi
+          names=()
+          while read -r name; do names+=(--tag "$IMAGE:$name"); done < <(platform/release/image-tags.sh "$VERSION" /tmp/published)
+          docker buildx imagetools create "${names[@]}" "$PULL"
+          # What people get without signing in.
+          docker logout ghcr.io
+          got="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          [ "$got" = "$digest" ] || { echo "::error::$IMAGE:$VERSION can't be read without signing in, or is not the image of the release."; exit 1; }
+          {
+            echo "## IBRAMENU $VERSION is published"
+            echo
+            echo "\`$PULL\` now has the names: $(platform/release/image-tags.sh "$VERSION" /tmp/published | paste -sd' ')"
+          } >>"$GITHUB_STEP_SUMMARY"

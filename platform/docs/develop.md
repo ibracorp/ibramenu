@@ -17,6 +17,10 @@ You need Go 1.27, Node.js 26 and `make`. `make run` builds and starts it on <htt
 | `release/build-programs.sh VERSION FOLDER` | Builds the packages that people without Docker install, and puts the installers, `compose.yaml` and the checksums beside them |
 | `./test-image.sh` | Builds the container image and tests it |
 | `release/rehearse.sh` | Goes through a whole release with a throwaway key, and publishes nothing. Needs Docker |
+| `release/test-scripts.sh` | Signs a version in a scratch copy with a throwaway key and tests the scripts that prepare a release. Needs no Docker |
+| `release/rehearse-upgrade.sh` | Builds the release before and this code as images, updates from one to the other with a real agent in a container, and goes back. Needs Docker and the tags (`git fetch --tags`) |
+| `go test ./docs -run Proven -update` | Writes `docs/proven.md` again after a change to `docs/proof.yaml` |
+| `proxmox-trial/run.sh` | A trial: installs a real Proxmox VE in a virtual machine and lets IBRAMENU work against it. Only for a throwaway machine with KVM |
 | `cd web && npm run dev` | Shows changes to the web interface at once. Keep `./bin/ibramenu` running beside it |
 
 | Folder | What is in it |
@@ -50,7 +54,8 @@ You need Go 1.27, Node.js 26 and `make`. `make run` builds and starts it on <htt
 | `catalogue` | The app recipes, their format and their checks. It has [a guide of its own](../catalogue/README.md) |
 | `browser-test` | What `./test-browser.sh` runs: every page of the demo in a real browser |
 | `packaging` | The systemd service file, and the script that installs IBRAMENU without Docker |
-| `docs` | The guide. `go test ./docs` checks every link between its pages and from the program into it |
+| `docs` | The guide. `go test ./docs` checks every link between its pages and from the program into it. `proof.yaml` is the one place that says what was tried on real machines: `proven.md` is written from it |
+| `proxmox-trial` | A trial of a real Proxmox VE on GitHub's test machines. Not one of the checks yet |
 
 **After adding, removing or updating a part that IBRAMENU is built with** (a Go module or a
 package of the web interface), write the licence files again with

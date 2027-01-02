@@ -174,4 +174,4 @@ one run.
 - Open each new app straight away and set up its first account. The step "Install the apps"
   says under each installed app what to do first.
 
-Not yet tried on a real Proxmox server: so far it has run against the tests' stand-in for Proxmox.
+How far this has been tried: [What is proven](proven.md#create).

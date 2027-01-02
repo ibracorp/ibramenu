@@ -13,28 +13,43 @@ The published image still has to contain signed agents. That works because the a
 same on every computer, byte for byte:
 
 1. On your own computer, `release/sign.sh` builds the agents and signs them with the key. Out come
-   two small signature files. They are not secret, and go into the repository.
-2. On GitHub, the release build makes the agents again from the same code and compares them with
-   those signatures. Only when they fit does it put them in the image and publish it.
+   a few lines to paste: the version, the commit that was signed, and one signature for each kind
+   of processor. They are not secret, and go into the repository.
+2. On GitHub, the release build makes the agents again from that commit and compares them with
+   those signatures. Only when they fit does it put them in the image and the packages.
 
 So GitHub never needs the key, and nobody who gets into the GitHub account can sign an agent.
 Without the key's public half and signatures for exactly that version, the release build stops
-before it publishes anything. (Someone in the GitHub account could still publish a bad image of
+before it makes anything. (Someone in the GitHub account could still publish a bad image of
 IBRAMENU itself. What they cannot do is push a program to the servers that agents run on.)
+
+A release is **drafted before it is published**. GitHub builds the image and the packages, tests
+them, and puts everything into a draft release that only the maintainers see. Nothing has a name
+that people pull or download until you press **Publish release**, and that press only puts names
+on what was built and tested already.
 
 | File | What it is |
 |---|---|
 | `release/public-key` | The public half of the release key. Built into every agent. One key on a line |
-| `release/signatures/VERSION/` | The signatures of that version's agents |
+| `release/signatures/VERSION/` | The signatures of that version's agents, and `commit`, which names the commit that was signed |
 | `release/build-agents.sh` | The one place that says how an agent is built |
-| `release/sign.sh` | Signs a version on your computer |
+| `release/sign.sh` | Signs a version on your computer, and prints the lines to paste |
+| `release/take-signatures.sh` | Turns the pasted lines into `release/signatures/VERSION/`, after checking them |
+| `release/check-signatures.sh` | Builds the agents from the signed commit and checks the signatures. Runs with every pull request |
+| `release/waiting.sh` | Lists the versions that are signed and not published |
+| `release/notes.sh` | Takes the release notes of a version out of the changelog |
+| `release/image-tags.sh` | Says which names the image of a version gets |
+| `release/test-scripts.sh` | Tests the scripts above with a throwaway key. Runs with every pull request |
 | `release/rehearse.sh` | Goes through a whole release with a throwaway key. Runs with every pull request |
+| `release/rehearse-upgrade.sh` | Updates from the release before to the new one and back, with a real agent. Runs with every pull request and before every draft |
 | `release/build-programs.sh` | Builds the packages for installing without Docker, with the signed agents inside |
 | `packaging/install.sh` | What people without Docker run. It downloads a package from the release and installs it |
 | `packaging/proxmox-install.sh` | What people run in the shell of a Proxmox node. It creates a container and installs a package in it |
 | `release/compose.yaml` | What people download to run the image |
 | `release/name-in-guide.sh` | Points the guide's download commands at a release that was published |
-| `.github/workflows/platform-release.yml` | Builds, checks and publishes the image when a tag is made, and attaches the packages, both installers, `compose.yaml` and the checksums to the release |
+| `.github/workflows/platform-release-draft.yml` | Builds, tests and drafts a release when signatures with a `commit` are merged into `v3` |
+| `.github/workflows/platform-release-names.yml` | Puts the names on the image when the draft is published |
+| `.github/workflows/platform-release.yml` | The older way: builds and publishes when a tag is made. Kept until one release has gone out the new way |
 
 ## Once: make the release key
 
@@ -109,63 +124,122 @@ password manager that is backed up.
 Previews are numbered `3.0.0-preview.1`, `3.0.0-preview.2` and so on. An agent takes a preview
 with a higher number, and later `3.0.0` itself, and never goes back.
 
-1. **Wait** until the checks on `v3` are green and nothing else is about to be merged.
-2. **Sign** on your own computer, in the newest code:
+1. **Choose the commit.** The checks on `v3` are green, and the changelog has what the version
+   holds. The release is built from the commit you sign, not from whatever `v3` holds later, so
+   work on `v3` can go on while you sign, test and publish.
+2. **Sign** on your own computer, in that code:
 
    ```bash
    cd ibramenu/platform
    git checkout v3 && git pull
-   release/sign.sh 3.0.0-preview.1
+   release/sign.sh 3.0.0-preview.3
    ```
 
-   It builds the agents and asks for the private key. Paste the whole line from the password
-   manager and press Enter. Nothing is shown and the key is not saved. The script saves the
-   signatures on a new branch, `sign-3.0.0-preview.1`, and prints the one command that sends it
-   to GitHub. Run that, open the pull request into `v3`, and merge it when its checks pass. The
-   checks build the agents again and compare them with your signatures.
+   It lists the files of the agent that changed since the release before, builds the agents and
+   asks for the private key. Paste the whole line from the password manager and press Enter.
+   Nothing is shown and the key is not saved. It then prints four lines between two rows of
+   dashes: the version, the commit and two signatures. Nothing is saved, committed or pushed, so
+   there is no GitHub sign-in and no git name to set up.
 
-   If the script stops, it says why and nothing is signed or pushed. Fix what it names and run
-   it again.
-3. **Publish** on GitHub: **Releases**, **Draft a new release**.
-   - Tag: type `v3.0.0-preview.1` and choose **Create new tag**. Target: **`v3`**, not `main`.
-   - Tick **Set as a pre-release**, and leave **Set as the latest release** off, so that 2.5
-     stays the latest release.
-   - Publish. The tag starts the workflow **Platform release**, which checks the signatures,
-     builds and tests the image, and publishes `ghcr.io/ibracorp/ibramenu:3.0.0-preview.1` and
-     `:preview`. Watch it under **Actions**. It takes about five minutes: until it is green,
-     `:preview` is still the version before, so update your own installation and announce the
-     release only after that.
-   - A second job, **programs**, builds the packages for installing without Docker and attaches
-     them to the release you just published: `ibramenu-VERSION-linux-amd64.tar.gz`, the same
-     for `arm64`, `install.sh`, `proxmox-install.sh`, `compose.yaml` and `SHA256SUMS`, which
-     lists them all. If it says there is no release for the tag yet, the tag was
-     made without a release: publish the release, then run that job again. It never replaces
-     files that are already there.
-   - When both jobs are green, point the guide at the new version:
-     `release/name-in-guide.sh 3.0.0-preview.3`, and open a pull request with what it changed.
-     The guide's commands download `install.sh`, `proxmox-install.sh` and `compose.yaml` from a
-     release, never from the `v3` branch, so a change to them reaches people only when you
-     publish. The script refuses while the release has no files. Until that pull request is
-     merged, the guide keeps downloading from the version before, which still works. Make the
-     same change to the `README.md` on `main`.
-   - Move the lines under "Not released yet" in [CHANGELOG.md](../CHANGELOG.md) under the new
-     version, in a pull request, and use them as the release notes.
-4. **The first time only,** make the image public: on the organisation's **Packages** page open
-   `ibramenu`, **Package settings**, **Change visibility**, **Public**.
-5. **Try it** on a machine that has never built IBRAMENU, with the steps in
-   [the preview notes](../PREVIEW.md). The foot of every page must show the new version. Try the
-   [install script](../docs/install.md#without-docker) once on a machine without Docker too.
-   From the next day on, installations of the previous version show a notice about the new one.
+   If the script stops, it says why and nothing is signed. Fix what it names and run it again.
+3. **Paste the four lines** to whoever prepares the pull request, for example into the project
+   chat. They are not secret. Check first that none of them holds the word `PRIVATE`.
+   `release/take-signatures.sh` reads them, builds the agents from that commit again, and only
+   when the signatures fit writes `release/signatures/3.0.0-preview.3/`. That folder goes into a
+   pull request into `v3`.
+4. **Approve that pull request** with the "Owner approval" check, and merge it. The merge starts
+   **Platform release draft** under **Actions**, which takes about fifteen minutes:
+   - it stops unless the signed commit is on `v3` and "Platform checks" passed there,
+   - it builds the agents again and stops unless your signatures fit them,
+   - it builds the image for both kinds of processor and pushes it **without a name**, then pulls
+     that exact image back and tests it,
+   - it runs the update from the release before (its published image, with a real agent) to the
+     new image: the data opens, sign-in survives, **Update all agents** brings the agent to the
+     new version, and the way back from [the guide](../docs/update.md#go-back-to-the-version-before) works,
+   - it builds the packages, installs one and removes it,
+   - it makes a **draft release** with the notes from [CHANGELOG.md](../CHANGELOG.md) and every
+     file: both packages, `install.sh`, `proxmox-install.sh`, `compose.yaml`, `SHA256SUMS`, the
+     two signatures and `image-digest.txt`, which names the image.
+
+   The run's summary shows the image and how to try exactly that image on your own installation
+   before anything is public.
+5. **Publish.** Open the draft under **Releases** and read it. For a preview, **Set as a
+   pre-release** is ticked already: leave **Set as the latest release** off. Press **Publish
+   release**. That makes the tag, on the commit you signed, and starts **Platform release
+   names**, which checks the image once more and puts its names on it:
+   `ghcr.io/ibracorp/ibramenu:3.0.0-preview.3` and `:preview`. It takes about two minutes and
+   builds nothing. Until it is green, `:preview` is still the version before.
+6. **Afterwards,** in one pull request into `v3`: `release/name-in-guide.sh 3.0.0-preview.3`
+   points the guide's download commands at the new version (it refuses while the release has no
+   files), and the lines under "Not released yet" in the changelog move under a heading with the
+   version. Make the same change to the download command in the `README.md` on `main`.
+7. **Try it** on a machine that has never built IBRAMENU, with the steps in
+   [the preview notes](../PREVIEW.md). The foot of every page must show the new version. From
+   the next day on, installations of the previous version show a notice about the new one.
+
+**The first time only,** make the image public: on the organisation's **Packages** page open
+`ibramenu`, **Package settings**, **Change visibility**, **Public**.
+
+**Worth turning on once a release has gone out this way:** under **Settings**, **General**,
+**Releases**, "Enable release immutability". A published release can then no longer get other
+files or another tag. The older way below attaches its files after publishing, so it stops
+working with that setting.
+
+### The older way, by a tag
+
+Up to `3.0.0-preview.2` a release was made the other way round: signatures without a `commit`
+file were merged, a release with a new tag was published by hand, and the tag started
+**Platform release**, which built and published the image and attached the packages a few
+minutes later. That still works for a preview whose signature folder has no `commit` file, and
+is there as a fallback. It can't publish `3.0.0`, and it is removed once a release has gone out
+as a draft first.
+
+## The day of 3.0.0
+
+What exists for it, and what is still a decision.
+
+- **The version.** `release/sign.sh 3.0.0` and the draft work as for a preview. The draft is not
+  a pre-release. Tick **Set as the latest release** when you publish it, if 3.0.0 is to be what
+  GitHub shows first and what `releases/latest` leads to: that is the owner's choice on the day.
+- **The image's names.** `3.0.0`, `3.0`, `3`, `latest` and `preview`. `preview` follows every
+  release, so people who installed a preview arrive at 3.0.0 with the update they know, and the
+  notice in their installation tells them. No name ever moves back to an older version: 3.0.1
+  published after 3.1.0 gets only `3.0.1` and `3.0` (`release/image-tags.sh`, tested in
+  `release/test-scripts.sh`).
+- **`release/compose.yaml`** follows `:preview` today. In the pull request before 3.0.0 is
+  signed, change its default to `:3`, so that new installs get full releases only, and say in
+  the guide how to follow previews.
+- **The guide's download commands** already take a full version (`release/name-in-guide.sh`,
+  `go test ./docs`), and so do `packaging/install.sh`, which prefers a full release over a
+  preview once there is one, and the update notice.
+- **Not decided: which branch holds what.** Today `main` holds IBRAMENU 2, and its updater
+  `ibraupdate` follows `main`. If 3.0 moves to `main` on the day, every IBRAMENU 2 install that
+  updates gets a folder it can't run. The safe order is: give IBRAMENU 2 a branch of its own
+  (for example `2.x`), publish a 2.x release whose updater follows that branch, wait until
+  installs have taken it, and only then move 3.0 to `main`. Or leave both where they are and
+  only change GitHub's default branch. The owner decides, and either way it is a change on
+  `main` with its own pull requests.
+- **When 3.0 moves,** the workflows that say so in their first lines change with it:
+  `catalogue-weekly.yml` and `security-scan.yml` (take out `ref: v3`), the `branches: [v3]` of
+  `platform.yml` and `platform-release-draft.yml`, the check that a signed commit is on `v3`,
+  and the links from the program into the guide (`blob/v3/`).
 
 IBRAMENU 2.x is not touched by any of this. It reads the file `version` on `main`, and a tag or a
 release does not change that.
 
 ## When something goes wrong
 
-- **"The program is not the one that was signed"** in the release build: the code of the agent
-  changed between signing and the tag. Nothing was published. Delete the tag and the release,
-  remove `release/signatures/VERSION` in a pull request, and sign again on the newest `v3`.
-- **A version that was published is never replaced.** Fix the problem and publish the next number.
+- **The draft run failed.** Nothing is public: no tag, no name on an image, no release that
+  anyone but the maintainers can see. Read which step stopped under **Actions**. If GitHub had a
+  bad moment, run the failed job again. If the code has to change, merge the fix, sign again at
+  the new commit with the same version, and merge the new signatures: the draft is made again.
+  A version number is only used up once its release is published.
+- **Signed the wrong commit, or a fix has to go in before publishing:** sign again, as above.
+  The newest signatures replace the older ones and the older draft.
+- **"The program is not the one that was signed":** the signatures don't belong to the commit
+  they name, or the lines were damaged on the way. Paste them again, or sign again.
+- **A version that was published is never replaced.** Its tag can't be moved or deleted. Fix the
+  problem and publish the next number.
 - **The key may have leaked** (pasted somewhere, a stolen laptop with the note open): make a new
   key, add its public half as a second line in `release/public-key`, and publish a release signed
   with the **old** key. Agents that take it then trust both. From the release after that, sign

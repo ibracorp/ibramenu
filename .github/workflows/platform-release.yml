@@ -1,6 +1,12 @@
 name: Platform release
 
-# Publishes an IBRAMENU 3.0 preview: the container image, and the packages
+# The older way to publish an IBRAMENU 3.0 preview, kept until a release has
+# gone out the new way: "Platform release draft" prepares everything as a
+# draft before anything is public, for a version whose signatures come with
+# a file "commit" (platform/release/README.md). For such a version this
+# workflow does nothing.
+#
+# It publishes a preview: the container image, and the packages
 # for installing without Docker, which are attached to the release together
 # with the installers and the Compose file that the guide links. It runs only
 # when someone makes a tag such as v3.0.0-preview.1, never when a pull
@@ -22,8 +28,32 @@ permissions:
 concurrency: platform-release
 
 jobs:
-  image:
+  # A version that was signed with its commit named is drafted before it is
+  # published, and its tag is made by publishing that draft.
+  way:
     if: github.repository == 'ibracorp/ibramenu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag-first: ${{ steps.look.outputs.tag-first }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Look at how this version was signed
+        id: look
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if git cat-file -e "origin/v3:platform/release/signatures/$version/commit" 2>/dev/null; then
+            echo "::notice::$version was drafted before it was published. \"Platform release names\" finishes it, and this workflow has nothing to do."
+            echo "tag-first=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "tag-first=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  image:
+    needs: way
+    if: needs.way.outputs.tag-first == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -105,7 +135,8 @@ jobs:
   # that made the tag, with one list of checksums. This job stands by
   # itself, so it can be run again without the image job.
   programs:
-    if: github.repository == 'ibracorp/ibramenu'
+    needs: way
+    if: needs.way.outputs.tag-first == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

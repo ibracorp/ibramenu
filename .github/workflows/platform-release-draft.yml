@@ -1,0 +1,243 @@
+name: Platform release draft
+
+# Prepares a release of IBRAMENU 3 as a draft, so that nothing is public
+# before everything exists. It starts when a pull request brings a file
+# platform/release/signatures/VERSION/commit into v3: that file names the
+# commit that was signed with the project's release key, which is kept
+# offline and is never on GitHub (platform/release/README.md).
+#
+# From that commit, and only when the signatures fit the agents it builds,
+# this builds the image and pushes it without any name, tests that exact
+# image, rehearses the update from the release before, builds the packages,
+# and makes a draft release that holds it all. Publishing stays a person's
+# press on Publish. Only then does "Platform release names" put the names
+# people pull on the image.
+#
+# A version that is signed again before it is published is prepared again,
+# and its older draft is replaced. A published version is never replaced.
+
+on:
+  push:
+    branches: [v3]
+    paths: ["platform/release/signatures/*/commit"]
+
+permissions:
+  contents: read
+
+concurrency: platform-release-draft
+
+jobs:
+  draft:
+    name: Draft the release
+    if: github.repository == 'ibracorp/ibramenu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # makes the draft release, and nothing else
+      packages: write
+      checks: read
+      # For the statements that say which run of this workflow built the image and the files.
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/ibracorp/ibramenu
+    # The token that may write is given only to the three steps that need it (find, push the
+    # image, make the draft), never to the whole job: the steps between them run npm packages
+    # and the code under test, which must not be able to push an image or change a release.
+    steps:
+      # "tools" is the newest v3, with the signatures and the scripts that
+      # prepare a release. "code" is the commit that was signed: the release
+      # is built from it, and from nothing that was merged later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: tools
+          fetch-depth: 0
+      - name: Find the version that waits to be released
+        id: find
+        working-directory: tools/platform
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          waiting="$(release/waiting.sh)"
+          if [ -z "$waiting" ]; then
+            echo "::notice::No signed version waits to be released. Nothing to do."
+            exit 0
+          fi
+          if [ "$(wc -l <<<"$waiting")" != 1 ]; then
+            echo "::error::More than one signed version waits to be released: $(tr '\n' ' ' <<<"$waiting"). Remove the folders of the ones that will not be released."
+            exit 1
+          fi
+          read -r version commit <<<"$waiting"
+          if ! git merge-base --is-ancestor "$commit" origin/v3; then
+            echo "::error::The commit $commit that $version was signed at is not on the v3 branch."
+            exit 1
+          fi
+          # Only a commit whose checks passed is released.
+          passed="$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs" -f check_name='Platform checks' -f per_page=100 \
+            --jq '[.check_runs[] | select(.conclusion == "success")] | length')"
+          if [ "${passed:-0}" -lt 1 ]; then
+            echo "::error::\"Platform checks\" has not passed on the commit $commit. Wait until it is green there, or sign a commit where it is, then run this again."
+            exit 1
+          fi
+          previous="$(git describe --tags --abbrev=0 --match 'v3.*' "$commit")"
+          git tag -l 'v3.*' | sed 's/^v//' >/tmp/published
+          {
+            echo "version=$version"
+            echo "commit=$commit"
+            echo "previous=${previous#v}"
+          } >>"$GITHUB_OUTPUT"
+          echo "Preparing $version from the commit $commit. The release before is ${previous#v}."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.find.outputs.version != ''
+        with:
+          persist-credentials: false
+          path: code
+          ref: ${{ steps.find.outputs.commit }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.find.outputs.version != ''
+        with:
+          go-version-file: code/platform/go.mod
+          cache-dependency-path: code/platform/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.find.outputs.version != ''
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: code/platform/web/package-lock.json
+      - name: Check the signatures before anything is built
+        if: steps.find.outputs.version != ''
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          tools/platform/release/check-signatures.sh "$VERSION"
+          # The signed commit is older than its signatures, so they are put into its code here.
+          rm -rf "code/platform/release/signatures/$VERSION"
+          cp -r "tools/platform/release/signatures/$VERSION" "code/platform/release/signatures/$VERSION"
+      - name: Build the image for both kinds of processor and push it without a name
+        id: image
+        if: steps.find.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          # A version that was published is never replaced.
+          if docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:$VERSION exists already. Choose the next number."
+            exit 1
+          fi
+          docker buildx create --use
+          # Pushed by its digest only: nobody who pulls a name gets it before the release is published.
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg VERSION="$VERSION" --build-arg RELEASE=yes \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file /tmp/image.json code/platform
+          digest="$(jq -r '."containerimage.digest"' /tmp/image.json)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Couldn't read the digest of the image that was pushed."; exit 1; }
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE@$digest"
+          # The later steps must not find the sign-in that this one left behind.
+          docker logout ghcr.io
+      - name: Test the image that was pushed
+        if: steps.find.outputs.version != ''
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          docker pull "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" ibramenu:candidate
+          code/platform/release/check-image.sh ibramenu:candidate "$VERSION"
+          code/platform/test-image.sh ibramenu:candidate
+      - name: Rehearse the update from the release before, and the way back
+        if: steps.find.outputs.version != ''
+        env:
+          PREVIOUS: ${{ steps.find.outputs.previous }}
+        run: |
+          docker pull "$IMAGE:$PREVIOUS"
+          tools/platform/release/rehearse-upgrade.sh "$IMAGE:$PREVIOUS" ibramenu:candidate
+      - name: Build the packages, with the agents that were signed
+        if: steps.find.outputs.version != ''
+        working-directory: code/platform
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+        run: RELEASE=yes release/build-programs.sh "$VERSION" /tmp/programs
+      - name: Install a package on this machine, and remove it again
+        if: steps.find.outputs.version != ''
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          mkdir /tmp/unpacked
+          tar -xzf "/tmp/programs/ibramenu-$VERSION-linux-amd64.tar.gz" -C /tmp/unpacked
+          package="/tmp/unpacked/ibramenu-$VERSION-linux-amd64"
+          test "$("$package/ibramenu" version)" = "$VERSION"
+          sudo sh "$package/install.sh" --from "$package"
+          curl -skf https://127.0.0.1:8090/api/v1/health
+          sudo sh /usr/local/lib/ibramenu/install.sh --uninstall --delete-data
+      - name: Make the draft release
+        if: steps.find.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.find.outputs.version }}
+          COMMIT: ${{ steps.find.outputs.commit }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          (cd /tmp/programs && sha256sum -c SHA256SUMS)
+          # What "Platform release names" reads after the release is published.
+          echo "$IMAGE@$DIGEST" >/tmp/programs/image-digest.txt
+          cp "tools/platform/release/signatures/$VERSION"/*.sig /tmp/programs/
+          tools/platform/release/notes.sh "$VERSION" code/platform/CHANGELOG.md >/tmp/notes.md
+          # A draft of this version from an earlier try is replaced. A published release is never touched.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"v$VERSION\") | \"\(.id) \(.draft)\"" >/tmp/existing
+          while read -r id draft; do
+            [ -n "$id" ] || continue
+            if [ "$draft" != true ]; then
+              echo "::error::The release v$VERSION is published already. Choose the next number."
+              exit 1
+            fi
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            echo "Removed the older draft of v$VERSION."
+          done </tmp/existing
+          kind=()
+          case "$VERSION" in *-preview.*) kind=(--prerelease) ;; esac
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft "${kind[@]}" \
+            --target "$COMMIT" --title "IBRAMENU $VERSION" --notes-file /tmp/notes.md \
+            /tmp/programs/ibramenu-*.tar.gz /tmp/programs/install.sh /tmp/programs/proxmox-install.sh \
+            /tmp/programs/compose.yaml /tmp/programs/SHA256SUMS /tmp/programs/*.sig /tmp/programs/image-digest.txt
+          {
+            echo "## IBRAMENU $VERSION is ready as a draft"
+            echo
+            echo "Nothing is public yet. The draft is under [Releases](https://github.com/$GITHUB_REPOSITORY/releases), built from the commit \`$COMMIT\`."
+            echo
+            echo "- The image was pushed without a name: \`$IMAGE@$DIGEST\`"
+            echo "- To try exactly that image before publishing:"
+            echo "  \`docker pull $IMAGE@$DIGEST && docker tag $IMAGE@$DIGEST $IMAGE:test-$VERSION\`, then \`IBRAMENU_VERSION=test-$VERSION\` in the \`.env\` file."
+            echo "- Names the image gets when the release is published: $(tools/platform/release/image-tags.sh "$VERSION" /tmp/published | paste -sd' ')"
+            echo
+            echo "To publish: open the draft, read it, and press **Publish release**."
+          } >>"$GITHUB_STEP_SUMMARY"
+      # Signed statements that the image and the files were built by this
+      # workflow. Anyone can check a download:
+      #   gh attestation verify oci://ghcr.io/ibracorp/ibramenu:VERSION --owner ibracorp
+      #   gh attestation verify proxmox-install.sh --owner ibracorp
+      # The draft exists by now, so a problem here must not fail the release.
+      - name: Sign a statement of where the image came from
+        if: steps.find.outputs.version != ''
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Sign a statement of where the files came from
+        if: steps.find.outputs.version != ''
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            /tmp/programs/ibramenu-*.tar.gz
+            /tmp/programs/install.sh
+            /tmp/programs/proxmox-install.sh
+            /tmp/programs/compose.yaml
