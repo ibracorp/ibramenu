@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -154,6 +155,18 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	// The stand-ins below are not in the database, and a saved link
+	// between a server and its guest refers to both.
+	for id := 1; id <= 6; id++ {
+		if _, err := db.Exec("INSERT INTO linux_hosts (id, name, key_pin, enrolled_at, enrolled_by) VALUES (?, 's', ?, 1, 'u')", id, fmt.Sprint("pin ", id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id := 1; id <= 2; id++ {
+		if _, err := db.Exec("INSERT INTO proxmox_connections (id, address, token_id, secret, fingerprint, created_at) VALUES (?, ?, 't', x'00', '', 1)", id, fmt.Sprint("https://pve", id, ".example:8006")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	linux := &fakeHosts{
 		list: []hosts.Host{
 			{ID: 1, Name: "alpha", Connected: true, Limits: allLimits("read-only"),

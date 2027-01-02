@@ -1243,6 +1243,20 @@ tbody tr.target {
   margin-top: 0.4rem;
 }
 
+/* On a Linux server's tile: asks which Proxmox guest it is. Only the question itself is red. */
+.guest-question {
+  color: var(--text);
+}
+
+.guest-question strong {
+  color: var(--bad);
+}
+
+.guest-question .row {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+}
+
 .confirm {
   margin: 1rem 0 0;
   padding: 0.25rem 1rem 1rem;
