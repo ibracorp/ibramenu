@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 /**
  * On a phone a table has no room for its columns, so style.css shows each row
@@ -46,4 +46,25 @@ export function useLabelledTables() {
     watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
     return () => watcher.disconnect();
   }, []);
+}
+
+/** The width up to which a page is laid out for a phone: tables are cards and the menu is at the bottom. */
+const narrow = "(max-width: 64rem)";
+
+/**
+ * True on a phone or in a narrow window. For the few places where a phone needs another order
+ * of the page, not only another look: the order a screen reader and the keyboard follow is the
+ * order things are in, so it is changed here and not with the style sheet.
+ */
+export function useNarrow(): boolean {
+  const [is, setIs] = useState(() => window.matchMedia?.(narrow).matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.(narrow);
+    if (!media) return;
+    const changed = () => setIs(media.matches);
+    changed();
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  }, []);
+  return is;
 }

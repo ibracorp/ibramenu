@@ -168,6 +168,22 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   the focus when it opens, Escape answers "Cancel", and afterwards the focus is back on the
   button you pressed, instead of at the top of the page. In the Power menu and the theme menu,
   the arrow keys, Home and End move through the choices.
+- **Every form checks its fields the same way.** A field says what is wrong under itself as soon
+  as you leave it, in plain words: "Use at least 12 characters. That's 5 so far.", "The two
+  passwords don't match.", "Enter a number from 1 to 60.". Before, most forms showed the
+  browser's own bubble, or only answered after the button was pressed. A form with something
+  wrong in it isn't sent, and the first such field gets the focus.
+- **Time zones are chosen from a list** on Maintenance and for scheduled backups, starting with
+  the zone of your own device. Nobody has to type "Australia/Sydney" exactly any more.
+- **On a phone, the Proxmox page starts with your guests.** Each guest is a short card with its
+  name, state, use and power buttons, about a third as tall as before. "More" shows the rest of
+  the card, with Snapshots, Backups and Resize. Nodes, storage and graphs are folded under the
+  guests. [The menu, and IBRAMENU on a phone](docs/first-setup.md#the-menu-and-ibramenu-on-a-phone)
+- **More actions say how they went, where you pressed.** A snapshot or a backup says "Snapshot
+  taken" or why it failed inside its panel. Adding or changing a schedule says so where the form
+  was. A schedule's card asks one thing at a time: opening "Remove" closes "Change". The
+  questions before removing a server, an alert place or a schedule, restarting a service,
+  installing updates and updating containers keep the keyboard's place as well.
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.

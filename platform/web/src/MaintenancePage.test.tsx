@@ -419,13 +419,20 @@ test("turns a schedule off, changes it and removes it", async () => {
   expect(body).toMatchObject({ name: "Every night", enabled: false, servers: [2], days: [1, 2, 3, 4, 5] });
   // The form closes once the change is saved.
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  // And the card says so, under the button that was pressed.
+  const after = within(screen.getByRole("button", { name: "Change Every night" }).closest("li")!);
+  expect((await after.findByRole("status")).textContent).toBe("Changes saved.");
 
   // A problem is shown on the schedule's own card.
   press("Run now: Every night");
   expect((await screen.findByRole("alert")).textContent).toBe("This schedule is running right now. Wait until it has finished.");
 
+  // A card asks one thing at a time: the remove question closes the form that Change opened.
+  press("Change Every night");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
   press("Remove Every night");
-  expect(screen.getByText("Remove the schedule Every night? Its results stay in the list below.")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Remove the schedule Every night?" }).textContent).toContain("Remove the schedule Every night? Its results stay in the list below.");
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(7);
   press("Yes, remove");
   await screen.findByText("No schedule yet. Add one with the buttons above.");

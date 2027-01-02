@@ -200,7 +200,7 @@ test("a container can have a console password, and has no guest agent", async ()
   type("Name", "pihole-2");
   type("Console password (optional)", "short");
   press("Review");
-  expect(await screen.findByText(/A console password must be 12 to 64 characters/)).toBeTruthy();
+  expect(await screen.findByText(/Use at least 12 characters/)).toBeTruthy();
   type("Console password (optional)", "correct-horse-battery");
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
   expect(await screen.findByText(/You sign in as root with the console password, on its console in Proxmox\./)).toBeTruthy();

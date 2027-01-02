@@ -17,6 +17,7 @@ import { ServicesPanel } from "./ServicesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { HostUsage } from "./Usage";
 import { formatPart, formatTime, formatUptime, formatUse } from "./format";
+import { Question } from "./Question";
 
 const refreshEvery = 10_000; // milliseconds
 
@@ -323,18 +324,18 @@ function HostCard({
       )}
       {asking && (
         <div className="opened asking">
-          <p>
-            <strong>Remove {host.name}?</strong> Nothing changes on the server. To uninstall the agent too, run this there as root:
-          </p>
-          <pre>/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall</pre>
-          <div className="row">
-            <button type="button" aria-label={`Yes, remove ${host.name}`} onClick={() => void remove()}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              Keep
-            </button>
-          </div>
+          <Question
+            title={`Remove ${host.name}?`}
+            warning="Nothing changes on the server. To uninstall the agent too, run this there as root:"
+            yes="Yes, remove"
+            yesName={`Yes, remove ${host.name}`}
+            danger
+            cancel="Keep"
+            onYes={() => void remove()}
+            onCancel={() => setAsking(false)}
+          >
+            <pre>/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall</pre>
+          </Question>
         </div>
       )}
       {problem && (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { addPerson, listPeople, Problem, removePerson, resetPerson, setPersonRole, type Person } from "./api";
-import { Field, Form } from "./Form";
+import { Field, Form, sameAs } from "./Form";
 import { formatTime } from "./format";
 import { roleWords, type Role } from "./Role";
 
@@ -72,7 +72,13 @@ const newPasswordFields = (
       minLength={12}
       maxLength={256}
     />
-    <Field name="people-repeat-password" label="Confirm their password" type="password" autoComplete="new-password" />
+    <Field
+      name="people-repeat-password"
+      label="Confirm their password"
+      type="password"
+      autoComplete="new-password"
+      check={sameAs("people-new-password", "The two passwords don't match.")}
+    />
   </>
 );
 
