@@ -342,6 +342,7 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 			parsed.Virtualization = cleanName(parsed.Virtualization)
 		}
 		parsed.MACs = slices.DeleteFunc(parsed.MACs, func(mac string) bool { return !ops.ValidMAC(mac) })
+		parsed.Disks = cleanDisks(parsed.Disks)
 		if len(parsed.MACs) > ops.MaxMACs {
 			parsed.MACs = parsed.MACs[:ops.MaxMACs]
 		}
@@ -362,4 +363,21 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// cleanDisks keeps what an agent may say about its file systems: a short
+// list of places with sizes that make sense.
+func cleanDisks(disks []ops.Disk) []ops.Disk {
+	var out []ops.Disk
+	for _, d := range disks {
+		mount := clean(d.Mount, 200)
+		if len(out) == ops.MaxDisks || !strings.HasPrefix(mount, "/") || d.Total <= 0 || d.Used < 0 || d.Used > d.Total {
+			continue
+		}
+		if d.Files <= 0 || d.FilesUsed < 0 || d.FilesUsed > d.Files {
+			d.Files, d.FilesUsed = 0, 0
+		}
+		out = append(out, ops.Disk{Mount: mount, Type: clean(d.Type, 20), Total: d.Total, Used: d.Used, Files: d.Files, FilesUsed: d.FilesUsed})
+	}
+	return out
 }

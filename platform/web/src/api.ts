@@ -498,6 +498,8 @@ export interface SystemFacts {
   /** Bytes, of the root file system. */
   diskTotal: number;
   diskUsed: number;
+  /** The server's own file systems, "/" first. Older agents report none. */
+  disks?: { mount: string; type: string; total: number; used: number; files?: number; filesUsed?: number }[];
   rebootRequired: boolean;
 }
 

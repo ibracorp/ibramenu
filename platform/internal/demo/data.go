@@ -127,7 +127,8 @@ func machines(dir, version string) ([]*machine, error) {
 	system := func(name, osName, id, osVersion, kernel, virtualization string, guest, cpus int, load float64, memory, used, disk, diskUsed float64) ops.SystemFacts {
 		return ops.SystemFacts{Hostname: name, OS: osName, OSID: id, OSVersion: osVersion, Kernel: kernel, Arch: "amd64",
 			Virtualization: virtualization, CPUs: cpus, Load1: load, MemoryTotal: int64(memory * gib), MemoryUsed: int64(used * gib),
-			DiskTotal: int64(disk * gib), DiskUsed: int64(diskUsed * gib), MACs: []string{mac(guest)}}
+			DiskTotal: int64(disk * gib), DiskUsed: int64(diskUsed * gib), MACs: []string{mac(guest)},
+			Disks: []ops.Disk{{Mount: "/", Type: "ext4", Total: int64(disk * gib), Used: int64(diskUsed * gib), Files: int64(disk * 65536), FilesUsed: int64(diskUsed * 21000)}}}
 	}
 	manage := policy.Policy{System: "manage", Services: "manage", Docker: "manage"}
 	common := []ops.Service{
@@ -165,8 +166,10 @@ func machines(dir, version string) ([]*machine, error) {
 	// left an app behind that can be taken over.
 	mediaPolicy := manage
 	mediaPolicy.AppAccess = []string{"host-network", "device:/dev/dri"}
-	media, err := newMachine(filepath.Join(dir, "media"), version,
-		system("media", "Ubuntu 24.04.3 LTS", "ubuntu", "24.04", "6.8.0-88-generic", "kvm", 101, 6, 1.86, 16, 9.8, 120, 71),
+	mediaFacts := system("media", "Ubuntu 24.04.3 LTS", "ubuntu", "24.04", "6.8.0-88-generic", "kvm", 101, 6, 1.86, 16, 9.8, 120, 71)
+	// Its films and series are on a disk of their own.
+	mediaFacts.Disks = append(mediaFacts.Disks, ops.Disk{Mount: "/srv/media", Type: "xfs", Total: 2000 * gib, Used: 1460 * gib, Files: 209715200, FilesUsed: 48211})
+	media, err := newMachine(filepath.Join(dir, "media"), version, mediaFacts,
 		mediaPolicy, 12*24*time.Hour, "192.0.2.22")
 	if err != nil {
 		return nil, err

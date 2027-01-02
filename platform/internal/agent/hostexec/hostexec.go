@@ -284,6 +284,8 @@ func (e *Executor) systemInfo(ctx context.Context) ops.SystemFacts {
 		facts.DiskUsed = int64(disk.Blocks-disk.Bfree) * size
 	}
 
+	facts.Disks = e.disks()
+
 	// Debian and Ubuntu make this file when an update needs a restart.
 	_, err := os.Stat(filepath.Join(e.Root, "/run/reboot-required"))
 	facts.RebootRequired = err == nil
@@ -303,6 +305,68 @@ func (e *Executor) systemInfo(ctx context.Context) ops.SystemFacts {
 // Interfaces that Docker, a bridge or a firewall made on the host. Their
 // addresses say nothing about which machine this is.
 var madeUp = []string{"lo", "veth", "docker", "br-", "virbr", "tap", "fwbr", "fwpr", "fwln", "cni", "flannel", "tailscale", "wg", "tun"}
+
+// onDisk are the file systems that sit on a disk of the host itself. A
+// network share is left out on purpose: asking one that has gone away for
+// its size never returns.
+var onDisk = []string{"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk"}
+
+// notOurs are the places whose file systems belong to containers, not to
+// the host.
+var notOurs = []string{"/proc", "/sys", "/dev", "/run", "/snap", "/var/lib/docker", "/var/lib/containers", "/var/lib/containerd", "/var/lib/kubelet", "/var/lib/lxc", "/var/lib/lxcfs"}
+
+// unescape reads a path as /proc/mounts writes it, with a space as "\040".
+func unescape(text string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\\' && i+3 < len(text) {
+			if n, err := strconv.ParseUint(text[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(n))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(text[i])
+	}
+	return b.String()
+}
+
+// disks returns the host's own file systems with their room, the root
+// file system first. One that is mounted in several places is named once,
+// by its first place.
+func (e *Executor) disks() []ops.Disk {
+	list := []ops.Disk{}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(e.read("/proc/mounts"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || len(list) == ops.MaxDisks {
+			continue
+		}
+		device, mount, kind := unescape(fields[0]), unescape(fields[1]), fields[2]
+		if !slices.Contains(onDisk, kind) || seen[device] || len(mount) > 200 || !strings.HasPrefix(mount, "/") {
+			continue
+		}
+		if slices.ContainsFunc(notOurs, func(dir string) bool { return mount == dir || strings.HasPrefix(mount, dir+"/") }) {
+			continue
+		}
+		var fs syscall.Statfs_t
+		if err := syscall.Statfs(filepath.Join(e.Root, mount), &fs); err != nil || fs.Blocks == 0 {
+			continue
+		}
+		seen[device] = true
+		size := int64(fs.Bsize)
+		d := ops.Disk{Mount: mount, Type: kind, Total: int64(fs.Blocks) * size, Used: int64(fs.Blocks-fs.Bfree) * size}
+		if fs.Files > 0 && fs.Ffree <= fs.Files {
+			d.Files, d.FilesUsed = int64(fs.Files), int64(fs.Files-fs.Ffree)
+		}
+		if mount == "/" {
+			list = append([]ops.Disk{d}, list...)
+		} else {
+			list = append(list, d)
+		}
+	}
+	return list
+}
 
 // macs returns the hardware addresses of the host's own network interfaces.
 func (e *Executor) macs() []string {

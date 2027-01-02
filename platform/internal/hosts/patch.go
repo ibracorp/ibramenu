@@ -355,6 +355,12 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 		return s.failPatchStep(ctx, run, step, fmt.Sprintf("Pre-update check: only %d MB free on its disk. Updates need at least %d MB.",
 			free>>20, minFreeDisk>>20))
 	}
+	// Packages are downloaded to /var and unpacked from there, and /var is
+	// a disk of its own on some servers.
+	if d, ok := facts.DiskFor("/var/cache/apt"); ok && d.Mount != "/" && d.Total-d.Used < minFreeDisk {
+		return s.failPatchStep(ctx, run, step, fmt.Sprintf("Pre-update check: only %d MB free on its disk at %s. Updates need at least %d MB.",
+			(d.Total-d.Used)>>20, d.Mount, minFreeDisk>>20))
+	}
 	// Which services had failed already is noted, so that only new failures count.
 	// Another program that installs packages right now would make the updates fail halfway.
 	waiting, err := s.Updates(ctx, step.HostID)

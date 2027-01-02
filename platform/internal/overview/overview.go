@@ -359,6 +359,9 @@ func (s *Service) readHost(ctx context.Context, host hosts.Host) LinuxServer {
 					add(Attention, Health, "Its disk is %d%% full, with %.1f GB free.", percent(part), float64(facts.DiskTotal-facts.DiskUsed)/(1<<30))
 				}
 			}
+			for _, note := range hosts.DiskNotes(*facts, fullFrom) {
+				add(Attention, Health, "%s", note)
+			}
 			server.RebootRequired = facts.RebootRequired
 		}
 	}

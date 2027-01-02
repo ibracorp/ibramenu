@@ -169,6 +169,31 @@ func TestAGuestThatSomeoneStoppedIsNoAlert(t *testing.T) {
 	}
 }
 
+func TestAnotherDiskOfAServerAndItsRoomForFiles(t *testing.T) {
+	f, linux, _, _ := watching(t, Disk)
+	host := func(used, files int64) []hosts.Host {
+		return []hosts.Host{{ID: 7, Name: "media", Connected: true, Facts: &ops.SystemFacts{DiskTotal: 100 * gb, DiskUsed: 10 * gb, Disks: []ops.Disk{
+			{Mount: "/", Total: 100 * gb, Used: 10 * gb, Files: 1000, FilesUsed: files},
+			{Mount: "/srv/films", Total: 100 * gb, Used: used * gb}}}}}
+	}
+	linux.list = host(95, 990)
+	f.Look(t.Context())
+	f.later(6 * time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); got != "problem: The disk at / of media has room for only 10 more files; problem: The disk at /srv/films of media is 95% full" {
+		t.Fatalf("got %q", got)
+	}
+	linux.list = host(40, 100)
+	f.later(time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); !strings.HasSuffix(got, "recovered: The disk at / of media has room for files again; recovered: The disk at /srv/films of media has room again") {
+		t.Fatalf("got %q", got)
+	}
+	if notes := hosts.DiskNotes(*host(95, 990)[0].Facts, 0.9); len(notes) != 2 || notes[1] != "Its disk at /srv/films is 95% full, with 5.0 GB free." {
+		t.Errorf("got %q", notes)
+	}
+}
+
 func TestADiskThatIsNearlyFull(t *testing.T) {
 	f, linux, servers, _ := watching(t, Disk)
 	host := func(used int64, connected bool) []hosts.Host {

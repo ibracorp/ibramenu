@@ -506,6 +506,49 @@ func TestSystemInfoReportsHardwareAddresses(t *testing.T) {
 	}
 }
 
+func TestSystemInfoReportsEveryDiskOfItsOwn(t *testing.T) {
+	e, _ := executor(t, `{"system":"read-only"}`)
+	for _, dir := range []string{"proc", "var", "srv/my films", "mnt/share", "var/lib/docker/overlay2/x", "home"} {
+		if err := os.MkdirAll(filepath.Join(e.Root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mounts := `/dev/sda2 / ext4 rw 0 0
+proc /proc proc rw 0 0
+tmpfs /run tmpfs rw 0 0
+/dev/sda3 /var xfs rw 0 0
+/dev/sdb1 /srv/my\040films ext4 rw 0 0
+/dev/sdb1 /home ext4 rw 0 0
+nas:/films /mnt/share nfs4 rw 0 0
+overlay /var/lib/docker/overlay2/x overlay rw 0 0
+/dev/sdc1 /gone ext4 rw 0 0
+`
+	if err := os.WriteFile(filepath.Join(e.Root, "proc/mounts"), []byte(mounts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := e.Do(t.Context(), ops.Request{Op: ops.SystemInfo})
+	var facts ops.SystemFacts
+	if err := json.Unmarshal(res.Data, &facts); err != nil || !res.OK {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	var places []string
+	for _, d := range facts.Disks {
+		places = append(places, d.Mount+" "+d.Type)
+		if d.Total <= 0 || d.Used < 0 || d.Used > d.Total {
+			t.Errorf("%s: %d of %d", d.Mount, d.Used, d.Total)
+		}
+	}
+	if want := []string{"/ ext4", "/var xfs", "/srv/my films ext4"}; !slices.Equal(places, want) {
+		t.Errorf("got %q, want %q", places, want)
+	}
+	if d, ok := facts.DiskFor("/var/cache/apt"); !ok || d.Mount != "/var" {
+		t.Errorf("the disk of /var/cache/apt: %+v", d)
+	}
+	if d, ok := facts.DiskFor("/variable"); !ok || d.Mount != "/" {
+		t.Errorf("the disk of /variable: %+v", d)
+	}
+}
+
 func TestRebootAndShutDown(t *testing.T) {
 	for _, test := range []struct{ action, runs, says string }{
 		{"reboot", "systemctl reboot", "reboots"},

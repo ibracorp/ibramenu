@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
@@ -264,6 +265,24 @@ func (s *Service) lookDisk(ctx context.Context, key, name string, used, total in
 	})
 }
 
+// lookFiles raises an alert for a file system that has almost no file
+// entries left, which stops new files however much space is free.
+func (s *Service) lookFiles(ctx context.Context, key, name string, d ops.Disk) error {
+	part := min(float64(d.FilesUsed)/float64(d.Files), 1)
+	known, err := s.alerted(ctx, key)
+	if err != nil {
+		return err
+	}
+	full := part >= fullFrom || known && part >= roomFrom
+	return s.settle(ctx, key, full, s.firstSeen(key, full), diskGrace, func() Event {
+		return Event{Kind: Disk, Level: Problem, Title: fmt.Sprintf("%s has room for only %d more files", name, d.Files-d.FilesUsed),
+			Lines: []string{fmt.Sprintf("%d%% of its file entries are in use. New files fail when they run out, even with space free. Many small files, such as old logs or caches, use them up.", int(part*100))}}
+	}, func(time.Duration) Event {
+		return Event{Kind: Disk, Level: Recovered, Title: name + " has room for files again",
+			Lines: []string{fmt.Sprintf("%d%% of its file entries are in use now.", int(part*100))}}
+	})
+}
+
 func (s *Service) lookLinuxDisks(ctx context.Context) error {
 	list, err := s.linux.List(ctx)
 	if err != nil {
@@ -280,6 +299,25 @@ func (s *Service) lookLinuxDisks(ctx context.Context) error {
 		if err := s.lookDisk(ctx, key, "The disk of "+host.Name, host.Facts.DiskUsed, host.Facts.DiskTotal,
 			"This is its root file system. Updates, Docker and logs stop working when it's full."); err != nil {
 			return err
+		}
+		// Its other file systems, and each one's room for files: a disk
+		// with space left can still refuse every new file.
+		for _, d := range host.Facts.Disks {
+			if d.Mount != "/" && d.Total > 0 {
+				other := fmt.Sprintf("%s:%s", key, d.Mount)
+				exists[other] = true
+				if err := s.lookDisk(ctx, other, fmt.Sprintf("The disk at %s of %s", d.Mount, host.Name), d.Used, d.Total,
+					"Whatever keeps its files there stops working when it's full."); err != nil {
+					return err
+				}
+			}
+			if d.Files > 0 {
+				files := fmt.Sprintf("%s:%s:files", key, d.Mount)
+				exists[files] = true
+				if err := s.lookFiles(ctx, files, fmt.Sprintf("The disk at %s of %s", d.Mount, host.Name), d); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return s.forget(ctx, "disk:linux:", func(key string) bool { return exists[key] })
