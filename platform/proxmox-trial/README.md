@@ -22,9 +22,11 @@ the whole run took 6 minutes 38 seconds with Proxmox VE 9.3.1, and all 19 steps 
 first try: about 2 minutes to download and prepare the installer, 2.5 minutes to install, under
 half a minute to start, and 2 minutes for IBRAMENU's part.
 
-The second run, an hour later, failed: the node could not be reached any more once the
-container had started. The container asked QEMU's network for an address and was given the
-node's own. It has a fixed address now. One pass is not yet a check that people can lean on.
+The next two runs failed, and both times the trial was wrong, not IBRAMENU. First the
+container asked QEMU's network for an address and was given the node's own, so the node could
+not be reached any more: it has a fixed address now. Then the trial asked IBRAMENU for the
+container's state in the same second as the start ended, before Proxmox had refreshed its own
+list: it waits up to half a minute now. One pass is not yet a check that people can lean on.
 
 What it is not, yet: it does not create guests through IBRAMENU's Create page, restore, resize,
 try Proxmox VE 8 or a cluster, or run `packaging/proxmox-install.sh`. Those are the next steps,

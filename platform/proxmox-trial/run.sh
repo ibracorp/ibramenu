@@ -185,6 +185,9 @@ act() { # act WHAT ACTION JSON [SECONDS]
 guest_status() { api GET "proxmox/$id/inventory" | jq -r '[.guests[]? | select(.id == 9001)][0].status // ""'; }
 [ -n "$(guest_status)" ] && pass "IBRAMENU lists the new container (status: $(guest_status))" || fail "IBRAMENU lists the new container" "$(api GET "proxmox/$id/inventory" | head -c 1500)"
 act "IBRAMENU starts it" start '{"action":"start"}'
+# Proxmox refreshes the list that the inventory is read from every ten seconds or so, so
+# IBRAMENU may say "stopped" for a moment after the start has ended.
+for _ in $(seq 15); do [ "$(guest_status)" = running ] && break; sleep 2; done
 [ "$(guest_status)" = running ] && [ "$(on_pve pct status 9001)" = "status: running" ] && pass "Proxmox and IBRAMENU both say that it runs" || fail "Proxmox and IBRAMENU both say that it runs" "$(guest_status) / $(on_pve pct status 9001)"
 act "IBRAMENU takes a snapshot" snapshot '{"action":"snapshot","snapshot":"trial"}'
 on_pve pct listsnapshot 9001 | grep -q trial && api GET "proxmox/$id/guests/9001/snapshots" | grep -q '"name":"trial"' &&
