@@ -192,9 +192,7 @@ Like a patch window, a workflow changes servers, so:
 
 ### App updates on a schedule
 
-> Not tried on a real server yet. The update and the undo behind it have run against real Docker
-> with a real app in the project's tests, but a whole scheduled run has only run in tests and
-> the demo.
+> How far this has been tried: [What is proven](proven.md#maintenance-and-alerts).
 
 The step **Update apps** does what the **Update** button on the [Apps page](apps.md) does, for
 every app that shows "update available" on the workflow's servers. To update apps and nothing

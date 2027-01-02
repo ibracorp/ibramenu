@@ -11,7 +11,7 @@ use one of the two ways below. **Never forward port 8090 from your router to the
 Either way gives IBRAMENU an address with a certificate that browsers trust, so there is no
 warning, and a phone can [install IBRAMENU like an app](first-setup.md#install-it-on-your-phone).
 
-Neither way has been tried on real devices by the project yet. Please report what you find.
+How far both have been tried: [What is proven](proven.md#ibramenu-itself). Please report what you find.
 
 ## With Tailscale
 

@@ -36,7 +36,7 @@ A server that was added without Docker shows a command under **Docker** that ins
 It ends with `--only-docker` and does nothing else. To install apps from IBRAMENU afterwards, the
 server's `/etc/ibramenu-agent/policy.json` must also say `"docker": "manage"`.
 
-Both ways are not yet tried on a real server.
+How far both ways have been tried: [What is proven](proven.md#linux-servers).
 
 A Linux server that is a virtual machine or container of a connected Proxmox server says so: "This
 is VM 100 on Proxmox node pve1", and the guest's line on the Proxmox page links to its Linux server.
