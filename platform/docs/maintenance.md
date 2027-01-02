@@ -245,6 +245,8 @@ While it runs, the page says which step it is at. The report lists each server w
 its updates and what the check found. Alerts for "a patch window or workflow has a problem" tell
 you when one failed, was missed or left something to look at.
 
-Which guest a Linux server is, IBRAMENU works out from the hardware address of its network card,
-which the server's agent reports. So a managed server that lies about its address can have the
-snapshot taken of another guest instead of itself. It cannot make a workflow do anything else.
+Which guest a Linux server is, IBRAMENU remembers from the first time the two had the same
+hardware address of a network card. A server that later reports another guest's address is not
+believed: the workflow takes no snapshot or backup for it, leaves it out, and says in the report
+that an administrator has to confirm the guest.
+[Which guest a server is](linux-servers.md#which-guest-a-server-is)

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -83,5 +84,37 @@ func TestAlertChannels(t *testing.T) {
 	}
 	if want := "Ada add alert channel Homelab; Ada add alert channel Mail; Ada change alert channel Mail; Ada add alert channel Phone; Ada add alert channel Bot; Ada remove alert channel Bot; Ada add alert channel Bot; Ada add alert channel Hook; Ada change alert settings IBRAMENU; Ada remove alert channel Homelab"; audit != want {
 		t.Errorf("the audit log says %q, want %q", audit, want)
+	}
+}
+
+// Someone who guesses one account's password from many addresses is named
+// once in the audit log and to the places that alerts go to.
+func TestPasswordGuessingRaisesOneAlert(t *testing.T) {
+	s := newSite(t, site)
+	cookie := s.setUp()
+	signedIn := func(r *http.Request) { r.AddCookie(cookie) }
+	place := `{"name":"Homelab","kind":"discord","enabled":true,"events":["signin"],"webhook":"https://discord.com/api/webhooks/123/SECRET-token"}`
+	if w := s.send("POST", "/api/v1/alerts/channels", place, signedIn); w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	for n := range 25 {
+		from := func(r *http.Request) { r.RemoteAddr = fmt.Sprintf("198.51.100.%d:4000", n+1) }
+		w := s.send("POST", "/api/v1/session", `{"name":"Ada","password":"a wrong password"}`, from)
+		if want := map[bool]int{true: 403, false: 429}[n <= 20]; w.Code != want {
+			t.Errorf("guess %d: got %d %s, want %d", n+1, w.Code, w.Body, want)
+		}
+	}
+	var lines, alerts int
+	var title string
+	if err := s.db.QueryRow(`SELECT count(*) FROM audit_log WHERE user = 'Ada' AND action = 'sign in' AND result LIKE 'refused: many wrong passwords for this account%'`).Scan(&lines); err != nil || lines != 1 {
+		t.Errorf("%d lines in the audit log say that the account is being guessed at (error %v), want 1", lines, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*), coalesce(max(title), '') FROM alerts WHERE kind = 'signin'`).Scan(&alerts, &title); err != nil || alerts != 1 ||
+		title != "Someone may be guessing the password of Ada" {
+		t.Errorf("%d alerts, titled %q (error %v)", alerts, title, err)
+	}
+	// The owner still gets in from where they signed in before.
+	if w := s.send("POST", "/api/v1/session", `{"name":"Ada","password":"correct horse battery"}`); w.Code != 200 {
+		t.Errorf("the owner from a known address: got %d %s", w.Code, w.Body)
 	}
 }

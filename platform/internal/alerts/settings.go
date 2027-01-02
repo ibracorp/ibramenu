@@ -156,6 +156,7 @@ var pages = map[string]string{
 	Check:                    "/maintenance", Patch: "/maintenance",
 	Disk: "/", Version: "/", Summary: "/",
 	Certificate: "/alerts", "test": "/alerts",
+	SignIn: "/activity",
 }
 
 // linkFor returns the address of the page that says more about an alert of

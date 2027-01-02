@@ -520,9 +520,29 @@ export interface Host {
   problem?: string;
   /** The Proxmox guest that this server is, if a connected Proxmox server has it. */
   guest?: GuestRef;
+  /**
+   * Set when the server has a network hardware address of a guest it isn't linked to. Until an
+   * administrator answers, nothing is done to a guest on this server's behalf.
+   */
+  guestQuestion?: GuestQuestion;
   /** True if IBRAMENU itself appears to run on this server. */
   self?: boolean;
 }
+
+/** Asks whether a Linux server is one of the guests that it has a hardware address of. */
+export interface GuestQuestion {
+  /** The guest it was linked to until now, if any. Only its number and name are set. */
+  was?: GuestRef;
+  /** server: the other Linux server that is linked to that guest now. */
+  candidates: (GuestRef & { server?: string })[];
+}
+
+/** An administrator's answer to a GuestQuestion. */
+export const answerGuestLink = (host: number, guest: GuestRef, answer: "yes" | "no") =>
+  send<object>("POST", `/hosts/${host}/guest-link`, { connectionId: guest.connectionId, guest: guest.id, answer });
+
+/** Drops what is saved about a server's guest, so that IBRAMENU looks again as for a new server. */
+export const forgetGuestLink = (host: number) => send<object>("DELETE", `/hosts/${host}/guest-link`);
 
 /** A guest of a Proxmox server, as far as a Linux server needs to name it. */
 export interface GuestRef {
@@ -1564,7 +1584,7 @@ export async function serverIsUp() {
 }
 
 /** What an alert channel can be told about. */
-export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "certificate" | "version" | "summary";
+export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "certificate" | "signin" | "version" | "summary";
 
 /** How email is sent. The password is never part of an answer. */
 export interface EmailSettings {
@@ -1955,6 +1975,8 @@ export interface Overview {
   interrupted?: { at: number; from?: number; restored?: boolean; ended: string[] };
   /** What ran by itself in the last day. Missing when nothing did and IBRAMENU's own backup has nothing to say. */
   automation?: { runs: NightRun[]; more?: number; backup?: OwnBackup };
+  /** The Linux servers that wait for an administrator to say which Proxmox guest they are. Missing: none. */
+  guestQuestions?: string[];
 }
 
 /** A scheduled check, patch window or workflow that ran in the last day, is running, or didn't run. */

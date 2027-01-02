@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi, beforeEach } from "vitest";
 import { App } from "./App";
 import { snapshotName } from "./PatchRunPanel";
@@ -169,4 +169,66 @@ test("the Activity page lists the changes on Linux servers and their containers"
   expect(screen.getByText("In progress")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show older changes" })).toBeNull();
   expect(asked).toContain("/activity/host-jobs?before=8");
+});
+
+test("a server that claims another guest asks an administrator, and Home says so", async () => {
+  const asking = {
+    id: 5, name: "nas", connected: true, lastSeen: 1798430000, agentVersion: "3.0.0", limits, facts: { ...facts, hostname: "nas" },
+    guestQuestion: {
+      was: { connectionId: 1, node: "", id: 101, kind: "", name: "files" },
+      candidates: [{ connectionId: 1, node: "pve1", id: 100, kind: "vm", name: "docker", server: "docker" }],
+    },
+  };
+  const linked = { ...asking, guestQuestion: undefined, guest: { connectionId: 1, node: "pve1", id: 100, kind: "vm", name: "docker" } };
+  let hosts: object[] = [asking];
+  const sent: string[] = [];
+  const role = { current: "admin" };
+  vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
+    const key = `${options?.method ?? "GET"} ${path.replace("/api/v1", "")}`;
+    if (key === "GET /session") return new Response(JSON.stringify({ state: "signed-in", name: "Ada", version: "1.2.3", role: role.current }));
+    if (key === "GET /hosts") return new Response(JSON.stringify({ hosts }));
+    if (key === "GET /overview") return new Response(JSON.stringify({
+      at: 1798430000, proxmox: [], guestQuestions: ["nas"],
+      linux: [{ id: 5, name: "nas", connected: true, lastSeen: 1798430000, level: "ok", disk: 0.4, updates: 0, security: 0, failedServices: 0, containers: 0, troubled: 0, issues: [] }],
+    }));
+    if (key === "POST /hosts/5/guest-link" || key === "DELETE /hosts/5/guest-link") {
+      sent.push(`${key} ${options?.body ?? ""}`.trim());
+      hosts = key.startsWith("POST") ? [linked] : [asking];
+      return new Response("{}");
+    }
+    return new Response(JSON.stringify({ jobs: [], connections: [] }));
+  }));
+
+  window.history.replaceState(null, "", "/");
+  render(<App />);
+  const onHome = await screen.findByRole("link", { name: "Answer on Linux servers" });
+  expect(onHome.parentElement?.textContent).toContain(
+    "nas has a network address of a guest that IBRAMENU didn't link it to. Nothing is done to a guest for that server until an administrator confirms it.",
+  );
+  await act(async () => {});
+  fireEvent.click(onHome);
+
+  const question = await screen.findByRole("group", { name: "Which Proxmox guest is nas?" });
+  expect(question.textContent).toContain("It was linked to guest 101 (files) and no longer has that guest's network address.");
+  expect(question.textContent).toContain("Proxmox VM 100 (docker) on node pve1, linked to docker now");
+  expect(question.textContent).toContain("A yes takes the guest away from the other server.");
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Yes, nas is VM 100 (docker)" }));
+  expect(await screen.findByRole("link", { name: "Proxmox VM 100 (docker)" })).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Which Proxmox guest is nas?" })).toBeNull();
+  expect(sent).toEqual(['POST /hosts/5/guest-link {"connectionId":1,"guest":100,"answer":"yes"}']);
+
+  // An administrator can have IBRAMENU forget the link and look again.
+  fireEvent.click(screen.getByRole("button", { name: "Forget the Proxmox guest of nas" }));
+  expect(await screen.findByRole("group", { name: "Which Proxmox guest is nas?" })).toBeTruthy();
+  expect(sent[1]).toBe("DELETE /hosts/5/guest-link");
+
+  // An operator sees the question and no way to answer it.
+  cleanup();
+  role.current = "operator";
+  window.history.replaceState(null, "", "/linux");
+  render(<App />);
+  const shown = await screen.findByRole("group", { name: "Which Proxmox guest is nas?" });
+  expect(shown.textContent).toContain("Until an administrator answers");
+  expect(screen.queryByRole("button", { name: /^Yes, nas is/ })).toBeNull();
 });

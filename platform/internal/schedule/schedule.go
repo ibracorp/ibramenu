@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
+	"github.com/ibracorp/ibramenu/platform/internal/guestlink"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
@@ -233,7 +234,9 @@ type Servers interface {
 
 // Service keeps the schedules and runs them.
 type Service struct {
-	db      *sql.DB
+	db *sql.DB
+	// links remembers which Proxmox guest each Linux server is.
+	links   *guestlink.Service
 	hosts   Hosts
 	patcher Patcher
 	apps    Apps
@@ -278,7 +281,7 @@ func (s *Service) OnEnd(tell func(context.Context, Run)) { s.ended = tell }
 
 // New returns a Service.
 func New(db *sql.DB, linux Linux, servers Servers) *Service {
-	return &Service{db: db, hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}, crashes: map[int64]int{}, told: map[int64]bool{}}
+	return &Service{db: db, links: guestlink.New(db), hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}, crashes: map[int64]int{}, told: map[int64]bool{}}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
