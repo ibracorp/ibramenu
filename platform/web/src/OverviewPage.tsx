@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { getOverview, type Overview, type OverviewIssue, type OverviewLinux, type OverviewProxmox } from "./api";
+import { getOverview, type NightRun, type Overview, type OverviewIssue, type OverviewLinux, type OverviewProxmox, type OwnBackup } from "./api";
 import { formatPart, formatTime } from "./format";
 import { PageLink } from "./PageLink";
 import { useRemembered } from "./remember";
@@ -70,6 +70,91 @@ export function notSent({ waiting, failed }: { waiting: number; failed: number }
   if (waiting > 0) sentences.push(`${plural(waiting, "alert hasn't", "alerts haven't")} been sent yet. IBRAMENU keeps trying for a day.`);
   if (failed > 0) sentences.push(`${plural(failed, "alert", "alerts")} couldn't be sent in the last day.`);
   return sentences.join(" ");
+}
+
+/** How long ago something began, in words: "7 hours", "75 minutes". */
+function sinceText(from: number, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - from) / 60));
+  return minutes < 120 ? plural(minutes, "minute", "minutes") : `${Math.floor(minutes / 60)} hours`;
+}
+
+/** What the home page says about one run of the last day, and how it is marked. */
+export function nightLine(run: NightRun, now: number): { mark: "good" | "bad" | "muted"; text: string } {
+  const detail = run.detail ? ` ${run.detail}` : "";
+  switch (run.state) {
+    case "ok":
+      return { mark: "good", text: run.detail ?? "Nothing needs attention." };
+    case "attention":
+      return { mark: "bad", text: run.detail ?? "Needs attention." };
+    case "failed":
+      return { mark: "bad", text: `Failed.${detail}` };
+    case "missed":
+      return { mark: "bad", text: `Missed.${detail}` };
+    case "skipped":
+      return { mark: "muted", text: `Skipped.${detail}` };
+    case "running": {
+      const where = run.detail ? ` ${run.detail}.` : "";
+      if (run.slow) return { mark: "bad", text: `Still running after ${sinceText(run.at, now)}.${where} Nothing was stopped, and its next runs are skipped until it ends.` };
+      return { mark: "muted", text: `In progress.${where}` };
+    }
+  }
+}
+
+/** What the home page says about the latest backup of IBRAMENU itself. */
+export function backupLine(backup: OwnBackup): { mark: "good" | "bad"; text: string } {
+  if (backup.at && !backup.ok) {
+    const again = backup.retryAt
+      ? ` IBRAMENU will try again at ${new Date(backup.retryAt * 1000).toLocaleTimeString(undefined, { timeStyle: "short" })}.`
+      : "";
+    return { mark: "bad", text: `Failed.${backup.detail ? ` ${backup.detail}` : ""}${again}` };
+  }
+  if (backup.overdue) {
+    return { mark: "bad", text: backup.at ? "Overdue. A planned backup wasn't made, and IBRAMENU doesn't know why." : "Overdue. The first planned backup wasn't made, and IBRAMENU doesn't know why." };
+  }
+  return { mark: "good", text: backup.checked ? "Saved, read back and checked." : "Saved." };
+}
+
+const hasReport = (run: NightRun) => run.state === "ok" || run.state === "attention" || run.state === "failed";
+
+/** What ran by itself in the last day: schedules, and the backup of IBRAMENU itself. */
+function LastDay({ automation, now, admin }: { automation: NonNullable<Overview["automation"]>; now: number; admin: boolean }) {
+  const { backup } = automation;
+  const own = backup && backupLine(backup);
+  return (
+    <section aria-labelledby="overview-night">
+      <h2 id="overview-night">Last 24 hours</h2>
+      <ul className="findings panel">
+        {automation.runs.map((run) => {
+          const line = nightLine(run, now);
+          return (
+            <li key={run.runId} className={line.mark}>
+              <strong>
+                <PageLink to={hasReport(run) ? `/maintenance/report/${run.runId}` : "/maintenance"}>{run.name}</PageLink>
+              </strong>
+              <span className="muted">
+                {" "}
+                {run.state === "running" ? "since " : ""}
+                {formatTime(run.at)}
+                {run.byHand ? ", run by hand" : ""}:
+              </span>{" "}
+              {line.text}
+            </li>
+          );
+        })}
+        {backup && own && (
+          <li className={own.mark}>
+            <strong>{admin ? <PageLink to="/backup">Backup of IBRAMENU</PageLink> : "Backup of IBRAMENU"}</strong>
+            {backup.at ? <span className="muted"> {formatTime(backup.at)}:</span> : ":"} {own.text}
+          </li>
+        )}
+      </ul>
+      {automation.more ? (
+        <p className="muted">
+          {plural(automation.more, "more schedule", "more schedules")} ran. <PageLink to="/maintenance">See all results</PageLink>
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
 export function OverviewPage() {
@@ -290,7 +375,7 @@ export function OverviewPage() {
             )}
           </ul>
         )}
-        {check && (
+        {check && !overview.automation?.runs.some((run) => run.runId === check.runId) && (
           <p className="muted">
             Last scheduled check: {check.name}, {formatTime(check.finishedAt)}.{" "}
             {check.attention > 0 ? `It found ${plural(check.attention, "thing", "things")} that need attention.` : "It found nothing that needs attention."}{" "}
@@ -298,6 +383,8 @@ export function OverviewPage() {
           </p>
         )}
       </section>
+
+      {overview.automation && <LastDay automation={overview.automation} now={overview.at} admin={can.admin} />}
 
       {proxmox.length > 0 && (
         <section aria-labelledby="overview-proxmox">

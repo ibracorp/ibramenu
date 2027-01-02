@@ -3,7 +3,7 @@
 <!-- This page is written from proof.yaml by "go test ./docs -run Proven -update". Change that file, not this page. -->
 
 IBRAMENU changes real servers, so this page says plainly how far each feature has been tried.
-It is the only place in the guide that does. Of the 56 features below, **16 are proven on the
+It is the only place in the guide that does. Of the 59 features below, **16 are proven on the
 newest release, 3.0.0-preview.2**, and 16 more were proven on an older one and not tried again since.
 
 - **Checked with every change** is what runs by itself before anything is merged. "Tests with
@@ -75,6 +75,7 @@ foot of the page: that is how a row changes.
 | [Undo an app update](apps.md) | Real Docker, tests with stand-ins | Not tried. With every pull request, a real app is updated and the update undone with real Docker. | No |
 | [Install several apps at once, with one that fails](apps.md#install-several-apps-at-once) | Tests with stand-ins | Not tried. | No |
 | [The warning before an app is installed on a public address](apps.md#who-can-reach-an-app) | Tests with stand-ins | Not tried. | No |
+| [Keep an app to one address of its server](apps.md#keep-an-app-to-one-address) | Tests with stand-ins | Not tried. | No |
 | [Traefik, SWAG and Cloudflare Tunnel with a real domain](apps.md) | Tests with stand-ins | Not tried. | No |
 
 ## Maintenance and alerts
@@ -85,6 +86,7 @@ foot of the page: that is how a row changes.
 | [Patch windows](maintenance.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [A workflow that backs up, updates the system and the apps, and checks](maintenance.md#workflows) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [App updates on a schedule, alone](maintenance.md#app-updates-on-a-schedule) | Tests with stand-ins | Not tried. | No |
+| [An alert for a run that hangs](maintenance.md#when-a-run-hangs) | Tests with stand-ins | Not tried. | No |
 | [Alerts that arrive on a phone](alerts.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. Which kinds of alert were used was not said. | **Yes** |
 | [Each kind of alert against its real service (Discord, email, ntfy, Telegram, a webhook)](alerts.md) | Tests with stand-ins | Not tried. | No |
 
@@ -100,6 +102,7 @@ foot of the page: that is how a row changes.
 | [Sign-in with two-factor codes](people.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [People with roles](people.md#people-and-roles) | Tests with stand-ins | Not tried. | No |
 | [Back up IBRAMENU to its backup folder](backup.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. With Back up now. A backup at its scheduled time was not waited for. | **Yes** |
+| [Back up IBRAMENU on a schedule, read back and tried again the same day](backup.md#scheduled-backups) | Tests with stand-ins | Not tried. | No |
 | [Restore IBRAMENU from a backup](backup.md) | Tests with stand-ins | Not tried. | No |
 | [Home, with what needs attention](first-setup.md) | Real browser engines, tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Install to a phone's home screen](first-setup.md#install-it-on-your-phone) | Real browser engines | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |

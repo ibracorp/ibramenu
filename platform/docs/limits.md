@@ -50,7 +50,11 @@ checks and on real machines, is on one page: [What is proven](proven.md).
   of its own inside a guest whose agent isn't added.
 - Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
   mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
-  email).
+  email). Reading
+  a backup back proves the file at that moment: it can't tell when a disk loses it later, or
+  when a network share answers from its memory and not from the disk. There is no button yet to
+  check an older backup or to test a password you typed.
+- A run that hangs is reported and never ended by IBRAMENU, and there is no button to end one.
 - The Backup Server page shows nothing about tape, sync jobs
   (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
   alerts yet.
@@ -62,8 +66,9 @@ checks and on real machines, is on one page: [What is proven](proven.md).
   browsers warn once about the one it made.
 - Behind a reverse proxy, everyone shares one address, so one person's wrong sign-in attempts make
   others wait too, unless `IBRAMENU_TRUSTED_PROXIES` names the proxy.
-- An app's port is opened on every address of its server, and IBRAMENU can't limit it to one
-  yet. The warning before an install goes by one IPv4 address of the server: it doesn't see
+- An app's port is opened on every address of its server unless you choose one on its form.
+  Several apps installed in one go, and the apps of a new server, always start on every
+  address. The warning before an install goes by one IPv4 address of the server: it doesn't see
   IPv6 addresses, a router that forwards a port, or a firewall in front of the server.
   [Who can reach an app](apps.md#who-can-reach-an-app)
 - Apps in a set get their default settings only, and an app that needs a setting from you or special access is

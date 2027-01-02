@@ -65,6 +65,11 @@ health:
   path: /accounts/login/
   start_seconds: 300
 
+first_run:
+  start: setup
+  notes: >-
+    You create the first account in the browser the first time you open
+    Paperless-ngx, so open it straight after installing.
+
 upgrade:
   backup_first: true
-  notes: You create the first account in the browser the first time you open Paperless-ngx, so open it straight after installing.

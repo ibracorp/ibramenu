@@ -177,6 +177,10 @@ areas:
         guide: apps.md#who-can-reach-an-app
         checks: [tests]
         real: {result: none}
+      - name: Keep an app to one address of its server
+        guide: apps.md#keep-an-app-to-one-address
+        checks: [tests]
+        real: {result: none}
       - name: Traefik, SWAG and Cloudflare Tunnel with a real domain
         guide: apps.md
         checks: [tests]
@@ -198,6 +202,10 @@ areas:
         real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: App updates on a schedule, alone
         guide: maintenance.md#app-updates-on-a-schedule
+        checks: [tests]
+        real: {result: none}
+      - name: An alert for a run that hangs
+        guide: maintenance.md#when-a-run-hangs
         checks: [tests]
         real: {result: none}
       - name: Alerts that arrive on a phone
@@ -243,6 +251,10 @@ areas:
         guide: backup.md
         checks: [tests]
         real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "With Back up now. A backup at its scheduled time was not waited for."}
+      - name: Back up IBRAMENU on a schedule, read back and tried again the same day
+        guide: backup.md#scheduled-backups
+        checks: [tests]
+        real: {result: none}
       - name: Restore IBRAMENU from a backup
         guide: backup.md
         checks: [tests]

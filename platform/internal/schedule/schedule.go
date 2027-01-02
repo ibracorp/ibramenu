@@ -154,6 +154,43 @@ type Run struct {
 	Attention int `json:"attention"`
 	// Report is what was found. Lists of runs leave it out.
 	Report *Report `json:"report,omitempty"`
+	// Slow is true for a run that is still going long after it should have
+	// ended: see SlowAt.
+	Slow bool `json:"slow,omitempty"`
+	// windowEnd is the Unix time at which a patch window closes. 0 otherwise.
+	windowEnd int64
+}
+
+// How long a run may take before it counts as hanging. Nothing is ended
+// then: a person is told, because ending a run half-way through a server's
+// updates could do more harm than waiting.
+const (
+	// A check gives up by itself after checkTime, so this only catches one
+	// that IBRAMENU itself is stuck on.
+	slowCheck = time.Hour
+	// A patch window begins no server after its end, and one server's
+	// updates may take up to 70 minutes.
+	slowPatch = 2 * time.Hour
+	// A workflow waits for Proxmox however long a snapshot or backup takes,
+	// and up to two hours for someone else's patch run.
+	slowWorkflow = 6 * time.Hour
+)
+
+// SlowAt is the time from which a run that is still going counts as hanging.
+func (r Run) SlowAt() time.Time {
+	started := time.Unix(r.StartedAt, 0)
+	switch r.Kind {
+	case Patch:
+		return time.Unix(max(r.windowEnd, r.StartedAt), 0).Add(slowPatch)
+	case Workflow:
+		return started.Add(slowWorkflow)
+	}
+	return started.Add(slowCheck)
+}
+
+// mark notes on a run whether it hangs.
+func (s *Service) mark(run *Run) {
+	run.Slow = run.State == "running" && !s.now().Before(run.SlowAt())
 }
 
 // Hosts is what a schedule needs from the Linux servers.
@@ -221,7 +258,16 @@ type Service struct {
 	wait func(context.Context) bool
 	// crashes counts, for each run, how often working on it crashed.
 	crashes map[int64]int
+	// slow is told once about each run that hangs, and told holds the runs
+	// it has heard about. Nil: nobody asks.
+	slow func(context.Context, Run)
+	told map[int64]bool
 }
+
+// OnSlow names who is told about a run that is still going long after it
+// should have ended. Each run is told once as long as IBRAMENU keeps
+// running, and once more after a restart. Call it before Watch.
+func (s *Service) OnSlow(tell func(context.Context, Run)) { s.slow = tell }
 
 // WaitWhile names what the schedules wait for before they start or pick up
 // a run: while it reports true, nothing runs by itself. IBRAMENU uses it
@@ -235,7 +281,7 @@ func (s *Service) OnEnd(tell func(context.Context, Run)) { s.ended = tell }
 
 // New returns a Service.
 func New(db *sql.DB, linux Linux, servers Servers) *Service {
-	return &Service{db: db, links: guestlink.New(db), hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}, crashes: map[int64]int{}}
+	return &Service{db: db, links: guestlink.New(db), hosts: linux, patcher: linux, apps: linux, proxmox: servers, now: time.Now, poll: 2 * time.Second, active: map[int64]bool{}, crashes: map[int64]int{}, told: map[int64]bool{}}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {
@@ -548,6 +594,7 @@ func (s *Service) List(ctx context.Context) ([]Schedule, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.mark(&run)
 		list[i].LastRun = &run
 	}
 	return list, nil

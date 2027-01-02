@@ -48,7 +48,18 @@ const (
 	passphrasePurpose = "scheduled backup password"
 	// Who a scheduled backup is in the audit log.
 	scheduleUser = "schedule: backup"
+	// maxTries is how often one planned backup is tried in all.
+	maxTries = 3
+	// overdueAfter is how long after its planned time a backup may still be
+	// missing before the plan counts as overdue. It covers every retry.
+	overdueAfter = 2 * time.Hour
 )
+
+// retryWaits is how long after a failed try of a planned backup the next one
+// starts: the second try 15 minutes after the first, the third an hour after
+// the second. A share that was away for a moment is back by then, and a
+// weekly plan doesn't lose a week to it.
+var retryWaits = []time.Duration{15 * time.Minute, time.Hour}
 
 // copyName is the name of a backup in the folder. Nothing else in the
 // folder is ever listed, sent or deleted.
@@ -98,6 +109,38 @@ type Last struct {
 	Detail string `json:"detail,omitempty"`
 	// Name is the file it made.
 	Name string `json:"name,omitempty"`
+	// Checked is true when the file was read back with the saved backup
+	// password and passed the checks of a restore. Backups made before
+	// IBRAMENU did that don't have it.
+	Checked bool `json:"checked,omitempty"`
+	// Try says which try of a planned backup this was, from 1. 0 for a
+	// backup that a person asked for.
+	Try int `json:"try,omitempty"`
+	// RetryAt is the Unix time at which a failed planned backup is tried
+	// again. 0 when it isn't.
+	RetryAt int64 `json:"retryAt,omitempty"`
+}
+
+// Failure is what is told about a backup that could not be made.
+type Failure struct {
+	// Reason says why, in words for the person.
+	Reason string
+	// Tries is how often the planned backup was tried. 0 for a backup that
+	// a person asked for.
+	Tries int
+	// Wait is how long it is until the next try. 0: it isn't tried again.
+	Wait time.Duration
+}
+
+// Lines says a failure in the lines of an alert.
+func (f Failure) Lines() []string {
+	switch {
+	case f.Wait > 0:
+		return []string{f.Reason, fmt.Sprintf("No new backup of IBRAMENU was saved. IBRAMENU will try again in %d minutes.", int(f.Wait.Round(time.Minute).Minutes()))}
+	case f.Tries > 1:
+		return []string{f.Reason, fmt.Sprintf("That was try %d of today's backup, so IBRAMENU waits for the next planned one now. Open Settings, then Backup, and press Back up now once it's fixed.", f.Tries)}
+	}
+	return []string{f.Reason, "No new backup of IBRAMENU was saved. Open Settings, then Backup, and press Back up now once it's fixed."}
 }
 
 // Copy is one backup in the folder.
@@ -118,7 +161,10 @@ type Status struct {
 	Folder   string `json:"folder"`
 	SameDisk bool   `json:"sameDisk"`
 	// NextDue is the Unix time of the next backup. 0 while it is off.
-	NextDue int64  `json:"nextDue,omitempty"`
+	NextDue int64 `json:"nextDue,omitempty"`
+	// Overdue is true when a planned backup is hours late and nothing says
+	// why: neither a saved backup nor a failure.
+	Overdue bool   `json:"overdue,omitempty"`
 	Last    *Last  `json:"last,omitempty"`
 	Copies  []Copy `json:"copies"`
 }
@@ -131,8 +177,13 @@ type Scheduler struct {
 	dir     string
 	version string
 	now     func() time.Time
-	// failed is told when a backup could not be made.
-	failed func(ctx context.Context, reason string)
+	// failed is told when a backup could not be made, and recovered when a
+	// later try of the same planned backup worked.
+	failed    func(ctx context.Context, failure Failure)
+	recovered func(ctx context.Context)
+	// written is called with the path of a backup that was written and not
+	// yet read back. Only tests set it.
+	written func(path string)
 	// running lets one backup to the folder be made at a time.
 	running sync.Mutex
 }
@@ -146,8 +197,14 @@ func NewScheduler(db *sql.DB, box *secrets.Box, paths Paths, dir, version string
 	return &Scheduler{db: db, box: box, paths: paths, dir: dir, version: version, now: time.Now}
 }
 
-// OnFailure sets what is called when a backup could not be made.
-func (s *Scheduler) OnFailure(tell func(ctx context.Context, reason string)) { s.failed = tell }
+// OnFailure sets what is called when a backup could not be made. A planned
+// backup that is tried again tells about its first failure and its last one,
+// not about the one in between.
+func (s *Scheduler) OnFailure(tell func(ctx context.Context, failure Failure)) { s.failed = tell }
+
+// OnRecovered sets what is called when a planned backup that had failed
+// worked at a later try.
+func (s *Scheduler) OnRecovered(tell func(ctx context.Context)) { s.recovered = tell }
 
 // check reads a plan that a person entered, and says what is wrong with it.
 func (p *Plan) check() error {
@@ -251,10 +308,15 @@ func (s *Scheduler) Status(ctx context.Context) (Status, error) {
 		status.NextDue = plan.nextAfter(s.now()).Unix()
 	}
 	var last Last
+	from := plan.Since
 	if found, err := s.setting(ctx, lastSetting, &last); err != nil {
 		return Status{}, err
 	} else if found {
 		status.Last = &last
+		from = max(from, last.At)
+	}
+	if due := plan.nextAfter(time.Unix(from, 0)); plan.Enabled && !due.IsZero() {
+		status.Overdue = s.now().Sub(due) > overdueAfter
 	}
 	if status.Copies, err = s.copies(); err != nil {
 		// The page still shows the plan, and the next backup says what is wrong.
@@ -343,8 +405,15 @@ func (s *Scheduler) Open(name string) (*os.File, error) {
 }
 
 // Run makes a backup into the folder now, with the saved backup password,
-// and clears away the backups that are older than the plan keeps.
+// reads it back, and clears away the backups that are older than the plan
+// keeps.
 func (s *Scheduler) Run(ctx context.Context, user string) (Last, error) {
+	return s.run(ctx, user, 0)
+}
+
+// run makes a backup. try is 0 for one that a person asked for, and
+// otherwise says which try of a planned backup this is.
+func (s *Scheduler) run(ctx context.Context, user string, try int) (Last, error) {
 	if !s.running.TryLock() {
 		return Last{}, ErrBusy
 	}
@@ -356,10 +425,14 @@ func (s *Scheduler) Run(ctx context.Context, user string) (Last, error) {
 	if plan.Passphrase == "" {
 		return Last{}, Invalid{"Choose a backup password first."}
 	}
-	last := Last{At: s.now().Unix()}
+	var before Last
+	if _, err := s.setting(ctx, lastSetting, &before); err != nil {
+		return Last{}, err
+	}
+	last := Last{At: s.now().Unix(), Try: try}
 	name, err := s.write(ctx, plan)
 	if err == nil {
-		last.OK, last.Name = true, name
+		last.OK, last.Name, last.Checked = true, name, true
 		if err := s.trim(plan.Keep); err != nil {
 			// The new backup is safe. Too many old ones is a small problem.
 			slog.Warn("older scheduled backups could not be deleted", "folder", s.dir, "error", err)
@@ -367,6 +440,13 @@ func (s *Scheduler) Run(ctx context.Context, user string) (Last, error) {
 	} else {
 		slog.Error("a backup of IBRAMENU could not be made", "folder", s.dir, "error", err)
 		last.Detail = reason(err)
+		switch {
+		case try > 0 && try <= len(retryWaits):
+			last.RetryAt = s.now().Add(retryWaits[try-1]).Unix()
+		case try == 0 && !before.OK && before.RetryAt > 0:
+			// A person tried in between. The planned backup is still owed.
+			last.Try, last.RetryAt = before.Try, before.RetryAt
+		}
 	}
 	// What happened is recorded even when the request that asked is over.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -374,15 +454,22 @@ func (s *Scheduler) Run(ctx context.Context, user string) (Last, error) {
 	if err := s.setSetting(ctx, lastSetting, last); err != nil {
 		slog.Error("the result of a backup could not be saved", "error", err)
 	}
-	result := "ok"
+	result := "ok, read back and checked"
 	if !last.OK {
 		result = "failed: " + last.Detail
 	}
 	if err := store.Record(ctx, s.db, user, "back up to the folder", "IBRAMENU", result); err != nil {
 		slog.Error("the audit log could not be written", "error", err)
 	}
-	if !last.OK && s.failed != nil {
-		s.failed(ctx, last.Detail)
+	switch {
+	case !last.OK && s.failed != nil && (try <= 1 || last.RetryAt == 0):
+		failure := Failure{Reason: last.Detail, Tries: try}
+		if last.RetryAt > 0 {
+			failure.Wait = time.Unix(last.RetryAt, 0).Sub(s.now())
+		}
+		s.failed(ctx, failure)
+	case last.OK && try > 1 && s.recovered != nil:
+		s.recovered(ctx)
 	}
 	return last, nil
 }
@@ -392,6 +479,8 @@ func reason(err error) string {
 	switch {
 	case errors.Is(err, syscall.ENOSPC):
 		return "The disk is full."
+	case errors.Is(err, errReadBack):
+		return "The backup was written, but it couldn't be read back, so it wasn't kept. The disk or share of the backup folder may be faulty."
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
 		return "IBRAMENU isn't allowed to write to the backup folder."
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
@@ -402,10 +491,13 @@ func reason(err error) string {
 	return "Couldn't save the backup. The server log of IBRAMENU has the details."
 }
 
-var errPassphrase = errors.New("the saved backup password could not be read")
+var (
+	errPassphrase = errors.New("the saved backup password could not be read")
+	errReadBack   = errors.New("the backup could not be read back")
+)
 
-// write makes a backup and puts it in the folder under its final name only
-// once it is complete.
+// write makes a backup, reads it back, and puts it in the folder under its
+// final name only once it is complete and has passed.
 func (s *Scheduler) write(ctx context.Context, plan saved) (string, error) {
 	passphrase, err := s.passphrase(plan)
 	if err != nil {
@@ -414,12 +506,35 @@ func (s *Scheduler) write(ctx context.Context, plan saved) (string, error) {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return "", err
 	}
+	name := s.now().Format(nameTime)
+	partial, err := s.copyOut(ctx, passphrase)
+	if err != nil {
+		return "", err
+	}
+	if s.written != nil {
+		s.written(partial)
+	}
+	if err = s.readBack(partial, passphrase); err != nil {
+		err = fmt.Errorf("%w: %w", errReadBack, err)
+	} else {
+		err = os.Rename(partial, filepath.Join(s.dir, name))
+	}
+	if err != nil {
+		os.Remove(partial)
+		return "", err
+	}
+	return name, nil
+}
+
+// copyOut makes a backup and writes it into the folder under a name that
+// says it isn't finished. It returns that file's path.
+func (s *Scheduler) copyOut(ctx context.Context, passphrase string) (string, error) {
 	file, err := Create(ctx, s.db, s.paths, s.version, passphrase)
 	if err != nil {
 		return "", err
 	}
+	// Closed before the backup is read back, which needs the room.
 	defer file.Close()
-	name := s.now().Format(nameTime)
 	partial, err := os.CreateTemp(s.dir, ".partial-*")
 	if err != nil {
 		return "", err
@@ -431,14 +546,43 @@ func (s *Scheduler) write(ctx context.Context, plan saved) (string, error) {
 	if closeErr := partial.Close(); err == nil {
 		err = closeErr
 	}
-	if err == nil {
-		err = os.Rename(partial.Name(), filepath.Join(s.dir, name))
-	}
 	if err != nil {
 		os.Remove(partial.Name())
 		return "", err
 	}
-	return name, nil
+	return partial.Name(), nil
+}
+
+// readBack opens a backup in the folder with the saved backup password,
+// unpacks it beside IBRAMENU's data and checks it as a restore would: the
+// whole file decrypts, every part is there, the key and the certificate are
+// sound, and the database opens, passes SQLite's own check and has an
+// account. What it unpacks is removed again. Nothing that IBRAMENU uses is
+// touched.
+//
+// This proves the file as the folder hands it back right now. A disk that
+// loses it later, or a share that answers from its memory, is not caught.
+func (s *Scheduler) readBack(path, passphrase string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	plain, err := open(file, passphrase)
+	if err != nil {
+		return err
+	}
+	// ApplyPending clears a folder of this name that a stop left behind.
+	dir, err := os.MkdirTemp(s.paths.DataDir, "backup-check-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	manifest, err := unpack(plain, dir)
+	if err != nil {
+		return err
+	}
+	return check(manifest, dir)
 }
 
 // trim deletes the oldest backups in the folder until keep are left, and
@@ -461,7 +605,8 @@ func (s *Scheduler) trim(keep int) error {
 }
 
 // Watch makes the backups when their time comes. A backup that was due while
-// IBRAMENU was stopped is made once, late.
+// IBRAMENU was stopped is made once, late. One that fails is tried again
+// twice the same day.
 func (s *Scheduler) Watch(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
@@ -488,17 +633,26 @@ func (s *Scheduler) look(ctx context.Context) {
 	// Due counts from the last backup, or from when the plan was saved.
 	from := plan.Since
 	var last Last
-	if found, err := s.setting(ctx, lastSetting, &last); err != nil {
+	found, err := s.setting(ctx, lastSetting, &last)
+	if err != nil {
 		slog.Error("the last scheduled backup could not be read", "error", err)
 		return
-	} else if found && last.At > from {
+	}
+	if found && last.At > from {
 		from = last.At
 	}
-	due := plan.nextAfter(time.Unix(from, 0))
-	if due.IsZero() || due.After(s.now()) {
+	try := 1
+	if found && !last.OK && last.RetryAt > 0 && last.At >= plan.Since {
+		// A planned backup failed and is owed another try. A plan that was
+		// saved since then starts afresh.
+		if time.Unix(last.RetryAt, 0).After(s.now()) {
+			return
+		}
+		try = last.Try + 1
+	} else if due := plan.nextAfter(time.Unix(from, 0)); due.IsZero() || due.After(s.now()) {
 		return
 	}
-	if _, err := s.Run(ctx, scheduleUser); err != nil && !errors.Is(err, ErrBusy) {
+	if _, err := s.run(ctx, scheduleUser, try); err != nil && !errors.Is(err, ErrBusy) {
 		slog.Error("the scheduled backup could not start", "error", err)
 	}
 }

@@ -11,7 +11,7 @@ services:
     volumes:
       - "${DATA_DIR}:/data/database"
     ports:
-      - "${WEB_PORT}:5690"
+      - "${BIND_ADDRESS}:${WEB_PORT}:5690"
     networks:
       - shared
     restart: unless-stopped

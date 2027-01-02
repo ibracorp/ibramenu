@@ -53,6 +53,20 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ### Fixed
 
+- **A scheduled backup of IBRAMENU is read back before it is kept.** Until now nothing opened a
+  backup after it was written, so a file that a full or faulty disk had damaged looked like a
+  good one until the day you needed it. Each new backup is now opened with the saved password
+  and checked the way a restore would check it. One that doesn't pass is deleted and reported as
+  failed. [Scheduled backups](docs/backup.md#scheduled-backups)
+- **A planned backup that fails is tried again the same day,** after 15 minutes and again an
+  hour later. Before, the next try was at the next planned time: with a weekly plan, a share
+  that was away for a minute cost a week. You get an alert at the first failure, and another
+  when a later try worked or when all three failed.
+- **A run that hangs no longer stops its schedule quietly.** While a workflow waited for a stuck
+  task in Proxmox, each of its next runs was skipped without a word, for up to a day. A workflow
+  that is still running after 6 hours, a patch window 2 hours after its window closed and a
+  check after an hour now send an alert, once, and show in red on Home and on the Maintenance
+  page. Nothing is stopped. [When a run hangs](docs/maintenance.md#when-a-run-hangs)
 - **A patch run notices containers that don't come back.** An update of Docker restarts every
   container, and a run used to call the server healthy as long as no service had failed. It now
   notes which containers ran before the updates and stops at a server where one of them is gone,
@@ -131,8 +145,44 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   sent", the result of a resize and other messages about something that was over had a ring
   beside them that turned for ever, as if IBRAMENU were still working.
 
+### New
+
+- **Choose where an app can be opened from.** An app's port used to be open on every address
+  its server has. The form of each app now has **Where it can be opened from**: every address,
+  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
+  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
+  on the same server, choose the server itself. You can change it later under **Change**.
+  Several apps installed in one go still start on every address.
+  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
+- **First steps stay with the app.** What to do straight after installing, such as a starting
+  password to change, is now on each installed app's tile under **First steps**, not only on
+  the install form.
+- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
+  other peers can connect and downloads and seeding reach full speed. Forward it on your
+  router. An installed qBittorrent gets it with its next update.
+
 ### Changed
 
+- **Home shows how the night went.** A new section, "Last 24 hours", lists each scheduled check,
+  patch window and workflow that ran, is still running or was missed, with how it ended and a
+  link to its report, and the scheduled backup of IBRAMENU itself. Before, Home only named the
+  last check. A failed backup of IBRAMENU stays there until the next one works, and a planned
+  backup that is two hours late shows as overdue. [The home page](docs/first-setup.md#the-home-page)
+- **Scheduled app updates skip three apps, not twenty.** A workflow used to leave every app
+  with a note in its recipe to you, and most of those notes were about the first start, not
+  about updates. Now only apps marked as updated by hand are left: Authentik, Nextcloud and
+  Immich. If you turned on "Update apps", the next run updates the others too.
+  [Workflows](docs/maintenance.md)
+- **A corrected word in a recipe is no longer an update.** "Update available" now appears only
+  when an app would run something else: a newer version or another setting. And an update that
+  keeps the app's version doesn't stop the app to copy its data.
+- **Every app shows "update available" once after this version**, because each recipe gained
+  the setting for its address. The app stays on every address, and where its version stays
+  the same, the update copies no data. [When an app has an update](docs/apps.md#when-an-app-has-an-update)
+- **Code Server and Vaultwarden say how to read their generated password**: the first steps
+  give the command to run on the server.
+- **ClamAV is no longer offered on ARM servers.** Its image only exists for Intel and AMD
+  processors, so the install passed the check and then failed at the download.
 - **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or
   starting a guest on the Proxmox page now says "Restarting…" and then "Restarted" in the
   guest's own row, under its buttons, and a failure is shown there too, with the reason. Before,

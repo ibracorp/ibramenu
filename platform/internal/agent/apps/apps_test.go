@@ -51,6 +51,7 @@ files:
       first: true
 web: { port: WEB_PORT, path: / }
 health: { port: WEB_PORT, path: /ping, start_seconds: 30 }
+first_run: { start: open }
 upgrade: { backup_first: true }
 legacy:
   folder: /opt/appdata/Demo
@@ -74,7 +75,7 @@ services:
       - "${CONFIG_DIR}:/config"
       - "${MEDIA_PATH}:/media"
     ports:
-      - "${WEB_PORT}:80"
+      - "${BIND_ADDRESS}:${WEB_PORT}:80"
     networks:
       - shared
     restart: unless-stopped
@@ -108,6 +109,7 @@ health: { port: WEB_PORT, path: /, start_seconds: 30 }
 access:
   - type: docker-socket
     reason: It manages the containers of this server.
+first_run: { start: open }
 upgrade: { backup_first: false }
 `
 
@@ -121,7 +123,7 @@ services:
       - "${DATA_DIR}:/data"
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
-      - "${WEB_PORT}:9000"
+      - "${BIND_ADDRESS}:${WEB_PORT}:9000"
     restart: unless-stopped
 `
 
@@ -158,6 +160,7 @@ files:
       price = $${WEB_PORT}
 web: { port: WEB_PORT, path: / }
 health: { port: WEB_PORT, path: /, start_seconds: 30 }
+first_run: { start: open }
 upgrade: { backup_first: false }
 `
 
@@ -170,7 +173,7 @@ services:
     volumes:
       - "${DATA_DIR}:/data"
     ports:
-      - "${WEB_PORT}:9100"
+      - "${BIND_ADDRESS}:${WEB_PORT}:9100"
     restart: unless-stopped
 `
 
@@ -231,7 +234,8 @@ func newHost(t *testing.T) *host {
 			}
 			return nil
 		},
-		PortFree:    func(port int) bool { return !h.used[port] },
+		PortFree:    func(_ string, port int) bool { return !h.used[port] },
+		Addresses:   func() []string { return []string{"192.0.2.10", "100.64.0.7"} },
 		Answers:     func(context.Context, string) int { return h.answer },
 		HostAddress: func() string { return "192.0.2.10" },
 		TimeZone:    func() string { return "Australia/Sydney" },
@@ -814,5 +818,100 @@ func TestConflictsAndFilledFiles(t *testing.T) {
 	}
 	if plan, err := h.m.Plan(ctx, h.request("demo", ops.AppInstall, nil), manage); err != nil || !plan.OK {
 		t.Errorf("demo after rival was removed: %v %+v", err, plan.Checks)
+	}
+}
+
+// The address an app's ports listen on: all of the host's by default, one
+// of them, or the host itself. It is kept through later changes.
+func TestBindAddress(t *testing.T) {
+	h := newHost(t)
+	ctx := context.Background()
+	var asked []string
+	h.m.Answers = func(_ context.Context, address string) int {
+		asked = append(asked, address)
+		return 200
+	}
+	var listened []string
+	h.m.PortFree = func(address string, port int) bool {
+		listened = append(listened, fmt.Sprintf("%s:%d", address, port))
+		return true
+	}
+	texts := func(plan ops.AppPlan) string {
+		var all []string
+		for _, check := range plan.Checks {
+			all = append(all, check.State+": "+check.Text)
+		}
+		return strings.Join(all, "\n")
+	}
+
+	// Nothing chosen: every address, and the host's addresses are offered.
+	plan, err := h.m.Plan(ctx, h.request("demo", ops.AppInstall, nil), manage)
+	if err != nil || !plan.OK || strings.Join(plan.Addresses, " ") != "192.0.2.10 100.64.0.7" || strings.Contains(texts(plan), "only answer") {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	for _, value := range plan.Values {
+		if value.Name == "BIND_ADDRESS" && (value.Value != "" || value.From != "default") {
+			t.Errorf("the usual address: %+v", value)
+		}
+	}
+
+	// An address the host doesn't have, and things that aren't addresses.
+	plan, err = h.m.Plan(ctx, h.request("demo", ops.AppInstall, map[string]string{"BIND_ADDRESS": "198.51.100.9"}), manage)
+	if err != nil || plan.OK || !strings.Contains(texts(plan), "stop: This host has no address 198.51.100.9") {
+		t.Errorf("an address of another machine: %v %s", err, texts(plan))
+	}
+	plan, err = h.m.Plan(ctx, h.request("demo", ops.AppInstall, map[string]string{"BIND_ADDRESS": "0.0.0.0"}), manage)
+	if err != nil || plan.OK || !strings.Contains(texts(plan), "isn't an address an app can listen on") {
+		t.Errorf("0.0.0.0: %v %s", err, texts(plan))
+	}
+	for _, bad := range []string{"example.org", "192.0.2.10:80", "192.0.2.10 -p 1:1", "${HOST_ADDRESS}"} {
+		if _, err := h.m.Plan(ctx, h.request("demo", ops.AppInstall, map[string]string{"BIND_ADDRESS": bad}), manage); err == nil {
+			t.Errorf("%q was taken as an address", bad)
+		}
+	}
+
+	// One address of the host: the port is looked for there, and the app is asked there.
+	listened = nil
+	one := map[string]string{"BIND_ADDRESS": "100.64.0.7"}
+	plan, err = h.m.Plan(ctx, h.request("demo", ops.AppInstall, one), manage)
+	if err != nil || !plan.OK || !strings.Contains(texts(plan), "ok: Demo will only answer on 100.64.0.7") || strings.Join(listened, " ") != "100.64.0.7:8080" {
+		t.Fatalf("%v %s, listened on %q", err, texts(plan), listened)
+	}
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppInstall, one), manage); err != nil {
+		t.Fatal(err)
+	}
+	if env := h.read(StateDir + "/demo/.env"); !strings.Contains(env, "\nBIND_ADDRESS=100.64.0.7\n") {
+		t.Errorf(".env: %s", env)
+	}
+	if len(asked) == 0 || asked[len(asked)-1] != "http://100.64.0.7:8080/ping" {
+		t.Errorf("the app was asked at %q", asked)
+	}
+	list, _ := h.m.List(ctx, policy.Policy{})
+	if list.Apps[0].Values["BIND_ADDRESS"] != "100.64.0.7" {
+		t.Errorf("the list: %+v", list.Apps[0])
+	}
+
+	// A later change keeps it, and can move it to the host itself.
+	plan, err = h.m.Plan(ctx, h.request("demo", ops.AppUpdate, map[string]string{"WEB_PORT": "8282"}), manage)
+	if err != nil || !plan.OK || !strings.Contains(texts(plan), "only answer on 100.64.0.7") {
+		t.Fatalf("%v %s", err, texts(plan))
+	}
+	local := map[string]string{"BIND_ADDRESS": "127.0.0.1"}
+	plan, err = h.m.Plan(ctx, h.request("demo", ops.AppUpdate, local), manage)
+	if err != nil || !plan.OK || !strings.Contains(texts(plan), "warning: Demo will only answer on this host itself (127.0.0.1)") {
+		t.Fatalf("%v %s", err, texts(plan))
+	}
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppUpdate, local), manage); err != nil {
+		t.Fatal(err)
+	}
+	if env := h.read(StateDir + "/demo/.env"); !strings.Contains(env, "\nBIND_ADDRESS=127.0.0.1\n") || asked[len(asked)-1] != "http://127.0.0.1:8080/ping" {
+		t.Errorf(".env: %s, asked at %q", env, asked[len(asked)-1])
+	}
+	// And back to every address, which is written as nothing.
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppUpdate, map[string]string{"BIND_ADDRESS": ""}), manage); err != nil {
+		t.Fatal(err)
+	}
+	if env := h.read(StateDir + "/demo/.env"); !strings.Contains(env, "\nBIND_ADDRESS=\n") {
+		t.Errorf(".env: %s", env)
 	}
 }

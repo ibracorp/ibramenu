@@ -19,7 +19,7 @@ services:
     volumes:
       - "${PHOTOS_PATH}:/data"
     ports:
-      - "${WEB_PORT}:2283"
+      - "${BIND_ADDRESS}:${WEB_PORT}:2283"
     networks:
       - default
       - shared

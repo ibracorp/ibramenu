@@ -14,7 +14,7 @@ services:
       - "${CONFIG_DIR}:/config"
       - "/opt:/opt"
     ports:
-      - "${WEB_PORT}:8443"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8443"
     networks:
       - shared
     restart: unless-stopped

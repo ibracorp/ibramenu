@@ -129,6 +129,7 @@ func newMachine(root, version string, facts ops.SystemFacts, pol policy.Policy, 
 		PortFree:    m.docker.portFree,
 		Answers:     m.docker.answers,
 		HostAddress: func() string { return address },
+		Addresses:   func() []string { return []string{address} },
 		TimeZone:    func() string { return "Etc/UTC" },
 		MemoryMB:    func() int { return int(facts.MemoryTotal >> 20) },
 		Arch:        "amd64",
@@ -336,11 +337,16 @@ func older(root, id, tag string) error {
 	}
 	var saved struct {
 		Recipe string `json:"recipe"`
+		Runs   string `json:"runs"`
 	}
 	if err := json.Unmarshal(record, &saved); err != nil || saved.Recipe == "" {
 		return fmt.Errorf("what the demo's agent saved about %s cannot be read", id)
 	}
 	record = []byte(strings.Replace(string(record), saved.Recipe, strings.Repeat("0", len(saved.Recipe)), 1))
+	if saved.Runs != "" {
+		// What that recipe ran was something else too, or it would be no update.
+		record = []byte(strings.Replace(string(record), saved.Runs, strings.Repeat("1", len(saved.Runs)), 1))
+	}
 	if err := os.WriteFile(filepath.Join(state, "app.json"), record, 0o600); err != nil {
 		return err
 	}

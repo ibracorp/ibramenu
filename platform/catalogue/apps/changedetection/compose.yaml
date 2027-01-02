@@ -10,7 +10,7 @@ services:
     volumes:
       - "${DATA_DIR}:/datastore"
     ports:
-      - "${WEB_PORT}:5000"
+      - "${BIND_ADDRESS}:${WEB_PORT}:5000"
     networks:
       - shared
     restart: unless-stopped

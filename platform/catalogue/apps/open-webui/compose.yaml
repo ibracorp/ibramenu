@@ -10,7 +10,7 @@ services:
     volumes:
       - "${DATA_DIR}:/app/backend/data"
     ports:
-      - "${WEB_PORT}:8080"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8080"
     networks:
       - shared
     restart: unless-stopped
