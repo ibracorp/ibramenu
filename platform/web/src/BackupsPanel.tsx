@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import { getBackups, getCreateOptions, type Action, type ActionDetails, type Backup, type CreateOptions, type Guest } from "./api";
 import { Field, Form } from "./Form";
@@ -19,10 +19,12 @@ interface BackupsProps {
   /** Asks for a backup to be restored as a new guest. The message of an error is shown to the person. */
   onRestore: (volume: string, newId: number, storage: string) => Promise<void>;
   onClose: () => void;
+  /** The line that says how the last action is going or how it ended. */
+  result?: ReactNode;
 }
 
 /** Shows the backups of a guest, and lets the person make one now or restore one as a new guest. */
-export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, onRestore, onClose }: BackupsProps) {
+export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, onRestore, onClose, result }: BackupsProps) {
   const [backups, setBackups] = useState<Backup[]>();
   const [problem, setProblem] = useState("");
   const can = useCan();
@@ -241,6 +243,8 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
           </div>
         </Form>
       )}
+      {/* How the last action from this panel is going or how it ended, under the button that started it. */}
+      {result}
     </div>
   );
 }

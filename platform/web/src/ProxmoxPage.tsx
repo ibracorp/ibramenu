@@ -15,9 +15,10 @@ import {
   type ProxmoxAnswer,
   type ProxmoxRequest,
 } from "./api";
-import { Field, Form } from "./Form";
+import { Field, Form, tokenId } from "./Form";
 import { InventoryView } from "./InventoryView";
 import { LevelProblems, SetupCommand } from "./ProxmoxSetup";
+import { Question } from "./Question";
 
 export function ProxmoxPage() {
   const demo = useContext(DemoContext);
@@ -184,17 +185,16 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
       {settingUp && <Permissions connection={connection} onClose={() => setSettingUp(false)} onSaved={onRemoved} />}
       {connection.version && <InventoryView id={connection.id} address={demo ? undefined : connection.address} canAct={!!connection.actionTokenId} canCreate={!!connection.createTokenId} />}
       {asking && (
-        <>
-          <p>Remove this server? IBRAMENU forgets the token. Nothing changes on the Proxmox server.</p>
-          <div className="row">
-            <button type="button" aria-label={`Yes, remove ${name}`} onClick={() => void remove()}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              Keep
-            </button>
-          </div>
-        </>
+        <Question
+          title="Remove this server?"
+          warning="IBRAMENU forgets the token. Nothing changes on the Proxmox server."
+          yes="Yes, remove"
+          yesName={`Yes, remove ${name}`}
+          danger
+          cancel="Keep"
+          onYes={() => void remove()}
+          onCancel={() => setAsking(false)}
+        />
       )}
       {problem && (
         <p role="alert" className="bad">
@@ -317,6 +317,7 @@ function ActionToken({ id, onSaved, onCancel }: ActionTokenProps) {
         name={`actionTokenId-${id}`}
         label="Action token ID"
         hint="For example ibramenu-actions@pve!actions."
+        check={tokenId("ibramenu-actions@pve!actions")}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
@@ -469,6 +470,7 @@ function AddProxmox({ onAdded }: { onAdded: () => Promise<void> }) {
                 name="tokenId"
                 label="Token ID"
                 hint="For example ibramenu@pve!ibramenu."
+                check={tokenId("ibramenu@pve!ibramenu")}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}

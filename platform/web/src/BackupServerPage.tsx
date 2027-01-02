@@ -21,9 +21,10 @@ import {
 import { copyText, selectText } from "./copyText";
 import { DemoContext, NotInDemo } from "./Demo";
 import { useCan } from "./Role";
-import { Field, Form } from "./Form";
+import { Field, Form, tokenId } from "./Form";
 import { formatBytes, formatTime, formatUse } from "./format";
 import { fewRows, matches, NoMatch, TableTools } from "./TableTools";
+import { Question } from "./Question";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -129,17 +130,16 @@ function ServerCard({ connection, onRemoved }: { connection: BackupServer; onRem
       <p className="muted">Read-only token {connection.tokenId}</p>
       {connection.version && <ServerView id={connection.id} name={name} />}
       {asking && (
-        <>
-          <p>Remove this server? IBRAMENU forgets the token. Nothing changes on the backup server.</p>
-          <div className="row">
-            <button type="button" aria-label={`Yes, remove ${name}`} onClick={() => void remove()}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              Keep
-            </button>
-          </div>
-        </>
+        <Question
+          title="Remove this server?"
+          warning="IBRAMENU forgets the token. Nothing changes on the backup server."
+          yes="Yes, remove"
+          yesName={`Yes, remove ${name}`}
+          danger
+          cancel="Keep"
+          onYes={() => void remove()}
+          onCancel={() => setAsking(false)}
+        />
       )}
       {problem && (
         <p role="alert" className="bad">
@@ -686,6 +686,7 @@ function AddBackupServer({ onAdded }: { onAdded: () => Promise<void> }) {
             name="pbsTokenId"
             label="Token ID"
             hint="For example ibramenu@pbs!ibramenu."
+            check={tokenId("ibramenu@pbs!ibramenu")}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

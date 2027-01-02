@@ -379,9 +379,10 @@ test("starts a guest at once, and asks before stopping one", async () => {
 
   // Each guest only offers what fits its state, and a template offers nothing.
   const buttons = (name: string) => Array.from(screen.getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("button") ?? []).map((b) => b.textContent);
-  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups"]);
-  expect(buttons("windows-test")).toEqual(["Start", "Snapshots", "Backups"]);
-  expect(buttons("debian")).toEqual([]);
+  expect(buttons("docker")).toEqual(["Shut down", "Restart", "Stop", "More", "Snapshots", "Backups"]);
+  expect(buttons("windows-test")).toEqual(["Start", "More", "Snapshots", "Backups"]);
+  // A template offers no action, only the rest of its card on a phone.
+  expect(buttons("debian")).toEqual(["More"]);
 
   // Stopping asks first, and Cancel sends nothing.
   press("Stop pihole");
@@ -406,7 +407,7 @@ test("starts a guest at once, and asks before stopping one", async () => {
   // Proxmox finishes it, and the next look shows the result.
   jobs = [{ ...jobs[0], state: "failed", detail: "the container is locked" }];
   expect(await screen.findByText("Failed: the container is locked", {}, { timeout: 4000 })).toBeTruthy();
-  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups", "×"]);
+  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "More", "Snapshots", "Backups", "×"]);
   // The failure is in the guest's own row, where the person pressed, until they dismiss it.
   expect(within(row()).getByRole("alert").textContent).toBe("Couldn't stop it: the container is locked");
   expect(screen.getByRole("button", { name: "Stop pihole" }).getAttribute("aria-disabled")).toBe("false");
@@ -418,6 +419,51 @@ test("starts a guest at once, and asks before stopping one", async () => {
   press("Start windows-test");
   expect((await screen.findByRole("alert")).textContent).toBe("Couldn't start it: Another action for this guest is still running.");
   expect(sent().at(-1)).toEqual({ route: "POST /proxmox/3/guests/101/actions", body: { action: "start" } });
+});
+
+test("on a phone the guests come before the nodes and storage, and a guest's card is short until More is pressed", async () => {
+  const connection = { id: 3, address: "https://pve.example.net:8006", tokenId: "a@pve!b", actionTokenId: "ops@pve!actions", version: "8.4.1" };
+  serverRoutes({
+    "GET /session": () => [200, signedIn],
+    "GET /proxmox": () => [200, { connections: [connection] }],
+    "GET /proxmox/3/inventory": () => [200, inventory],
+    "GET /proxmox/3/jobs": () => [200, { jobs: [] }],
+  });
+  const before = (first: Element, second: Element) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  const screenIs = (narrow: boolean) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: narrow && query === "(max-width: 64rem)", addEventListener: () => {}, removeEventListener: () => {} }));
+
+  // On a wide screen the nodes and storage stand above the guests, as before.
+  screenIs(false);
+  const { unmount } = render(<App />);
+  const wideGuests = await screen.findByRole("heading", { name: "Virtual machines and containers" });
+  expect(before(screen.getByRole("heading", { name: "Nodes" }), wideGuests)).toBe(true);
+  expect(document.querySelector("details.fold")).toBeNull();
+  unmount();
+
+  screenIs(true);
+  render(<App />);
+  const guests = await screen.findByRole("heading", { name: "Virtual machines and containers" });
+  const fold = document.querySelector("details.fold") as HTMLDetailsElement;
+  expect(fold.open).toBe(false);
+  expect(fold.querySelector("summary")?.textContent).toBe("Nodes, storage and graphs");
+  expect(within(fold).getByRole("heading", { name: "Nodes", hidden: true })).toBeTruthy();
+  expect(before(guests, fold)).toBe(true);
+
+  // The style sheet shortens a card by these marks: "more" on the row, "lesser" on what the short card leaves out.
+  const row = screen.getByRole("rowheader", { name: "docker" }).closest("tr") as HTMLElement;
+  expect(row.classList.contains("more")).toBe(false);
+  expect(row.querySelectorAll("td.lesser").length).toBe(4);
+  const more = screen.getByRole("button", { name: "More about docker" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(more);
+  expect(row.classList.contains("more")).toBe(true);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(more.textContent).toBe("Less");
+  // Opening a guest's snapshots shows its whole card too.
+  press("Snapshots of pihole");
+  expect((screen.getByRole("rowheader", { name: "pihole" }).closest("tr") as HTMLElement).classList.contains("more")).toBe(true);
 });
 
 test("takes a snapshot, and asks for the guest's name and the password before rolling back", async () => {
@@ -451,11 +497,15 @@ test("takes a snapshot, and asks for the guest's name and the password before ro
   press("Take snapshot");
   expect(await screen.findByText("Take snapshot before-update")).toBeTruthy();
   expect(sent()).toEqual([{ action: "snapshot", snapshot: "before-update", description: "Before the update" }]);
+  const panel = within(screen.getByRole("group", { name: "Snapshots of docker (100)" }));
 
   // When it is done, the list is read again.
   snapshots = [old, { name: "before-update", description: "Before the update", time: 1798511400, memory: false }];
   jobs = [{ ...jobs[0], state: "ok" }];
   expect(await screen.findByRole("rowheader", { name: "before-update" }, { timeout: 4000 })).toBeTruthy();
+  // The panel says how it ended, under the button that was pressed, and the guest's row leaves it to the panel.
+  expect(panel.getByText("Snapshot taken").getAttribute("role")).toBe("status");
+  expect(screen.getAllByText("Snapshot taken")).toHaveLength(1);
 
   // Rolling back explains what is lost, and a wrong password is refused by the server.
   press("Roll back to clean-install");

@@ -20,8 +20,9 @@ To add one, give it a name and choose:
     [updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) are pending on each
     node.
 - **Which Linux servers**: every one, also the ones you add later, or only the ones you tick.
-- **Days, time of day and time zone.** The time is meant in the zone you name, whatever the clock of
-  the computer that runs IBRAMENU shows. The page shows the next run in your own time.
+- **Days, time of day and time zone.** The time is meant in the zone you choose from the list,
+  which starts with the zone of your own device, whatever the clock of the computer that runs
+  IBRAMENU shows. The page shows the next run in your own time.
 
 **Run now** runs a check at once, whether it is on or off. **Turn off** keeps the schedule and
 stops it from running by itself.

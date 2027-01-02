@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import { getSnapshots, type Action, type ActionDetails, type Guest, type Snapshot } from "./api";
 import { Field, Form } from "./Form";
@@ -13,10 +13,12 @@ interface SnapshotsProps {
   /** Asks for an action. The message of an error is shown to the person. */
   onOrder: (action: Action, details: ActionDetails) => Promise<void>;
   onClose: () => void;
+  /** The line that says how the last action is going or how it ended. */
+  result?: ReactNode;
 }
 
 /** Shows the snapshots of a guest, and lets the person take, roll back to and delete one. */
-export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsProps) {
+export function SnapshotsPanel({ id, guest, busy, onOrder, onClose, result }: SnapshotsProps) {
   const [snapshots, setSnapshots] = useState<Snapshot[]>();
   const [problem, setProblem] = useState("");
   // Why Proxmox can't take a snapshot of this guest, when it can't.
@@ -158,6 +160,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            check={(value) => (value === name ? undefined : `That isn't the guest's name. Type ${name}.`)}
           />
           <Field name={field("password")} label="Your password" type="password" autoComplete="current-password" />
         </Form>
@@ -181,6 +184,11 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
             autoCapitalize="none"
             spellCheck={false}
             maxLength={40}
+            check={(value) =>
+              /^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(value)
+                ? undefined
+                : "A snapshot name must start with a letter and be 2 to 40 letters, digits, dashes and underscores."
+            }
           />
           <Field name={field("description")} label="Description" required={false} autoComplete="off" maxLength={200} />
         </Form>
@@ -188,6 +196,8 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose }: SnapshotsP
       {can.operate && !can.admin && snapshots && snapshots.length > 0 && (
         <p className="muted">Rolling back to a snapshot or deleting one is for administrators.</p>
       )}
+      {/* How the last action from this panel is going or how it ended, under the button that started it. */}
+      {result}
     </div>
   );
 }

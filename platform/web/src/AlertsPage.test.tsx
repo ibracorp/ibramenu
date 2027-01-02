@@ -201,7 +201,7 @@ test("sends a test, changes a channel without its secret, turns it off and remov
   expect(sent(fetch, 7)).toEqual(["PUT", "/api/v1/alerts/channels/1", { name: "Homelab", kind: "discord", enabled: false, events: ["backup", "linux"] }]);
 
   press("Remove Homelab");
-  expect(screen.getByText(/Remove Homelab\? No more alerts are sent there/)).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Remove Homelab?" }).textContent).toContain("Remove Homelab? No more alerts are sent there");
   press("Yes, remove");
   await vi.waitFor(() => expect(screen.queryByText("Homelab", { selector: "strong" })).toBeNull());
   expect(sent(fetch, 9)).toEqual(["DELETE", "/api/v1/alerts/channels/1", undefined]);
