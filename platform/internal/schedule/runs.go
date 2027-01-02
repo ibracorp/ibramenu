@@ -12,12 +12,12 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/guard"
 )
 
-const runColumns = "id, schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, attention"
+const runColumns = "id, schedule_id, schedule_name, kind, started_by, due_at, started_at, finished_at, state, detail, attention, window_end"
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var run Run
 	err := row.Scan(&run.ID, &run.ScheduleID, &run.ScheduleName, &run.Kind, &run.StartedBy, &run.DueAt, &run.StartedAt, &run.FinishedAt,
-		&run.State, &run.Detail, &run.Attention)
+		&run.State, &run.Detail, &run.Attention, &run.windowEnd)
 	return run, err
 }
 
@@ -35,6 +35,7 @@ func (s *Service) Runs(ctx context.Context, limit int) ([]Run, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.mark(&run)
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()
@@ -53,6 +54,7 @@ func (s *Service) Run(ctx context.Context, id int64) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
+	s.mark(&run)
 	if report != "" {
 		run.Report = new(Report)
 		if json.Unmarshal([]byte(report), run.Report) != nil {
@@ -219,24 +221,61 @@ func (s *Service) Tick(ctx context.Context) {
 		slog.Error("the schedules could not be checked", "error", err)
 		return
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM schedule_runs WHERE state = 'running' ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+runColumns+" FROM schedule_runs WHERE state = 'running' ORDER BY id")
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("the scheduled runs could not be read", "error", err)
 		}
 		return
 	}
-	var ids []int64
+	var running []Run
 	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
+		if run, err := scanRun(rows); err == nil {
+			running = append(running, run)
 		}
 	}
 	rows.Close()
-	for _, id := range ids {
-		s.begin(ctx, id)
+	for _, run := range running {
+		s.begin(ctx, run.ID)
 	}
+	s.tellSlow(ctx, running)
+}
+
+// tellSlow says once about each run that is still going long after it should
+// have ended. While such a run holds its schedule, every later run is
+// skipped, and a skipped run tells nobody.
+func (s *Service) tellSlow(ctx context.Context, running []Run) {
+	s.mu.Lock()
+	var hanging []Run
+	still := map[int64]bool{}
+	for _, run := range running {
+		still[run.ID] = true
+		if s.mark(&run); run.Slow && !s.told[run.ID] {
+			s.told[run.ID] = true
+			hanging = append(hanging, run)
+		}
+	}
+	for id := range s.told {
+		if !still[id] {
+			delete(s.told, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, run := range hanging {
+		s.audit(ctx, actor(run.ScheduleName), "scheduled "+run.Kind, run.ScheduleName, "still in progress after "+Lasted(s.now().Sub(time.Unix(run.StartedAt, 0))))
+		if s.slow != nil {
+			s.slow(ctx, run)
+		}
+	}
+}
+
+// Lasted says how long something has been going, in whole hours or, under
+// two hours, in minutes: "6 hours", "75 minutes".
+func Lasted(d time.Duration) string {
+	if d < 2*time.Hour {
+		return fmt.Sprintf("%d minutes", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%d hours", int(d.Hours()))
 }
 
 // begin works on a run in the background, unless that is happening already.

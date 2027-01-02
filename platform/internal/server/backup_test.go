@@ -252,6 +252,14 @@ func TestScheduledBackups(t *testing.T) {
 	if a.Scheduled.Last == nil || !a.Scheduled.Last.OK || len(a.Scheduled.Copies) != 1 {
 		t.Fatalf("back up now: %+v", a.Scheduled)
 	}
+	if !a.Scheduled.Last.Checked {
+		t.Fatalf("the backup doesn't say that it was read back: %+v", a.Scheduled.Last)
+	}
+	// Home says so too, for a day.
+	if body := s.send("GET", "/api/v1/overview", "", with).Body.String(); !strings.Contains(body, `"automation":{"runs":[],"backup":{"at":`) ||
+		!strings.Contains(body, `"ok":true,"checked":true}`) {
+		t.Fatalf("home after a backup: %s", body)
+	}
 	name := a.Scheduled.Copies[0].Name
 	s.expect(s.send("GET", "/api/v1/backup/saved/"+name, ""), 401, `{"error":"Sign in first."}`)
 	s.expect(s.send("GET", "/api/v1/backup/saved/secret.key", "", with), 404, `{"error":"That backup is no longer in the folder."}`)
