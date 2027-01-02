@@ -225,6 +225,17 @@ with a higher number, and later `3.0.0` itself, and never goes back.
 7. **Try it** on a machine that has never built IBRAMENU, with the steps in
    [the preview notes](../PREVIEW.md). The foot of every page must show the new version. From
    the next day on, installations of the previous version show a notice about the new one.
+8. **Update the public demo,** once "Platform release names" is green and before you announce
+   the release. The demo does not update itself: it runs the version it last pulled. On the
+   machine that runs it, in the folder with its Compose file:
+
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+
+   Demos that are running end, and visitors start a fresh one. Then open the demo in a browser
+   and check that the foot of the page shows the new version.
+   [Update, stop and remove it](../docs/public-demo.md#update-stop-and-remove-it)
 
 **The first time only,** make the image public: on the organisation's **Packages** page open
 `ibramenu`, **Package settings**, **Change visibility**, **Public**.
