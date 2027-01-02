@@ -41,18 +41,23 @@ jobs:
       attestations: write
     env:
       IMAGE: ghcr.io/ibracorp/ibramenu
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    # The token that may write is given only to the three steps that need it (find, push the
+    # image, make the draft), never to the whole job: the steps between them run npm packages
+    # and the code under test, which must not be able to push an image or change a release.
     steps:
       # "tools" is the newest v3, with the signatures and the scripts that
       # prepare a release. "code" is the commit that was signed: the release
       # is built from it, and from nothing that was merged later.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           path: tools
           fetch-depth: 0
       - name: Find the version that waits to be released
         id: find
         working-directory: tools/platform
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           waiting="$(release/waiting.sh)"
           if [ -z "$waiting" ]; then
@@ -86,6 +91,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.find.outputs.version != ''
         with:
+          persist-credentials: false
           path: code
           ref: ${{ steps.find.outputs.commit }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -112,6 +118,7 @@ jobs:
         id: image
         if: steps.find.outputs.version != ''
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.find.outputs.version }}
         run: |
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
@@ -130,6 +137,8 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Couldn't read the digest of the image that was pushed."; exit 1; }
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
           echo "Pushed $IMAGE@$digest"
+          # The later steps must not find the sign-in that this one left behind.
+          docker logout ghcr.io
       - name: Test the image that was pushed
         if: steps.find.outputs.version != ''
         env:
@@ -168,6 +177,7 @@ jobs:
       - name: Make the draft release
         if: steps.find.outputs.version != ''
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.find.outputs.version }}
           COMMIT: ${{ steps.find.outputs.commit }}
           DIGEST: ${{ steps.image.outputs.digest }}
