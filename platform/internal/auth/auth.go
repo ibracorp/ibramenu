@@ -44,6 +44,9 @@ type WrongPassword struct {
 	// "" if there is no account of the name that was typed. What was typed
 	// is not kept: people type their password into the wrong box.
 	Account string
+	// Guessing is true once, when this wrong password is the one after
+	// which tries at the account are held back: someone is guessing it.
+	Guessing bool
 }
 
 func (WrongPassword) Error() string { return ErrWrongPassword.Error() }
@@ -85,6 +88,7 @@ type Service struct {
 	now     func() time.Time
 	limiter limiter // wrong passwords for each address
 	codes   limiter // wrong two-factor codes for each account
+	guesses guesses // wrong passwords for each account, from all addresses
 
 	// idle is after how long without the person doing anything a session
 	// ends. Zero: only when its seven days are over.
@@ -179,6 +183,9 @@ func (s *Service) SetUp(ctx context.Context, address, code, name, password strin
 		return User{}, "", err
 	}
 	user := User{ID: id, Name: name, Role: Admin}
+	if err := s.rememberPlace(ctx, id, address); err != nil {
+		return User{}, "", err
+	}
 	token, err := s.startSession(ctx, user)
 	return user, token, err
 }
@@ -212,15 +219,24 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 			return User{}, "", TooManyAttempts{wait}
 		}
 	}
+	// And across all addresses: see guesses. While an account is being
+	// guessed at, an address that never signed in to it takes turns with
+	// all the others like it, before the password is looked at.
+	key := guessKey(exists, user.ID, name)
+	if s.guesses.under(key, s.now()) && !(exists && s.knownPlace(ctx, user.ID, address)) {
+		if wait := s.guesses.stranger(key, s.now()); wait > 0 {
+			return User{}, "", TooManyAttempts{wait}
+		}
+	}
 	if utf8.RuneCountInString(password) > maxPassword {
-		return User{}, "", WrongPassword{user.Name}
+		return User{}, "", WrongPassword{Account: user.Name, Guessing: s.guesses.wrong(key, s.now()) && exists}
 	}
 	matches, err := passwordMatches(password, hash)
 	if err != nil {
 		return User{}, "", err
 	}
 	if !matches || !exists {
-		return User{}, "", WrongPassword{user.Name}
+		return User{}, "", WrongPassword{Account: user.Name, Guessing: s.guesses.wrong(key, s.now()) && exists}
 	}
 	if sealed != nil {
 		if strings.TrimSpace(code) == "" {
@@ -231,6 +247,9 @@ func (s *Service) SignIn(ctx context.Context, address, name, password, code stri
 		}
 	}
 	s.limiter.succeededFor(address, user.ID)
+	if err := s.rememberPlace(ctx, user.ID, address); err != nil {
+		return User{}, "", err
+	}
 	token, err := s.startSession(ctx, user)
 	return user, token, err
 }

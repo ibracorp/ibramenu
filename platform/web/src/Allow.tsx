@@ -7,7 +7,7 @@ export const agentProgram = "/usr/local/lib/ibramenu-agent/ibramenu-agent";
  */
 export function AllowCommand({ change }: { change: string }) {
   return (
-    <code>
+    <code className="wrap">
       {agentProgram} allow {change}
     </code>
   );

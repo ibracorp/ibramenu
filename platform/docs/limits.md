@@ -30,6 +30,9 @@
   A workflow's steps are fixed (snapshot or backup, updates, app updates, check): it cannot yet
   reboot a server, it never deletes a backup, and it never rolls back or undoes an app update by itself.
   [App updates on a schedule](maintenance.md#app-updates-on-a-schedule) have not been tried on a real server yet. A patch run always follows the order of the list.
+- The remembered link between a Linux server and its Proxmox guest, its question to an
+  administrator, and the look at the containers around a patch run have only run in the tests,
+  not on a real server. [Which guest a server is](linux-servers.md#which-guest-a-server-is)
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
 - These need the agent of this version, and none of them has run on a real server yet, only in

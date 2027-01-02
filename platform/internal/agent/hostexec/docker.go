@@ -362,7 +362,14 @@ func (e *Executor) dockerContainers(ctx context.Context) (ops.ContainerList, err
 			answer.Cut = true
 			break
 		}
-		answer.Containers = append(answer.Containers, c.summary())
+		summary := c.summary()
+		// The list itself has no restart count, and a container that keeps
+		// failing is "running" at most looks.
+		var detail struct{ RestartCount int }
+		if e.dockerGet(ctx, "/containers/"+c.ID+"/json", nil, &detail) == nil {
+			summary.Restarts = detail.RestartCount
+		}
+		answer.Containers = append(answer.Containers, summary)
 	}
 	var cut bool
 	answer.Containers, cut = fit(answer.Containers, func(l []ops.Container) any { return ops.ContainerList{Containers: l, Cut: true} })
@@ -439,10 +446,11 @@ func (e *Executor) dockerContainer(ctx context.Context, id string) (ops.Containe
 			State: short(raw.State.Status, 20), Status: short(raw.State.Status, 20),
 			Project: short(raw.Config.Labels[labelProject], 100), Service: short(raw.Config.Labels[labelService], 100),
 			ProjectDir: short(raw.Config.Labels[labelDir], 400), ProjectFiles: short(raw.Config.Labels[labelFiles], 1000),
+			Restarts: raw.RestartCount,
 		},
 		ExitCode: raw.State.ExitCode, Error: short(raw.State.Error, 600), OOMKilled: raw.State.OOMKilled,
-		Restarts: raw.RestartCount, RestartPolicy: short(raw.HostConfig.RestartPolicy.Name, 30),
-		Privileged: raw.HostConfig.Privileged, NetworkMode: short(raw.HostConfig.NetworkMode, 100),
+		RestartPolicy: short(raw.HostConfig.RestartPolicy.Name, 30),
+		Privileged:    raw.HostConfig.Privileged, NetworkMode: short(raw.HostConfig.NetworkMode, 100),
 	}
 	if created, err := time.Parse(time.RFC3339Nano, raw.Created); err == nil {
 		d.Created = created.Unix()

@@ -77,7 +77,12 @@ type Container struct {
 	Status string `json:"status"`
 	// Health is "healthy", "unhealthy", "starting", or empty for a container
 	// without a health check.
-	Health   string   `json:"health,omitempty"`
+	Health string `json:"health,omitempty"`
+	// Restarts is how often Docker started the container again by itself
+	// since it was last started by hand. A container that keeps failing
+	// shows "running" between two tries, and this number gives it away.
+	// Agents before 3.0.0-preview.3 left it out of a list.
+	Restarts int      `json:"restarts"`
 	Created  int64    `json:"created"` // Unix time
 	Ports    []Port   `json:"ports,omitempty"`
 	Networks []string `json:"networks,omitempty"`
@@ -143,7 +148,6 @@ type ContainerDetail struct {
 	OOMKilled  bool   `json:"oomKilled,omitempty"`
 	StartedAt  string `json:"startedAt,omitempty"`  // as Docker writes it
 	FinishedAt string `json:"finishedAt,omitempty"` // as Docker writes it
-	Restarts   int    `json:"restarts"`
 	// RestartPolicy is "no", "always", "unless-stopped" or "on-failure".
 	RestartPolicy string `json:"restartPolicy,omitempty"`
 	// FailingChecks is how many health checks failed in a row, and

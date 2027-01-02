@@ -83,6 +83,7 @@ func upFor(d time.Duration) string {
 // view returns a container as it is right now. Callers hold d.mu.
 func (b *box) view() ops.Container {
 	c := b.Container
+	c.Restarts = b.restarts
 	switch c.State {
 	case "running":
 		c.Status = "Up " + upFor(time.Since(b.started))
@@ -559,7 +560,7 @@ func (d *docker) do(req ops.Request) ops.Result {
 		if b == nil {
 			return failed(errors.New("that container no longer exists"))
 		}
-		detail := ops.ContainerDetail{Container: b.view(), Restarts: b.restarts, RestartPolicy: b.restart, Mounts: b.mounts,
+		detail := ops.ContainerDetail{Container: b.view(), RestartPolicy: b.restart, Mounts: b.mounts,
 			DockerSocket: b.socket, NetworkMode: b.mode, StartedAt: b.started.UTC().Format(time.RFC3339Nano)}
 		if b.State != "running" {
 			detail.FinishedAt = b.stopped.UTC().Format(time.RFC3339Nano)

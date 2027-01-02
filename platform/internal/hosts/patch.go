@@ -57,6 +57,9 @@ type PatchStep struct {
 	jobID     int64
 	failed    string
 	checkFrom int64
+	// containers are the containers that ran before the updates, as JSON.
+	// Empty if they are not looked at.
+	containers string
 }
 
 // PatchRun installs approved updates on several servers, one after the
@@ -186,7 +189,7 @@ func (s *Service) patchRun(ctx context.Context, id int64) (PatchRun, error) {
 		return PatchRun{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, position, host_id, host_name, packages, state, detail, job_id, failed_before, check_from,
-		reboot_required, finished_at FROM linux_patch_steps WHERE run_id = ? ORDER BY position`, id)
+		reboot_required, finished_at, containers_before FROM linux_patch_steps WHERE run_id = ? ORDER BY position`, id)
 	if err != nil {
 		return PatchRun{}, err
 	}
@@ -195,7 +198,7 @@ func (s *Service) patchRun(ctx context.Context, id int64) (PatchRun, error) {
 	for rows.Next() {
 		var step PatchStep
 		if err := rows.Scan(&step.id, &step.position, &step.HostID, &step.HostName, &step.approved, &step.State, &step.Detail, &step.jobID,
-			&step.failed, &step.checkFrom, &step.RebootRequired, &step.FinishedAt); err != nil {
+			&step.failed, &step.checkFrom, &step.RebootRequired, &step.FinishedAt, &step.containers); err != nil {
 			return PatchRun{}, err
 		}
 		var packages []ops.Package
@@ -383,6 +386,24 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 		raw, _ := json.Marshal(failedUnits(services))
 		before = string(raw)
 	}
+	// An update of Docker or of what it runs on restarts every container,
+	// and not all of them come back. Which ones ran is noted, so that the
+	// check afterwards can ask for them again. A server without Docker, or
+	// one that keeps Docker to itself, is patched without that check.
+	containers := ""
+	if level, _ := ops.ParseLevel(allowed.Docker); level >= ops.ReadOnly {
+		view, err := s.Docker(ctx, step.HostID)
+		if err != nil {
+			if !ForPerson(err) && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			return s.failPatchStep(ctx, run, step, "Pre-update check: couldn't read its containers. "+personText(err))
+		}
+		if view.Facts.Installed && view.Facts.Running {
+			raw, _ := json.Marshal(runningWell(view.Containers))
+			containers = string(raw)
+		}
+	}
 	var packages []ops.Package
 	if err := json.Unmarshal([]byte(step.approved), &packages); err != nil {
 		return s.failPatchStep(ctx, run, step, "Couldn't read the approved updates.")
@@ -398,8 +419,8 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 	}
 	_, err = s.startWith(ctx, step.HostID, run.User, InstallUpdates, subject, ops.Request{Op: ops.UpdatesInstall, Params: raw},
 		func(tx *sql.Tx, job int64) error {
-			_, err := tx.ExecContext(ctx, "UPDATE linux_patch_steps SET state = 'installing', job_id = ?, failed_before = ? WHERE id = ? AND state = 'waiting'",
-				job, before, step.id)
+			_, err := tx.ExecContext(ctx, "UPDATE linux_patch_steps SET state = 'installing', job_id = ?, failed_before = ?, containers_before = ? WHERE id = ? AND state = 'waiting'",
+				job, before, containers, step.id)
 			return err
 		})
 	if err != nil {
@@ -411,8 +432,9 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 	return nil
 }
 
-// patchHealth checks a server after its updates: its agent answers, and no
-// service has failed that had not failed before.
+// patchHealth checks a server after its updates: its agent answers, no
+// service has failed that had not failed before, and the containers that
+// ran before run again.
 func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep) error {
 	now := s.now()
 	from := time.Unix(step.checkFrom, 0)
@@ -462,11 +484,50 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 			return s.failPatchStep(ctx, run, step, "Post-update health check: these services have failed since: "+strings.Join(broken, ", ")+more+".")
 		}
 	}
+	ran := 0
+	if step.containers != "" {
+		view, err := s.Docker(ctx, step.HostID)
+		if err != nil {
+			if !ForPerson(err) && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if !late && !errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return s.failPatchStep(ctx, run, step, "Post-update health check: couldn't read its containers. "+personText(err))
+		}
+		before := watchedFrom(step.containers)
+		ran = len(before)
+		down, starting := notBack(before, view.Containers)
+		if !view.Facts.Running || len(down) > 0 || starting {
+			// Containers take longer than services to come back, and one
+			// with a health check says "starting" for a while.
+			if !late {
+				return nil
+			}
+			if !view.Facts.Running {
+				return s.failPatchStep(ctx, run, step, "Post-update health check: Docker ran before the updates and isn't responding now.")
+			}
+			if len(down) > 0 {
+				more := ""
+				if len(down) > 5 {
+					more = fmt.Sprintf(" and %d more", len(down)-5)
+					down = down[:5]
+				}
+				return s.failPatchStep(ctx, run, step, "Post-update health check: these containers ran before the updates and aren't running well now: "+strings.Join(down, ", ")+more+".")
+			}
+		}
+	}
 	detail := "Updates installed. The agent is responding"
 	if step.failed != "" {
 		detail += ", and no service has failed since."
 	} else {
 		detail += ". Its services weren't checked, because services access is off on this server."
+	}
+	if ran == 1 {
+		detail += " The container that ran before is running again."
+	} else if ran > 1 {
+		detail += fmt.Sprintf(" The %d containers that ran before are running again.", ran)
 	}
 	reboot := step.RebootRequired || facts.RebootRequired
 	if _, err := s.db.ExecContext(ctx, "UPDATE linux_patch_steps SET state = 'ok', detail = ?, reboot_required = ?, finished_at = ? WHERE id = ?",
@@ -475,6 +536,67 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 	}
 	s.audit(ctx, run.User, "patch run", step.HostName, "ok")
 	return nil
+}
+
+// maxWatched is the most containers of one server that a patch run asks
+// for again.
+const maxWatched = 300
+
+// runningWell names the containers that run and are not unhealthy.
+func runningWell(containers []ops.Container) []watched {
+	list := []watched{}
+	for _, c := range containers {
+		if c.State == "running" && c.Health != "unhealthy" && c.Name != "" && len(list) < maxWatched {
+			list = append(list, watched{Name: c.Name, Restarts: c.Restarts})
+		}
+	}
+	return list
+}
+
+// watched is a container that ran well before a step's updates, and how
+// often Docker had started it again by then.
+type watched struct {
+	Name     string `json:"name"`
+	Restarts int    `json:"restarts,omitempty"`
+}
+
+// watchedFrom reads a step's saved list. A step that began before restarts
+// were counted saved the names alone.
+func watchedFrom(saved string) []watched {
+	var list []watched
+	if json.Unmarshal([]byte(saved), &list) == nil {
+		return list
+	}
+	list = nil
+	var names []string
+	json.Unmarshal([]byte(saved), &names)
+	for _, name := range names {
+		list = append(list, watched{Name: name})
+	}
+	return list
+}
+
+// notBack names the containers of before that are gone, not running or
+// unhealthy now, or that Docker has had to start again since: one that
+// keeps failing is "running" between two tries. starting is true if one of
+// them runs and its health check has not made up its mind yet.
+func notBack(before []watched, now []ops.Container) (down []string, starting bool) {
+	by := map[string]ops.Container{}
+	for _, c := range now {
+		by[c.Name] = c
+	}
+	for _, was := range before {
+		c, found := by[was.Name]
+		switch {
+		case !found || c.State != "running" || c.Health == "unhealthy":
+			down = append(down, was.Name)
+		case c.Restarts > was.Restarts:
+			down = append(down, was.Name+" (keeps restarting)")
+		case c.Health == "starting":
+			starting = true
+		}
+	}
+	return down, starting
 }
 
 func failedUnits(services []ops.Service) []string {

@@ -41,9 +41,36 @@ Both ways are not yet tried on a real server.
 A Linux server that is a virtual machine or container of a connected Proxmox server says so: "This
 is VM 100 on Proxmox node pve1", and the guest's line on the Proxmox page links to its Linux server.
 IBRAMENU knows the two as one machine by the hardware address of a network interface, which the
-agent reports and Proxmox keeps in the guest's settings. Nothing is set up or saved for it. A guest
-is recognised up to a minute after its agent first called, and an agent from before this version
-must be updated first.
+agent reports and Proxmox keeps in the guest's settings. A guest is recognised up to a minute after
+its agent first called.
+
+### Which guest a server is
+
+The server's address is the server's own word. A server that someone took over could report a
+neighbour's address, and a snapshot, a backup or a shutdown meant for it would land on the
+neighbour's guest. So IBRAMENU remembers the link:
+
+- The first time a server has an address of exactly one guest, and no other server is linked to
+  that guest or claims it, IBRAMENU links the two by itself and notes it in the audit log.
+- From then on only the remembered link counts. Whatever else the server reports changes nothing
+  while it still has an address of its own guest.
+- If it stops matching its guest and matches another one, or a new server matches a guest that is
+  linked already, or the match was never clear, the server's tile asks **Which Proxmox guest is
+  this?** and the Home page says that a server waits. Until an administrator answers, IBRAMENU
+  does nothing to a guest for that server: no power buttons through Proxmox, and a
+  [workflow](maintenance.md#workflows) leaves it out and says so in its report.
+- **Yes, that's this server** links them, and takes the guest away from another server that had
+  it. **No** is remembered, and IBRAMENU doesn't ask about the two again.
+
+You see the question for good reasons too: after a guest was restored as a new guest, after its
+network card was replaced, or when you added the same machine a second time. Say yes only to a
+change that you made yourself. Under **Details** on the tile, an administrator can have IBRAMENU
+**forget** what it remembers about the server and look again as for a new one. Removing a server
+or a Proxmox connection forgets its links.
+
+The first link is still the server's word, so a server that is compromised before it is ever
+matched could claim a guest that no other managed server has. None of this has run on a real
+Proxmox server yet.
 
 ## Reboot, shut down and start a server
 
@@ -233,17 +260,23 @@ run. It then goes through the servers in the order of the list, one at a time:
 
 1. Before the updates it checks that the agent answers, that at least 500 MB are free on the
    disk and that no other program is using the package manager, and notes which services have
-   already failed.
+   already failed and which containers run.
 2. It installs exactly the versions that the server listed when you planned the run.
-3. Fifteen seconds later it checks the server's health: the agent answers, and no service has
-   failed that had not failed before. A server gets two minutes to answer.
+3. Fifteen seconds later it checks the server's health: the agent answers, no service has
+   failed that had not failed before, and every container that ran before runs again and isn't
+   unhealthy. A server gets two minutes for that, because containers take a while to come back
+   after an update of Docker. A container that Docker has had to start again since counts as
+   not running well, because one that keeps failing looks fine between two tries.
 
 At the first server that fails a step, the run stops. The servers after it are not touched, and the
 run says where it stopped and why. Nothing is rolled back on the server that failed: look at it,
 and plan a new run for the rest. **Stop after this server** lets the current server finish and
 leaves the others alone. One patch run goes at a time, and it carries on after a restart of
 IBRAMENU. A server that keeps its services to itself (`"services": "off"`) is patched without the
-check of its services, and the run says so. Put a server that matters less first.
+check of its services, and the run says so. The same goes for its containers with
+`"docker": "off"`, and for a server without Docker. A container that was stopped, restarting or
+unhealthy before the updates is not asked for afterwards, and one that crashes again and again
+can look fine at the moment of the check. Put a server that matters less first.
 
 After IBRAMENU starts, for example after an update of IBRAMENU or a reboot of its machine, its
 servers need a moment to find it again: usually seconds, at most about five minutes. Until a

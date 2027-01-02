@@ -74,7 +74,7 @@ func cleanContainer(c ops.Container) (ops.Container, bool) {
 	}
 	out := ops.Container{
 		ID: c.ID, Name: clean(c.Name, 200), Image: clean(c.Image, 300), ImageID: clean(c.ImageID, 80),
-		State: clean(c.State, 20), Status: clean(c.Status, 100), Created: c.Created,
+		State: clean(c.State, 20), Status: clean(c.Status, 100), Created: c.Created, Restarts: max(c.Restarts, 0),
 		ProjectDir: clean(c.ProjectDir, 400), ProjectFiles: clean(c.ProjectFiles, 1000), Service: clean(c.Service, 100),
 		Networks: cleanList(c.Networks, 100),
 	}
@@ -154,7 +154,7 @@ func (s *Service) DockerContainer(ctx context.Context, id int64, container strin
 	}
 	out := ops.ContainerDetail{
 		Container: summary, ExitCode: d.ExitCode, Error: clean(d.Error, 600), OOMKilled: d.OOMKilled,
-		StartedAt: clean(d.StartedAt, 40), FinishedAt: clean(d.FinishedAt, 40), Restarts: d.Restarts, RestartPolicy: clean(d.RestartPolicy, 30),
+		StartedAt: clean(d.StartedAt, 40), FinishedAt: clean(d.FinishedAt, 40), RestartPolicy: clean(d.RestartPolicy, 30),
 		FailingChecks: d.FailingChecks, HealthOutput: cleanOutput(d.HealthOutput, 1000), Privileged: d.Privileged, DockerSocket: d.DockerSocket,
 		NetworkMode: clean(d.NetworkMode, 100),
 	}

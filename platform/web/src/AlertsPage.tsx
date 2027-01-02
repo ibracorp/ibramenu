@@ -54,6 +54,11 @@ const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]
     "an HTTPS certificate that is about to run out",
     "your own certificate, 14 and 3 days before it ends; the one IBRAMENU makes renews itself",
   ],
+  signin: [
+    "Someone may be guessing a password",
+    "password guessing",
+    "one account gets 20 wrong passwords within an hour, from any number of addresses",
+  ],
   version: ["A new IBRAMENU version is out", "new IBRAMENU versions", "once per version, with a link to what's new"],
   summary: ["The weekly summary", "the weekly summary", "once a week: what needs attention, pending updates, backups and the week's alerts"],
 };

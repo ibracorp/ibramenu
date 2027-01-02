@@ -3,6 +3,7 @@ package hosts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/agent/hostexec/dockertest"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/link"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/policy"
@@ -25,6 +27,10 @@ type fakeServer struct {
 	installFails bool
 	// brokenAfter is a service that fails once the updates are installed.
 	brokenAfter string
+	// docker is the server's Docker service, if it has one, and
+	// dockerDies ends it once the updates are installed.
+	docker     *dockertest.Fake
+	dockerDies func()
 	// hold keeps the install going until it is closed.
 	hold chan struct{}
 	// stop ends the server's agent, and connect starts it again.
@@ -63,6 +69,9 @@ func addServer(t *testing.T, st *site, name string, pol *policy.Policy, installs
 		t.Fatal(err)
 	}
 	ex := fakeHost(t, pol)
+	if server.docker != nil {
+		ex.DockerSocket = server.docker.Socket
+	}
 	ex.Run = func(_ context.Context, program string, args ...string) ([]byte, error) {
 		line := strings.Join(append([]string{program}, args...), " ")
 		switch {
@@ -84,6 +93,9 @@ func addServer(t *testing.T, st *site, name string, pol *policy.Policy, installs
 				return []byte("E: Could not get lock /var/lib/dpkg/lock-frontend\n"), os.ErrInvalid
 			}
 			server.installed.Store(true)
+			if server.dockerDies != nil {
+				server.dockerDies()
+			}
 			return []byte("Setting up nginx\n"), nil
 		}
 		return []byte("kvm\n"), nil
@@ -398,5 +410,79 @@ func TestWhatAPatchRunRefuses(t *testing.T) {
 	}
 	if installs.String() != "" {
 		t.Errorf("installs: %s", installs.String())
+	}
+}
+
+// The breakage this guards against: an update of Docker or of what it runs
+// on restarts every container, some don't come back, and no service has
+// failed, so the run called the server healthy and went on to the next.
+func TestAPatchRunLooksAtTheContainersBeforeAndAfter(t *testing.T) {
+	st := patchSite(t)
+	var installs order
+	withDocker := &policy.Policy{System: "manage", Services: "manage", Docker: "read-only"}
+	docker := func(dies bool) func(*fakeServer) {
+		return func(s *fakeServer) {
+			fake, stop, err := dockertest.Start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			s.docker = fake
+			if dies {
+				s.dockerDies = stop
+			}
+		}
+	}
+	a := addServer(t, st, "alpha", withDocker, &installs, docker(false))
+	b := addServer(t, st, "beta", withDocker, &installs, docker(true))
+	c := addServer(t, st, "gamma", managed, &installs, nil)
+
+	run, err := st.s.StartPatchRun(t.Context(), "ada", targets(a, b, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := st.runToEnd(run.ID)
+	if done.State != "failed" || states(done) != "alpha=ok beta=failed gamma=skipped" {
+		t.Fatalf("run: %+v", done)
+	}
+	// On alpha one container ran well before: the unhealthy one and the
+	// one that had exited are not asked for again.
+	if got, want := done.Steps[0].Detail, "Updates installed. The agent is responding, and no service has failed since. The container that ran before is running again."; got != want {
+		t.Errorf("alpha: %q, want %q", got, want)
+	}
+	if got, want := done.Steps[1].Detail, "Post-update health check: Docker ran before the updates and isn't responding now."; got != want {
+		t.Errorf("beta: %q, want %q", got, want)
+	}
+	if installs.String() != "alpha beta" {
+		t.Errorf("installs: %s", installs.String())
+	}
+}
+
+func TestWhichContainersAreBack(t *testing.T) {
+	before := runningWell([]ops.Container{
+		{Name: "web", State: "running", Health: "healthy", Restarts: 2}, {Name: "db", State: "running"}, {Name: "cache", State: "running", Health: "starting"},
+		{Name: "sick", State: "running", Health: "unhealthy"}, {Name: "off", State: "exited"}, {Name: "loop", State: "restarting"},
+	})
+	if got := fmt.Sprint(before); got != "[{web 2} {db 0} {cache 0}]" {
+		t.Fatalf("ran well before: %s", got)
+	}
+	if old := watchedFrom(`["web","db"]`); len(old) != 2 || old[1].Name != "db" {
+		t.Errorf("a list saved as names alone: %v", old)
+	}
+	for _, tt := range []struct {
+		name     string
+		now      []ops.Container
+		down     string
+		starting bool
+	}{
+		{"all back", []ops.Container{{Name: "web", State: "running"}, {Name: "db", State: "running"}, {Name: "cache", State: "running", Health: "healthy"}, {Name: "new", State: "exited"}}, "", false},
+		{"one still starting", []ops.Container{{Name: "web", State: "running", Health: "starting"}, {Name: "db", State: "running"}, {Name: "cache", State: "running"}}, "", true},
+		{"one keeps failing between two looks", []ops.Container{{Name: "web", State: "running", Restarts: 2}, {Name: "db", State: "running", Restarts: 3}, {Name: "cache", State: "running"}}, "db (keeps restarting)", false},
+		{"gone, restarting and unhealthy", []ops.Container{{Name: "db", State: "restarting"}, {Name: "cache", State: "running", Health: "unhealthy"}}, "web db cache", false},
+	} {
+		down, starting := notBack(before, tt.now)
+		if strings.Join(down, " ") != tt.down || starting != tt.starting {
+			t.Errorf("%s: down %q, starting %v", tt.name, down, starting)
+		}
 	}
 }

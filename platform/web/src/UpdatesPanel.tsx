@@ -107,7 +107,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
             </p>
           )}
           {list.interrupted && (
-            <div className="row">
+            <div className="interrupted">
               <p className="bad">
                 An earlier install on this server was interrupted, so nothing can be installed until it's finished. Finishing it sets up what was already unpacked. It removes nothing and brings no newer versions.
               </p>

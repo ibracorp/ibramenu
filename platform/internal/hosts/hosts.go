@@ -88,8 +88,8 @@ type Host struct {
 	FactsAt int64            `json:"factsAt,omitempty"`
 	// Problem says why the facts could not be read.
 	Problem string `json:"problem,omitempty"`
-	// Guest is the Proxmox guest that this server is, if IBRAMENU knows a
-	// guest with one of the server's hardware addresses.
+	// Guest is the Proxmox guest that this server is: the guest it was
+	// linked to, while it still has one of the guest's hardware addresses.
 	Guest *GuestRef `json:"guest,omitempty"`
 	// PolicyProblem says why the server's policy file can't be used, in the
 	// agent's words. The limits are then all "off".
@@ -97,6 +97,10 @@ type Host struct {
 	// TwoMachines is true while two running machines call with this
 	// server's key, such as a guest and its clone. No change is sent then.
 	TwoMachines bool `json:"twoMachines,omitempty"`
+	// GuestQuestion is set when the server has a hardware address of a
+	// guest that it is not linked to, and an administrator has to say
+	// whether they are the same machine.
+	GuestQuestion *LinkQuestion `json:"guestQuestion,omitempty"`
 	// Self is true if IBRAMENU itself appears to run on this server, so
 	// that a reboot or a shutdown also interrupts IBRAMENU.
 	Self bool `json:"self,omitempty"`
@@ -115,6 +119,21 @@ type GuestRef struct {
 	// CanAct is true if the Proxmox server has an action token, so that
 	// the guest can be started, shut down and restarted.
 	CanAct bool `json:"canAct,omitempty"`
+}
+
+// LinkQuestion asks whether a server is one of the guests that it has a
+// hardware address of.
+type LinkQuestion struct {
+	// Was is the guest that the server was linked to until now, if any.
+	Was        *GuestRef       `json:"was,omitempty"`
+	Candidates []LinkCandidate `json:"candidates"`
+}
+
+// LinkCandidate is a guest that a server may be.
+type LinkCandidate struct {
+	GuestRef
+	// Server names the other Linux server that is linked to this guest now.
+	Server string `json:"server,omitempty"`
 }
 
 // AgentPort describes where agents call, for the command that adds a server.

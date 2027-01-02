@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 )
@@ -279,5 +280,51 @@ func TestPeopleChangesNeedTheTwoFactorCode(t *testing.T) {
 		if w := s.send(change.method, change.path, `{`+change.body+adasPassword+`,"code":"`+on.RecoveryCodes[i]+`"}`, with(admin)); w.Code != 200 {
 			t.Errorf("%s %s with a code: %d %s", change.method, change.path, w.Code, w.Body)
 		}
+	}
+}
+
+// The trouble this guards against: every refused change is a line in the
+// audit log, a viewer can cause as many as they like, and the lines that
+// matter are buried.
+func TestRefusedRequestsDoNotFillTheAuditLog(t *testing.T) {
+	s := newSite(t, site)
+	admin := s.setUp()
+	viewer := s.person(admin, "Vik", auth.Viewer)
+	operator := s.person(admin, "Olga", auth.Operator)
+	for range refusalsListed + 30 {
+		s.send("POST", "/api/v1/people", `{}`, with(viewer))
+	}
+	s.send("POST", "/api/v1/people", `{}`, with(operator))
+	count := func(where string) int {
+		t.Helper()
+		var n int
+		if err := s.db.QueryRow("SELECT count(*) FROM audit_log WHERE " + where).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := count(`user = 'Vik' AND action = 'use POST /api/v1/people'`); got != refusalsListed {
+		t.Errorf("%d refused requests of the viewer are listed, want %d", got, refusalsListed)
+	}
+	if got := count(`user = 'Vik' AND action = 'use what the account may not' AND result = 'refused: more than 20 refused requests in 10 minutes. The rest is in the server''s log for now.'`); got != 1 {
+		t.Errorf("%d lines say that more follow, want 1", got)
+	}
+	// Each account is counted by itself: one can't hide what another does.
+	if got := count(`user = 'Olga' AND action = 'use POST /api/v1/people'`); got != 1 {
+		t.Errorf("%d refused requests of the operator are listed, want 1", got)
+	}
+
+	var f refusals
+	now := time.Now()
+	for n := range refusalsListed + 2 {
+		if listed, first := f.next(7, now); listed != (n < refusalsListed) || first != (n == refusalsListed) {
+			t.Errorf("request %d: listed %v, first %v", n+1, listed, first)
+		}
+	}
+	if listed, _ := f.next(7, now.Add(refusalsEvery)); !listed {
+		t.Error("ten minutes later, a refused request is not listed again")
+	}
+	if len(f.counts) != 1 {
+		t.Errorf("%d counts are kept, want 1", len(f.counts))
 	}
 }
