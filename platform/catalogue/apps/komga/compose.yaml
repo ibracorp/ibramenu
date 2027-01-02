@@ -10,7 +10,7 @@ services:
       - "${CONFIG_DIR}:/config"
       - "${MEDIA_PATH}:/media"
     ports:
-      - "${WEB_PORT}:25600"
+      - "${BIND_ADDRESS}:${WEB_PORT}:25600"
     networks:
       - shared
     restart: unless-stopped

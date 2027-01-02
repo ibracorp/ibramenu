@@ -43,6 +43,13 @@ access:
     value: /opt
     reason: Code Server edits the files of your apps in /opt, as root. Anyone with its password can change them.
 
+first_run:
+  start: own
+  notes: >-
+    Code Server asks for a password that was generated on the server and never
+    sent to IBRAMENU. To read it, run this on the server:
+    sudo grep PASSWORD /opt/appdata/code-server/.env
+
 upgrade:
   backup_first: true
 

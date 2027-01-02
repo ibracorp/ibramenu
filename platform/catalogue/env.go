@@ -28,7 +28,7 @@ func (r *Recipe) Settings(given map[string]string) ([]Setting, error) {
 		values[name] = value
 		out = append(out, Setting{Name: name, Value: value, Secret: secret})
 	}
-	for _, name := range []string{"TZ", "PUID", "PGID", "HOST_ADDRESS", "SHARED_NETWORK"} {
+	for _, name := range builtInNames {
 		value := BuiltIns[name]
 		if v, ok := given[name]; ok {
 			value = v

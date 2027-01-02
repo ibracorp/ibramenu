@@ -15,6 +15,11 @@ inputs:
     type: port
     label: Web interface port
     default: 8080
+  TORRENT_PORT:
+    type: port
+    label: Port for incoming torrent connections
+    help: Other peers connect to this port, over TCP and UDP. Forward it on your router to download and seed at full speed.
+    default: 6881
   MEDIA_PATH:
     type: path
     label: Media folder
@@ -35,6 +40,15 @@ health:
   path: /
   start_seconds: 90
 
+first_run:
+  start: own
+  notes: >-
+    Until you set your own password, qBittorrent makes a temporary one for the
+    user admin at each start and prints it in its log. Read it under Docker on
+    the Linux servers page, in the logs of the qbittorrent container. Then
+    check under Tools, Options, Connection that the port for incoming
+    connections is the torrent port you chose here, 6881 unless you changed it.
+
 upgrade:
   backup_first: true
 
@@ -45,4 +59,6 @@ legacy:
     CONFIG_DIR: . # version 2 kept this in the app's folder itself
   values:
     WEB_PORT: { env: PORTE }
-  notes: The theme.park skin of version 2 is not carried over.
+  notes: >-
+    The theme.park skin of version 2 is not carried over. Version 2 opened no
+    port for incoming torrent connections, and this recipe opens one.

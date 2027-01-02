@@ -29,6 +29,13 @@ health:
   path: /health
   start_seconds: 90
 
+first_run:
+  start: setup
+  notes: >-
+    The first person to open Actual Budget sets it up and becomes its
+    administrator, so open it straight after installing. Actual only works
+    fully over HTTPS or from the server itself, so put it behind a reverse
+    proxy before you use it from other devices.
+
 upgrade:
   backup_first: true
-  notes: Actual only works fully over HTTPS or from the server itself, so put it behind a reverse proxy before you use it from other devices.

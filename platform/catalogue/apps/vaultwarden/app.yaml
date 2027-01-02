@@ -36,6 +36,14 @@ health:
   path: /alive
   start_seconds: 60
 
+first_run:
+  start: signup
+  notes: >-
+    Anyone who can reach Vaultwarden can create an account until you turn
+    sign-ups off on its admin page at /admin. The password for that page was
+    generated on the server and never sent to IBRAMENU. To read it, run this
+    on the server: sudo grep ADMIN_TOKEN /opt/appdata/vaultwarden/.env
+
 upgrade:
   backup_first: true
 

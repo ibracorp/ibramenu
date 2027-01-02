@@ -29,6 +29,9 @@ health:
   path: /
   start_seconds: 90
 
+first_run:
+  start: open
+  notes: Changedetection has no password until you set one under Settings.
+
 upgrade:
   backup_first: true
-  notes: Changedetection has no password until you set one under Settings.

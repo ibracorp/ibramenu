@@ -97,6 +97,9 @@ access:
   - type: docker-socket
     reason: Traefik reads the labels of your other containers through Docker to know which addresses to serve.
 
+first_run:
+  start: own
+
 upgrade:
   backup_first: true
 

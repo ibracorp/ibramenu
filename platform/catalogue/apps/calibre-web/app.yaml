@@ -34,6 +34,11 @@ health:
   path: /login
   start_seconds: 120
 
+first_run:
+  start: password
+  notes: >-
+    Calibre-Web starts with the account admin and the password admin123.
+    Change the password straight after installing.
+
 upgrade:
   backup_first: true
-  notes: Calibre-Web starts with the account admin and the password admin123. Change the password straight after installing.

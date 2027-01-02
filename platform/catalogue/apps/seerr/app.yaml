@@ -32,5 +32,8 @@ health:
   path: /api/v1/status
   start_seconds: 120
 
+first_run:
+  start: setup
+
 upgrade:
   backup_first: true

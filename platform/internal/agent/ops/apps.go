@@ -228,6 +228,9 @@ type AppPlan struct {
 	// Mounts lists the folders that the app of IBRAMENU 2 uses now, so the
 	// person can compare them with the settings above.
 	Mounts []string `json:"mounts,omitempty"`
+	// Addresses lists the addresses this host has, for the choice of which
+	// one the app's ports listen on (the value BIND_ADDRESS).
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 // App is one app on a host.
@@ -238,6 +241,10 @@ type App struct {
 	Folder string `json:"folder"`
 	// Recipe names the recipe it was installed from. Empty for version 2.
 	Recipe string `json:"recipe,omitempty"`
+	// Runs names what that recipe runs, its words left out. The app has an
+	// update when the recipe of today runs something else. Empty for an app
+	// that an older agent installed from a recipe this agent no longer has.
+	Runs string `json:"runs,omitempty"`
 	// Detail says what went wrong, for a failed install.
 	Detail string `json:"detail,omitempty"`
 	// ChangedAt is when it was last installed or changed, as Unix time.

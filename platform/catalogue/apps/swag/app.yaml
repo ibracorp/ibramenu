@@ -70,6 +70,9 @@ access:
     value: NET_ADMIN
     reason: SWAG blocks addresses that keep failing to sign in, which needs control of the container's firewall.
 
+first_run:
+  start: own
+
 upgrade:
   backup_first: true
 

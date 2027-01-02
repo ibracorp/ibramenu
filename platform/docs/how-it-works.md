@@ -145,7 +145,8 @@ comment and the long number together.
   A request names an app, the fingerprint of the recipe that the person was shown, and values for
   the settings that the recipe declares. It cannot carry a Compose file, an image, a command, a
   secret or the place of a storage folder, and the agent refuses it when its own recipe has
-  another fingerprint. Docker Compose is only given files from `/var/lib/ibramenu-apps`, which
+  another fingerprint. The one value that changes how an app is published is `BIND_ADDRESS`: it
+  must be empty or an address that the server itself has. Docker Compose is only given files from `/var/lib/ibramenu-apps`, which
   the agent wrote itself. Everything written inside an app's folder goes through `os.Root`, so a
   link that an app planted there leads nowhere. Special access and the folders a person may
   point an app at are limited by `app_access` and `app_folders` in the policy file.

@@ -35,6 +35,13 @@ access:
   - type: docker-socket
     reason: Portainer manages the containers on this server through Docker.
 
+first_run:
+  start: setup
+  notes: >-
+    The first person to open Portainer creates its administrator account, and
+    Portainer controls Docker on the server. Open it within five minutes of
+    installing: after that it locks itself until its container is restarted.
+
 upgrade:
   backup_first: true
 
