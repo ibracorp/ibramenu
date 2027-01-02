@@ -147,6 +147,12 @@ and on real machines. Read it before you trust a feature with something that mat
   restoring a backup as a new guest, a new virtual machine with Docker and a bundle of apps,
   reboot from Home, alerts on a phone, installing to a phone's home screen, downloading a
   container template and resizing a guest.
+- **New in the third preview:** Stop for a backup, a restore, a download and a create run.
+  The QEMU guest agent for new virtual machines and a console password for new containers.
+  First steps on each app's tile, a warning before an app is opened to the internet, and a
+  choice of the address an app answers on. Every disk of a server shown and watched, an alert
+  when an app stops working, and **Remove unused images**. Home's "Last 24 hours". Results
+  shown where you pressed, and a Proxmox page that starts with your guests on a phone.
 - **Sign-in:** people with roles (viewer, operator, administrator), with optional two-factor
   codes and recovery codes.
 
