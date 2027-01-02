@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { noteAddress, numberAt, parts } from "./address";
 import { Menu } from "./Menu";
+import { because, Outcome, outcomeOf } from "./Outcome";
+import { Question } from "./Question";
 import { actOnGuest, getJobs, powerHost, type Host, type HostJob, type Job } from "./api";
 
 /** What can be done to a Linux server as a whole. */
@@ -112,12 +114,6 @@ export function usePower(host: Host, allowed: boolean, agent: AgentJobs, onChang
     };
   }, [following, connection, jobId, onChanged]);
 
-  // The question opens at the foot of the tile, which can be a screen below the button on a phone.
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (asking) void box.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-  }, [asking]);
-
   /** Closes the question. The address no longer asks it, so a reload doesn't bring it back. */
   function close() {
     setAsking(undefined);
@@ -135,7 +131,7 @@ export function usePower(host: Host, allowed: boolean, agent: AgentJobs, onChang
         setJob({ action, job: await actOnGuest(guest.connectionId, guest.id, action) });
       }
     } catch (error) {
-      setProblem(`${words[action].failed}: ${(error as Error).message}`);
+      setProblem(because(words[action].failed, (error as Error).message));
     }
   }
 
@@ -157,45 +153,28 @@ export function usePower(host: Host, allowed: boolean, agent: AgentJobs, onChang
     );
 
   const question = asking && actions.includes(asking) && (
-    <div className="confirm ask" role="group" aria-label="Confirm the action" ref={box}>
-      <p>
-        <strong>
-          {words[asking].button} {host.name}?
-        </strong>{" "}
-        {words[asking].warning}
-      </p>
+    <Question
+      key={asking}
+      label="Confirm the action"
+      title={`${words[asking].button} ${host.name}?`}
+      warning={words[asking].warning}
+      yes={words[asking].yes}
+      yesName={`${words[asking].yes} ${host.name}`}
+      onYes={() => void act(asking)}
+      onCancel={close}
+    >
       {way === "agent" && asking === "shutdown" && !host.self && <p>You can't start it again from IBRAMENU.</p>}
       {host.self && <p className="bad">{way === "agent" && asking === "shutdown" ? selfShutdown : words[asking].self}</p>}
-      <div className="row">
-        <button type="button" aria-label={`${words[asking].yes} ${host.name}`} onClick={() => void act(asking)}>
-          {words[asking].yes}
-        </button>
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
-      </div>
-    </div>
+    </Question>
   );
 
-  let status = null;
-  if (problem) {
-    status = (
-      <p role="alert" className="bad">
-        {problem}
-      </p>
-    );
-  } else if (job?.job.state === "running") {
-    status = <p role="status" className="working">{words[job.action].running}</p>;
-  } else if (job?.job.state === "ok") {
-    // A finished action leaves the tile after a while: the tile itself shows how the server is.
-    if (Date.now() / 1000 - (job.job.finishedAt ?? 0) < doneFor) status = <p className="muted">{words[job.action].done}</p>;
-  } else if (job) {
-    status = (
-      <p role="alert" className="bad wrap">
-        {job.job.state === "failed" ? `${words[job.action].failed}: ${job.job.detail}` : `IBRAMENU couldn't find out how this ended. ${job.job.detail ?? ""}`}
-      </p>
-    );
-  }
+  // A finished action leaves the tile after a while: the tile itself shows how the server is.
+  const stale = job?.job.state === "ok" && Date.now() / 1000 - (job.job.finishedAt ?? 0) >= doneFor;
+  const status = problem ? (
+    <Outcome outcome={{ state: "failed", text: problem }} onClose={() => setProblem("")} />
+  ) : job && !stale ? (
+    <Outcome outcome={outcomeOf(job.job, { working: words[job.action].running, done: words[job.action].done, failed: words[job.action].failed })} onClose={() => setJob(undefined)} />
+  ) : null;
 
   // While a reboot runs and just after it, the server's last report is from before it.
   const recent = (finishedAt?: number) => Date.now() / 1000 - (finishedAt ?? 0) < doneFor;

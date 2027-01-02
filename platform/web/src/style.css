@@ -14,9 +14,12 @@
                          role="status". A message about something that has finished has the role
                          without the class, so that it is read out and nothing turns beside it
     [role="alert"]       a problem, in a tinted box
+    .outcome             what came of pressing a button, right beside it: .working, .done or .failed;
+                         see Outcome.tsx. Every action reports this way
     .unencrypted         the bar above every page while the connection is plain HTTP
     .confirm             a panel inside a card, such as the services of a server
-    .confirm.ask         the box that asks "are you sure?"
+    .confirm.ask         the box that asks "are you sure?"; always through Question.tsx, which keeps
+                         the keyboard's place
     button.danger        an action that can lose work, such as Stop
     button.quiet         a lesser action beside the others, without a frame
     [aria-expanded]      a button that opens a panel; it is marked while open
@@ -816,6 +819,75 @@ form [role="alert"] {
   animation: turn 0.8s linear infinite;
 }
 
+/* What came of pressing a button, shown beside it. See Outcome.tsx. */
+.outcome {
+  margin: 0.5rem 0 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+div.outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+
+.outcome p {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.outcome.done p {
+  color: var(--good);
+}
+
+.outcome.done p::before {
+  content: "✓";
+  margin-right: 0.4em;
+  font-weight: 700;
+}
+
+.outcome.failed {
+  padding: 0.5rem 0.75rem;
+  background: var(--bad-soft);
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  border-radius: var(--round-small);
+}
+
+.outcome.failed [role="alert"] {
+  padding: 0;
+  color: var(--bad);
+  background: none;
+  border: 0;
+}
+
+.outcome .close {
+  flex: none;
+  min-width: 1.75rem;
+  padding: 0 0.4rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.outcome details {
+  flex: 1 0 100%;
+  margin-top: 0.25rem;
+}
+
+.outcome pre {
+  max-height: 14rem;
+  margin: 0.375rem 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+/* In a table the line sits under the row's buttons and may use as many lines as it needs. */
+td .outcome {
+  max-width: 28rem;
+  white-space: normal;
+}
+
 .empty {
   margin: 1.5rem 0;
   padding: 2rem 1.25rem;
@@ -1260,6 +1332,17 @@ tbody tr.target {
   padding-top: 0;
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* The question box holds the focus when it opens, so that it is read out. Its frame says so
+   quietly: the ring is for the buttons inside. */
+.confirm.ask:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.confirm.ask form {
+  display: contents;
 }
 
 .confirm table {
