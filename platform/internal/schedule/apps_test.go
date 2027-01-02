@@ -171,7 +171,7 @@ gamma: info: Its apps weren't updated: Docker access on this server is read-only
 
 func TestWhatAWorkflowLeavesToAPerson(t *testing.T) {
 	st := appSite(t)
-	// Authentik's update comes with notes. Vaultwarden's doesn't pass the server's check.
+	// Authentik's recipe says to update it by hand. Vaultwarden's doesn't pass the server's check.
 	st.patcher.apps[1] = []hosts.HostApp{hostApp("authentik", true), hostApp("vaultwarden", true), hostApp("radarr", true)}
 	st.patcher.appStop["vaultwarden"] = "There isn't enough free space to copy the app's data before the update."
 	st.hosts.list[2].Limits = allLimits("manage")
@@ -185,7 +185,7 @@ func TestWhatAWorkflowLeavesToAPerson(t *testing.T) {
 	if len(runs) != 1 || runs[0].State != "attention" || runs[0].Detail != "1 app updated. 2 things need attention." {
 		t.Fatalf("runs: %+v", runs)
 	}
-	want := `alpha: attention: Authentik wasn't updated: its update comes with notes to read first. Update it on the Apps page.
+	want := `alpha: attention: Authentik wasn't updated: its updates are installed by hand, because there are notes to read first. Update it on the Apps page.
 alpha: info: Radarr was updated (example/radarr:1 -> example/radarr:2). A restore point was saved first, so you can undo it on the Apps page.
 alpha: attention: Vaultwarden wasn't updated. There isn't enough free space to copy the app's data before the update.`
 	if got := st.report(runs[0].ID); got != want {

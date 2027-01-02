@@ -22,6 +22,7 @@ import {
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
 import { Menu } from "./Menu";
+import { Question } from "./Question";
 
 const refreshEvery = 10_000; // milliseconds
 
@@ -450,17 +451,15 @@ function ChannelCard({ channel, onChanged }: CardProps) {
         </p>
       )}
       {asking && (
-        <div className="confirm ask">
-          <p>Remove {channel.name}? No more alerts are sent there. The list of recent alerts stays.</p>
-          <div className="row">
-            <button type="button" className="danger" onClick={() => void act("remove", () => removeAlertChannel(channel.id))}>
-              Yes, remove
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              No, keep it
-            </button>
-          </div>
-        </div>
+        <Question
+          title={`Remove ${channel.name}?`}
+          warning="No more alerts are sent there. The list of recent alerts stays."
+          yes="Yes, remove"
+          danger
+          cancel="No, keep it"
+          onYes={() => void act("remove", () => removeAlertChannel(channel.id))}
+          onCancel={() => setAsking(false)}
+        />
       )}
       {changing && (
         <div className="confirm">

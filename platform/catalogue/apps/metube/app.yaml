@@ -27,5 +27,8 @@ health:
   path: /
   start_seconds: 90
 
+first_run:
+  start: open
+
 upgrade:
   backup_first: false

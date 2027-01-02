@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,13 +25,15 @@ var (
 	tzRE      = regexp.MustCompile(`^[A-Za-z0-9_+-]{1,40}(/[A-Za-z0-9_+-]{1,40}){0,2}$`)
 	idRE      = regexp.MustCompile(`^[0-9]{1,9}$`)
 	addressRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:-]{0,251}[A-Za-z0-9])?$`)
+	// bindRE is an IPv4 or IPv6 address, or nothing for every address.
+	bindRE    = regexp.MustCompile(`^([0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9A-Fa-f:]{2,39})?$`)
 	networkRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 	projectRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,100}$`)
 )
 
 // builtIns are the values that every app gets, with the rule for each.
 var builtIns = map[string]*regexp.Regexp{
-	"TZ": tzRE, "PUID": idRE, "PGID": idRE, "HOST_ADDRESS": addressRE, "SHARED_NETWORK": networkRE,
+	"TZ": tzRE, "PUID": idRE, "PGID": idRE, "HOST_ADDRESS": addressRE, "SHARED_NETWORK": networkRE, "BIND_ADDRESS": bindRE,
 }
 
 // work is everything that a change to one app needs, worked out before
@@ -39,6 +42,7 @@ type work struct {
 	req      ops.AppRequest
 	recipe   *catalogue.Recipe
 	print    string
+	runs     string // what the recipe runs, its words left out
 	compose  []byte
 	rec      *record // what the agent saved about the app, or nil
 	folder   string  // the app's folder, as the host names it
@@ -209,7 +213,7 @@ func (m *Manager) prepare(ctx context.Context, req ops.AppRequest, pol policy.Po
 	if err != nil {
 		return nil, err
 	}
-	w := &work{req: req, recipe: recipe, print: print, compose: compose, rec: rec, from: map[string]string{},
+	w := &work{req: req, recipe: recipe, print: print, runs: m.runs(req.App), compose: compose, rec: rec, from: map[string]string{},
 		plan: ops.AppPlan{App: req.App, Mode: req.Mode, OK: true, Checks: []ops.AppCheck{}, Values: []ops.AppValue{}, Steps: []string{}}}
 
 	// Which change fits the state the app is in.
@@ -268,6 +272,7 @@ func (m *Manager) prepare(ctx context.Context, req ops.AppRequest, pol policy.Po
 	m.checkHost(ctx, w)
 	m.checkAccess(w, pol)
 	m.checkFolders(w, pol)
+	m.checkBind(w)
 	m.checkPorts(w)
 	m.checkOthers(ctx, w)
 	m.checkConflicts(ctx, w)
@@ -522,6 +527,32 @@ func (m *Manager) checkFolders(w *work, pol policy.Policy) {
 	}
 }
 
+// checkBind looks at the address that the app's ports listen on. It must be
+// one this host has: Docker can't open a port on another, and the app
+// would fail at its start.
+func (m *Manager) checkBind(w *work) {
+	if catalogue.PublishesPorts(w.compose) {
+		w.plan.Addresses = m.addresses()
+	}
+	bind := w.value("BIND_ADDRESS")
+	if bind == "" {
+		return
+	}
+	ip := net.ParseIP(bind)
+	switch {
+	case !catalogue.PublishesPorts(w.compose):
+		w.check(ops.CheckStop, "%s opens no port of its own, so there is no address to choose for it.", w.recipe.Name)
+	case ip == nil || ip.IsUnspecified():
+		w.check(ops.CheckStop, "%q isn't an address an app can listen on. Choose one of this host's addresses, or leave it empty for all of them.", bind)
+	case ip.IsLoopback():
+		w.check(ops.CheckWarn, "%s will only answer on this host itself (%s). To open it from another device, put a reverse proxy or a tunnel on this host in front of it.", w.recipe.Name, bind)
+	case !slices.ContainsFunc(w.plan.Addresses, func(have string) bool { return net.ParseIP(have).Equal(ip) }):
+		w.check(ops.CheckStop, "This host has no address %s, so the app couldn't start there. Its addresses are: %s.", bind, strings.Join(w.plan.Addresses, ", "))
+	default:
+		w.check(ops.CheckOK, "%s will only answer on %s, not on this host's other addresses.", w.recipe.Name, bind)
+	}
+}
+
 func (m *Manager) checkPorts(w *work) {
 	// Ports that the app holds itself as it runs now.
 	held := map[string]bool{}
@@ -548,7 +579,7 @@ func (m *Manager) checkPorts(w *work) {
 		if held[value] || w.from[name] == "version-2" {
 			return
 		}
-		if !m.PortFree(port) {
+		if !m.PortFree(w.value("BIND_ADDRESS"), port) {
 			w.check(ops.CheckStop, "%s: port %d is already in use on this host. Choose another.", label, port)
 		}
 	}

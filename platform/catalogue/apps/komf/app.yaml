@@ -48,6 +48,9 @@ files:
 health:
   running: true
 
+first_run:
+  start: open
+
 upgrade:
   backup_first: false
 

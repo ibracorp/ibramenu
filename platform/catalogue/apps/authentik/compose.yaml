@@ -39,8 +39,8 @@ services:
       - "${DATA_DIR}:/data"
       - "${TEMPLATES_DIR}:/templates"
     ports:
-      - "${HTTP_PORT}:9000"
-      - "${HTTPS_PORT}:9443"
+      - "${BIND_ADDRESS}:${HTTP_PORT}:9000"
+      - "${BIND_ADDRESS}:${HTTPS_PORT}:9443"
     networks:
       - default
       - shared

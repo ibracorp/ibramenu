@@ -4,6 +4,7 @@ import { getServiceLog, getServices, restartService, type Service, type ServiceL
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { useRemembered } from "./remember";
 import { SortHeading, useSort } from "./TableTools";
+import { Question } from "./Question";
 
 const logLines = 200;
 
@@ -176,19 +177,14 @@ export function ServicesPanel({ id, name, canManage: allowed }: { id: number; na
         </>
       )}
       {asking && (
-        <>
-          <p>
-            Restart {asking.replace(/\.service$/, "")} on {name}? It will be briefly unavailable.
-          </p>
-          <div className="row">
-            <button type="button" onClick={() => void restart(asking)}>
-              Yes, restart
-            </button>
-            <button type="button" onClick={() => setAsking("")}>
-              Cancel
-            </button>
-          </div>
-        </>
+        <Question
+          key={asking}
+          title={`Restart ${asking.replace(/\.service$/, "")} on ${name}?`}
+          warning="It will be briefly unavailable."
+          yes="Yes, restart"
+          onYes={() => void restart(asking)}
+          onCancel={() => setAsking("")}
+        />
       )}
       {restartProblem && (
         <p role="alert" className="bad">

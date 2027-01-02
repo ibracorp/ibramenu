@@ -6,7 +6,8 @@ category: security
 website: https://www.clamav.net
 maintainers: [Sycotix]
 credits: [Sycotix, DiscDuck, Taos15]
-architectures: [amd64, arm64]
+# The image exists for amd64 only. Add arm64 when its maintainers publish one.
+architectures: [amd64]
 requires:
   memory_mb: 3072
 
@@ -25,6 +26,9 @@ storage:
 # ClamAV has no page to open: it works when its container keeps running.
 health:
   running: true
+
+first_run:
+  start: open
 
 upgrade:
   backup_first: false

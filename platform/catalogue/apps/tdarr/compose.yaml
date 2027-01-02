@@ -21,8 +21,8 @@ services:
       - "${CACHE_DIR}:/temp"
       - "${MEDIA_PATH}:/media"
     ports:
-      - "${WEB_PORT}:8265"
-      - "${SERVER_PORT}:8266"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8265"
+      - "${BIND_ADDRESS}:${SERVER_PORT}:8266"
     networks:
       - shared
     restart: unless-stopped

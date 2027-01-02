@@ -12,7 +12,11 @@ services:
       - "${CONFIG_DIR}:/config"
       - "${MEDIA_PATH}:/media"
     ports:
-      - "${WEB_PORT}:8080"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8080"
+      # The same number on both sides: qBittorrent tells other peers the port
+      # it listens on inside the container.
+      - "${BIND_ADDRESS}:${TORRENT_PORT}:${TORRENT_PORT}/tcp"
+      - "${BIND_ADDRESS}:${TORRENT_PORT}:${TORRENT_PORT}/udp"
     networks:
       - shared
     restart: unless-stopped

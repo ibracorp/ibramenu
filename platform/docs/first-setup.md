@@ -41,7 +41,10 @@ to the forms for a problem, an idea or an app you miss, and to the diagnostics f
 On a phone or a tablet the menu is a bar at the bottom of the screen, within reach of a thumb. A
 phone shows Home, Proxmox, Linux servers and Apps there, and **More** opens the rest. Tables turn
 into cards, one for each row, with the buttons at a size for a finger, so nothing has to be
-scrolled sideways. Nothing needs to be switched on for this: the page follows the width of the screen.
+scrolled sideways. On the Proxmox page the guests come first, each as a short card with its name,
+state and power buttons: **More** on a card shows the rest of it, with Snapshots, Backups and
+Resize, and the nodes, storage and graphs are folded under the guests. Nothing needs to be
+switched on for this: the page follows the width of the screen.
 
 A server, what is open for it, and a report each have an address of their own, such as
 `/linux/3/docker` or `/maintenance/report/12`. A reload comes back to the same place, and the

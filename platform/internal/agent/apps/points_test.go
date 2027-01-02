@@ -354,3 +354,88 @@ func tarNames(t *testing.T, file string) string {
 	}
 	return strings.Join(names, " ")
 }
+
+// A recipe that was only reworded is no update: nothing is stopped, copied
+// or saved, and the app is not said to be on an older recipe.
+func TestRewordedRecipeIsNoUpdate(t *testing.T) {
+	h := installed(t)
+	ctx := context.Background()
+	before, _ := h.m.List(ctx, policy.Policy{})
+	h.files["demo/app.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(demoApp, "label: Media folder", "label: Folder with your media", 1))}
+	if _, problems := catalogue.LoadAll(h.files); len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	after, _ := h.m.List(ctx, policy.Policy{})
+	if before.Catalogue["demo"] == after.Catalogue["demo"] {
+		t.Fatal("the recipe's own fingerprint didn't change")
+	}
+	runs, _ := catalogue.RunFingerprint(h.files, "demo")
+	if got := after.Apps[0].Runs; got == "" || got != runs || got != before.Apps[0].Runs {
+		t.Fatalf("what the app runs: %q, and the recipe of today: %q", got, runs)
+	}
+	h.calls = nil
+	plan, err := h.m.Plan(ctx, h.request("demo", ops.AppUpdate, nil), manage)
+	if err != nil || !plan.OK {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	for _, check := range plan.Checks {
+		if strings.Contains(check.Text, "restore point") {
+			t.Errorf("a reworded recipe saves a restore point: %s", check.Text)
+		}
+	}
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppUpdate, nil), manage); err != nil {
+		t.Fatal(err)
+	}
+	if h.called(" stop") != 0 || len(h.points("demo")) != 0 {
+		t.Errorf("calls %q, restore points %+v", h.calls, h.points("demo"))
+	}
+}
+
+// A record from an agent that didn't write down what a recipe runs: on
+// today's recipe it is up to date, on another one it has an update.
+func TestRecordsFromAnOlderAgent(t *testing.T) {
+	h := installed(t)
+	ctx := context.Background()
+	record := StateDir + "/demo/app.json"
+	runs, _ := catalogue.RunFingerprint(h.files, "demo")
+	old := strings.Replace(h.read(record), `"runs": "`+runs+`",`, "", 1)
+	if strings.Contains(old, runs) {
+		t.Fatalf("the record still says what it runs: %s", old)
+	}
+	h.write(record, old)
+	if list, _ := h.m.List(ctx, policy.Policy{}); list.Apps[0].Runs != runs {
+		t.Errorf("on today's recipe, it runs %q", list.Apps[0].Runs)
+	}
+	h.newer("2.0")
+	if list, _ := h.m.List(ctx, policy.Policy{}); list.Apps[0].Runs != "" {
+		t.Errorf("on an older recipe, nobody knows what it ran: %q", list.Apps[0].Runs)
+	}
+	plan, err := h.m.Plan(ctx, h.request("demo", ops.AppUpdate, nil), manage)
+	if err != nil || !plan.OK || !strings.Contains(plan.Checks[len(plan.Checks)-1].Text, "A restore point will be saved before the update") {
+		t.Fatalf("%v %+v", err, plan)
+	}
+}
+
+// A recipe that changes what is written, with the same images, can't turn
+// the data into something the current version doesn't read. The app is not
+// stopped for a copy.
+func TestSameImagesNeedNoCopy(t *testing.T) {
+	h := installed(t)
+	ctx := context.Background()
+	h.files["demo/app.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(demoApp, "start_seconds: 30", "start_seconds: 60", 1))}
+	h.calls = nil
+	plan, err := h.m.Plan(ctx, h.request("demo", ops.AppUpdate, nil), manage)
+	if err != nil || !plan.OK || !strings.Contains(plan.Checks[len(plan.Checks)-1].Text, "keeps the version it has") {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppUpdate, nil), manage); err != nil {
+		t.Fatal(err)
+	}
+	points := h.points("demo")
+	if h.called(" stop") != 0 || len(points) != 1 || points[0].Data {
+		t.Errorf("calls %q, restore points %+v", h.calls, points)
+	}
+	if h.read(database) != "made by version 1" {
+		t.Error("the data was touched")
+	}
+}

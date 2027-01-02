@@ -37,6 +37,12 @@ health:
   path: /api/healthcheck
   start_seconds: 120
 
+first_run:
+  start: open
+  notes: >-
+    Homepage has no sign-in, so anyone who can reach it can use it. You set
+    Homepage up by editing the files in its settings folder. It is not given
+    the Docker socket, so it cannot show your containers by itself.
+
 upgrade:
   backup_first: true
-  notes: You set Homepage up by editing the files in its settings folder. It is not given the Docker socket, so it cannot show your containers by itself.

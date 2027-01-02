@@ -51,6 +51,12 @@ health:
   path: /
   start_seconds: 180
 
+first_run:
+  start: open
+  notes: >-
+    Tdarr has no sign-in, so anyone who can reach it can use it. Files are
+    converted on the processor. A graphics card is not passed through. Try
+    Tdarr on a copy of a few files first, because it replaces the originals.
+
 upgrade:
   backup_first: true
-  notes: Files are converted on the processor. A graphics card is not passed through. Try Tdarr on a copy of a few files first, because it replaces the originals.

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Problem, restoreInstallation, setUp, type Restoring, type Session } from "./api";
 import { Restarting } from "./BackupPage";
 import { Entrance } from "./Brand";
-import { Field, Form } from "./Form";
+import { Field, Form, sameAs } from "./Form";
 
 export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
   async function send(values: FormData) {
@@ -108,7 +108,7 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
           minLength={12}
           maxLength={256}
         />
-        <Field name="repeat" label="Confirm password" type="password" autoComplete="new-password" />
+        <Field name="repeat" label="Confirm password" type="password" autoComplete="new-password" check={sameAs("password", "The two passwords don't match.")} />
       </Form>
     </Entrance>
   );
