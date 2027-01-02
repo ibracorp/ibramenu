@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/auth"
+	"github.com/ibracorp/ibramenu/platform/internal/guestlink"
+	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox"
 	"github.com/ibracorp/ibramenu/platform/internal/proxmox/proxmoxtest"
 	"github.com/ibracorp/ibramenu/platform/internal/store"
@@ -301,5 +305,121 @@ func TestHomeSaysWhatTheLastStartEnded(t *testing.T) {
 	want := fmt.Sprintf(`"interrupted":{"at":%d,"from":%d,"ended":["the workflow Safe update night"]}`, now.Unix(), now.Add(-2*time.Hour).Unix())
 	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, want) {
 		t.Errorf("got %d %s\nwant it to hold %s", w.Code, got, want)
+	}
+}
+
+// The danger this guards against: a server that was taken over reports a
+// neighbour's hardware address, and a shutdown or a snapshot meant for it
+// lands on the neighbour's guest.
+func TestAServerThatClaimsAnotherGuestWaitsForAnAdministrator(t *testing.T) {
+	s := newSite(t, site)
+	fake := proxmoxtest.New()
+	defer fake.Close()
+	admin := s.setUp()
+	with := func(cookie *http.Cookie) func(*http.Request) { return func(r *http.Request) { r.AddCookie(cookie) } }
+	request := `{"address":"` + fake.Address() + `","tokenId":"` + proxmoxtest.TokenID + `","secret":"` + proxmoxtest.Secret + `","fingerprint":"` + fake.Fingerprint() + `"}`
+	if w := s.send("POST", "/api/v1/proxmox", request, with(admin)); w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	s.addHost("docker", "pin-1", `{"hostname":"docker","virtualization":"kvm","macs":["bc:24:11:2e:c5:4b"]}`)
+	s.addHost("pihole", "pin-2", `{"hostname":"pihole","virtualization":"lxc","macs":["bc:24:11:aa:bb:01"]}`)
+	if _, err := s.db.Exec("UPDATE linux_hosts SET last_seen = ?", time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	type host struct {
+		Name  string `json:"name"`
+		Guest *struct {
+			ID int `json:"id"`
+		} `json:"guest"`
+		GuestQuestion json.RawMessage `json:"guestQuestion"`
+	}
+	read := func() map[string]host {
+		t.Helper()
+		s.server.guests.at = time.Time{}
+		s.server.proxmox.ForgetGuestNets(1)
+		w := s.send("GET", "/api/v1/hosts", "", with(admin))
+		var got struct {
+			Hosts []host `json:"hosts"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+			t.Fatalf("got %d %s", w.Code, w.Body)
+		}
+		by := map[string]host{}
+		for _, h := range got.Hosts {
+			by[h.Name] = h
+		}
+		return by
+	}
+	if got := read(); got["docker"].Guest == nil || got["docker"].Guest.ID != 100 || got["pihole"].Guest == nil || got["pihole"].Guest.ID != 201 {
+		t.Fatalf("the first look: %+v", got)
+	}
+
+	// "pihole" now reports the address of guest 100 and not its own.
+	if _, err := s.db.Exec(`UPDATE linux_hosts SET facts = '{"hostname":"pihole","virtualization":"lxc","macs":["bc:24:11:2e:c5:4b"]}' WHERE name = 'pihole'`); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	if got["docker"].Guest == nil || got["docker"].Guest.ID != 100 {
+		t.Errorf("docker lost its guest: %+v", got["docker"])
+	}
+	if got["pihole"].Guest != nil {
+		t.Errorf("pihole is linked to guest %d on its own word", got["pihole"].Guest.ID)
+	}
+	want := `{"was":{"connectionId":1,"node":"","id":201,"kind":"","name":"pihole"},"candidates":[{"connectionId":1,"node":"pve1","id":100,"kind":"vm","name":"docker","server":"docker"}]}`
+	if string(got["pihole"].GuestQuestion) != want {
+		t.Errorf("the question:\n got %s\nwant %s", got["pihole"].GuestQuestion, want)
+	}
+	// The Proxmox page still names the right server on guest 100, and Home
+	// says that a server waits.
+	if inventory := s.send("GET", "/api/v1/proxmox/1/inventory", "", with(admin)).Body.String(); !strings.Contains(inventory, `"hostId":1,"hostName":"docker"`) || strings.Contains(inventory, `"hostName":"pihole"`) {
+		t.Errorf("the inventory: %s", inventory)
+	}
+	if home := s.send("GET", "/api/v1/overview", "", with(admin)).Body.String(); !strings.Contains(home, `"guestQuestions":["pihole"]`) {
+		t.Errorf("Home doesn't say that pihole waits: %s", home)
+	}
+
+	// Only an administrator may answer.
+	operator := s.person(admin, "Olga", auth.Operator)
+	yes := `{"connectionId":1,"guest":100,"answer":"yes"}`
+	s.expect(s.send("POST", "/api/v1/hosts/2/guest-link", yes, with(operator)), 403, `{"error":"Your account is an operator, so it can't do that. Ask an administrator."}`)
+	s.expect(s.send("DELETE", "/api/v1/hosts/2/guest-link", "", with(operator)), 403, `{"error":"Your account is an operator, so it can't do that. Ask an administrator."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/2/guest-link", `{"connectionId":1,"guest":100,"answer":"maybe"}`, with(admin)), 422, `{"error":"Answer yes or no."}`)
+	s.expect(s.send("POST", "/api/v1/hosts/2/guest-link", `{"connectionId":1,"guest":101,"answer":"yes"}`, with(admin)), 409, `{"error":"`+guestlink.ErrNoMatch.Error()+`"}`)
+	s.expect(s.send("POST", "/api/v1/hosts/9/guest-link", yes, with(admin)), 404, `{"error":"`+hosts.ErrNotFound.Error()+`"}`)
+
+	// A no is kept: nothing asks any more, and nothing changed.
+	s.expect(s.send("POST", "/api/v1/hosts/2/guest-link", `{"connectionId":1,"guest":100,"answer":"no"}`, with(admin)), 200, `{}`)
+	if got := read(); got["pihole"].Guest != nil || got["pihole"].GuestQuestion != nil || got["docker"].Guest == nil {
+		t.Errorf("after a no: %+v", got)
+	}
+	// Forgetting starts over, and a yes moves the guest to the server.
+	s.expect(s.send("DELETE", "/api/v1/hosts/2/guest-link", "", with(admin)), 200, `{}`)
+	if got := read(); got["pihole"].GuestQuestion == nil {
+		t.Errorf("after forgetting, nothing is asked: %+v", got["pihole"])
+	}
+	s.expect(s.send("POST", "/api/v1/hosts/2/guest-link", yes, with(admin)), 200, `{}`)
+	if got := read(); got["pihole"].Guest == nil || got["pihole"].Guest.ID != 100 || got["docker"].Guest != nil {
+		t.Errorf("after a yes: %+v", got)
+	}
+	var lines []string
+	rows, err := s.db.Query("SELECT user || '|' || action || '|' || target || '|' || result FROM audit_log WHERE action LIKE '%Proxmox guest%' ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var line string
+		rows.Scan(&line)
+		lines = append(lines, line)
+	}
+	wantLines := []string{
+		"IBRAMENU|link a Linux server to its Proxmox guest|docker|ok: it has a network hardware address of docker (100)",
+		"IBRAMENU|link a Linux server to its Proxmox guest|pihole|ok: it has a network hardware address of pihole (201)",
+		"Ada|link a Linux server to its Proxmox guest|pihole|refused: it is not docker (100)",
+		"Ada|forget a Linux server's Proxmox guest|pihole|ok",
+		"Ada|link a Linux server to its Proxmox guest|pihole|ok: now docker (100)",
+	}
+	if !slices.Equal(lines, wantLines) {
+		t.Errorf("audit log:\n got %q\nwant %q", lines, wantLines)
 	}
 }

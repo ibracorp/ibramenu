@@ -18,6 +18,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/auth"
 	"github.com/ibracorp/ibramenu/platform/internal/backup"
 	"github.com/ibracorp/ibramenu/platform/internal/diagnostics"
+	"github.com/ibracorp/ibramenu/platform/internal/guestlink"
 	"github.com/ibracorp/ibramenu/platform/internal/hosts"
 	"github.com/ibracorp/ibramenu/platform/internal/overview"
 	"github.com/ibracorp/ibramenu/platform/internal/pbs"
@@ -63,8 +64,12 @@ type server struct {
 	updates *updates.Checker
 	// setup is how IBRAMENU was started, for the diagnostics file.
 	setup diagnostics.Setup
-	// wrongSignIns keeps wrong passwords from filling the audit log.
+	// wrongSignIns keeps wrong passwords from filling the audit log, and
+	// refusals does the same for requests that a role may not make.
 	wrongSignIns wrongSignIns
+	refusals     refusals
+	// links remembers which Proxmox guest each Linux server is.
+	links *guestlink.Service
 	// routes is every address of the API that needs a signed-in user, with
 	// the least role that may use it.
 	routes []route
@@ -89,6 +94,7 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	// Reading the history only needs the database. What writes it runs beside the server.
 	s.usage = usage.New(db)
 	s.overview = overview.New(hostService, proxmoxService, schedules)
+	s.links = guestlink.New(db)
 	// A rollback or a stop-mode backup of the guest that IBRAMENU runs in is
 	// refused wherever it is asked for, also by a workflow.
 	proxmoxService.OwnGuest = s.ownGuest
@@ -165,6 +171,8 @@ func build(version string, db *sql.DB, authService *auth.Service, proxmoxService
 	s.route(private, auth.Viewer, "GET /api/v1/hosts", s.listHosts)
 	s.route(private, auth.Admin, "POST /api/v1/hosts/codes", s.newHostCode)
 	s.route(private, auth.Admin, "DELETE /api/v1/hosts/{id}", s.removeHost)
+	s.route(private, auth.Admin, "POST /api/v1/hosts/{id}/guest-link", s.answerGuestLink)
+	s.route(private, auth.Admin, "DELETE /api/v1/hosts/{id}/guest-link", s.forgetGuestLink)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/services", s.hostServices)
 	s.route(private, auth.Viewer, "GET /api/v1/hosts/{id}/services/{unit}/log", s.hostServiceLog)
 	s.route(private, auth.Operator, "POST /api/v1/hosts/{id}/services/{unit}/restart", s.restartHostService)
