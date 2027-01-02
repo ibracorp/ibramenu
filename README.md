@@ -172,7 +172,7 @@ added, so check an app's own page before you rely on it.
 Running a homelab usually means jumping between Proxmox, SSH, a Docker tool, a monitoring page and a folder of scripts.
 **IBRAMENU 3.0 brings that work into one web interface,** where you can act on what you see and not only look at it.
 
-The [second early preview](https://github.com/ibracorp/ibramenu/releases/tag/v3.0.0-preview.2) is out, and everyone is welcome to try it.
+The [third early preview](https://github.com/ibracorp/ibramenu/releases/tag/v3.0.0-preview.3) is out, and everyone is welcome to try it.
 
 **[Try the live demo at demo.ibramenu.io](https://demo.ibramenu.io)**, with nothing to install. You get a private copy with
 made-up servers, so try anything. It resets after 30 minutes.
@@ -200,7 +200,7 @@ You need a machine with Docker on the same network as your servers, such as a sm
 
 ```bash
 mkdir ibramenu && cd ibramenu
-curl -fsSLO https://raw.githubusercontent.com/ibracorp/ibramenu/v3.0.0-preview.2/platform/release/compose.yaml
+curl -fsSLO https://github.com/ibracorp/ibramenu/releases/download/v3.0.0-preview.3/compose.yaml
 docker compose up -d
 docker compose logs ibramenu    # shows the setup code
 ```
@@ -263,6 +263,7 @@ flowchart LR
 | 9 | Workflows, restoring backups, undoing app updates and rebooting servers | In the preview |
 | 10 | HTTPS, roles for other people, and backups of IBRAMENU itself | In the preview |
 | 11 | A server with its apps in one go, and 57 apps in the catalogue | In the preview |
+| 12 | Stop a long job, alerts when an app stops, first steps for each app, and results shown where you pressed | In the preview |
 | 3.0 | The full release, after more features, more testing and an outside security review | Planned |
 
 There is no date for the full release yet. What you report from the preview helps decide what comes first.
