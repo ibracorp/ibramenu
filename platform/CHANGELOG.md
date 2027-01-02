@@ -98,6 +98,39 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   sent", the result of a resize and other messages about something that was over had a ring
   beside them that turned for ever, as if IBRAMENU were still working.
 
+### New
+
+- **A change that got lost no longer blocks its server for 70 minutes.** If the agent or the
+  server was restarted while a change ran, or the change never arrived, the server used to
+  stay "busy" for 70 minutes, and a patch run waited with it. The agent now says which changes
+  it is working on each time it calls, so such a change ends as "Outcome unknown" about a minute
+  later and the server is free again. An agent update whose answer got lost now counts as done
+  when the new version calls. Needs the agent of this version.
+  [Install updates](docs/linux-servers.md#install-updates-and-restart-a-service)
+- **A clone of a server is noticed.** A cloned guest, or a backup restored beside the original,
+  has the same agent key as the original, so IBRAMENU saw one server and a change could land on
+  either machine. The server's tile now says "Two machines are using this server's key", no
+  change is sent to either, and the tile says how to give the copy its own identity.
+  [A clone or a restored copy](docs/linux-servers.md#a-clone-or-a-restored-copy-of-a-server)
+- **Restarting the agent no longer breaks a package install.** Updates are now installed
+  outside the agent's own service, so they carry on when the agent is restarted or replaced.
+  And when an install was interrupted all the same, **Updates** says so and offers **Finish the
+  interrupted install**, which repairs it without a shell on the server. Before, such a server
+  listed its updates as usual and every install failed.
+- **One command changes what a server allows.** `ibramenu-agent allow docker=manage`, run on the
+  server as root, replaces editing `/etc/ibramenu-agent/policy.json` by hand. It checks before it
+  writes. The pages show the command where they used to show JSON to edit. And a typing mistake
+  in that file no longer looks like "everything is off" with no reason: the server's tile says
+  that the file can't be used, and why.
+  [Change what a server allows](docs/linux-servers.md#change-what-a-server-allows)
+- **IBRAMENU can move without removing every server.** `ibramenu-agent server
+  https://NEW-ADDRESS:8443` tells a server where IBRAMENU is now. The server keeps its entry,
+  its history and its apps. [If IBRAMENU's address changes](docs/linux-servers.md#if-ibramenus-address-changes)
+- **"Updated" no longer covers a container that keeps crashing.** After an update of a
+  project's images, IBRAMENU looks at its containers 20 seconds later. If one keeps restarting,
+  has stopped with an error or fails its health check, the update is shown as failed, with the
+  container's name. [Docker](docs/docker.md)
+
 ### Changed
 
 - **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or

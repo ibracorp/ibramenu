@@ -32,6 +32,15 @@
   [App updates on a schedule](maintenance.md#app-updates-on-a-schedule) have not been tried on a real server yet. A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
+- These need the agent of this version, and none of them has run on a real server yet, only in
+  the tests: a change that got lost ends after a minute, two machines with one key are noticed,
+  updates are installed outside the agent's service, **Finish the interrupted install**, and
+  the commands `ibramenu-agent allow` and `ibramenu-agent server`. "Finish the interrupted
+  install" and the two commands did run with the real package manager on Ubuntu 24.04 in the
+  checks. On a server without systemd the package manager still runs inside the agent.
+- After an update of a project's images IBRAMENU looks at its containers once, 20 seconds
+  later. A container that fails later than that is not noticed, and nothing is rolled back:
+  the project keeps the new images.
 - **Update all agents** has only run against stand-in agents, not yet against real servers. Its
   progress is kept in memory: after a restart of IBRAMENU the servers that were not reached yet
   are not started, and the panel is gone.

@@ -69,15 +69,19 @@ sudo journalctl -u ibramenu-agent --since "10 minutes ago"
   the log if it stops again.
 - **It runs, but can't connect.** The server has to reach IBRAMENU on port 8443. A firewall, or
   an address of IBRAMENU that changed since the server was added, are the usual reasons. If the
-  address changed, remove the server and [add it again](linux-servers.md#add-a-linux-server).
+  address changed, tell the server the new one with
+  [one command](linux-servers.md#if-ibramenus-address-changes). It keeps its entry and history.
+  The agent's log now says which address it tried and why that failed.
 - **A button asks you to update the agent, or the agent never updates.** See
   [Update the agent](linux-servers.md#update-the-agent).
 
 ## "Changes to ... are turned off for this server"
 
 The server decides what IBRAMENU may do, and IBRAMENU can't change that from the web page. The
-message names the word to change in `/etc/ibramenu-agent/policy.json` on that server, as root.
-[Add a Linux server](linux-servers.md#add-a-linux-server) explains the three levels.
+message shows the command to run on that server, as root.
+[Change what a server allows](linux-servers.md#change-what-a-server-allows) explains the three
+levels. If every limit of a server suddenly reads "off", look at its tile: a typing mistake in
+its policy file is shown there with the reason.
 
 ## An app won't install or update
 

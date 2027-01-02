@@ -20,8 +20,8 @@ read-only`. Change a word to `off` before you run it, and IBRAMENU cannot even l
 A log can hold what a service printed by mistake, such as a password. If that worries you for a
 server, set its `services` to `off`.
 `manage` allows changes: for `system`, installing updates that you approve and rebooting or shutting down the server, for `services`,
-restarting a service, and for `docker`, starting, stopping and updating containers. Afterwards only root on that server can change it, in
-`/etc/ibramenu-agent/policy.json`, and a change counts at once. `ibramenu-agent status` shows it.
+restarting a service, and for `docker`, starting, stopping and updating containers. Afterwards only root on that server can change it, and a change counts at once. See
+[Change what a server allows](#change-what-a-server-allows).
 
 ### Install Docker with the agent
 
@@ -34,7 +34,7 @@ command says why.
 
 A server that was added without Docker shows a command under **Docker** that installs it later.
 It ends with `--only-docker` and does nothing else. To install apps from IBRAMENU afterwards, the
-server's `/etc/ibramenu-agent/policy.json` must also say `"docker": "manage"`.
+server must also allow it: `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent allow docker=manage`.
 
 Both ways are not yet tried on a real server.
 
@@ -76,12 +76,8 @@ offline until the server is back. IBRAMENU can't always tell, so don't rely on t
 
 ## Install updates and restart a service
 
-A server that was added with the command as shown only lets IBRAMENU read. To let it change things,
-root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
-
-```json
-{"system": "manage", "services": "manage", "docker": "off"}
-```
+A server that was added with the command as shown only lets IBRAMENU read. To let it change
+things, see [Change what a server allows](#change-what-a-server-allows).
 
 - **Updates** shows each waiting package with its installed and its new version, and marks security
   updates. Untick what you want to leave out, press **Install**, and confirm. The server installs
@@ -94,12 +90,83 @@ root on that server edits `/etc/ibramenu-agent/policy.json`, for example:
 - One change runs on a server at a time. Each one is listed under "Latest changes" with who asked,
   how it ended and what the server printed, and is in the audit log. It is saved before the server
   is asked, so IBRAMENU can restart in the middle without losing track.
-- A change is sent to a server once. If the server never answers, the change is shown as "Outcome
-  unknown" after 70 minutes instead of being sent again. Check on the server what happened.
+- A change is sent to a server once, and never again. The agent names the changes it is working
+  on each time it calls. A change that it no longer names, because the agent or the server was
+  restarted meanwhile or the hand-over got lost, is shown as "Outcome unknown" about a minute
+  later, and the server is free for the next one. Check on the server what happened. An agent
+  from before this version doesn't name its changes, and there the wait is still 70 minutes.
+- Updates are installed outside the agent's own service, so restarting, replacing or stopping
+  the agent doesn't stop the package manager halfway. If an install was interrupted all the
+  same, by a power cut or a reboot, the package manager refuses every install until that one is
+  finished. **Updates** then says so and shows **Finish the interrupted install**. It runs
+  `dpkg --configure -a` and then `apt-get install --fix-broken`, which set up what was already
+  unpacked. It removes nothing and brings no newer versions.
 - One request installs up to about 1,000 updates. With more than that, which happens on a server
   that was not patched for a long time, IBRAMENU says so at once: untick some, install about 500
   at a time, then come back for the rest. A patch run stops at such a server with the same words.
 - IBRAMENU does not restart the server. It says when an installed update needs a restart.
+
+## Change what a server allows
+
+Each server has three limits, for its `system`, its `services` and `docker`, and each is `off`,
+`read-only` or `manage`. Only root on that server can change them. Nothing that IBRAMENU sends
+can. Run this on the server, and name only what you want to change:
+
+```bash
+sudo /usr/local/lib/ibramenu-agent/ibramenu-agent allow system=manage services=manage
+```
+
+It checks what you typed before it writes anything, prints the new limits, and IBRAMENU shows
+them within a minute. Nothing needs a restart. `sudo /usr/local/lib/ibramenu-agent/ibramenu-agent status` shows the limits again.
+
+Two more settings are for apps from the catalogue: `app-access=docker-socket,host-network` is
+the extra access that apps may have, and `app-folders=/mnt,/srv` the folders they may use.
+`app-access+=host-network` adds to a list instead of replacing it.
+
+The limits are kept in `/etc/ibramenu-agent/policy.json`. You can still edit that file by hand,
+but one missing comma makes the agent refuse everything. IBRAMENU then shows "This server's
+policy file can't be used" on the server's tile, with the reason. Mend the file, or write a new
+one:
+
+```bash
+sudo /usr/local/lib/ibramenu-agent/ibramenu-agent allow --replace system=read-only services=read-only docker=read-only
+```
+
+An agent from before 3.0.0-preview.3 doesn't know `allow`. Edit the file there, for example
+`{"system": "manage", "services": "manage", "docker": "off"}`, and update the agent.
+
+## If IBRAMENU's address changes
+
+An agent remembers the address it was added with. If IBRAMENU moves, to a new IP address or
+another name, tell each server where it is now, as root:
+
+```bash
+sudo /usr/local/lib/ibramenu-agent/ibramenu-agent server https://NEW-ADDRESS:8443
+```
+
+The command first checks that IBRAMENU answers at the new address with the key that this server
+has trusted since it was added. If it doesn't, nothing is changed. Then it saves the address and
+restarts the agent. The server stays in the list with its history, its limits and its apps. It
+can't be used to hand a server to another IBRAMENU: the key stays the same. Add `--force` to
+save an address where IBRAMENU isn't running yet.
+
+## A clone or a restored copy of a server
+
+A server is known to IBRAMENU by the key of its agent. A clone of a guest, a template with the
+agent inside, or a backup restored beside the original starts with the same key, so two machines
+call in as one server, and a change could land on either of them.
+
+IBRAMENU notices this within about a minute: the server's tile says "Two machines are using this
+server's key", and no change is sent to either until it is sorted out. Give the copy its own
+identity. On the copy, as root:
+
+```bash
+sudo /usr/local/lib/ibramenu-agent/ibramenu-agent uninstall
+```
+
+Then add it with **Add a server** like any new one. The note clears a few minutes later. Apps
+and containers on the copy are not touched, and the original keeps its entry and its history.
+An agent from before this version is not noticed this way.
 
 ## Update the agent
 
@@ -111,7 +178,7 @@ so, and so does a line on Home. Agents never update by themselves: you press a b
   leaves the servers after it alone. **Stop after this server** does the same on request.
 - **Update agent** on a server's card updates only that server.
 
-Both need `"system": "manage"` on the server. Servers that can't be updated from here are listed
+Both need the server's `system` limit at `manage`. Servers that can't be updated from here are listed
 as skipped, each with the reason: offline, system access not set to `manage`, or an agent from a
 build of the code. Only an administrator sees the buttons. Updates of several agents and patch
 runs don't run at the same time.

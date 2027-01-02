@@ -36,7 +36,10 @@ With `"docker": "manage"` in the server's policy file you can also:
   up --detach` for the services that use those images, with the project's own folder and files.
   Volumes and folders are kept. If the Compose file changed since the containers were made, those
   changes take effect too. This needs the Compose plugin on the server and the Compose file where
-  it was. A container without a Compose project is not updated from here.
+  it was. A container without a Compose project is not updated from here. Twenty seconds after
+  the containers were made again, the server looks at them: if one keeps restarting, has stopped
+  with an error or fails its health check, the update is shown as failed and names it. Nothing
+  is rolled back.
 
 Nothing is deleted from here: no container, image, volume or network. Every change is asked
 before it is done, listed under "Latest changes" and written to the audit log. Docker without
