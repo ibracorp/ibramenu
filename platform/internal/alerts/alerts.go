@@ -39,7 +39,7 @@ const (
 )
 
 // AllEvents lists what a channel can be told about, in the order of the page.
-var AllEvents = []string{Backup, Linux, Proxmox, Guest, Disk, Check, Patch, Certificate, SignIn, Version, Summary}
+var AllEvents = []string{Backup, Linux, Proxmox, Guest, Disk, Check, Patch, App, Certificate, SignIn, Version, Summary}
 
 // Levels of an alert.
 const (
@@ -261,6 +261,9 @@ type Service struct {
 	failing map[string]time.Time
 	// running holds the Proxmox guests that were running at the last look.
 	running map[string]bool
+	// working holds the apps that were seen working, so that only one
+	// that stops is an alert, not one that was never started.
+	working map[string]bool
 	// What else the watcher asks. Nil until it is given them.
 	certificate func() (time.Time, bool)
 	newer       func() (Release, bool)
@@ -271,7 +274,7 @@ type Service struct {
 
 // New returns a Service.
 func New(db *sql.DB, box *secrets.Box) *Service {
-	return &Service{db: db, box: box, now: time.Now, http: discordClient(), open: openClient(), failing: map[string]time.Time{}, running: map[string]bool{}, nudge: make(chan struct{}, 1)}
+	return &Service{db: db, box: box, now: time.Now, http: discordClient(), open: openClient(), failing: map[string]time.Time{}, running: map[string]bool{}, working: map[string]bool{}, nudge: make(chan struct{}, 1)}
 }
 
 func (s *Service) audit(ctx context.Context, user, action, target, result string) {

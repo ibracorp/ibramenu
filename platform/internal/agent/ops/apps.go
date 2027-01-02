@@ -17,6 +17,10 @@ const (
 	// AppsList says which apps from the catalogue are on this host, and
 	// which apps IBRAMENU 2 installed there.
 	AppsList = "apps.list"
+	// AppsLook says whether each installed app works right now: whether
+	// its containers run, and whether it answers where its recipe says.
+	// Nothing leaves the host and nothing is changed.
+	AppsLook = "apps.look"
 	// AppsPlan checks a change and says what it would do. Nothing changes.
 	AppsPlan = "apps.plan"
 	// AppsProgress says how far the change that is under way has come.
@@ -35,7 +39,7 @@ const (
 )
 
 func init() {
-	for _, op := range []string{AppsList, AppsPlan, AppsProgress} {
+	for _, op := range []string{AppsList, AppsLook, AppsPlan, AppsProgress} {
 		Catalogue[op] = Spec{Area: Docker, Min: ReadOnly}
 	}
 	for _, op := range []string{AppsApply, AppsRemove, AppsUndo, AppsPointRemove} {
@@ -251,6 +255,30 @@ type App struct {
 	Values map[string]string `json:"values,omitempty"`
 	// Points are its restore points, newest first.
 	Points []AppPoint `json:"points,omitempty"`
+}
+
+// AppHealth is how one installed app is doing right now.
+type AppHealth struct {
+	ID string `json:"id"`
+	// Containers and Running count its containers.
+	Containers int `json:"containers"`
+	Running    int `json:"running"`
+	// Address is where its recipe says it answers, on the host itself, and
+	// Code what it answered there: 0 for no answer. Both are empty for an
+	// app whose recipe only asks for running containers, and for one whose
+	// containers don't all run.
+	Address string `json:"address,omitempty"`
+	Code    int    `json:"code,omitempty"`
+}
+
+// Well reports whether the app works as far as the host can tell.
+func (h AppHealth) Well() bool {
+	return h.Containers > 0 && h.Running == h.Containers && (h.Address == "" || h.Code >= 200 && h.Code < 400)
+}
+
+// AppLook is the answer to apps.look: the apps that are installed.
+type AppLook struct {
+	Apps []AppHealth `json:"apps"`
 }
 
 // AppList is the answer to apps.list.

@@ -632,7 +632,8 @@ func TestUpdate25AddsPasswordGuessingToPlacesThatHearEverything(t *testing.T) {
 	}
 	defer db.Close()
 	got := texts(t, db, "SELECT name, events FROM alert_channels ORDER BY name")
-	want := []string{"all|backup,linux,proxmox,guest,disk,check,patch,certificate,version,summary,signin", "one|summary", "some|backup,linux"}
+	// Update 26 adds the alert for an app that stops working in the same way.
+	want := []string{"all|backup,linux,proxmox,guest,disk,check,patch,certificate,version,summary,signin,app", "one|summary", "some|backup,linux"}
 	if !slices.Equal(got, want) {
 		t.Errorf("alert places:\n got %q\nwant %q", got, want)
 	}

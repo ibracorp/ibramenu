@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
@@ -24,6 +25,7 @@ const (
 	Version     = "version"     // a newer IBRAMENU has been released
 	Summary     = "summary"     // the weekly summary
 	SignIn      = "signin"      // someone is guessing the password of an account
+	App         = "app"         // an app from the catalogue stopped answering
 )
 
 const (
@@ -37,6 +39,11 @@ const (
 	// again. The gap keeps a disk at the edge from alerting over and over.
 	fullFrom = 0.90
 	roomFrom = 0.85
+	// appGrace is how long an app may be down before an alert, so that
+	// one that restarts by itself says nothing.
+	appGrace = 3 * time.Minute
+	// appAsk is how long one server gets to say how its apps are doing.
+	appAsk = 15 * time.Second
 	// diskGrace is how long a disk must be nearly full before an alert.
 	diskGrace = 5 * time.Minute
 	// certSoon and certNow are how long before its end a certificate gets
@@ -241,6 +248,113 @@ func (s *Service) lookGuests(ctx context.Context, id int64, server string, inven
 	}
 	s.mu.Unlock()
 	return s.forget(ctx, prefix, func(key string) bool { return exists[key] })
+}
+
+// lookApps raises an alert for an app from the catalogue that worked and
+// doesn't now: a container of it stopped, or it no longer answers where its
+// recipe says. An app that someone just changed, stopped or removed from
+// IBRAMENU says nothing, and neither does one on a server that is away.
+func (s *Service) lookApps(ctx context.Context) error {
+	list, err := s.linux.List(ctx)
+	if err != nil {
+		return err
+	}
+	type answer struct {
+		apps []hosts.AppHealth
+		err  error
+	}
+	answers := make([]answer, len(list))
+	var wait sync.WaitGroup
+	for i, host := range list {
+		if !host.Connected || host.TwoMachines || host.Limits == nil || host.Limits.Docker != "read-only" && host.Limits.Docker != "manage" {
+			answers[i].err = errors.New("not asked")
+			continue
+		}
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			ctx, cancel := context.WithTimeout(ctx, appAsk)
+			defer cancel()
+			answers[i].apps, answers[i].err = s.linux.AppsLook(ctx, host.ID)
+		}()
+	}
+	wait.Wait()
+	exists := map[string]bool{}
+	for i, host := range list {
+		prefix := fmt.Sprintf("app:%d:", host.ID)
+		if answers[i].err != nil {
+			// Nothing is known, so nothing is said and nothing forgotten.
+			rows, err := s.db.QueryContext(ctx, "SELECT key FROM alert_states WHERE key LIKE ?", prefix+"%")
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var key string
+				if err := rows.Scan(&key); err != nil {
+					rows.Close()
+					return err
+				}
+				exists[key] = true
+			}
+			if err := rows.Close(); err != nil {
+				return err
+			}
+			continue
+		}
+		// A change from IBRAMENU explains an app that is down: installing,
+		// updating and stopping all do that, and each reports for itself.
+		var changed bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM linux_jobs WHERE host_id = ? AND started_at >= ?
+			AND (state IN ('queued', 'running') OR action LIKE 'app-%' OR action LIKE 'docker-%' OR action IN (?, ?)))`,
+			host.ID, s.now().Add(-stopWindow).Unix(), hosts.Reboot, hosts.ShutDown).Scan(&changed); err != nil {
+			return err
+		}
+		for _, app := range answers[i].apps {
+			key := prefix + app.ID
+			exists[key] = true
+			known, err := s.alerted(ctx, key)
+			if err != nil {
+				return err
+			}
+			s.mu.Lock()
+			wasWell := s.working[key]
+			if app.Well {
+				s.working[key] = true
+				delete(s.failing, key)
+			} else {
+				delete(s.working, key)
+			}
+			s.mu.Unlock()
+			if !app.Well && wasWell && !changed {
+				s.firstSeen(key, true)
+			}
+			s.mu.Lock()
+			since, suspect := s.failing[key]
+			s.mu.Unlock()
+			if !suspect {
+				since = s.now()
+			}
+			err = s.settle(ctx, key, !app.Well && (suspect || known), since, appGrace, func() Event {
+				return Event{Kind: App, Level: Problem, Title: fmt.Sprintf("%s on %s stopped working", app.Name, host.Name), Lines: []string{
+					app.Problem, "Nobody changed it from IBRAMENU. Its containers and their logs are on the Linux servers page, under Docker."}}
+			}, func(lasted time.Duration) Event {
+				return Event{Kind: App, Level: Recovered, Title: fmt.Sprintf("%s on %s works again", app.Name, host.Name),
+					Lines: []string{"It was down for " + about(lasted) + "."}}
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	s.mu.Lock()
+	for key := range s.working {
+		if strings.HasPrefix(key, "app:") && !exists[key] {
+			delete(s.working, key)
+			delete(s.failing, key)
+		}
+	}
+	s.mu.Unlock()
+	return s.forget(ctx, "app:", func(key string) bool { return exists[key] })
 }
 
 func gigabytes(bytes int64) string {

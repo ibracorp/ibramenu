@@ -64,7 +64,7 @@ test("adds a Discord channel, with the steps to get a webhook", async () => {
   fireEvent.click(screen.getByLabelText(/A scheduled check finds a problem/));
   fireEvent.click(screen.getByLabelText(/A patch window or workflow has a problem/));
   fireEvent.click(screen.getByLabelText(/A Proxmox server or node stops responding/));
-  for (const newer of [/A Proxmox guest stops by itself/, /A disk is nearly full/, /HTTPS certificate is about to run out/, /Someone may be guessing a password/, /A new IBRAMENU version is out/, /The weekly summary/]) {
+  for (const newer of [/A Proxmox guest stops by itself/, /A disk is nearly full/, /An app stops working/, /HTTPS certificate is about to run out/, /Someone may be guessing a password/, /A new IBRAMENU version is out/, /The weekly summary/]) {
     fireEvent.click(screen.getByLabelText(newer));
   }
   press("Add Discord channel");
@@ -117,7 +117,7 @@ test("adds email, and the port follows the encryption", async () => {
       name: "My email",
       kind: "email",
       enabled: true,
-      events: ["backup", "linux", "proxmox", "guest", "disk", "check", "patch", "certificate", "signin", "version", "summary"],
+      events: ["backup", "linux", "proxmox", "guest", "disk", "check", "patch", "app", "certificate", "signin", "version", "summary"],
       zone: expect.any(String),
       email: {
         host: "smtp.example.com",
@@ -243,6 +243,7 @@ test("adds a phone through ntfy, with a topic that nobody guesses", async () => 
     "A disk is nearly full",
     "A scheduled check finds a problem",
     "A patch window or workflow has a problem",
+    "An app stops working",
     "IBRAMENU's HTTPS certificate is about to run out",
     "Someone may be guessing a password",
     "A new IBRAMENU version is out",
@@ -261,7 +262,7 @@ test("adds a phone through ntfy, with a topic that nobody guesses", async () => 
 
 test("adds a Telegram bot and finds the chat for it", async () => {
   window.history.pushState(null, "", "/alerts");
-  const bot: AlertChannel = { id: 4, name: "Telegram", kind: "telegram", enabled: true, events: ["backup", "linux", "proxmox", "guest", "disk", "check", "patch", "certificate", "signin", "version", "summary"], telegram: { chat: "4242" } };
+  const bot: AlertChannel = { id: 4, name: "Telegram", kind: "telegram", enabled: true, events: ["backup", "linux", "proxmox", "guest", "disk", "check", "patch", "app", "certificate", "signin", "version", "summary"], telegram: { chat: "4242" } };
   const fetch = serverAnswers(
     [200, signedIn],
     [200, empty],

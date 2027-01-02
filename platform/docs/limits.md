@@ -41,6 +41,8 @@
   the commands `ibramenu-agent allow` and `ibramenu-agent server`. "Finish the interrupted
   install" and the two commands did run with the real package manager on Ubuntu 24.04 in the
   checks. On a server without systemd the package manager still runs inside the agent.
+- **Remove unused images** removes images only. Stopped containers, unused volumes, networks
+  and Docker's build cache stay, so a disk that those fill is not freed from IBRAMENU.
 - After an update of a project's images IBRAMENU looks at its containers once, 20 seconds
   later. A container that fails later than that is not noticed, and nothing is rolled back:
   the project keeps the new images.
@@ -59,8 +61,10 @@
   don't go through an outgoing proxy. The alert for a guest that stopped by itself needs the list of recent tasks from Proxmox to
   tell it from a guest that someone stopped: if the token can't read it, nothing is sent. It
   has only run against a stand-in, so a real crash, a real shutdown from inside a guest and
-  high-availability moves are untested. A disk alert covers a Linux server's root file system
-  and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
+  high-availability moves are untested. A disk alert covers the disks of a Linux server
+  itself and Proxmox storage, not network shares or a Proxmox node's own disk. The alert for an
+  app that stops working covers apps from the catalogue, not other containers, and asks the
+  app on its own server: it doesn't tell you that the app can't be reached from outside. The certificate alert is
   for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
 - Two things about Proxmox have only run against a stand-in: a backup job that is turned off
   shown as "Backup job is off", and the mark, warnings and refusals for the guest that IBRAMENU

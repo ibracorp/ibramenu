@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"sort"
@@ -266,6 +267,53 @@ type HostApps struct {
 var hostAddressRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:-]{0,251}[A-Za-z0-9])?$`)
 
 var appStates = []string{ops.AppInstalled, ops.AppFailed, ops.AppRemoved, ops.AppVersion2}
+
+// AppHealth is how one installed app on a server is doing right now.
+type AppHealth struct {
+	ID, Name string
+	Well     bool
+	// Problem says what is wrong, in words for a person. Empty if Well.
+	Problem string
+}
+
+// AppsLook asks a server how its installed apps are doing right now. An
+// agent from before 3.0.0-preview.3 can't say, which is ErrNoLook.
+func (s *Service) AppsLook(ctx context.Context, id int64) ([]AppHealth, error) {
+	var answer ops.AppLook
+	if err := s.askFor(ctx, id, ops.AppsLook, nil, &answer); err != nil {
+		if strings.Contains(err.Error(), "not on the list of operations") {
+			return nil, ErrNoLook
+		}
+		return nil, err
+	}
+	var out []AppHealth
+	for _, app := range answer.Apps {
+		known, ok := catalogueApp(app.ID)
+		if !ok || len(out) == 500 {
+			continue
+		}
+		health := AppHealth{ID: app.ID, Name: known.Name, Well: app.Well()}
+		address := clean(app.Address, 200)
+		switch {
+		case health.Well:
+		case app.Containers <= 0:
+			health.Problem = "None of its containers exist any more."
+		case app.Running < app.Containers && app.Containers == 1:
+			health.Problem = "Its container isn't running."
+		case app.Running < app.Containers:
+			health.Problem = fmt.Sprintf("Only %d of its %d containers are running.", max(app.Running, 0), app.Containers)
+		case app.Code == 0:
+			health.Problem = fmt.Sprintf("Its containers are running, and nothing answers at %s on the server.", address)
+		default:
+			health.Problem = fmt.Sprintf("Its containers are running, and %s on the server answers with %d, which isn't a working page.", address, min(max(app.Code, 0), 999))
+		}
+		out = append(out, health)
+	}
+	return out, nil
+}
+
+// ErrNoLook says that a server's agent is too old to say how its apps are doing.
+var ErrNoLook = errors.New("the agent can't look at its apps")
 
 // Apps asks a server which apps it has.
 func (s *Service) Apps(ctx context.Context, id int64) (HostApps, error) {

@@ -123,6 +123,22 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ### New
 
+- **Every disk of a Linux server is shown and watched.** Until now IBRAMENU saw only the disk a
+  server starts from. A server's tile now lists each disk of its own, such as one for `/var` or
+  for your media, and the alert "A disk is nearly full", the scheduled check and Home cover
+  them all. A disk that has almost no room left for new files is reported too, which used to
+  look like a disk with space free on which nothing could be saved. A patch run also checks the
+  disk that holds `/var` before it installs. Network shares are left out. This needs the agent
+  of this version. [Alerts](docs/alerts.md)
+- **An alert when an app stops working.** An app from the catalogue that worked and whose
+  container has stopped, or that no longer answers, is reported after three minutes, and again
+  when it works. Until now you only heard of it from a scheduled check. An app that you just
+  changed or stopped from IBRAMENU says nothing. Places that were told about everything get the
+  new alert by themselves. It needs the agent of this version. [Alerts](docs/alerts.md)
+- **Remove unused images.** Old images pile up with every update. The list of images on a
+  server now says how many nothing uses, and one button removes them after showing exactly
+  which. Containers, volumes and the images that an app's restore point goes back to are never
+  touched. [Remove unused images](docs/docker.md#remove-unused-images)
 - **A change that got lost no longer blocks its server for 70 minutes.** If the agent or the
   server was restarted while a change ran, or the change never arrived, the server used to
   stay "busy" for 70 minutes, and a patch run waited with it. The agent now says which changes

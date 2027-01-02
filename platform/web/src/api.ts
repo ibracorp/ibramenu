@@ -1594,7 +1594,7 @@ export async function serverIsUp() {
 }
 
 /** What an alert channel can be told about. */
-export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "certificate" | "signin" | "version" | "summary";
+export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "app" | "certificate" | "signin" | "version" | "summary";
 
 /** How email is sent. The password is never part of an answer. */
 export interface EmailSettings {

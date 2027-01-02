@@ -357,6 +357,52 @@ func TestInstall(t *testing.T) {
 	}
 }
 
+func TestLookSaysHowEachInstalledAppIsDoing(t *testing.T) {
+	h := newHost(t)
+	ctx := context.Background()
+	if look, err := h.m.Look(ctx); err != nil || len(look.Apps) != 0 {
+		t.Fatalf("before anything is installed: %+v, %v", look, err)
+	}
+	if _, err := h.m.Apply(ctx, h.request("demo", ops.AppInstall, map[string]string{"WEB_PORT": "8181"}), manage); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	h.m.Answers = func(_ context.Context, address string) int {
+		asked = append(asked, address)
+		return h.answer
+	}
+	look := func() ops.AppHealth {
+		t.Helper()
+		got, err := h.m.Look(ctx)
+		if err != nil || len(got.Apps) != 1 || got.Apps[0].ID != "demo" {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+		return got.Apps[0]
+	}
+	h.containers = []Container{{Project: "demo", Running: true}, {Project: "demo", Running: true}, {Project: "other", Running: false}}
+	if app := look(); !app.Well() || app.Address != "http://127.0.0.1:8181/ping" || app.Code != 200 {
+		t.Errorf("working: %+v", app)
+	}
+	h.answer = 502
+	if app := look(); app.Well() || app.Code != 502 {
+		t.Errorf("a broken page: %+v", app)
+	}
+	h.answer = 0
+	if app := look(); app.Well() || app.Code != 0 || app.Address == "" {
+		t.Errorf("no answer: %+v", app)
+	}
+	// With a container down, the address isn't asked: the answer is known.
+	asked, h.answer = nil, 200
+	h.containers[1].Running = false
+	if app := look(); app.Well() || app.Running != 1 || app.Containers != 2 || len(asked) != 0 {
+		t.Errorf("one container down: %+v, asked %v", app, asked)
+	}
+	h.containers = nil
+	if app := look(); app.Well() || app.Containers != 0 {
+		t.Errorf("no containers: %+v", app)
+	}
+}
+
 func TestWhatARequestCannotDo(t *testing.T) {
 	h := newHost(t)
 	ctx := context.Background()

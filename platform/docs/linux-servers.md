@@ -15,6 +15,11 @@ Debian and Ubuntu, and needs systemd and `curl`.
    `sudo` is missing. It works once, for 15 minutes.
 3. The server appears in the list within a minute.
 
+Its tile shows the memory, the load and every disk of the server itself: the one it starts from
+as **Disk**, and others by where they are, such as **Disk at /var**. Network shares and the
+storage that belongs to containers are left out. A disk that is 90% full is marked, and so is
+one that has almost no room left for new files.
+
 The command ends with what the server allows: `--system read-only --services read-only --docker
 read-only`. Change a word to `off` before you run it, and IBRAMENU cannot even look at that part.
 A log can hold what a service printed by mistake, such as a password. If that worries you for a
