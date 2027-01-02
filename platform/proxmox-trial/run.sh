@@ -160,8 +160,10 @@ echo "7. A real container"
 out="$(on_pve 'pveam update >/dev/null 2>&1; template="$(pveam available --section system | awk "{print \$2}" | grep "^debian-13-standard.*amd64" | tail -1)"; [ -n "$template" ] && pveam download local "$template" >/dev/null 2>&1 && echo "$template"' 2>&1)"
 template="$(tail -1 <<<"$out")"
 case "$template" in debian-13-*) pass "the node downloads a Debian 13 template: $template" ;; *) stop "the node downloads a Debian 13 template" "$out" ;; esac
+# The container gets a fixed address. With ip=dhcp, QEMU's own network hands it 10.0.2.15,
+# the address that the node already has, and the node can't be reached any more.
 out="$(on_pve pct create 9001 "local:vztmpl/$template" --hostname trial-guest --memory 512 --cores 1 --rootfs local-lvm:2 \
-    --net0 name=eth0,bridge=vmbr0,ip=dhcp --unprivileged 1 2>&1)" && pass "a container is created on the node" || stop "a container is created on the node" "$out"
+    --net0 name=eth0,bridge=vmbr0,ip=10.0.2.50/24,gw=10.0.2.2 --unprivileged 1 2>&1)" && pass "a container is created on the node" || stop "a container is created on the node" "$out"
 
 wait_for_job() { # wait_for_job ACTION [SECONDS]: until the newest job of that action has ended
     local jobs=""
