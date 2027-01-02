@@ -60,6 +60,20 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   confirms it with their password, on the Proxmox page and on the Backup Server page.
   [Proxmox](docs/proxmox.md#when-a-servers-certificate-changes)
 
+- **Choose where an app can be opened from.** An app's port used to be open on every address
+  its server has. The form of each app now has **Where it can be opened from**: every address,
+  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
+  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
+  on the same server, choose the server itself. You can change it later under **Change**.
+  Several apps installed in one go still start on every address.
+  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
+- **First steps stay with the app.** What to do straight after installing, such as a starting
+  password to change, is now on each installed app's tile under **First steps**, not only on
+  the install form.
+- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
+  other peers can connect and downloads and seeding reach full speed. Forward it on your
+  router. An installed qBittorrent gets it with its next update.
+
 ### Fixed
 
 - **A scheduled backup of IBRAMENU is read back before it is kept.** Until now nothing opened a
@@ -169,22 +183,6 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 - **Finished messages no longer show a loading ring.** "Your password has been changed", "Test
   sent", the result of a resize and other messages about something that was over had a ring
   beside them that turned for ever, as if IBRAMENU were still working.
-
-### New
-
-- **Choose where an app can be opened from.** An app's port used to be open on every address
-  its server has. The form of each app now has **Where it can be opened from**: every address,
-  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
-  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
-  on the same server, choose the server itself. You can change it later under **Change**.
-  Several apps installed in one go still start on every address.
-  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
-- **First steps stay with the app.** What to do straight after installing, such as a starting
-  password to change, is now on each installed app's tile under **First steps**, not only on
-  the install form.
-- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
-  other peers can connect and downloads and seeding reach full speed. Forward it on your
-  router. An installed qBittorrent gets it with its next update.
 
 ### Changed
 
