@@ -65,7 +65,7 @@ const options = {
       vmStorage: [{ name: "local-lvm", free: 50 * 2 ** 30 }],
       containerTemplates: [{ volume: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst", name: "debian-13-standard_13.1-2_amd64.tar.zst" }],
       vmTemplates: [
-        { id: 9000, name: "debian-13-template", cloudInit: true, diskGb: 8, cores: 2, memoryMb: 2048 },
+        { id: 9000, name: "debian-13-template", cloudInit: true, diskGb: 8, cores: 2, memoryMb: 2048, firewall: true, vlan: 20 },
         { id: 9001, name: "old-template", cloudInit: false, diskGb: 8, cores: 2, memoryMb: 2048 },
       ],
     },
@@ -138,9 +138,14 @@ test("creates a virtual machine after a review", async () => {
   const template = screen.getByLabelText("Template to clone") as HTMLSelectElement;
   expect(template.value).toBe("9000");
   expect((within(template).getByText("old-template (9001), no Cloud-Init drive") as HTMLOptionElement).disabled).toBe(true);
+  // What the template's network card carries is kept, and the form says so.
+  expect(screen.getByText(/This template's network card has Proxmox's firewall turned on and is on VLAN 20\. The new machine keeps that/)).toBeTruthy();
   type("Name", "docker-2");
   type("Disk size (GB)", "40");
   type("Username", "ada");
+  // The guest agent is on unless the person turns it off. Without a setup, the agent itself is theirs to install.
+  expect((screen.getByLabelText("QEMU guest agent") as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText(/IBRAMENU only turns the setting on\. Install the package qemu-guest-agent/)).toBeTruthy();
   // How to make a template is at hand, with this node's storage and network.
   expect(screen.queryByText(/qm template 9000/)).toBeNull();
   press("How do I create a template?");
@@ -182,7 +187,49 @@ test("creates a virtual machine after a review", async () => {
     sshKey: "ssh-ed25519 AAAA ada@laptop",
     password: "correct-horse-battery",
     onBoot: true,
+    guestAgent: true,
   });
+});
+
+test("a container can have a console password, and has no guest agent", async () => {
+  const fetch = open([200, { connections: [withToken] }], [200, { runs: [] }], [200, options], [202, { ...run, kind: "container" }]);
+  press(await screen.findByRole("button", { name: "Create a server on pve.example.net:8006" }).then((b) => b.getAttribute("aria-label")!));
+  await screen.findByLabelText("Type");
+  expect(screen.queryByLabelText("QEMU guest agent")).toBeNull();
+  expect(screen.queryByText(/This template's network card/)).toBeNull();
+  type("Name", "pihole-2");
+  type("Console password (optional)", "short");
+  press("Review");
+  expect(await screen.findByText(/A console password must be 12 to 64 characters/)).toBeTruthy();
+  type("Console password (optional)", "correct-horse-battery");
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  expect(await screen.findByText(/You sign in as root with the console password, on its console in Proxmox\./)).toBeTruthy();
+  press("Yes, create this container");
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+  const sent = JSON.parse(String(fetch.mock.calls[4]?.[1]?.body));
+  expect(sent.password).toBe("correct-horse-battery");
+  expect("guestAgent" in sent).toBe(false);
+});
+
+test("a run that is under way can be stopped, after a question", async () => {
+  const going = { ...run, state: "running", steps: [{ name: "clone", state: "running" }, ...run.steps.slice(1).map((s) => ({ ...s, state: "waiting", detail: undefined }))] };
+  const halted = { ...going, state: "failed", steps: [{ name: "clone", state: "stopped", detail: "Stopped by Ada." }, ...going.steps.slice(1)] };
+  const fetch = open([200, { connections: [withToken] }], [200, { runs: [going] }], [200, halted]);
+  press(await screen.findByRole("button", { name: "Stop creating docker-2" }).then((b) => b.getAttribute("aria-label")!));
+  // Nothing is sent before the answer, and "Keep going" takes the question away.
+  expect(screen.getByText("Stop creating docker-2?")).toBeTruthy();
+  press("Keep going");
+  expect(screen.queryByText("Stop creating docker-2?")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  press("Stop creating docker-2");
+  press("Yes, stop");
+  expect(await screen.findByText("Go on from the stopped step")).toBeTruthy();
+  expect(fetch.mock.calls[3]?.[0]).toBe("/api/v1/create-runs/7/stop");
+  // Stopped is not failed: the run says who stopped it, and nothing reads as an error.
+  expect(screen.getAllByText("Stopped by you").length).toBe(2);
+  expect(screen.queryByText("Stopped at a failed step")).toBeNull();
+  expect(screen.getByText(/The run stopped before the guest was finished in Proxmox/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop creating docker-2" })).toBeNull();
 });
 
 test("shows where a run failed, and removes the new guest only after the name and the password", async () => {

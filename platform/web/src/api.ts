@@ -188,7 +188,27 @@ export interface Connection {
   /** Filled in when the server answers. Otherwise, problem says why not. */
   version?: string;
   problem?: string;
+  /** The server shows another certificate than the one that was confirmed. An administrator can confirm the new one. */
+  certChanged?: boolean;
 }
+
+/** The certificate that a connected server shows now. */
+export interface SeenCertificate {
+  /** Its SHA-256 fingerprint, as Proxmox shows it. */
+  fingerprint: string;
+  /** The system trusts it, so there is nothing to compare. */
+  trusted: boolean;
+  changed: boolean;
+  /** The fingerprint that was confirmed before, if any. */
+  was?: string;
+}
+
+export const getProxmoxCertificate = (id: number, signal?: AbortSignal) =>
+  send<SeenCertificate>("GET", `/proxmox/${id}/certificate`, undefined, signal);
+
+/** Accepts the certificate with this fingerprint for a connected server. Needs the password again. */
+export const confirmProxmoxCertificate = (id: number, fingerprint: string, password: string) =>
+  send<Connection>("POST", `/proxmox/${id}/certificate`, { fingerprint, password });
 
 export interface ProxmoxRequest {
   address: string;
@@ -430,14 +450,23 @@ export interface Job {
   subject?: string;
   guestId: number;
   guestName: string;
-  /** "unknown" means that IBRAMENU could not find out how it ended. */
-  state: "running" | "ok" | "failed" | "unknown";
+  /** The connection it belongs to. */
+  connectionId?: number;
+  /** "unknown" means that IBRAMENU could not find out how it ended. "stopped" means that somebody stopped it from IBRAMENU. */
+  state: "running" | "ok" | "failed" | "unknown" | "stopped";
   detail?: string;
   /** Unix time. */
   startedAt: number;
   /** Unix time. 0 while it runs. */
   finishedAt?: number;
 }
+
+/** The actions that can be stopped while they run: the ones that can take long. */
+export const stoppable = (job: Job) =>
+  job.state === "running" && (job.action === "backup" || job.action === "restore" || job.action === "download-template");
+
+/** Asks Proxmox to stop a running backup, restore or template download. The job ends as "stopped" a moment later. */
+export const stopProxmoxJob = (id: number, job: number) => send<Job>("POST", `/proxmox/${id}/jobs/${job}/stop`);
 
 /** A line of the audit log: who did what, to which system, and the result. */
 export interface AuditEntry {
@@ -917,6 +946,11 @@ export interface VMTemplate {
   diskGb: number;
   cores: number;
   memoryMb: number;
+  /** The template has the QEMU guest agent setting turned on. */
+  guestAgent?: boolean;
+  /** Its first network card has Proxmox's firewall turned on, or carries a VLAN tag. A new machine keeps both. */
+  firewall?: boolean;
+  vlan?: number;
 }
 
 /** A node that is online, and what a new guest on it can be made from. */
@@ -991,8 +1025,10 @@ export interface GuestSpec {
   /** The name to sign in with on a virtual machine. */
   login?: string;
   sshKey?: string;
-  /** An optional password for the console of a new virtual machine. Sent once, never returned. */
+  /** An optional password for the console of the new guest. Sent once, never returned. */
   password?: string;
+  /** Virtual machines only: turn the QEMU guest agent setting on or off. Left out, it stays as the template has it. */
+  guestAgent?: boolean;
   onBoot: boolean;
 }
 
@@ -1013,7 +1049,7 @@ export interface CreateStep {
     | "stop"
     | "delete";
   /** "asking" waits for the person; "attention" is done, with something to look at. */
-  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown" | "asking" | "attention";
+  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown" | "asking" | "attention" | "stopped";
   detail?: string;
 }
 
@@ -1070,6 +1106,9 @@ export const addressCreateRun = (id: number, address: string) =>
 
 /** Ends a run that stopped, and leaves the guest as it is. */
 export const keepCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/keep`);
+
+/** Stops a run that is under way, at the step it is on. What was made so far stays, and the run can go on, be kept or be removed. */
+export const stopCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/stop`);
 
 export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/retry`);
 
@@ -1688,7 +1727,16 @@ export interface BackupServer {
   /** Filled in when the server answers. Otherwise, problem says why not. */
   version?: string;
   problem?: string;
+  /** The server shows another certificate than the one that was confirmed. An administrator can confirm the new one. */
+  certChanged?: boolean;
 }
+
+export const getBackupServerCertificate = (id: number, signal?: AbortSignal) =>
+  send<SeenCertificate>("GET", `/backup-servers/${id}/certificate`, undefined, signal);
+
+/** Accepts the certificate with this fingerprint for a connected Backup Server. Needs the password again. */
+export const confirmBackupServerCertificate = (id: number, fingerprint: string, password: string) =>
+  send<object>("POST", `/backup-servers/${id}/certificate`, { fingerprint, password });
 
 export interface BackupServerRequest {
   address: string;

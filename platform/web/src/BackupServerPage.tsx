@@ -2,6 +2,8 @@ import { useRemembered } from "./remember";
 import { PageHead } from "./PageHead";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  confirmBackupServerCertificate,
+  getBackupServerCertificate,
   addBackupServer,
   getBackupServerOverview,
   getDatastoreContents,
@@ -22,6 +24,7 @@ import { copyText, selectText } from "./copyText";
 import { DemoContext, NotInDemo } from "./Demo";
 import { useCan } from "./Role";
 import { Field, Form } from "./Form";
+import { NewCertificate } from "./NewCertificate";
 import { formatBytes, formatTime, formatUse } from "./format";
 import { fewRows, matches, NoMatch, TableTools } from "./TableTools";
 
@@ -125,6 +128,16 @@ function ServerCard({ connection, onRemoved }: { connection: BackupServer; onRem
         <p className="good">Connected, Proxmox Backup Server {connection.version}</p>
       ) : (
         <p className="bad">{connection.problem}</p>
+      )}
+      {connection.certChanged && can.admin && (
+        <NewCertificate
+          name={`backup-server-${connection.id}`}
+          where="the backup server shows under Dashboard, Show Fingerprint"
+          why="A backup server's certificate changes when it is renewed or replaced."
+          read={(signal) => getBackupServerCertificate(connection.id, signal)}
+          confirm={(fingerprint, password) => confirmBackupServerCertificate(connection.id, fingerprint, password)}
+          onDone={onRemoved}
+        />
       )}
       <p className="muted">Read-only token {connection.tokenId}</p>
       {connection.version && <ServerView id={connection.id} name={name} />}

@@ -302,11 +302,12 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, auth.ErrTour):
 		writeJSON(w, http.StatusUnprocessableEntity, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrNotFound), errors.Is(err, hosts.ErrNotFound), errors.Is(err, proxmox.ErrNoGuest), errors.Is(err, proxmox.ErrNoSnapshot),
-		errors.Is(err, pbs.ErrNotFound), errors.Is(err, pbs.ErrNoStore):
+		errors.Is(err, pbs.ErrNotFound), errors.Is(err, pbs.ErrNoStore), errors.Is(err, proxmox.ErrNoJob):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
 	case errors.Is(err, proxmox.ErrBusy), errors.Is(err, proxmox.ErrRunning), errors.Is(err, proxmox.ErrNotRunning),
 		errors.Is(err, proxmox.ErrSnapshotExists), errors.As(err, new(proxmox.CantSnapshot)),
-		errors.Is(err, proxmox.ErrOwnRollback), errors.Is(err, proxmox.ErrOwnStopBackup), errors.As(err, new(proxmox.InstallRunning)):
+		errors.Is(err, proxmox.ErrOwnRollback), errors.Is(err, proxmox.ErrOwnStopBackup), errors.As(err, new(proxmox.InstallRunning)),
+		errors.Is(err, proxmox.ErrJobEnded), errors.Is(err, proxmox.ErrJobStarting), errors.Is(err, proxmox.ErrCertSame), errors.Is(err, proxmox.ErrCertMoved):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	case errors.Is(err, hosts.ErrBusy), errors.Is(err, hosts.ErrPatchRunning), errors.Is(err, hosts.ErrPatchEnded),
 		errors.Is(err, hosts.ErrAgentRunning), errors.Is(err, hosts.ErrAgentNone), errors.Is(err, hosts.ErrAgentEnded), errors.Is(err, hosts.ErrAgentPatch),
@@ -318,7 +319,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusBadGateway, problem{err.Error()})
 	case errors.Is(err, provision.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, problem{err.Error()})
-	case errors.Is(err, provision.ErrBusy), errors.Is(err, provision.ErrNotFailed), errors.Is(err, proxmox.ErrIDTaken):
+	case errors.Is(err, provision.ErrBusy), errors.Is(err, provision.ErrNotFailed), errors.Is(err, provision.ErrNotUnderWay), errors.Is(err, proxmox.ErrIDTaken):
 		writeJSON(w, http.StatusConflict, problem{err.Error()})
 	case errors.Is(err, backup.ErrTooLarge):
 		writeJSON(w, http.StatusRequestEntityTooLarge, problem{err.Error()})

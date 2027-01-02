@@ -4,6 +4,8 @@ import { numberAt, useArrival } from "./address";
 import { useCan } from "./Role";
 import { DemoContext, NotInDemo } from "./Demo";
 import {
+  confirmProxmoxCertificate,
+  getProxmoxCertificate,
   addProxmox,
   listProxmox,
   removeActionToken,
@@ -16,6 +18,7 @@ import {
   type ProxmoxRequest,
 } from "./api";
 import { Field, Form } from "./Form";
+import { NewCertificate } from "./NewCertificate";
 import { InventoryView } from "./InventoryView";
 import { LevelProblems, SetupCommand } from "./ProxmoxSetup";
 
@@ -127,6 +130,16 @@ function ConnectionCard({ connection, onRemoved }: { connection: Connection; onR
         <p className="good">Connected, Proxmox VE {connection.version}</p>
       ) : (
         <p className="bad">{connection.problem}</p>
+      )}
+      {connection.certChanged && can.admin && (
+        <NewCertificate
+          name={`proxmox-${connection.id}`}
+          where="Proxmox shows for pve-ssl.pem under your node, System, Certificates"
+          why="Proxmox renews its own certificate from time to time, and it changes when you replace it."
+          read={(signal) => getProxmoxCertificate(connection.id, signal)}
+          confirm={(fingerprint, password) => confirmProxmoxCertificate(connection.id, fingerprint, password)}
+          onDone={onRemoved}
+        />
       )}
       <details className="more" open={connection.version && !connection.actionTokenId ? true : undefined}>
         <summary>Connection and permissions</summary>

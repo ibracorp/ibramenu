@@ -156,8 +156,9 @@ type Job struct {
 	GuestID   int    `json:"guestId"`
 	GuestName string `json:"guestName"`
 	GuestKind string `json:"guestKind"`
-	// State is "running", "ok", "failed", or "unknown" if IBRAMENU could not
-	// find out how it ended.
+	// State is "running", "ok", "failed", "stopped" if a person had Proxmox
+	// stop it, or "unknown" if IBRAMENU could not find out how it ended.
+	// While it runs, Detail says who asked for it to stop, if anyone did.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	// Unix times. FinishedAt is 0 while the job runs.
@@ -800,10 +801,10 @@ const giveUpAfter = 24 * time.Hour
 // CheckJobs asks Proxmox once how each running job is doing.
 func (s *Service) CheckJobs(ctx context.Context) {
 	type running struct {
-		id, connection, started  int64
-		node, upid, action, kind string
+		id, connection, started                   int64
+		node, upid, action, kind, subject, detail string
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id, connection_id, node, upid, started_at, action, guest_kind FROM jobs WHERE state = 'running' ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, connection_id, node, upid, started_at, action, guest_kind, subject, detail FROM jobs WHERE state = 'running' ORDER BY id")
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("the running jobs could not be read", "error", err)
@@ -813,7 +814,7 @@ func (s *Service) CheckJobs(ctx context.Context) {
 	var jobs []running
 	for rows.Next() {
 		var j running
-		if err := rows.Scan(&j.id, &j.connection, &j.node, &j.upid, &j.started, &j.action, &j.kind); err != nil {
+		if err := rows.Scan(&j.id, &j.connection, &j.node, &j.upid, &j.started, &j.action, &j.kind, &j.subject, &j.detail); err != nil {
 			slog.Error("a running job could not be read", "error", err)
 			continue
 		}
@@ -871,10 +872,18 @@ func (s *Service) CheckJobs(ctx context.Context) {
 			slog.Warn("a job could not be checked", "job", j.id, "error", err)
 		case task.Status != "stopped":
 			// Still running.
-		case task.ExitStatus == "OK":
-			s.finish(ctx, j.id, "running", "ok", "")
-		case strings.HasPrefix(task.ExitStatus, "WARNINGS"):
-			s.finish(ctx, j.id, "running", "ok", "Proxmox finished with warnings. See its task history for details.")
+		case task.ExitStatus == "OK" || strings.HasPrefix(task.ExitStatus, "WARNINGS"):
+			// It ended before a request to stop it arrived, if there was one.
+			detail := ""
+			if task.ExitStatus != "OK" {
+				detail = "Proxmox finished with warnings. See its task history for details."
+			}
+			if actions[j.action].restore {
+				detail = strings.TrimSpace(detail + " " + s.afterRestore(ctx, j.connection, j.node, j.kind, j.subject))
+			}
+			s.finish(ctx, j.id, "running", "ok", detail)
+		case strings.HasPrefix(j.detail, stopAsked):
+			s.finish(ctx, j.id, "running", "stopped", "Stopped by "+strings.TrimPrefix(j.detail, stopAsked)+stoppedNote(j.action))
 		default:
 			s.finish(ctx, j.id, "running", "failed", snapshotFailure(j.action, j.kind, clean(task.ExitStatus)))
 		}
@@ -889,6 +898,17 @@ func (s *Service) CheckJobs(ctx context.Context) {
 			s.finish(ctx, j.id, "running", "unknown", "IBRAMENU ran into an error of its own while following this, and stopped. Check the task history in Proxmox, and please report the lines in IBRAMENU's log.")
 		}
 	}
+}
+
+// stoppedNote says what is left of a job that was stopped.
+func stoppedNote(action string) string {
+	switch kind := actions[action]; {
+	case kind.backup:
+		return " Proxmox removes the unfinished backup file, and starts the guest again if the backup had shut it down."
+	case kind.restore:
+		return " Proxmox removes the half-restored guest. If it is still in the list, delete it in Proxmox."
+	}
+	return ""
 }
 
 // finish records how a job ended, once, and adds it to the audit log.

@@ -34,7 +34,7 @@ func ForPerson(err error) bool {
 		ErrAction, ErrNoGuest, ErrTemplate, ErrBusy, ErrNotRunning, ErrRunning, ErrNodeOff,
 		ErrSetupLevels, ErrSetupGuests, ErrSetupStorage, ErrSetupCode, ErrCodeNoLook, ErrCodeEmpty,
 		ErrSnapshotName, ErrDescription, ErrNoSnapshot, ErrSnapshotExists, ErrConfirm, ErrNoStorage, ErrBackupMode,
-		ErrOwnRollback, ErrOwnStopBackup} {
+		ErrOwnRollback, ErrOwnStopBackup, ErrNotStoppable, ErrJobEnded, ErrJobStarting, ErrCertSame, ErrCertMoved, ErrCertToken} {
 		if errors.Is(err, known) {
 			return true
 		}
@@ -60,6 +60,9 @@ type Connection struct {
 	// Version is filled in when the server answers, and Problem when it does not.
 	Version string `json:"version,omitempty"`
 	Problem string `json:"problem,omitempty"`
+	// CertChanged says that the problem is a certificate other than the one
+	// that was confirmed, which an administrator can confirm anew.
+	CertChanged bool `json:"certChanged,omitempty"`
 }
 
 // Request is what a person enters to connect a server.
@@ -230,7 +233,9 @@ func (s *Service) List(ctx context.Context) ([]Connection, error) {
 				defer client.Close()
 				c.Version, err = client.Version(ctx)
 			}
-			if err = saved(err); ForPerson(err) {
+			err = saved(err)
+			c.CertChanged = errors.Is(err, ErrCertChanged)
+			if ForPerson(err) {
 				c.Problem = err.Error()
 			} else if err != nil {
 				c.Problem = "Something went wrong. The server's log has the details."

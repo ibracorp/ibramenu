@@ -103,3 +103,50 @@ func (s *server) backupServerContents(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, contents)
 }
+
+// backupServerCertificate says which certificate a connected server shows
+// now. Nothing is sent to that server.
+func (s *server) backupServerCertificate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, pbs.ErrNotFound)
+		return
+	}
+	seen, err := s.backupServers.SeenCertificate(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, seen)
+}
+
+// confirmBackupServerCertificate accepts the certificate that a connected
+// server shows now. From then on the saved token goes to a server with that
+// certificate, so it needs the password again.
+func (s *server) confirmBackupServerCertificate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, pbs.ErrNotFound)
+		return
+	}
+	var in struct{ Fingerprint, Password string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !s.passwordAgain(w, r, in.Password, "Proxmox Backup Server connection "+strconv.FormatInt(id, 10)) {
+		return
+	}
+	const action = "confirm a new certificate"
+	address, err := s.backupServers.ConfirmCertificate(r.Context(), id, in.Fingerprint)
+	if err != nil {
+		result := "failed"
+		if pbs.ForPerson(err) {
+			result = "failed: " + err.Error()
+		}
+		s.record(r, signedInUser(r).Name, action, "Proxmox Backup Server "+strconv.FormatInt(id, 10), result)
+		writeError(w, r, err)
+		return
+	}
+	s.record(r, signedInUser(r).Name, action, address, "ok")
+	writeJSON(w, http.StatusOK, struct{}{})
+}

@@ -29,7 +29,7 @@ var (
 	ErrForbidden       = errors.New("Proxmox won't let the token read this. Give it the PVEAuditor role on the path /.")
 	ErrNotProxmox      = errors.New("The server at this address doesn't look like Proxmox VE.")
 	ErrActionForbidden = errors.New("Proxmox won't let the action token do this.")
-	ErrCertChanged     = errors.New("This server's certificate isn't the one you confirmed. If you replaced it, remove the connection and add it again.")
+	ErrCertChanged     = errors.New("This server's certificate isn't the one you confirmed. Proxmox renews its own certificate from time to time, and you may have replaced it. An administrator can confirm the new one where this server is listed.")
 )
 
 // Unreachable says that no connection could be made.

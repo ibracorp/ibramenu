@@ -163,7 +163,7 @@ export function BackupsPanel({ id, guest, busy, storage, onOrder, canRestore, on
             {label} isn't changed and nothing is overwritten. The new guest gets its own ID and stays off until you start it.
           </p>
           <p>
-            It keeps the name and settings of {guest.name || "the original"}, with new MAC addresses. If it uses a static IP address, change it on one of the two before running both.
+            It keeps the name and settings of {guest.name || "the original"}, with new MAC addresses, except that IBRAMENU turns "Start at boot" off for the copy, so that the two don't start side by side at the node's next reboot. If it uses a static IP address, change it on one of the two before running both.
           </p>
           {optionsProblem && <p className="bad">{optionsProblem}</p>}
           {!options && !optionsProblem && <p role="status" className="working">Loading the free IDs and storage…</p>}

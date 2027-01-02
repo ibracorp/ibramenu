@@ -1,9 +1,13 @@
 package proxmox
 
 import (
+	"cmp"
 	"context"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,8 +26,15 @@ type BackupTask struct {
 	Failed bool
 }
 
-// BackupTasks returns the backups that ended recently, oldest first.
-// Proxmox only keeps a short list of recent tasks, so ask often.
+// backupHistory is how far back BackupTasks looks. A backup job that runs
+// once a week is still in it.
+const backupHistory = 8 * 24 * time.Hour
+
+// BackupTasks returns the backups that ended in the last eight days, oldest
+// first. They are read from each node's own history of tasks. The list for
+// the whole cluster is not enough for this: it holds 25 finished tasks for
+// each node, of every kind, so on a busy day last night's backup is gone
+// from it by the morning.
 func (s *Service) BackupTasks(ctx context.Context, id int64) ([]BackupTask, error) {
 	client, err := s.client(ctx, id)
 	if err != nil {
@@ -32,12 +43,56 @@ func (s *Service) BackupTasks(ctx context.Context, id int64) ([]BackupTask, erro
 	defer client.Close()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var tasks []struct {
+	type task struct {
 		UPID, Node, Type, ID, Status string
 		EndTime                      number
 	}
-	if err := client.get(ctx, "/cluster/tasks", &tasks); err != nil {
+	var nodes []struct{ Node, Status string }
+	if err := client.get(ctx, "/nodes", &nodes); err != nil {
 		return nil, saved(err)
+	}
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		tasks []task
+	)
+	since := strconv.FormatInt(time.Now().Add(-backupHistory).Unix(), 10)
+	for _, node := range nodes {
+		if node.Status != "online" || node.Node == "" {
+			continue
+		}
+		wg.Go(func() {
+			var own []task
+			// A node that gives no answer about its history is left to the
+			// short list below.
+			if client.get(ctx, "/nodes/"+url.PathEscape(node.Node)+"/tasks?typefilter=vzdump&source=archive&limit=500&since="+since, &own) != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, one := range own {
+				if one.Node == "" {
+					one.Node = node.Node
+				}
+				tasks = append(tasks, one)
+			}
+		})
+	}
+	wg.Wait()
+	// The short list of the cluster adds what a node did not say itself:
+	// a node that is off just now, or one that gave no answer.
+	var short []task
+	if err := client.get(ctx, "/cluster/tasks", &short); err != nil {
+		return nil, saved(err)
+	}
+	known := map[string]bool{}
+	for _, one := range tasks {
+		known[one.UPID] = true
+	}
+	for _, one := range short {
+		if !known[one.UPID] {
+			tasks = append(tasks, one)
+		}
 	}
 	list := []BackupTask{}
 	for _, task := range tasks {
@@ -50,10 +105,7 @@ func (s *Service) BackupTasks(ctx context.Context, id int64) ([]BackupTask, erro
 			// A backup that ended with warnings was still made.
 			Failed: task.Status != "OK" && !strings.HasPrefix(task.Status, "WARNINGS")})
 	}
-	// Proxmox lists the newest first.
-	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
-		list[i], list[j] = list[j], list[i]
-	}
+	slices.SortStableFunc(list, func(a, b BackupTask) int { return cmp.Compare(a.EndedAt, b.EndedAt) })
 	return list, nil
 }
 
@@ -69,7 +121,8 @@ type Task struct {
 }
 
 // Tasks returns what a Proxmox server was asked to do lately, newest
-// first. Proxmox only keeps a short list, so ask often.
+// first. It is the cluster's short list, which is enough for what happened
+// in the last few minutes.
 func (s *Service) Tasks(ctx context.Context, id int64) ([]Task, error) {
 	client, err := s.client(ctx, id)
 	if err != nil {
