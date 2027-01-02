@@ -3,6 +3,7 @@ import { addPerson, listPeople, Problem, removePerson, resetPerson, setPersonRol
 import { Field, Form, sameAs } from "./Form";
 import { formatTime } from "./format";
 import { roleWords, type Role } from "./Role";
+import { Question } from "./Question";
 
 const roles: Role[] = ["viewer", "operator", "admin"];
 
@@ -245,19 +246,20 @@ export function PeopleSection({ me }: { me: string }) {
         </Form>
       )}
       {asking?.what === "remove" && (
-        <Form
+        <Question
           key={`remove ${asking.person.id}`}
-          button={`Yes, remove ${asking.person.name}`}
-          extra={cancel}
-          onSend={async (values) => {
+          title={`Remove ${asking.person.name}?`}
+          warning="They're signed out and can't sign in any more. What they did stays on the Activity page."
+          yes={`Yes, remove ${asking.person.name}`}
+          danger
+          onYes={async (values) => {
             await removePerson(asking.person.id, password(values), code(values));
             await finish(`${asking.person.name} has been removed.`);
           }}
+          onCancel={() => ask(undefined)}
         >
-          <h3>Remove {asking.person.name}?</h3>
-          <p>They're signed out and can't sign in any more. What they did stays on the Activity page.</p>
           {yourPassword}
-        </Form>
+        </Question>
       )}
     </section>
   );

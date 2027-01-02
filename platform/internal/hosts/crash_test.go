@@ -16,7 +16,7 @@ import (
 // a caller inside the guard that counts crashes, and ending the run, which
 // comes after it, reads the real time.
 func (st *site) crashes() {
-	st.s.now = func() time.Time {
+	st.setNow(func() time.Time {
 		pcs := make([]uintptr, 32)
 		frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
 		for {
@@ -28,7 +28,7 @@ func (st *site) crashes() {
 				return time.Now()
 			}
 		}
-	}
+	})
 }
 
 // A run that IBRAMENU can't work on without crashing used to be tried for

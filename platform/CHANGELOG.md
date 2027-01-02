@@ -10,6 +10,10 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ## Not released yet
 
+## 3.0.0-preview.3
+
+2 January 2027. The third early preview. Back up before you update: [Update](docs/update.md).
+
 ### New
 
 - **One page says what is proven.** [What is proven](docs/proven.md) lists every feature with
@@ -20,39 +24,6 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   now built and tested before its release appears, so an update right after an announcement
   no longer finds the version before. Each release is also tried as an update from the one
   before, with a real agent, and back again. [Update](docs/update.md)
-
-### Security
-
-- **The install commands download from a release.** The guide's commands for `install.sh`,
-  `proxmox-install.sh` and `compose.yaml` used to fetch the newest code of the `v3` branch. They
-  now name a published version, and from this version on the three files are attached to each
-  release and listed in its `SHA256SUMS`. A change to them reaches you only with a release.
-  [Install](docs/install.md)
-- **Watchtower leaves IBRAMENU alone.** On a server where Watchtower runs, which IBRAMENU 2
-  could install, a new preview used to install itself in the night, without a backup. The image
-  and `compose.yaml` now carry the label that tells Watchtower to skip IBRAMENU. Older previews
-  have no label, so Watchtower may have brought you to this version by itself. From here on it
-  no longer does. [Update](docs/update.md#if-you-run-watchtower)
-
-- **A Linux server can no longer pass itself off as another Proxmox guest.** Which guest a server
-  is was worked out anew each time from the network address that the server itself reports. A
-  server that someone took over could report a neighbour's address, and a workflow's snapshot or
-  backup, or a shutdown from its tile, would have landed on the neighbour. IBRAMENU now remembers
-  the first match. When a server starts to match another guest, or claims one that is linked
-  already, its tile and Home ask an administrator, and nothing is done to a guest for that server
-  until the answer. You also see the question after you restored a guest as a new one.
-  [Which guest a server is](docs/linux-servers.md#which-guest-a-server-is)
-- **Password guessing from many addresses is slowed down.** Wrong passwords were only counted
-  per address. They are now also counted per account: after 20 within an hour, tries from
-  addresses that never signed in to that account share one try a minute. Where you signed in
-  before, nothing changes for you. A new alert, "Someone may be guessing a password", tells you,
-  and places that were told about everything get it without a change.
-  [How sign-in works](docs/how-it-works.md)
-- **Refused requests can no longer fill the audit log.** Past 20 refused requests of one account
-  in ten minutes, one line says that more follow.
-
-### New
-
 - **Stop what runs too long.** A create run has a Stop button while it is under way, and a
   running backup, restore or template download has one under "Latest actions" and on the
   Activity page. Each asks first. A stopped create run keeps what was finished, and you can go
@@ -70,7 +41,6 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   which lost its tokens and settings. An administrator now compares the new fingerprint and
   confirms it with their password, on the Proxmox page and on the Backup Server page.
   [Proxmox](docs/proxmox.md#when-a-servers-certificate-changes)
-
 - **Choose where an app can be opened from.** An app's port used to be open on every address
   its server has. The form of each app now has **Where it can be opened from**: every address,
   one of the server's addresses, or only the server itself. On a rented server with Tailscale,
@@ -130,6 +100,69 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   project's images, IBRAMENU looks at its containers 20 seconds later. If one keeps restarting,
   has stopped with an error or fails its health check, the update is shown as failed, with the
   container's name. [Docker](docs/docker.md)
+
+### Changed
+
+- **Home shows how the night went.** A new section, "Last 24 hours", lists each scheduled check,
+  patch window and workflow that ran, is still running or was missed, with how it ended and a
+  link to its report, and the scheduled backup of IBRAMENU itself. Before, Home only named the
+  last check. A failed backup of IBRAMENU stays there until the next one works, and a planned
+  backup that is two hours late shows as overdue. [The home page](docs/first-setup.md#the-home-page)
+- **Scheduled app updates skip three apps, not twenty.** A workflow used to leave every app
+  with a note in its recipe to you, and most of those notes were about the first start, not
+  about updates. Now only apps marked as updated by hand are left: Authentik, Nextcloud and
+  Immich. If you turned on "Update apps", the next run updates the others too.
+  [Workflows](docs/maintenance.md)
+- **A corrected word in a recipe is no longer an update.** "Update available" now appears only
+  when an app would run something else: a newer version or another setting. And an update that
+  keeps the app's version doesn't stop the app to copy its data.
+- **Every app shows "update available" once after this version**, because each recipe gained
+  the setting for its address. The app stays on every address, and where its version stays
+  the same, the update copies no data. [When an app has an update](docs/apps.md#when-an-app-has-an-update)
+- **Code Server and Vaultwarden say how to read their generated password**: the first steps
+  give the command to run on the server.
+- **ClamAV is no longer offered on ARM servers.** Its image only exists for Intel and AMD
+  processors, so the install passed the check and then failed at the download.
+- **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or
+  starting a guest on the Proxmox page now says "Restarting…" and then "Restarted" in the
+  guest's own row, under its buttons, and a failure is shown there too, with the reason. Before,
+  it was only a line in "Latest actions" under the whole table. A server's tile says the same
+  right under its Power button. The line stays until you dismiss it or do the next thing. Other
+  pages follow.
+- **The keyboard keeps its place.** The question before a reboot, a shut down or a stop takes
+  the focus when it opens, Escape answers "Cancel", and afterwards the focus is back on the
+  button you pressed, instead of at the top of the page. In the Power menu and the theme menu,
+  the arrow keys, Home and End move through the choices.
+- **Every form checks its fields the same way.** A field says what is wrong under itself as soon
+  as you leave it, in plain words: "Use at least 12 characters. That's 5 so far.", "The two
+  passwords don't match.", "Enter a number from 1 to 60.". Before, most forms showed the
+  browser's own bubble, or only answered after the button was pressed. A form with something
+  wrong in it isn't sent, and the first such field gets the focus.
+- **Time zones are chosen from a list** on Maintenance and for scheduled backups, starting with
+  the zone of your own device. Nobody has to type "Australia/Sydney" exactly any more.
+- **On a phone, the Proxmox page starts with your guests.** Each guest is a short card with its
+  name, state, use and power buttons, about a third as tall as before. "More" shows the rest of
+  the card, with Snapshots, Backups and Resize. Nodes, storage and graphs are folded under the
+  guests. [The menu, and IBRAMENU on a phone](docs/first-setup.md#the-menu-and-ibramenu-on-a-phone)
+- **More actions say how they went, where you pressed.** A snapshot or a backup says "Snapshot
+  taken" or why it failed inside its panel. Adding or changing a schedule says so where the form
+  was. A schedule's card asks one thing at a time: opening "Remove" closes "Change". The
+  questions before removing a server, an alert place or a schedule, restarting a service,
+  installing updates and updating containers keep the keyboard's place as well.
+- **Questions that ask for your password work the same way as every other question.** Running
+  a schedule now, turning on a patch window or a workflow, rolling back to or deleting a
+  snapshot, deleting a guest that a create run made, and removing a person: each takes the
+  focus when it opens, Escape answers "Cancel", an empty or wrong field says so under itself,
+  and the focus goes back to the button you pressed.
+- **The Apps page asks its questions the same way, and shows you the app you just installed.**
+  Removing an app, undoing an update and installing several apps take the focus when they
+  open, Escape answers "Cancel", and the focus goes back to the button you pressed. An app's
+  settings are checked in the form, so a port that can't be one says so under its field
+  before the server is asked. When an install finishes, the page moves to the new app's tile
+  and marks it, unless you have opened another form in the meantime.
+- Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
+  with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
+  build the web interface.
 
 ### Fixed
 
@@ -207,7 +240,6 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   front of it, so it never says that an app can't be reached. The same warning shows before
   several apps or a bundle are installed, and in the review of a new server with apps.
   [Who can reach an app](docs/apps.md#who-can-reach-an-app)
-
 - **A patch run no longer fails right after IBRAMENU starts.** After an update of IBRAMENU or a
   reboot of its machine, the first look called every server offline, so a patch run stopped at
   a healthy server, and a change that a server had finished was marked "never reported". Servers
@@ -247,57 +279,46 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   sent", the result of a resize and other messages about something that was over had a ring
   beside them that turned for ever, as if IBRAMENU were still working.
 
-### Changed
+### Security
 
-- **Home shows how the night went.** A new section, "Last 24 hours", lists each scheduled check,
-  patch window and workflow that ran, is still running or was missed, with how it ended and a
-  link to its report, and the scheduled backup of IBRAMENU itself. Before, Home only named the
-  last check. A failed backup of IBRAMENU stays there until the next one works, and a planned
-  backup that is two hours late shows as overdue. [The home page](docs/first-setup.md#the-home-page)
-- **Scheduled app updates skip three apps, not twenty.** A workflow used to leave every app
-  with a note in its recipe to you, and most of those notes were about the first start, not
-  about updates. Now only apps marked as updated by hand are left: Authentik, Nextcloud and
-  Immich. If you turned on "Update apps", the next run updates the others too.
-  [Workflows](docs/maintenance.md)
-- **A corrected word in a recipe is no longer an update.** "Update available" now appears only
-  when an app would run something else: a newer version or another setting. And an update that
-  keeps the app's version doesn't stop the app to copy its data.
-- **Every app shows "update available" once after this version**, because each recipe gained
-  the setting for its address. The app stays on every address, and where its version stays
-  the same, the update copies no data. [When an app has an update](docs/apps.md#when-an-app-has-an-update)
-- **Code Server and Vaultwarden say how to read their generated password**: the first steps
-  give the command to run on the server.
-- **ClamAV is no longer offered on ARM servers.** Its image only exists for Intel and AMD
-  processors, so the install passed the check and then failed at the download.
-- **The result of a press is shown where you pressed.** Restarting, shutting down, stopping or
-  starting a guest on the Proxmox page now says "Restarting…" and then "Restarted" in the
-  guest's own row, under its buttons, and a failure is shown there too, with the reason. Before,
-  it was only a line in "Latest actions" under the whole table. A server's tile says the same
-  right under its Power button. The line stays until you dismiss it or do the next thing. Other
-  pages follow.
-- **The keyboard keeps its place.** The question before a reboot, a shut down or a stop takes
-  the focus when it opens, Escape answers "Cancel", and afterwards the focus is back on the
-  button you pressed, instead of at the top of the page. In the Power menu and the theme menu,
-  the arrow keys, Home and End move through the choices.
-- **Every form checks its fields the same way.** A field says what is wrong under itself as soon
-  as you leave it, in plain words: "Use at least 12 characters. That's 5 so far.", "The two
-  passwords don't match.", "Enter a number from 1 to 60.". Before, most forms showed the
-  browser's own bubble, or only answered after the button was pressed. A form with something
-  wrong in it isn't sent, and the first such field gets the focus.
-- **Time zones are chosen from a list** on Maintenance and for scheduled backups, starting with
-  the zone of your own device. Nobody has to type "Australia/Sydney" exactly any more.
-- **On a phone, the Proxmox page starts with your guests.** Each guest is a short card with its
-  name, state, use and power buttons, about a third as tall as before. "More" shows the rest of
-  the card, with Snapshots, Backups and Resize. Nodes, storage and graphs are folded under the
-  guests. [The menu, and IBRAMENU on a phone](docs/first-setup.md#the-menu-and-ibramenu-on-a-phone)
-- **More actions say how they went, where you pressed.** A snapshot or a backup says "Snapshot
-  taken" or why it failed inside its panel. Adding or changing a schedule says so where the form
-  was. A schedule's card asks one thing at a time: opening "Remove" closes "Change". The
-  questions before removing a server, an alert place or a schedule, restarting a service,
-  installing updates and updating containers keep the keyboard's place as well.
-- Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
-  with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
-  build the web interface.
+- **The install commands download from a release.** The guide's commands for `install.sh`,
+  `proxmox-install.sh` and `compose.yaml` used to fetch the newest code of the `v3` branch. They
+  now name a published version, and from this version on the three files are attached to each
+  release and listed in its `SHA256SUMS`. A change to them reaches you only with a release.
+  [Install](docs/install.md)
+- **Watchtower leaves IBRAMENU alone.** On a server where Watchtower runs, which IBRAMENU 2
+  could install, a new preview used to install itself in the night, without a backup. The image
+  and `compose.yaml` now carry the label that tells Watchtower to skip IBRAMENU. Older previews
+  have no label, so Watchtower may have brought you to this version by itself. From here on it
+  no longer does. [Update](docs/update.md#if-you-run-watchtower)
+- **A Linux server can no longer pass itself off as another Proxmox guest.** Which guest a server
+  is was worked out anew each time from the network address that the server itself reports. A
+  server that someone took over could report a neighbour's address, and a workflow's snapshot or
+  backup, or a shutdown from its tile, would have landed on the neighbour. IBRAMENU now remembers
+  the first match. When a server starts to match another guest, or claims one that is linked
+  already, its tile and Home ask an administrator, and nothing is done to a guest for that server
+  until the answer. You also see the question after you restored a guest as a new one.
+  [Which guest a server is](docs/linux-servers.md#which-guest-a-server-is)
+- **Password guessing from many addresses is slowed down.** Wrong passwords were only counted
+  per address. They are now also counted per account: after 20 within an hour, tries from
+  addresses that never signed in to that account share one try a minute. Where you signed in
+  before, nothing changes for you. A new alert, "Someone may be guessing a password", tells you,
+  and places that were told about everything get it without a change.
+  [How sign-in works](docs/how-it-works.md)
+- **Refused requests can no longer fill the audit log.** Past 20 refused requests of one account
+  in ten minutes, one line says that more follow.
+
+### Update notes
+
+- Update the agents after updating IBRAMENU: **Linux servers**, **Update all agents**. Most of
+  what is new on a server needs the new agent. [Update the agent](docs/linux-servers.md#update-the-agent)
+- Every app from an earlier preview shows "update available" once, because each recipe gained
+  its first steps. Updating restarts the app as any update does.
+- A schedule whose servers were all removed earlier is turned off by the update and says so on
+  its card. The audit log lists what the update changed.
+- Scheduled app updates now include 17 more apps. Authentik, Immich and Nextcloud are still
+  left for you to update by hand.
+- Nothing needs downloading again: your `compose.yaml` keeps working.
 
 ## 3.0.0-preview.2
 

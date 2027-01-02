@@ -425,7 +425,7 @@ func TestARestartInMidJobLosesNothing(t *testing.T) {
 	}
 	srv.StartTLS()
 	defer srv.Close()
-	st = &site{t, again, srv.URL, st.dir}
+	st = &site{t, again, srv.URL, st.dir, nil}
 	again.Sweep(ctx)
 	if jobs, _ := again.Jobs(ctx, host.ID); len(jobs) != 1 || jobs[0].State != "running" {
 		t.Fatalf("after the restart: %+v", jobs)

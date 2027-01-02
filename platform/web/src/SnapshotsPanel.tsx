@@ -3,6 +3,7 @@ import { useCan } from "./Role";
 import { getSnapshots, type Action, type ActionDetails, type Guest, type Snapshot } from "./api";
 import { Field, Form } from "./Form";
 import { formatTime } from "./format";
+import { Question } from "./Question";
 
 interface SnapshotsProps {
   /** The connection of the guest. */
@@ -121,10 +122,17 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose, result }: Sn
       )}
 
       {risky ? (
-        <Form
+        <Question
           key={`${risky.action} ${risky.snapshot.name}`}
-          button={risky.action === "rollback" ? `Roll back ${name}` : `Delete ${risky.snapshot.name}`}
-          onSend={async (values) => {
+          title={risky.action === "rollback" ? `Roll back ${label} to ${risky.snapshot.name}?` : `Delete the snapshot ${risky.snapshot.name} of ${label}?`}
+          warning={
+            risky.action === "rollback"
+              ? "Everything changed since the snapshot is lost for good. A running guest is stopped, and stays off unless the snapshot includes its memory."
+              : "You won't be able to roll back to it afterwards. The guest itself isn't changed."
+          }
+          yes={risky.action === "rollback" ? `Roll back ${name}` : `Delete ${risky.snapshot.name}`}
+          danger
+          onYes={async (values) => {
             await onOrder(risky.action, {
               snapshot: risky.snapshot.name,
               confirm: String(values.get(field("confirm"))),
@@ -132,27 +140,8 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose, result }: Sn
             });
             setRisky(undefined);
           }}
-          extra={
-            <button type="button" onClick={() => setRisky(undefined)}>
-              Cancel
-            </button>
-          }
+          onCancel={() => setRisky(undefined)}
         >
-          {risky.action === "rollback" ? (
-            <p>
-              <strong>
-                Roll back {label} to {risky.snapshot.name}?
-              </strong>{" "}
-              Everything changed since the snapshot is lost for good. A running guest is stopped, and stays off unless the snapshot includes its memory.
-            </p>
-          ) : (
-            <p>
-              <strong>
-                Delete the snapshot {risky.snapshot.name} of {label}?
-              </strong>{" "}
-              You won't be able to roll back to it afterwards. The guest itself isn't changed.
-            </p>
-          )}
           <Field
             name={field("confirm")}
             label="Name of the guest"
@@ -163,7 +152,7 @@ export function SnapshotsPanel({ id, guest, busy, onOrder, onClose, result }: Sn
             check={(value) => (value === name ? undefined : `That isn't the guest's name. Type ${name}.`)}
           />
           <Field name={field("password")} label="Your password" type="password" autoComplete="current-password" />
-        </Form>
+        </Question>
       ) : !can.operate ? null : (
         <Form
           key={formNumber}

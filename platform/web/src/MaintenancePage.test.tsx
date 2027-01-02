@@ -275,7 +275,7 @@ test("adds a workflow, which needs the password to run and to be turned on", asy
 
   // Running it changes servers, so it asks first, and for the password.
   press("Run now: Safe updates");
-  expect(screen.getByText(/Run Safe updates now\? It starts right away and changes your servers/)).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Run Safe updates now?" }).textContent).toContain("Run Safe updates now? It starts right away and changes your servers");
   expect(fetch).toHaveBeenCalledTimes(4);
   type("Confirm with your password", "wrong");
   press("Yes, run it now");
@@ -289,7 +289,7 @@ test("adds a workflow, which needs the password to run and to be turned on", asy
   expect((await screen.findAllByText(/1 snapshot taken\. Updates installed on 1 server\./, undefined, { timeout: 4000 })).length).toBe(2);
 
   press("Turn on Safe updates");
-  expect(screen.getByText(/runs unattended/)).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Turn on Safe updates?" }).textContent).toContain("it runs unattended");
   type("Confirm with your password", "correct horse battery");
   press("Yes, turn it on");
   await screen.findByText(/^On\. Next run: /);

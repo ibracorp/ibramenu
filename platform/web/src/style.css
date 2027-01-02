@@ -1370,8 +1370,24 @@ tbody tr.target {
   border-color: var(--accent);
 }
 
+/* The question box is a form, so that it can hold a tick box or a password: it has no frame of its own. */
 .confirm.ask form {
-  display: contents;
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.confirm.ask form p {
+  margin: 0;
+}
+
+.confirm.ask .field {
+  max-width: 24rem;
 }
 
 .confirm table {
