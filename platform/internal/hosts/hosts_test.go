@@ -35,6 +35,19 @@ type site struct {
 	s   *Service
 	url string
 	dir string
+	// clock is the time that the service reads, when a test has set one.
+	// Agents read the time while a test runs, so a test swaps it here and
+	// never writes the service's own field once the port is open.
+	clock *atomic.Pointer[func() time.Time]
+}
+
+// setNow gives the service another clock, also while agents are connected.
+func (st *site) setNow(now func() time.Time) {
+	st.t.Helper()
+	if st.clock == nil {
+		st.t.Fatal("this site has no clock to set")
+	}
+	st.clock.Store(&now)
 }
 
 // newSite starts a server with an agent port, the way the program does.
@@ -55,6 +68,13 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	s.pollWait = 20 * time.Millisecond
+	clock := new(atomic.Pointer[func() time.Time])
+	s.now = func() time.Time {
+		if now := clock.Load(); now != nil {
+			return (*now)()
+		}
+		return time.Now()
+	}
 	agents := s.AgentHandler()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answering.Add(1)
@@ -66,7 +86,7 @@ func newSite(t *testing.T) *site {
 	}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return &site{t, s, srv.URL, dir}
+	return &site{t, s, srv.URL, dir, clock}
 }
 
 func (st *site) code() string {
