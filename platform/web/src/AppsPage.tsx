@@ -346,6 +346,7 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
             <ul className="cards apps">
               {view.apps.map((app) => {
                 const state = appState(app);
+                const steps = app.state === "installed" ? byId.get(app.id)?.firstRun : undefined;
                 return (
                   <li key={app.id}>
                     <div className="row">
@@ -356,10 +357,17 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
                     <p className="muted">
                       <code className="wrap">{app.folder}</code>
                       {app.changedAt ? ` · changed ${formatTime(app.changedAt)}` : ""}
+                      {app.local ? " · only on this server" : app.bind ? ` · only on ${app.bind}` : ""}
                       {app.updateReady ? " · update available" : ""}
                       {app.updateWaits ? " · update available once the agent is updated" : ""}
                       {(app.points ?? []).length > 0 ? ` · ${app.points?.length === 1 ? "1 restore point" : `${app.points?.length} restore points`}` : ""}
                     </p>
+                    {steps && (
+                      <details className="more" open={(app.changedAt ?? 0) * 1000 > Date.now() - 24 * 3600 * 1000 || undefined}>
+                        <summary>First steps</summary>
+                        <p className="wrap">{steps}</p>
+                      </details>
+                    )}
                     <div className="row foot">
                       {app.address && app.state === "installed" && (
                         <a href={app.address} target="_blank" rel="noreferrer">

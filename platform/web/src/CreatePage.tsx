@@ -13,6 +13,7 @@ import {
   removeCreateRun,
   removeCreateToken,
   retryCreateRun,
+  stopCreateRun,
   setCreateToken,
   startCreateRun,
   type Bundle,
@@ -26,6 +27,7 @@ import {
   type GuestSpec,
 } from "./api";
 import { Field, Form } from "./Form";
+import { Question } from "./Question";
 import { formatBytes, formatTime } from "./format";
 import { agentAddress } from "./LinuxPage";
 import { PageLink } from "./PageLink";
@@ -364,6 +366,8 @@ interface Typed {
   sshKey: string;
   password: string;
   onBoot: boolean;
+  /** Virtual machines only: the QEMU guest agent setting in Proxmox. */
+  guestAgent: boolean;
   /** What to do on the server once it runs. */
   setup: "none" | CreateSetup["level"];
   docker: boolean;
@@ -471,7 +475,6 @@ export function fieldProblem(name: keyof Typed, typed: Typed, around: Around): s
         ? undefined
         : "That isn't a public SSH key. It should be a single line starting with ssh-ed25519, ssh-rsa or ecdsa-, from a file such as id_ed25519.pub or id_rsa.pub.";
     case "password": {
-      if (typed.kind !== "vm") return undefined;
       const length = [...typed.password].length;
       return length >= 12 && length <= 64 && ![...typed.password].some((c) => c < " " || c === "\u007f")
         ? undefined
@@ -574,6 +577,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           sshKey: "",
           password: "",
           onBoot: true,
+          guestAgent: true,
           setup: setupPort ? "manage" : "none",
           docker: false,
           apps: [],
@@ -690,8 +694,9 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
       dns: typed!.dns.trim() || undefined,
       login: typed!.kind === "vm" ? typed!.login.trim() : undefined,
       sshKey: typed!.sshKey.trim() || undefined,
-      password: typed!.kind === "vm" && typed!.password ? typed!.password : undefined,
+      password: typed!.password || undefined,
       onBoot: typed!.onBoot,
+      guestAgent: typed!.kind === "vm" ? typed!.guestAgent : undefined,
     };
     if (!spec.template) {
       throw new Error(
@@ -754,11 +759,18 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         </p>
         <p>
           {spec.kind === "vm"
-            ? `IBRAMENU clones the template, sets its size, network and login, resizes its disk and starts it. You sign in as ${spec.login} with your SSH key${spec.password ? ", or with the console password on its console in Proxmox" : ""}.`
+            ? `IBRAMENU clones the template, sets its size, network and login, resizes its disk and starts it. You sign in as ${spec.login} with your SSH key${spec.password ? ", or with the console password on its console in Proxmox" : ""}.` +
+              (spec.guestAgent
+                ? setup
+                  ? " The QEMU guest agent is turned on in Proxmox, and installed during setup."
+                  : " The QEMU guest agent is turned on in Proxmox. The template has to bring the agent itself, or you install it."
+                : " The QEMU guest agent is turned off in Proxmox.")
             : `IBRAMENU creates the container from ${spec.template.split("/").pop()} and starts it. It's always an unprivileged container.` +
               (spec.sshKey
-                ? " You sign in as root with your SSH key."
-                : " It has no password and no key, so the only way in is from the node's shell, with pct enter and its ID.")}
+                ? ` You sign in as root with your SSH key${spec.password ? ", or with the console password on its console in Proxmox" : ""}.`
+                : spec.password
+                  ? " You sign in as root with the console password, on its console in Proxmox."
+                  : " It has no password and no key, so the only way in is from the node's shell, with pct enter and its ID.")}
         </p>
         {setup ? (
           <>
@@ -852,6 +864,15 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         typed.kind === "vm"
           ? "A virtual machine prepared once and cloned from then on. It needs a Cloud-Init drive, which gives each clone its name, address and key."
           : undefined,
+      )}
+      {vmTemplate && (vmTemplate.firewall || Boolean(vmTemplate.vlan)) && (
+        <p className="muted">
+          This template's network card{" "}
+          {[vmTemplate.firewall && "has Proxmox's firewall turned on", vmTemplate.vlan && `is on VLAN ${vmTemplate.vlan}`]
+            .filter(Boolean)
+            .join(" and ")}
+          . The new machine keeps that, on the network you choose below.
+        </p>
       )}
       {typed.kind === "container" && node && (
         <>
@@ -977,7 +998,7 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
         "Your public SSH key",
         typed.kind === "vm"
           ? "One line that starts with ssh-ed25519 or ssh-rsa. No password is set, so this key is the only way to sign in: you won't be able to log in at the Proxmox console."
-          : "One line that starts with ssh-ed25519 or ssh-rsa. No password is set. Without a key, the only way in is from the node's shell, with pct enter and the ID.",
+          : "One line that starts with ssh-ed25519 or ssh-rsa. Without a key or a console password, the only way in is from the node's shell, with pct enter and the ID.",
         { required: typed.kind === "vm" },
       )}
       <button type="button" className="quiet" aria-expanded={keyHelp} onClick={() => setKeyHelp(!keyHelp)}>
@@ -1011,16 +1032,39 @@ function CreateForm({ connection, setupPort, onStarted, onCancel }: FormProps) {
           </p>
         </div>
       )}
-      {typed.kind === "vm" &&
-        input(
-          "password",
-          "Console password (optional)",
-          "For the Proxmox console, when the network or your key isn't working. 12 to 64 characters. Use a unique one and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it.",
-          { required: false, type: "password", autoComplete: "new-password", minLength: 12, maxLength: 64 },
-        )}
+      {input(
+        "password",
+        "Console password (optional)",
+        typed.kind === "vm"
+          ? "For the Proxmox console, when the network or your key isn't working. 12 to 64 characters. Use a unique one and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it."
+          : "For root on the container's console in Proxmox, when the network or your key isn't working. 12 to 64 characters. Use a unique one and keep it in a password manager. IBRAMENU passes it to Proxmox once and doesn't keep it.",
+        { required: false, type: "password", autoComplete: "new-password", minLength: 12, maxLength: 64 },
+      )}
       <label>
         <input type="checkbox" checked={typed.onBoot} onChange={(event) => set({ onBoot: event.target.checked })} /> Start at boot
       </label>
+      {typed.kind === "vm" && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={typed.guestAgent}
+              aria-describedby={field("guestAgent-hint")}
+              onChange={(event) => set({ guestAgent: event.target.checked })}
+            />{" "}
+            QEMU guest agent
+          </label>
+          <p className="muted" id={field("guestAgent-hint")}>
+            {!typed.guestAgent
+              ? "Proxmox won't ask the machine for its addresses, and shuts it down by pressing its power button."
+              : typed.setup !== "none" && setupPort
+                ? "Proxmox then shows the machine's addresses, shuts it down cleanly and pauses its disks for a backup. IBRAMENU turns the setting on and installs the agent during setup."
+                : vmTemplate?.guestAgent
+                  ? "Proxmox then shows the machine's addresses, shuts it down cleanly and pauses its disks for a backup. The template has the setting on already, so it should bring the agent."
+                  : "IBRAMENU only turns the setting on. Install the package qemu-guest-agent on the machine yourself, or choose a setup below. Until the agent runs, Proxmox shows no addresses and waits a moment for it before each shutdown and backup."}
+          </p>
+        </>
+      )}
 
       <h3>After it's created</h3>
       {setupPort ? (
@@ -1123,6 +1167,7 @@ const stepStates: Record<CreateStep["state"], string> = {
   unknown: "Outcome unknown",
   asking: "Waiting for you",
   attention: "Needs attention",
+  stopped: "Stopped by you",
 };
 
 const runStates: Record<CreateRun["state"], string> = {
@@ -1140,11 +1185,15 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const can = useCan();
   const title = `${run.name} (${kindWord(run.kind)} ${run.guestId})`;
   const removal = run.steps.some((step) => step.name === "stop" || step.name === "delete");
   const made = run.steps.some((step) => (step.name === "create" || step.name === "clone") && step.state === "ok");
   const question = run.steps.find((step) => step.state === "asking");
   const stopped = run.state === "failed" || run.state === "paused";
+  // The person stopped the run themselves: nothing failed.
+  const byPerson = run.state === "failed" && run.steps.some((step) => step.state === "stopped");
+  const [stopping, setStopping] = useState(false);
 
   async function keep() {
     if (busy) return;
@@ -1181,8 +1230,10 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           className={
             run.state === "ok"
               ? "good"
-              : run.state === "failed"
-                ? "bad"
+              : byPerson
+                ? undefined
+                : run.state === "failed"
+                  ? "bad"
                 : run.state === "removed" || run.state === "kept"
                   ? "muted"
                   : underWay(run)
@@ -1190,9 +1241,28 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
                     : undefined
           }
         >
-          {runStates[run.state] ?? run.state}
+          {byPerson ? "Stopped by you" : (runStates[run.state] ?? run.state)}
         </span>
+        {run.state === "running" && can.admin && !stopping && (
+          <button type="button" className="quiet" aria-label={`Stop creating ${run.name}`} onClick={() => setStopping(true)}>
+            Stop
+          </button>
+        )}
       </div>
+      {run.state === "running" && stopping && (
+        <Question
+          title={`Stop creating ${run.name}?`}
+          warning="IBRAMENU stops at the step it's on. What that step had begun is taken back where Proxmox can, and what was finished before stays. Afterwards you can go on, keep the guest as it is, or have it removed."
+          yes="Yes, stop"
+          cancel="Keep going"
+          onYes={async () => {
+            setProblem("");
+            onChanged(await stopCreateRun(run.id));
+            setStopping(false);
+          }}
+          onCancel={() => setStopping(false)}
+        />
+      )}
       <p className="muted">
         On {run.address.replace("https://", "")}, node {run.node} · {run.user}, {formatTime(run.startedAt)}
       </p>
@@ -1208,7 +1278,7 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
                     ? "good"
                     : step.state === "failed" || step.state === "unknown" || step.state === "attention"
                       ? "bad"
-                      : step.state === "running" || step.state === "asking"
+                      : step.state === "running" || step.state === "asking" || step.state === "stopped"
                         ? undefined
                         : "muted"
                 }
@@ -1229,8 +1299,8 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
       {(run.state === "ok" || run.state === "kept") && run.consolePassword && (
         <div className="confirm">
           <p>
-            <strong>About the console password.</strong> It is for emergencies, on the machine's console in Proxmox.
-            Day to day, sign in with your SSH key.
+            <strong>About the console password.</strong> It is for emergencies, on the {run.kind === "vm" ? "machine" : "container"}'s console in Proxmox
+            {run.kind === "vm" ? "" : ", where you sign in as root"}. Day to day, sign in with your SSH key.
           </p>
           <ul>
             <li>Keep it in a password manager, and do not use it anywhere else.</li>
@@ -1239,8 +1309,9 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
               with <code>PasswordAuthentication no</code> in /etc/ssh/sshd_config.
             </li>
             <li>
-              To change it, sign in and run <code>passwd</code>. Proxmox keeps a scrambled copy under Cloud-Init, which
-              you can clear there. IBRAMENU kept no copy.
+              To change it, sign in and run <code>passwd</code>.{" "}
+              {run.kind === "vm" ? "Proxmox keeps a scrambled copy under Cloud-Init, which you can clear there. " : ""}
+              IBRAMENU kept no copy.
             </li>
           </ul>
         </div>
@@ -1326,13 +1397,17 @@ function RunCard({ run, onChanged }: { run: CreateRun; onChanged: (run: CreateRu
           <p>
             {removal
               ? "Removal stopped at the step marked Failed. Nothing else was touched."
-              : made
-                ? "Nothing was removed: the new guest exists in Proxmox. Retry the failed step, keep the guest and finish it yourself, or have IBRAMENU remove it."
-                : "Nothing was created in Proxmox. You can try again, for example after fixing what the step reported."}
+              : byPerson
+                ? made
+                  ? "Nothing was removed: the new guest exists in Proxmox, as far as the run got. Go on from the stopped step, keep the guest and finish it yourself, or have IBRAMENU remove it."
+                  : "The run stopped before the guest was finished in Proxmox. You can go on from the stopped step."
+                : made
+                  ? "Nothing was removed: the new guest exists in Proxmox. Retry the failed step, keep the guest and finish it yourself, or have IBRAMENU remove it."
+                  : "Nothing was created in Proxmox. You can try again, for example after fixing what the step reported."}
           </p>
           <div className="row">
             <button type="button" aria-disabled={busy} aria-label={`Try again for ${run.name}`} onClick={() => void retry()}>
-              {removal ? "Retry removal" : "Retry the failed step"}
+              {removal ? "Retry removal" : byPerson ? "Go on from the stopped step" : "Retry the failed step"}
             </button>
             {!removal && made && (
               <button type="button" aria-disabled={busy} aria-label={`Keep ${run.name} as is`} onClick={() => void keep()}>

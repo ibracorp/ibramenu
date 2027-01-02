@@ -234,3 +234,58 @@ test("says when alerts didn't get out, as during an outage", async () => {
   await screen.findByRole("rowheader", { name: "media" });
   expect(screen.queryByRole("link", { name: "See why" })).toBeNull();
 });
+
+test("shows what ran by itself in the last 24 hours", async () => {
+  const at = overview.at;
+  const automation: NonNullable<Overview["automation"]> = {
+    runs: [
+      { runId: 31, name: "Nightly check", kind: "check", state: "attention", detail: "2 things need attention.", at: at - 3600, attention: 2 },
+      { runId: 30, name: "Safe update night", kind: "workflow", state: "running", detail: "Step 1 of 3 on web: taking a snapshot", at: at - 7 * 3600, attention: 0, slow: true },
+      { runId: 29, name: "Sunday security updates", kind: "patch", state: "missed", detail: "IBRAMENU wasn't running during this window, so nothing was installed.", at: at - 5 * 3600, attention: 0 },
+      { runId: 28, name: "Docker check", kind: "check", state: "ok", detail: "Nothing needs attention.", at: at - 6 * 3600, attention: 0, byHand: true },
+    ],
+    more: 2,
+    backup: { at: at - 4 * 3600, ok: true, checked: true },
+  };
+  serverAnswers([200, signedIn], [200, { ...overview, lastCheck: { runId: 31, name: "Nightly check", finishedAt: at - 3600, attention: 2 }, automation }]);
+  render(<App />);
+  const night = within(await screen.findByRole("region", { name: "Last 24 hours" }));
+  const items = night.getAllByRole("listitem");
+  const lines = items.map((line) => line.textContent ?? "");
+  expect(items.map((line) => line.className)).toEqual(["bad", "bad", "bad", "good", "good"]);
+  expect(lines[0]).toMatch(/^Nightly check .+: 2 things need attention\.$/);
+  expect(lines[1]).toMatch(
+    /^Safe update night since .+: Still running after 7 hours\. Step 1 of 3 on web: taking a snapshot\. Nothing was stopped, and its next runs are skipped until it ends\.$/,
+  );
+  expect(lines[2]).toMatch(/: Missed\. IBRAMENU wasn't running during this window, so nothing was installed\.$/);
+  expect(lines[3]).toMatch(/^Docker check .+, run by hand: Nothing needs attention\.$/);
+  expect(lines[4]).toMatch(/^Backup of IBRAMENU .+: Saved, read back and checked\.$/);
+  // A run with a report opens it. One that never ran has none.
+  expect(night.getByRole("link", { name: "Nightly check" }).getAttribute("href")).toBe("/maintenance/report/31");
+  expect(night.getByRole("link", { name: "Sunday security updates" }).getAttribute("href")).toBe("/maintenance");
+  expect(night.getByRole("link", { name: "Backup of IBRAMENU" }).getAttribute("href")).toBe("/backup");
+  expect(night.getByText(/2 more schedules ran\./)).toBeTruthy();
+  // The check is in the list, so it isn't said a second time.
+  expect(screen.queryByText(/Last scheduled check/)).toBeNull();
+  cleanup();
+
+  // A backup that failed, with its next try, and one that is overdue.
+  const failed = { runs: [], backup: { at: at - 600, ok: false, detail: "The disk is full.", retryAt: at + 300 } };
+  serverAnswers([200, signedIn], [200, { ...overview, automation: failed }]);
+  render(<App />);
+  let only = within(await screen.findByRole("region", { name: "Last 24 hours" })).getByRole("listitem");
+  expect(only.className).toBe("bad");
+  expect(only.textContent).toMatch(/^Backup of IBRAMENU .+: Failed\. The disk is full\. IBRAMENU will try again at .+\.$/);
+  cleanup();
+  serverAnswers([200, signedIn], [200, { ...overview, automation: { runs: [], backup: { ok: false, overdue: true } } }]);
+  render(<App />);
+  only = within(await screen.findByRole("region", { name: "Last 24 hours" })).getByRole("listitem");
+  expect(only.textContent).toBe("Backup of IBRAMENU: Overdue. The first planned backup wasn't made, and IBRAMENU doesn't know why.");
+  cleanup();
+
+  // Nothing ran: no section.
+  serverAnswers([200, signedIn], [200, overview]);
+  render(<App />);
+  await screen.findByRole("rowheader", { name: "media" });
+  expect(screen.queryByRole("region", { name: "Last 24 hours" })).toBeNull();
+});

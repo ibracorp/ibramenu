@@ -352,6 +352,8 @@ func (s *Service) checkNodeUpdates(ctx context.Context, sys *System, id int64) {
 	}
 	for _, node := range nodes {
 		switch {
+		case node.State == proxmox.UpdatesStale:
+			sys.add(Attention, Proxmox, "%s", proxmox.StaleUpdatesLine(node))
 		case node.State == proxmox.UpdatesHidden:
 			sys.add(Info, Proxmox, "Can't see pending updates on node %s. %s", node.Node, node.Problem)
 		case node.State != proxmox.UpdatesRead:

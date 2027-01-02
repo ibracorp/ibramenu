@@ -350,11 +350,12 @@ export function MaintenancePage() {
 const hasReport = (run: ScheduleRun) => run.state === "ok" || run.state === "attention" || run.state === "failed";
 
 const stateClass = (run: ScheduleRun) =>
-  run.state === "ok" ? "good" : run.state === "running" || run.state === "skipped" ? "muted" : "bad";
+  run.state === "ok" ? "good" : (run.state === "running" && !run.slow) || run.state === "skipped" ? "muted" : "bad";
 
 /** Says how a run ended, in words. */
 export function resultText(run: ScheduleRun): string {
   // A workflow says which step it is at.
+  if (run.state === "running" && run.slow) return `Still running, far longer than it should.${run.detail ? ` ${run.detail}.` : ""} Nothing was stopped.`;
   if (run.state === "running" && run.kind === "workflow") return run.detail ? `${run.detail}…` : "Running now…";
   if (run.state === "running") return run.kind === "patch" ? "Installing updates now…" : runWords.running;
   if (run.state === "ok" || run.state === "attention") return run.detail ?? runWords[run.state];

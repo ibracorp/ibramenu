@@ -1,0 +1,47 @@
+name: Proxmox trial
+
+# A trial, not a check: installs a real Proxmox VE in a virtual machine on
+# GitHub's test machine and lets IBRAMENU work against it
+# (platform/proxmox-trial/README.md). It runs only when a pull request
+# changes the trial itself, and no merge waits for it.
+
+on:
+  pull_request:
+    paths: ["platform/proxmox-trial/**", ".github/workflows/proxmox-trial.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proxmox-trial-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: Real Proxmox VE ${{ matrix.major }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        major: [9]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+      - name: Install Proxmox VE in a virtual machine and let IBRAMENU work against it
+        env:
+          IBRAMENU_TRIAL_WORK: /mnt/proxmox-trial
+          MAJOR: ${{ matrix.major }}
+        run: |
+          sudo mkdir -p "$IBRAMENU_TRIAL_WORK" && sudo chown "$USER" "$IBRAMENU_TRIAL_WORK"
+          platform/proxmox-trial/run.sh "$MAJOR"
+      - name: Keep the logs of a run that failed
+        if: failure()
+        run: |
+          sudo chmod -R a+r /mnt/proxmox-trial 2>/dev/null || true
+          for log in qemu-install.log install.log boot.log ibramenu.log; do
+            echo "::group::$log"; tail -c 6000 "/mnt/proxmox-trial/$log" 2>/dev/null || true; echo; echo "::endgroup::"
+          done

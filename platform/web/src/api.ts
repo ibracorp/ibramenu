@@ -188,7 +188,27 @@ export interface Connection {
   /** Filled in when the server answers. Otherwise, problem says why not. */
   version?: string;
   problem?: string;
+  /** The server shows another certificate than the one that was confirmed. An administrator can confirm the new one. */
+  certChanged?: boolean;
 }
+
+/** The certificate that a connected server shows now. */
+export interface SeenCertificate {
+  /** Its SHA-256 fingerprint, as Proxmox shows it. */
+  fingerprint: string;
+  /** The system trusts it, so there is nothing to compare. */
+  trusted: boolean;
+  changed: boolean;
+  /** The fingerprint that was confirmed before, if any. */
+  was?: string;
+}
+
+export const getProxmoxCertificate = (id: number, signal?: AbortSignal) =>
+  send<SeenCertificate>("GET", `/proxmox/${id}/certificate`, undefined, signal);
+
+/** Accepts the certificate with this fingerprint for a connected server. Needs the password again. */
+export const confirmProxmoxCertificate = (id: number, fingerprint: string, password: string) =>
+  send<Connection>("POST", `/proxmox/${id}/certificate`, { fingerprint, password });
 
 export interface ProxmoxRequest {
   address: string;
@@ -430,14 +450,23 @@ export interface Job {
   subject?: string;
   guestId: number;
   guestName: string;
-  /** "unknown" means that IBRAMENU could not find out how it ended. */
-  state: "running" | "ok" | "failed" | "unknown";
+  /** The connection it belongs to. */
+  connectionId?: number;
+  /** "unknown" means that IBRAMENU could not find out how it ended. "stopped" means that somebody stopped it from IBRAMENU. */
+  state: "running" | "ok" | "failed" | "unknown" | "stopped";
   detail?: string;
   /** Unix time. */
   startedAt: number;
   /** Unix time. 0 while it runs. */
   finishedAt?: number;
 }
+
+/** The actions that can be stopped while they run: the ones that can take long. */
+export const stoppable = (job: Job) =>
+  job.state === "running" && (job.action === "backup" || job.action === "restore" || job.action === "download-template");
+
+/** Asks Proxmox to stop a running backup, restore or template download. The job ends as "stopped" a moment later. */
+export const stopProxmoxJob = (id: number, job: number) => send<Job>("POST", `/proxmox/${id}/jobs/${job}/stop`);
 
 /** A line of the audit log: who did what, to which system, and the result. */
 export interface AuditEntry {
@@ -937,6 +966,11 @@ export interface VMTemplate {
   diskGb: number;
   cores: number;
   memoryMb: number;
+  /** The template has the QEMU guest agent setting turned on. */
+  guestAgent?: boolean;
+  /** Its first network card has Proxmox's firewall turned on, or carries a VLAN tag. A new machine keeps both. */
+  firewall?: boolean;
+  vlan?: number;
 }
 
 /** A node that is online, and what a new guest on it can be made from. */
@@ -1011,8 +1045,10 @@ export interface GuestSpec {
   /** The name to sign in with on a virtual machine. */
   login?: string;
   sshKey?: string;
-  /** An optional password for the console of a new virtual machine. Sent once, never returned. */
+  /** An optional password for the console of the new guest. Sent once, never returned. */
   password?: string;
+  /** Virtual machines only: turn the QEMU guest agent setting on or off. Left out, it stays as the template has it. */
+  guestAgent?: boolean;
   onBoot: boolean;
 }
 
@@ -1033,7 +1069,7 @@ export interface CreateStep {
     | "stop"
     | "delete";
   /** "asking" waits for the person; "attention" is done, with something to look at. */
-  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown" | "asking" | "attention";
+  state: "waiting" | "running" | "ok" | "skipped" | "failed" | "unknown" | "asking" | "attention" | "stopped";
   detail?: string;
 }
 
@@ -1090,6 +1126,9 @@ export const addressCreateRun = (id: number, address: string) =>
 
 /** Ends a run that stopped, and leaves the guest as it is. */
 export const keepCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/keep`);
+
+/** Stops a run that is under way, at the step it is on. What was made so far stays, and the run can go on, be kept or be removed. */
+export const stopCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/stop`);
 
 export const retryCreateRun = (id: number) => send<CreateRun>("POST", `/create-runs/${id}/retry`);
 
@@ -1152,6 +1191,10 @@ export interface CatalogueApp {
   start?: "open" | "setup" | "password" | "signup";
   /** What to know straight after installing. */
   firstRun?: string;
+  /** True if the app publishes ports of its own, so the address they listen on can be chosen. */
+  binds?: boolean;
+  /** True if scheduled app updates leave this app to a person. */
+  updateByHand?: boolean;
   /** IBRAMENU 2 had this app, so an existing install can be taken over. */
   version2?: boolean;
   version2Notes?: string;
@@ -1225,6 +1268,10 @@ export interface HostApp {
   address?: string;
   /** The settings it runs with, without passwords. */
   values?: Record<string, string>;
+  /** The one address of the server that its ports listen on. Nothing means every address. */
+  bind?: string;
+  /** True if that address is the server itself, so no other device can open the app. */
+  local?: boolean;
   updateReady?: boolean;
   // An update exists, and the server's agent must be updated before it can be installed.
   updateWaits?: boolean;
@@ -1273,6 +1320,8 @@ export interface AppPlan {
   images?: string[];
   /** The folders that the app of IBRAMENU 2 uses now. */
   mounts?: string[];
+  /** The addresses the server has, for the choice of which one the app listens on. */
+  addresses?: string[];
 }
 
 export const planApp = (id: number, app: string, mode: AppMode, values: Record<string, string>, skipData = false) =>
@@ -1385,6 +1434,8 @@ export interface ScheduleRun {
   state: "running" | "ok" | "attention" | "failed" | "missed" | "skipped";
   detail?: string;
   attention: number;
+  /** Still running long after it should have ended. An alert was sent, and nothing was stopped. */
+  slow?: boolean;
   /** Only when one run is asked for. */
   report?: Report;
 }
@@ -1457,7 +1508,13 @@ export interface ScheduledBackups extends BackupPlan {
   sameDisk: boolean;
   /** Unix time of the next backup. Missing while it is off. */
   nextDue?: number;
-  last?: { at: number; ok: boolean; detail?: string; name?: string };
+  /**
+   * How the latest backup to the folder went. checked: it was read back and passed the checks of a
+   * restore. retryAt: when a failed planned backup is tried again.
+   */
+  last?: { at: number; ok: boolean; detail?: string; name?: string; checked?: boolean; retryAt?: number };
+  /** True when a planned backup is hours late and nothing says why. */
+  overdue?: boolean;
   copies: SavedBackup[];
 }
 
@@ -1708,7 +1765,16 @@ export interface BackupServer {
   /** Filled in when the server answers. Otherwise, problem says why not. */
   version?: string;
   problem?: string;
+  /** The server shows another certificate than the one that was confirmed. An administrator can confirm the new one. */
+  certChanged?: boolean;
 }
+
+export const getBackupServerCertificate = (id: number, signal?: AbortSignal) =>
+  send<SeenCertificate>("GET", `/backup-servers/${id}/certificate`, undefined, signal);
+
+/** Accepts the certificate with this fingerprint for a connected Backup Server. Needs the password again. */
+export const confirmBackupServerCertificate = (id: number, fingerprint: string, password: string) =>
+  send<object>("POST", `/backup-servers/${id}/certificate`, { fingerprint, password });
 
 export interface BackupServerRequest {
   address: string;
@@ -1965,8 +2031,37 @@ export interface Overview {
    * IBRAMENU was off for over an hour (from is when it last ran). Missing after three days.
    */
   interrupted?: { at: number; from?: number; restored?: boolean; ended: string[] };
+  /** What ran by itself in the last day. Missing when nothing did and IBRAMENU's own backup has nothing to say. */
+  automation?: { runs: NightRun[]; more?: number; backup?: OwnBackup };
   /** The Linux servers that wait for an administrator to say which Proxmox guest they are. Missing: none. */
   guestQuestions?: string[];
+}
+
+/** A scheduled check, patch window or workflow that ran in the last day, is running, or didn't run. */
+export interface NightRun {
+  runId: number;
+  name: string;
+  kind: "check" | "patch" | "workflow";
+  state: ScheduleRun["state"];
+  detail?: string;
+  /** When it ended, or began if it is still running. */
+  at: number;
+  attention: number;
+  /** Still running long after it should have ended. */
+  slow?: boolean;
+  /** A person started it with Run now. */
+  byHand?: boolean;
+}
+
+/** The latest backup of IBRAMENU to its folder: made in the last day, failed, or overdue. */
+export interface OwnBackup {
+  /** Missing if no backup was ever tried. */
+  at?: number;
+  ok: boolean;
+  checked?: boolean;
+  detail?: string;
+  retryAt?: number;
+  overdue?: boolean;
 }
 
 export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);

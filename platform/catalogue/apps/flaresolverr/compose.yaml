@@ -8,7 +8,7 @@ services:
       LOG_LEVEL: info
       TZ: ${TZ}
     ports:
-      - "${WEB_PORT}:8191"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8191"
     networks:
       - shared
     restart: unless-stopped

@@ -29,9 +29,14 @@ access:
   - type: host-network
     reason: Home Assistant finds the devices in your home by listening on the server's own network.
 
+first_run:
+  start: setup
+  notes: >-
+    The first person to open Home Assistant sets it up and becomes its
+    administrator, so open it straight after installing. This is Home
+    Assistant Container. It has no add-on store: install add-ons such as an
+    MQTT broker as apps of their own. Bluetooth and USB sticks for Zigbee or
+    Z-Wave are not passed through.
+
 upgrade:
   backup_first: true
-  notes: >-
-    This is Home Assistant Container. It has no add-on store: install add-ons
-    such as an MQTT broker as apps of their own. Bluetooth and USB sticks for
-    Zigbee or Z-Wave are not passed through.

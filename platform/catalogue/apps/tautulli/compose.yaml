@@ -11,7 +11,7 @@ services:
     volumes:
       - "${CONFIG_DIR}:/config"
     ports:
-      - "${WEB_PORT}:8181"
+      - "${BIND_ADDRESS}:${WEB_PORT}:8181"
     networks:
       - shared
     restart: unless-stopped

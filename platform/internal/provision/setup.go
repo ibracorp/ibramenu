@@ -166,10 +166,19 @@ func (s *Service) checkSetup(spec proxmox.Spec, setup *Setup, mark string) ([]by
 // keyName is what the temporary key is called in authorized_keys.
 func keyName(mark string) string { return "ibramenu-setup-" + strings.ToLower(mark) }
 
+// serverWork is a step that is being taken on a new server.
+type serverWork struct {
+	// cancel ends the sign-in to the server.
+	cancel context.CancelFunc
+	// stopped says that a person stopped the run, who has then also said
+	// how the step ended.
+	stopped bool
+}
+
 func (s *Service) isWorking(id int64) bool {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	return s.working[id]
+	return s.working[id] != nil
 }
 
 // Settle waits until no server is being set up. Tests use it.
@@ -213,7 +222,7 @@ func (s *Service) setUp(ctx context.Context, run Run, step Step) (note string, e
 			// unless the machine runs the QEMU guest agent.
 			address = run.HostAddress
 			agent, _ := s.proxmox.Setting(ctx, run.ConnectionID, run.Node, run.Kind, run.GuestID, "agent")
-			hasAgent := agent == "1" || strings.HasPrefix(agent, "1,") || strings.Contains(agent, "enabled=1")
+			hasAgent := proxmox.AgentOn(agent)
 			if address == "" && hasAgent {
 				address = s.proxmox.MachineAddress(ctx, run.ConnectionID, run.Node, run.GuestID)
 				if address == "" && s.now().Sub(time.Unix(step.StartedAt, 0)) <= s.addressWait {
@@ -261,16 +270,32 @@ func (s *Service) setUp(ctx context.Context, run Run, step Step) (note string, e
 
 // work takes a step on the new server beside everything else.
 func (s *Service) work(run Run, step Step) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	work := &serverWork{cancel: cancel}
 	s.wmu.Lock()
-	s.working[run.ID] = true
+	s.working[run.ID] = work
 	s.wmu.Unlock()
 	s.jobs.Add(1)
 	go func() {
 		defer s.jobs.Done()
-		defer guard.Recover("a step on a new server", nil)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
+		// Only at the very end, so that the step never looks abandoned. A
+		// run that was stopped and tried again has other work by then.
+		defer func() {
+			s.wmu.Lock()
+			if s.working[run.ID] == work {
+				delete(s.working, run.ID)
+			}
+			s.wmu.Unlock()
+		}()
+		defer guard.Recover("a step on a new server", nil)
 		note, err := s.onServer(ctx, run, step)
+		s.wmu.Lock()
+		stopped := work.stopped
+		s.wmu.Unlock()
+		if stopped {
+			return // Stop has written down how the step ended
+		}
 		switch {
 		case err != nil && !ForPerson(err) && !proxmox.ForPerson(err):
 			slog.Error("a step on a new server failed", "run", run.ID, "step", step.Name, "error", err)
@@ -278,26 +303,35 @@ func (s *Service) work(run Run, step Step) {
 		case err != nil:
 			err = s.fail(ctx, run, step, "failed", err.Error())
 		default:
-			_, err = s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'ok', detail = ?, finished_at = ? WHERE run_id = ? AND position = ?",
+			_, err = s.db.ExecContext(ctx, "UPDATE create_steps SET state = 'ok', detail = ?, finished_at = ? WHERE run_id = ? AND position = ? AND state = 'running'",
 				note, s.now().Unix(), run.ID, step.position)
 		}
 		if err != nil {
 			slog.Error("the end of a step could not be saved", "run", run.ID, "step", step.Name, "error", err)
 		}
-		// Only now, so that the step never looks abandoned.
-		s.wmu.Lock()
-		delete(s.working, run.ID)
-		s.wmu.Unlock()
 	}()
 }
 
 // quote puts a value in a shell script so that the shell takes it as it is.
 func quote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
 
+// noGuestAgent is what the agent script prints when it could not install
+// the QEMU guest agent.
+const noGuestAgent = "IBRAMENU: qemu-guest-agent was not installed"
+
 const agentScript = `set -eu
 export DEBIAN_FRONTEND=noninteractive
 # A new virtual machine may still be setting itself up.
 if command -v cloud-init >/dev/null 2>&1; then cloud-init status --wait >/dev/null 2>&1 || true; fi
+# The program that Proxmox talks to when the QEMU guest agent is turned on
+# for a virtual machine. Without it the run goes on, and says so.
+if [ "$QGA" = 1 ] && ! command -v qemu-ga >/dev/null 2>&1; then
+    if apt-get update -qq && apt-get install -y -qq qemu-guest-agent; then
+        systemctl start qemu-guest-agent >/dev/null 2>&1 || true
+    else
+        echo "` + noGuestAgent + `"
+    fi
+fi
 if [ -e /var/lib/ibramenu-agent/server.json ]; then
     echo "The agent is already installed."
     exit 0
@@ -415,8 +449,14 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 		if !pinPattern.MatchString(port.Pin) || !codePattern.MatchString(code) || !serverPattern.MatchString(run.Setup.Server) {
 			return "", errors.New("a value for the install command has an unexpected form")
 		}
-		script := "SERVER=" + quote(run.Setup.Server) + " PIN=" + quote(port.Pin) + " CODE=" + quote(code) + " LEVEL=" + quote(run.Setup.Level) + "\n" + agentScript
-		if _, err := shell(script); err != nil {
+		guestAgent := "0"
+		if run.Kind == "vm" && run.spec.GuestAgent != nil && *run.spec.GuestAgent {
+			guestAgent = "1"
+		}
+		script := "SERVER=" + quote(run.Setup.Server) + " PIN=" + quote(port.Pin) + " CODE=" + quote(code) + " LEVEL=" + quote(run.Setup.Level) +
+			" QGA=" + quote(guestAgent) + "\n" + agentScript
+		output, err := shell(script)
+		if err != nil {
 			return "", err
 		}
 		s.audit(ctx, run.User, "install the agent on a new guest", run.target(), "ok")
@@ -430,7 +470,14 @@ func (s *Service) onServer(ctx context.Context, run Run, step Step) (string, err
 		}
 		// So that the new server is recognised as this guest at once.
 		s.proxmox.ForgetGuestNets(run.ConnectionID)
-		return "The agent is installed, with access set to \"" + run.Setup.Level + "\". The server's key is " + target.HostKey + ".", nil
+		note := "The agent is installed, with access set to \"" + run.Setup.Level + "\". The server's key is " + target.HostKey + "."
+		switch {
+		case strings.Contains(output, noGuestAgent):
+			note += " The QEMU guest agent couldn't be installed, and it's turned on for this machine in Proxmox. Until it is there, a shutdown from Proxmox waits for it and then fails. Install the package qemu-guest-agent on the server, or turn the QEMU Guest Agent option off in Proxmox, under the machine's Options."
+		case guestAgent == "1":
+			note += " The QEMU guest agent is installed too."
+		}
+		return note, nil
 	case "docker":
 		output, err := shell(dockerScript)
 		if err != nil {

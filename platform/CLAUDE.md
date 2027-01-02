@@ -20,8 +20,9 @@ Go 1.27 (the exact version in `go.mod`), Node.js 26 and `make`. Run them in `pla
 | `go test ./docs` | Checks every link in the guide and from the code into the guide |
 | `cd catalogue && go run ./cmd/catalogue check apps` | Checks every app recipe |
 
-`test-agent.sh`, `test-agent-machine.sh`, `test-installer.sh`, `test-image.sh` and
-`release/rehearse.sh` need Docker or systemd and run on GitHub. After a failure, run only what
+`test-agent.sh`, `test-agent-machine.sh`, `test-installer.sh`, `test-image.sh`,
+`release/rehearse.sh` and `release/rehearse-upgrade.sh` need Docker or systemd and run on GitHub.
+`release/test-scripts.sh` needs only Go and git. After a failure, run only what
 failed again.
 
 ## How it is built
@@ -39,7 +40,11 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
 - **Guide.** Update the page of the subject in `docs/` in the same pull request. `README.md`
   here is only an overview: keep its headings "Install", "First setup", "HTTPS", "Settings",
   "Look after it" and "What it does not do yet", because the first preview links to them. What
-  is missing or untested goes in `docs/limits.md`.
+  is missing goes in `docs/limits.md`.
+- **What was tried on real machines** is written in one place, `docs/proof.yaml`, and never in
+  a sentence on another page: `go test ./docs` fails on one. A test that was gone through with
+  no fault reported is `run`, not `worked`: silence is not a pass. After a change run
+  `go test ./docs -run Proven -update`, which writes `docs/proven.md`.
 - **Links from code into the guide** are written
   `https://github.com/ibracorp/ibramenu/blob/v3/platform/docs/PAGE.md#heading`.
 - **Download commands in the guide** (`install.sh`, `proxmox-install.sh`, `compose.yaml`) name
@@ -82,14 +87,22 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
 
 - `npm run build` deletes `web/dist/.gitkeep`. `make build` puts it back: don't commit it away.
 - Shell scripts inside Go strings (`internal/provision/setup.go`): no apostrophes.
-- Recipe text in `catalogue/apps` is part of each recipe's fingerprint. Changing it makes
-  connected agents report a different catalogue until they update, so reword recipes only
-  together with an agent release.
-- A new recipe that opens a port is added to `firstStart` in `internal/hosts/firstrun.go`, with
-  how it starts (no sign-in, first visitor becomes the administrator, a known password). The
-  install form's warning about a public address is built from it, and a test fails without it.
-- The agents must build to the same bytes everywhere (`release/build-agents.sh`). A change to
-  agent code after a version was signed makes its signatures in `release/signatures` stale.
+- A recipe has two fingerprints (`catalogue/fingerprint.go`). `Fingerprint` is every byte:
+  changing a recipe in any way makes connected agents report a different catalogue until they
+  update, so recipes change only together with an agent release. `RunFingerprint` is what the
+  recipe runs, and only a change to that offers people an update. A new field of `app.yaml`
+  that changes what is written to a server must be added to it.
+- A recipe that opens a port says how it starts under `first_run.start` in its `app.yaml` (no
+  sign-in, first visitor becomes the administrator, a known password). The install form's
+  warning about a public address is built from it, and the recipe checks fail without it.
+  Notes about the first start go under `first_run.notes`, never under `upgrade.notes`.
+- A published port is written `"${BIND_ADDRESS}:${WEB_PORT}:8989"`. An empty `BIND_ADDRESS`
+  must keep meaning every address: Compose then reads the line as it read `"${WEB_PORT}:8989"`.
+- The agents must build to the same bytes everywhere (`release/build-agents.sh`). A release is
+  built from the commit named in `release/signatures/VERSION/commit`, so `v3` may move on after
+  signing. Signatures without that file (the older way) go stale when agent code changes.
+- A release is drafted before it is published (`release/README.md`). Never make a `v3.*` tag,
+  a release or an image name by hand or from a workflow: the owner's press on Publish does it.
 - In a web test, a click right after `findBy...` can come before the page listens:
   put `await act(async () => {})` before it. A test that renders twice resets the address between.
 - The spinner comes from the class `working`, beside `role="status"`, and only while something

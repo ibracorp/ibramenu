@@ -7,7 +7,7 @@ services:
     volumes:
       - "${MODELS_DIR}:/root/.ollama"
     ports:
-      - "${WEB_PORT}:11434"
+      - "${BIND_ADDRESS}:${WEB_PORT}:11434"
     networks:
       - shared
     restart: unless-stopped

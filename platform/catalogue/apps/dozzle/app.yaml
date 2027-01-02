@@ -28,6 +28,13 @@ access:
   - type: docker-socket
     reason: Dozzle reads the logs of the other containers through Docker.
 
+first_run:
+  start: open
+  notes: >-
+    Dozzle has no sign-in and shows the logs of every container on the server,
+    which can hold passwords. Turn on its sign-in, or keep its port to people
+    you trust.
+
 upgrade:
   backup_first: false
 

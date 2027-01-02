@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -172,7 +173,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 
 	switch req.Mode {
 	case ops.AppInstall:
-		rec := &record{ID: id, Recipe: w.print, State: ops.AppFailed, Folder: w.folder, Detail: "The install didn't finish."}
+		rec := &record{ID: id, Recipe: w.print, Runs: w.runs, State: ops.AppFailed, Folder: w.folder, Detail: "The install didn't finish."}
 		if w.rec != nil {
 			rec.CreatedFolder, rec.OldProject = w.rec.CreatedFolder, w.rec.OldProject
 		}
@@ -205,7 +206,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 			return fmt.Errorf("couldn't back up the files of %s, so nothing was changed: %w", name, err)
 		}
 		rec := *w.rec
-		rec.Recipe = w.print
+		rec.Recipe, rec.Runs = w.print, w.runs
 		// saved is the restore point of this update, once there is one.
 		var saved *point
 		// back puts the files back and, if the app was stopped or its
@@ -332,7 +333,7 @@ func (m *Manager) apply(ctx context.Context, req ops.AppRequest, pol policy.Poli
 	}); err != nil {
 		return fmt.Errorf("couldn't back up the IBRAMENU 2 files, so nothing was changed: %w", err)
 	}
-	rec := &record{ID: id, Recipe: w.print, State: ops.AppFailed, Folder: w.folder, OldProject: w.oldProject,
+	rec := &record{ID: id, Recipe: w.print, Runs: w.runs, State: ops.AppFailed, Folder: w.folder, OldProject: w.oldProject,
 		Detail: "The take-over didn't finish."}
 	removed := false
 	// back puts the install of IBRAMENU 2 back as it was.
@@ -417,7 +418,13 @@ func (m *Manager) healthy(ctx context.Context, out io.Writer, w *work) error {
 	for _, s := range w.settings {
 		values[s.Name] = s.Value
 	}
-	address := "http://127.0.0.1:" + portValue(h.Port, values) + h.Path
+	// The app is asked on this host itself, or on the one address of this
+	// host that its ports listen on.
+	at := "127.0.0.1"
+	if bind := values["BIND_ADDRESS"]; bind != "" && catalogue.PublishesPorts(w.compose) {
+		at = bind
+	}
+	address := "http://" + net.JoinHostPort(at, portValue(h.Port, values)) + h.Path
 	seconds := max(h.StartSeconds, 30)
 	code := 0
 	for waited := 0; waited < seconds && ctx.Err() == nil; waited += 2 {

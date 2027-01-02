@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -48,7 +49,8 @@ func appHost(t *testing.T, st *site, pol policy.Policy) (Host, *commands, string
 		Containers: func(context.Context) ([]apps.Container, error) {
 			return []apps.Container{{Name: "unpackerr", Project: "unpackerr", Running: true}}, nil
 		},
-		PortFree:    func(int) bool { return true },
+		PortFree:    func(string, int) bool { return true },
+		Addresses:   func() []string { return []string{"192.0.2.10"} },
 		Answers:     func(context.Context, string) int { return 200 },
 		HostAddress: func() string { return "192.0.2.10" },
 		TimeZone:    func() string { return "UTC" },
@@ -261,7 +263,31 @@ func TestUndoAnAppUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	older := strings.Repeat("0", 64)
-	if err := os.WriteFile(record, []byte(strings.Replace(string(raw), vault.Recipe, older, 1)), 0o600); err != nil {
+	staged := strings.Replace(strings.Replace(string(raw), vault.Recipe, older, 1), vault.Runs, strings.Repeat("1", 64), 1)
+	if err := os.WriteFile(record, []byte(staged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A recipe that is only worded differently is no update: the older one ran another version.
+	if view, err := st.s.Apps(ctx, host.ID); err != nil || len(view.Apps) != 1 || !view.Apps[0].UpdateReady {
+		t.Fatalf("%v %+v", err, view)
+	}
+	reworded := strings.Replace(string(raw), vault.Recipe, older, 1)
+	if err := os.WriteFile(record, []byte(reworded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := st.s.Apps(ctx, host.ID); err != nil || len(view.Apps) != 1 || view.Apps[0].UpdateReady || view.Apps[0].UpdateWaits {
+		t.Fatalf("a reworded recipe counts as an update: %v %+v", err, view)
+	}
+	if err := os.WriteFile(record, []byte(staged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "/var/lib/ibramenu-apps/vaultwarden/compose.yaml")
+	compose, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := regexp.MustCompile(`(image: \S+):\S+`)
+	if err := os.WriteFile(file, image.ReplaceAll(compose, []byte("$1:1.0.0")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	vaults := filepath.Join(root, "/opt/appdata/vaultwarden/data/db.sqlite3")
@@ -353,5 +379,42 @@ func TestAnUpdateThatWaitsForTheAgentIsNotHidden(t *testing.T) {
 		if ready, waits := updateState(c.state, c.installed, c.known, c.behind); ready != c.ready || waits != c.waits {
 			t.Errorf("%+v: ready %v, waits %v", c, ready, waits)
 		}
+	}
+}
+
+// An app that listens on one address is opened there, and an app that only
+// listens on the server itself has no link to open.
+func TestAppOnOneAddress(t *testing.T) {
+	st := newSite(t)
+	ctx := t.Context()
+	host, _, _ := appHost(t, st, policy.Policy{System: "read-only", Services: "off", Docker: "manage"})
+	vault, _ := catalogueApp("vaultwarden")
+
+	plan, err := st.s.AppPlan(ctx, host.ID, "vaultwarden", ops.AppInstall, nil, false)
+	if err != nil || !plan.OK || len(plan.Addresses) != 1 || plan.Addresses[0] != "192.0.2.10" {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	local := map[string]string{"BIND_ADDRESS": "127.0.0.1"}
+	if _, err := st.s.AppApply(ctx, host.ID, "ada", "vaultwarden", ops.AppInstall, vault.Recipe, local, false); err != nil {
+		t.Fatal(err)
+	}
+	if done := st.finished(host.ID); done.State != "ok" {
+		t.Fatalf("installed: %+v", done)
+	}
+	view, err := st.s.Apps(ctx, host.ID)
+	if err != nil || len(view.Apps) != 1 || !view.Apps[0].Local || view.Apps[0].Bind != "127.0.0.1" || view.Apps[0].Address != "" || view.Apps[0].WebPort == 0 {
+		t.Fatalf("%v %+v", err, view)
+	}
+
+	one := map[string]string{"BIND_ADDRESS": "192.0.2.10"}
+	if _, err := st.s.AppApply(ctx, host.ID, "ada", "vaultwarden", ops.AppUpdate, vault.Recipe, one, false); err != nil {
+		t.Fatal(err)
+	}
+	if done := st.finished(host.ID); done.State != "ok" {
+		t.Fatalf("changed: %+v", done)
+	}
+	view, err = st.s.Apps(ctx, host.ID)
+	if err != nil || view.Apps[0].Local || view.Apps[0].Bind != "192.0.2.10" || !strings.HasPrefix(view.Apps[0].Address, "http://192.0.2.10:") {
+		t.Fatalf("%v %+v", err, view)
 	}
 }

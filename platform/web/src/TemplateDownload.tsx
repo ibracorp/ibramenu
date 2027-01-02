@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { downloadTemplate, getJobs, getTemplateCatalogue, type Job, type TemplateCatalogue } from "./api";
 import { copyText, selectText } from "./copyText";
+import { StopJob } from "./StopJob";
 
 const jobsEvery = 2_000; // milliseconds, while a download runs
 
@@ -202,7 +203,16 @@ export function TemplateDownload({ id, node, have, onDone }: Props) {
         </div>
       )}
       {running ? (
-        <p role="status" className="working">Downloading to {storage} on {node}…</p>
+        <>
+          <p role="status" className="working">
+            Downloading to {storage} on {node}…
+          </p>
+          {job && (
+            <div>
+              <StopJob id={id} job={job} onAsked={setJob} />
+            </div>
+          )}
+        </>
       ) : (
         <div className="row">
           <button type="button" aria-disabled={sending} onClick={() => !sending && void start()}>
@@ -213,7 +223,11 @@ export function TemplateDownload({ id, node, have, onDone }: Props) {
       {job?.state === "ok" && <p className="good">Downloaded. It's selected as the template above.</p>}
       {job && job.state !== "ok" && job.state !== "running" && (
         <p role="alert" className="bad">
-          {job.state === "failed" ? `The download failed: ${job.detail}` : `Proxmox didn't say how the download ended. ${job.detail ?? ""}`}
+          {job.state === "failed"
+            ? `The download failed: ${job.detail}`
+            : job.state === "stopped"
+              ? (job.detail ?? "Stopped.")
+              : `Proxmox didn't say how the download ended. ${job.detail ?? ""}`}
         </p>
       )}
       {problem && (

@@ -729,6 +729,30 @@ func (s *Service) Raise(ctx context.Context, e Event) {
 	}
 }
 
+// RaiseOnce raises an alert about something that lasts, the first time it
+// is called with a key. Forget makes the key new again.
+func (s *Service) RaiseOnce(ctx context.Context, key string, e Event) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	result, err := s.db.ExecContext(ctx, "INSERT INTO alert_states (key, since) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", key, s.now().Unix())
+	if err != nil {
+		slog.Error("an alert could not be noted", "title", e.Title, "error", err)
+		return
+	}
+	if n, _ := result.RowsAffected(); n > 0 {
+		s.Raise(ctx, e)
+	}
+}
+
+// Forget drops what RaiseOnce remembers under a key.
+func (s *Service) Forget(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM alert_states WHERE key = ?", key); err != nil {
+		slog.Error("a note about an alert could not be removed", "error", err)
+	}
+}
+
 func (s *Service) raise(ctx context.Context, e Event) error {
 	e.Title = clean(e.Title, 200)
 	lines := []string{}

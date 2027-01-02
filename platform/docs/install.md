@@ -70,8 +70,7 @@ in. It can write to its data folder and nowhere else.
 - **In a Proxmox container (LXC):** the service is locked down with systemd's protections, which
   need **Nesting** in an unprivileged container. Proxmox turns it on for containers you create
   in its web interface. If the service does not start, the script says so: tick Nesting under
-  the container's Options, Features, restart the container and run the script again. This has
-  not been tried on a real Proxmox container yet, so tell us how it goes.
+  the container's Options, Features, restart the container and run the script again. Tell us how it goes.
 - **How the download is protected:** it comes from GitHub over HTTPS, and the script refuses a
   package that doesn't match the published checksum. That guards against a damaged or swapped
   file on the way. Like the container image, it does not protect against someone who has taken
@@ -113,10 +112,8 @@ Then it downloads the IBRAMENU package and checks it against its published check
 container, and runs the same installer inside it as [Without Docker](#without-docker). At the end
 it shows the address to open and the setup code. This takes about a minute.
 
-> **Only its plan has been tried on a real Proxmox node.** There the script chose the ID, the
-> storage and the network correctly and stopped before creating anything. The rest has only run
-> against stand-ins for Proxmox's commands. It needs a release with a package, which
-> `3.0.0-preview.1` doesn't have: use `3.0.0-preview.2` or newer.
+> It needs a release with a package, which `3.0.0-preview.1` doesn't have: use
+> `3.0.0-preview.2` or newer. How far it has been tried: [What is proven](proven.md#ibramenu-itself).
 
 - **Your own choices:** `--id 120`, `--storage NAME`, `--bridge vmbr1`, `--hostname NAME`,
   `--version 3.0.0-preview.2`. `bash proxmox-install.sh --help` lists them all.

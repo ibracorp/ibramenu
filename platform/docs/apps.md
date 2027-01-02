@@ -67,12 +67,16 @@ Docker opens an app's port on **every address the server has**. On a home networ
 everyone on the network. On a rented server with an address on the internet it means everyone,
 and many apps start without a sign-in, or hand the administrator account to the first visitor.
 
-So the install form says two things:
+So the install form says two things, and lets you choose a third:
 
 - **After installing**, above the settings: what the app is like at its first start, such as a
-  starting password to change, "the first person to open it becomes its administrator", or where
-  to find a password that was generated on the server. When several apps are installed in one
-  go, each app's line appears under it as soon as it is installed.
+  starting password to change, "the first person to open it becomes its administrator", or the
+  command that reads a password that was generated on the server. When several apps are
+  installed in one go, each app's line appears under it as soon as it is installed. Afterwards
+  the same words stay on the app's tile under **First steps**, open on the day of the install.
+- **Where it can be opened from**, in the settings: every address of the server, which is the
+  usual, one of its addresses, or only the server itself. See
+  [Keep an app to one address](#keep-an-app-to-one-address).
 - **Who can reach this**, with the result of the check: what the server's address says. The
   form for several apps shows it above its Install button, and the review of a new server with
   apps shows it too. A new server that gets its address from your network has none yet, so the
@@ -99,10 +103,54 @@ What IBRAMENU can and can't know:
   or put the apps behind a reverse proxy or a VPN.
 - The address typed under **Address people use to reach this server** only changes the links
   IBRAMENU and some apps build. It doesn't change where the app's port is opened.
-- IBRAMENU can't yet open an app on one address only. That is planned.
+  **Where it can be opened from** does.
 
-Which apps let a stranger in is a list inside IBRAMENU, made from each app's own guide. It says
-what an app does when it is new, not what it does after you set it up.
+Which apps let a stranger in comes from each app's recipe, which follows the app's own guide.
+It says what an app does when it is new, not what it does after you set it up.
+
+### Keep an app to one address
+
+**Where it can be opened from** is on the form of every app that opens a port of its own, when
+you install it and later under **Change**. Administrators can set it.
+
+| Choice | What it does | Good for |
+|---|---|---|
+| Every address of the server | The usual. The app answers on all of them, IPv6 included. | A server on a home network. |
+| Only one address | The app answers on that address and on no other. The list shows the addresses the server has now. | A rented server with Tailscale or another VPN: choose the VPN's address, and the app is gone from the public one. |
+| Only the server itself | No other device can open the app, and its tile has no **Open** link. | An app behind a reverse proxy or a tunnel that runs on the same server. |
+
+Good to know:
+
+- The check refuses an address the server doesn't have, because the app couldn't start on it.
+  If the server's address changes later, as it can with an address from your router, an app
+  that is kept to the old one won't start again until you choose another under **Change**.
+- The **Open** link goes to the address you chose.
+- It applies to all ports of the app. qBittorrent's port for incoming connections, for example,
+  follows it too.
+- An app that uses the server's network directly, such as Plex or Home Assistant, opens its own
+  ports and has no such choice.
+- Several apps installed in one go, a bundle, and the apps of a new server start on every
+  address. Change them one by one afterwards.
+- An app that IBRAMENU 2 installed and IBRAMENU took over stays on every address until you
+  change it.
+
+## When an app has an update
+
+An app has an update when the recipe in your IBRAMENU **runs something else** than the one the
+app was installed from: a newer image, another setting, another folder. A recipe whose words
+were corrected, such as a label or a note, is not an update, and nothing is stopped for it.
+
+When an update changes settings and keeps every image as it is, IBRAMENU saves a restore point
+of the current settings and does not stop the app to copy its data, because the same version
+of an app doesn't change its data into something it can't read.
+
+Apps that were installed before IBRAMENU 3.0.0-preview.3 show **update available** once after
+it, because every recipe gained the setting for the address it listens on. Where the app's
+version stays the same, that update copies no data, and the app stays on every address.
+
+A few apps are **updated by hand**: Authentik and Nextcloud, which must be upgraded one version
+at a time, and Immich, whose release notes are to be read before a major version. Their note is
+shown before the update, and scheduled app updates leave them to you.
 
 ## Install several apps at once
 
@@ -133,7 +181,7 @@ A bundle is only a list of apps that go well together. Each app is still install
 recipe, exactly as if you had chosen it yourself. The same choice is offered when you
 [create a server](create.md#install-apps-on-the-new-server).
 
-Not yet tried on a real server: so far it has run in the tests and in the demo.
+How far this has been tried: [What is proven](proven.md#docker-and-apps).
 
 The server only installs what is in the catalogue that its own agent was built with. If IBRAMENU
 has a newer catalogue than a server, the page says so, and that server needs a newer agent first.
