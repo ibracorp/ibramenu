@@ -84,7 +84,7 @@ time, and please [tell us](https://github.com/ibracorp/ibramenu/issues) how each
 
 Some apps ask for more than a folder and a port, such as the Docker socket (Portainer, Traefik)
 or the host's network (Plex). The server refuses those until its policy file allows them. The
-check says exactly which line to add to `/etc/ibramenu-agent/policy.json` on that server:
+check shows the command that allows it, to run on that server as root:
 see [Apps](apps.md).
 
 ## What is not carried over

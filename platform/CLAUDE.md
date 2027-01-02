@@ -76,6 +76,14 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
 - A new page goes into `sections` in `src/App.tsx`, as a menu entry or a tab.
 - A list page uses `PageHead` with its add button beside the heading. A section with a list uses
   `.section-head`. The add form never goes under the list.
+- A button that changes something says how it went with `Outcome` (`src/Outcome.tsx`), right
+  beside itself, and stays on the page with `aria-disabled` while its action runs. A yes-or-no
+  question, also one that asks for the password, is a `Question` (`src/Question.tsx`): never a
+  `div` with the class `confirm ask`.
+  [docs/develop.md](docs/develop.md#buttons-that-change-something) shows both.
+- A form is a `Form` or a `CheckedForm` with `Field`s (`src/Form.tsx`), which checks its fields
+  before it is sent. A field's own rule is its `check`. A time zone is a `ZoneField`. A tick box
+  that must be ticked is checked in `onSend`, because the browser's own checks are off.
 - A list that can grow long gets `TableTools` (search and filters). A table needs a `thead` and
   `th scope="row"` for the row's name, so that it turns into cards on a phone.
 - The look is in `src/style.css`, whose first comment lists the shared pieces. The content
@@ -98,6 +106,15 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
   Notes about the first start go under `first_run.notes`, never under `upgrade.notes`.
 - A published port is written `"${BIND_ADDRESS}:${WEB_PORT}:8989"`. An empty `BIND_ADDRESS`
   must keep meaning every address: Compose then reads the line as it read `"${WEB_PORT}:8989"`.
+- In the agent, a program that must not be stopped halfway (the package manager) is started
+  with `e.apart`, never `e.Run`: it then runs as a systemd service of its own and outlives a
+  restart of the agent. Only `test-agent-machine.sh` on GitHub runs that for real.
+- `/var/lib/ibramenu-agent` belongs to the agent's unprivileged user. A command that runs as
+  root never writes, reads or chowns a file there by its name alone, because that user could
+  have put a link in its place: use `trust.WriteOwned`, `trust.GiveFile` and `trust.ReadPlain`.
+- What an agent says in each call (`hello` in `internal/agent/link`) is read by servers of every
+  age, and servers hear agents of every age: only add fields, and treat a missing one as "an
+  agent from before".
 - The agents must build to the same bytes everywhere (`release/build-agents.sh`). A release is
   built from the commit named in `release/signatures/VERSION/commit`, so `v3` may move on after
   signing. Signatures without that file (the older way) go stale when agent code changes.
@@ -109,3 +126,9 @@ are recipes in `catalogue/apps`: an `app.yaml` and a normal `compose.yaml`.
   is being fetched or done. A message about something that has finished ("Saved", "Test sent")
   has the role without the class. `src/style.test.ts` checks both ways.
 - A comment directly inside a JSX fragment must be `{/* */}`, or it is shown as text.
+- A web test runs in a window 1024 pixels wide, which counts as a phone (`useNarrow`). A test
+  about the order of a wide page stubs `matchMedia`.
+- A new kind of alert is added in seven places: its name in `internal/alerts/more.go`,
+  `AllEvents`, `pages` in `settings.go`, `AlertEvent` in `web/src/api.ts`, `eventWords` in
+  `AlertsPage.tsx` with the lists in its test, `docs/alerts.md`, and a migration that adds it to
+  the places that were told about everything.

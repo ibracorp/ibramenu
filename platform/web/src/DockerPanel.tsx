@@ -1,3 +1,4 @@
+import { AllowCommand } from "./Allow";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useCan } from "./Role";
 import {
@@ -333,7 +334,7 @@ export function DockerPanel({ id, name, canManage: allowed, offer }: { id: numbe
           )}
           {!allowed && can.operate && (
             <p className="muted">
-              Docker is read-only on this server. To start, stop and update containers from here, set <code>"docker"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
+              Docker is read-only on this server. To start, stop and update containers from here, run <AllowCommand change="docker=manage" /> on the server, as root.
             </p>
           )}
         </>
@@ -387,6 +388,7 @@ export function DockerPanel({ id, name, canManage: allowed, offer }: { id: numbe
           id={id}
           name={name}
           canUpdate={canManage && Boolean(facts.compose)}
+          canRemove={canManage}
           whyNot={canManage ? "This server has no Compose plugin, so images can't be updated from here." : ""}
           busy={busy}
           onStarted={started}

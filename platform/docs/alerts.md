@@ -18,14 +18,23 @@ ntfy, to Telegram, or to a webhook. Nothing is sent until you add a place there 
   Proxmox sends nothing, and neither does one you shut down from its Linux server's tile, and one that crashed, ran out of memory or was shut down from inside
   does. You are told again when it runs. Guests that stopped while IBRAMENU was off are not
   reported.
-- **A disk is nearly full**: the root file system of a Linux server, or a storage of a Proxmox
-  server, is 90% full or more for 5 minutes. You are told again when it is below 85%.
+- **A disk is nearly full**: a disk of a Linux server, or a storage of a Proxmox server, is 90%
+  full or more for 5 minutes. You are told again when it is below 85%. Every disk of the server
+  itself counts, not only the one it starts from, and so does a disk that has almost no room
+  left for new files, however much space is free. Network shares are left out.
 - **A scheduled check finds a problem**: the alert lists what needs attention. This is how you
   hear of a full disk, a failed service or security updates, so add a
   [scheduled check](maintenance.md#scheduled-checks) for them. A check that you start with Run now is reported too.
 - **A patch window or workflow has a problem**: it failed, was missed, or left a server that needs
   a reboot or other attention. One that went through without trouble sends nothing. A run of
   either kind, or a check, that [hangs](maintenance.md#when-a-run-hangs) is reported once.
+- **An app stops working**: an app that you installed from the catalogue worked, and for 3
+  minutes now one of its containers is stopped or it no longer answers on its server. You are
+  told again when it works. IBRAMENU asks each server once a minute. An app that you changed,
+  stopped or removed from IBRAMENU within the last 15 minutes says nothing, and neither does
+  one on a server that is offline, which has its own alert. This needs `"docker": "read-only"`
+  or more on the server and an agent of 3.0.0-preview.3 or newer. Containers that are not an
+  app from the catalogue are not watched.
 
 - **IBRAMENU's HTTPS certificate is about to run out**: [your own certificate](https.md) ends
   within 14 days, again within 3 days, and when it has ended. The certificate that IBRAMENU

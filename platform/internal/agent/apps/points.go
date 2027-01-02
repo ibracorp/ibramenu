@@ -45,6 +45,20 @@ type pointData struct {
 	Bytes   int64  `json:"bytes"`
 }
 
+// KeptImages names the images that a restore point goes back to, each with
+// the app that it belongs to.
+func (m *Manager) KeptImages() map[string]string {
+	kept := map[string]string{}
+	for _, id := range catalogue.IDs(m.recipes()) {
+		for _, p := range m.points(id) {
+			for _, image := range p.Images {
+				kept[image] = id
+			}
+		}
+	}
+	return kept
+}
+
 // point is what the agent writes down about a restore point.
 type point struct {
 	ID        string   `json:"id"`

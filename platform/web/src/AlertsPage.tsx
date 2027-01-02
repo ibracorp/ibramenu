@@ -43,13 +43,18 @@ const eventWords: Record<AlertEvent, [name: string, short: string, hint: string]
     "guests that stop by themselves",
     "it was running and nobody stopped it from IBRAMENU or Proxmox; you're told again when it runs",
   ],
-  disk: ["A disk is nearly full", "disks that are nearly full", "a Linux server's root disk or a Proxmox storage at 90% or more; you're told again when it has room"],
+  disk: ["A disk is nearly full", "disks that are nearly full", "a disk of a Linux server or a Proxmox storage at 90% or more, or a disk with almost no room for new files; you're told again when it has room"],
   check: [
     "A scheduled check finds a problem",
     "scheduled checks that find a problem",
     "low disk space, failed services, security updates and more, from the checks you set up on the Maintenance page",
   ],
   patch: ["A patch window or workflow has a problem", "patch windows and workflows with a problem", "it failed, was missed, or left a server that needs a reboot"],
+  app: [
+    "An app stops working",
+    "apps that stop working",
+    "an app from the catalogue that worked has a stopped container or no longer answers, and nobody changed it from IBRAMENU; you're told again when it works",
+  ],
   certificate: [
     "IBRAMENU's HTTPS certificate is about to run out",
     "an HTTPS certificate that is about to run out",

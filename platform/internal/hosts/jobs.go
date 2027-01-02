@@ -39,6 +39,7 @@ const (
 const (
 	InstallUpdates = "install-updates"
 	RefreshLists   = "refresh-lists"
+	FinishInstall  = "finish-install"
 	RestartService = "restart-service"
 	UpdateAgent    = "update-agent"
 	Reboot         = "reboot"
@@ -55,12 +56,21 @@ var (
 	errPower       = Refused{"Choose reboot or shutdown."}
 )
 
+// AgentProgram is where the installer puts the agent on a server.
+const AgentProgram = "/usr/local/lib/ibramenu-agent/ibramenu-agent"
+
+// AllowCommand is the command that sets one of a server's limits. It is run
+// on that server as root: nothing that IBRAMENU sends can change a limit.
+func AllowCommand(area ops.Area, level ops.Level) string {
+	return fmt.Sprintf("%s allow %s=%s", AgentProgram, area, level)
+}
+
 // NotAllowed says that a server's own limit forbids a change.
 type NotAllowed struct{ Area ops.Area }
 
 func (e NotAllowed) Error() string {
-	return fmt.Sprintf("Changes to %s are turned off for this server. To allow them, set %q to \"manage\" in /etc/ibramenu-agent/policy.json on that server, as root.",
-		e.Area, e.Area)
+	return fmt.Sprintf("Changes to %s are turned off for this server. To allow them, run this on that server, as root: %s",
+		e.Area, AllowCommand(e.Area, ops.Manage))
 }
 
 // Job is one change that IBRAMENU asked a Linux server for.
@@ -94,6 +104,7 @@ func (j Job) target() string {
 var actionWords = map[string]string{
 	InstallUpdates: "install updates",
 	RefreshLists:   "fetch package lists",
+	FinishInstall:  "finish interrupted install",
 	RestartService: "restart service",
 	UpdateAgent:    "update agent",
 	Reboot:         "reboot Linux server",
@@ -136,9 +147,9 @@ func (s *Service) startWith(ctx context.Context, id int64, user, action, subject
 		return Job{}, err
 	}
 	defer tx.Rollback()
-	var lastSeen int64
+	var lastSeen, clashAt int64
 	var limits string
-	err = tx.QueryRowContext(ctx, "SELECT name, last_seen, limits FROM linux_hosts WHERE id = ?", id).Scan(&job.HostName, &lastSeen, &limits)
+	err = tx.QueryRowContext(ctx, "SELECT name, last_seen, limits, clash_at FROM linux_hosts WHERE id = ?", id).Scan(&job.HostName, &lastSeen, &limits, &clashAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
@@ -156,6 +167,11 @@ func (s *Service) startWith(ctx context.Context, id int64, user, action, subject
 	}
 	if now.Sub(time.Unix(lastSeen, 0)) >= s.away() {
 		return Job{}, ErrNotConnected
+	}
+	if clashes(clashAt, now) {
+		tx.Rollback()
+		s.audit(ctx, user, actionWords[action], job.target(), "refused: two machines are using this server's key")
+		return Job{}, ErrTwoMachines
 	}
 	var busy int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM linux_jobs WHERE host_id = ? AND state IN ('queued', 'running')", id).Scan(&busy); err != nil {
@@ -436,7 +452,7 @@ func (s *Service) Updates(ctx context.Context, id int64) (ops.UpdateList, error)
 	if err := s.askFor(ctx, id, ops.UpdatesList, nil, &answer); err != nil {
 		return ops.UpdateList{}, err
 	}
-	list := ops.UpdateList{Updates: []ops.Update{}, RebootRequired: answer.RebootRequired, ListsAt: answer.ListsAt, Busy: answer.Busy}
+	list := ops.UpdateList{Updates: []ops.Update{}, RebootRequired: answer.RebootRequired, ListsAt: answer.ListsAt, Busy: answer.Busy, Interrupted: answer.Interrupted}
 	for _, update := range answer.Updates {
 		// Only what could be sent back for installing is listed.
 		check := ops.InstallRequest{Packages: []ops.Package{{Name: update.Name, Version: update.New}}}
@@ -455,6 +471,12 @@ func (s *Service) Updates(ctx context.Context, id int64) (ops.UpdateList, error)
 // FetchLists asks a server to fetch its package lists again.
 func (s *Service) FetchLists(ctx context.Context, id int64, user string) (Job, error) {
 	return s.start(ctx, id, user, RefreshLists, "", ops.Request{Op: ops.UpdatesRefresh})
+}
+
+// FinishInstall asks a server to finish a package install that was stopped
+// halfway, which blocks every other install until it is done.
+func (s *Service) FinishInstall(ctx context.Context, id int64, user string) (Job, error) {
+	return s.start(ctx, id, user, FinishInstall, "", ops.Request{Op: ops.UpdatesRepair})
 }
 
 // InstallUpdates asks a server to install exactly these versions, which a

@@ -3358,6 +3358,21 @@ th .note.own {
   vertical-align: middle;
 }
 
+/* The notice about an interrupted install, with its one button under it. */
+.interrupted {
+  margin-bottom: 0.75rem;
+}
+
+.interrupted button {
+  margin-top: 0.5rem;
+}
+
+/* What a question would remove, as a short list inside its box. */
+.going {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
 /* A part of a page that is folded away on a phone, such as the nodes and storage under the guests. */
 details.fold {
   margin: 1.5rem 0;

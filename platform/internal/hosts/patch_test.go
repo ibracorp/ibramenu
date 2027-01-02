@@ -3,6 +3,7 @@ package hosts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -459,11 +460,14 @@ func TestAPatchRunLooksAtTheContainersBeforeAndAfter(t *testing.T) {
 
 func TestWhichContainersAreBack(t *testing.T) {
 	before := runningWell([]ops.Container{
-		{Name: "web", State: "running", Health: "healthy"}, {Name: "db", State: "running"}, {Name: "cache", State: "running", Health: "starting"},
+		{Name: "web", State: "running", Health: "healthy", Restarts: 2}, {Name: "db", State: "running"}, {Name: "cache", State: "running", Health: "starting"},
 		{Name: "sick", State: "running", Health: "unhealthy"}, {Name: "off", State: "exited"}, {Name: "loop", State: "restarting"},
 	})
-	if got := strings.Join(before, " "); got != "web db cache" {
+	if got := fmt.Sprint(before); got != "[{web 2} {db 0} {cache 0}]" {
 		t.Fatalf("ran well before: %s", got)
+	}
+	if old := watchedFrom(`["web","db"]`); len(old) != 2 || old[1].Name != "db" {
+		t.Errorf("a list saved as names alone: %v", old)
 	}
 	for _, tt := range []struct {
 		name     string
@@ -473,6 +477,7 @@ func TestWhichContainersAreBack(t *testing.T) {
 	}{
 		{"all back", []ops.Container{{Name: "web", State: "running"}, {Name: "db", State: "running"}, {Name: "cache", State: "running", Health: "healthy"}, {Name: "new", State: "exited"}}, "", false},
 		{"one still starting", []ops.Container{{Name: "web", State: "running", Health: "starting"}, {Name: "db", State: "running"}, {Name: "cache", State: "running"}}, "", true},
+		{"one keeps failing between two looks", []ops.Container{{Name: "web", State: "running", Restarts: 2}, {Name: "db", State: "running", Restarts: 3}, {Name: "cache", State: "running"}}, "db (keeps restarting)", false},
 		{"gone, restarting and unhealthy", []ops.Container{{Name: "db", State: "restarting"}, {Name: "cache", State: "running", Health: "unhealthy"}}, "web db cache", false},
 	} {
 		down, starting := notBack(before, tt.now)

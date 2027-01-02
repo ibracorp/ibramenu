@@ -6,6 +6,8 @@
 //	ibramenu-release keygen KEYFILE            makes a key, prints its public half
 //	ibramenu-release keygen - PUBLICFILE       makes a key, writes its public half to PUBLICFILE
 //	                                           and prints the private half, which it does not save
+//	ibramenu-release spare PUBLICFILE          makes a second key, adds its public half to PUBLICFILE
+//	                                           and prints the private half, which it does not save
 //	ibramenu-release public KEYFILE            prints the public half again
 //	ibramenu-release sign KEYFILE VERSION ARCH PROGRAM   writes PROGRAM.sig
 //	ibramenu-release attach PUBLICFILE SIGDIR VERSION AGENTDIR
@@ -30,7 +32,7 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/agent/release"
 )
 
-const usage = `use: ibramenu-release keygen KEYFILE | keygen - PUBLICFILE | public KEYFILE |
+const usage = `use: ibramenu-release keygen KEYFILE | keygen - PUBLICFILE | spare PUBLICFILE | public KEYFILE |
      sign KEYFILE VERSION ARCH PROGRAM | attach PUBLICFILE SIGDIR VERSION AGENTDIR`
 
 // KeyVariable holds the private key when it is not read from a file.
@@ -50,6 +52,8 @@ func main() {
 		must(err)
 		must(release.SaveKey(args[1], private))
 		fmt.Println(public)
+	case len(args) == 2 && args[0] == "spare":
+		must(spareKey(args[1]))
 	case len(args) == 2 && args[0] == "public":
 		fmt.Println(release.Public(readKey(args[1])))
 	case len(args) == 5 && args[0] == "sign":
@@ -112,6 +116,56 @@ Never put that line in a file, on GitHub or in a chat.
 
 The public half is saved in %s. That file is not a secret, and is
 the only thing that goes to GitHub.
+`, private, publicFile)
+	return nil
+}
+
+// spareKey makes a second release key and adds its public half to the
+// file, below the first. Agents that are built from then on accept a
+// release signed with either key. So if the first key is ever lost or
+// leaked, the next release is signed with the spare, and no server has to
+// be visited. The private half is only shown.
+func spareKey(publicFile string) error {
+	raw, err := os.ReadFile(publicFile)
+	if err != nil {
+		return fmt.Errorf("the project has no release key yet, so there is nothing to keep a spare for: %w", err)
+	}
+	have, err := release.Trusted(publicKeys(string(raw)))
+	if err != nil {
+		return fmt.Errorf("%s: %w", publicFile, err)
+	}
+	if len(have) != 1 {
+		return fmt.Errorf("%s holds %d keys, and a spare is added to exactly one. Nothing was made", publicFile, len(have))
+	}
+	private, public, err := release.NewKey()
+	if err != nil {
+		return err
+	}
+	text := string(raw)
+	if !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	text += "# The spare key. Its private half is kept apart from the first key's.\n" + public + "\n"
+	// Written beside the file and moved, so that the first key is never lost halfway.
+	tmp := publicFile + ".new"
+	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, publicFile); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	fmt.Printf(`The PRIVATE half of the spare key is the one line below. Copy the whole line
+now. It is not saved anywhere, and it cannot be shown again.
+
+%s
+
+Keep it somewhere else than the first key: a spare that is lost or stolen
+together with the first one is no spare. Never put that line in a file, on
+GitHub or in a chat.
+
+Its public half was added to %s, below the first. That file is
+not a secret, and is the only thing that goes to GitHub.
 `, private, publicFile)
 	return nil
 }

@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ibracorp/ibramenu/platform/internal/agent/apps"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/hostexec/dockertest"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
 )
@@ -282,6 +284,67 @@ func TestDockerProjectAct(t *testing.T) {
 	}
 }
 
+func TestRemoveUnusedImages(t *testing.T) {
+	e, fake, _ := withDocker(t, "manage")
+	e.Apps = &apps.Manager{Root: e.Root}
+	id := func(letter string) string { return "sha256:" + strings.Repeat(letter, 64) }
+	fake.Images = []map[string]any{
+		{"Id": "sha256:web", "RepoTags": []string{"nginx:1.27"}, "Size": 1000},                             // a container uses it
+		{"Id": id("a"), "RepoTags": []string{"nginx:1.25", "registry.example/nginx:old"}, "Size": 1 << 30}, // unused, two names
+		{"Id": id("b"), "RepoTags": []string{"<none>:<none>"}, "Size": 1 << 29},                            // left over
+		{"Id": id("c"), "RepoTags": []string{"louislam/uptime-kuma:1.23.16"}, "Size": 5000},                // a restore point goes back to it
+		{"Id": id("d"), "RepoTags": []string{"busybox:1"}, "Size": 7},                                      // Docker refuses
+	}
+	fake.Stuck = map[string]string{"busybox:1": "conflict: image is being used by running container 123"}
+	point := filepath.Join(e.Root, apps.StateDir, "uptime-kuma/points/20270101-120000")
+	if err := os.MkdirAll(point, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(point, "point.json"),
+		[]byte(`{"id":"20270101-120000","app":"uptime-kuma","images":["docker.io/louislam/uptime-kuma:1.23.16"],"complete":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var list ops.ImageList
+	if res := ask(t, e, ops.DockerImages, "", &list); !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	var unused []string
+	for _, image := range list.Images {
+		if image.Unused() {
+			unused = append(unused, image.ID[7:8])
+		}
+	}
+	if got := strings.Join(unused, ""); got != "abd" || list.Images[3].KeptFor != "uptime-kuma" {
+		t.Fatalf("unused %q, kept for %q", got, list.Images[3].KeptFor)
+	}
+
+	for _, bad := range []string{`{"ids":[]}`, `{"ids":["nginx:1.27"]}`, `{"ids":["` + id("a") + `","` + id("a") + `"]}`} {
+		if res := ask(t, e, ops.DockerImagesRemove, bad, nil); res.OK || res.Code != ops.CodeInvalid {
+			t.Errorf("%s: %+v", bad, res)
+		}
+	}
+	// Everything is asked for, also what must stay and what no longer exists.
+	var outcome ops.Outcome
+	all := `{"ids":["` + strings.Join([]string{id("a"), id("b"), id("c"), id("d"), id("e")}, `","`) + `"]}`
+	if res := ask(t, e, ops.DockerImagesRemove, all, &outcome); !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	if want := []string{"nginx:1.25", "registry.example/nginx:old", id("b")}; !slices.Equal(fake.Removed, want) {
+		t.Errorf("removed %q, want %q", fake.Removed, want)
+	}
+	for _, line := range []string{"Removed nginx:1.25.", "Removed " + id("b")[:19] + ".", "Kept louislam/uptime-kuma:1.23.16: a restore point of uptime-kuma goes back to it.",
+		"Kept busybox:1: Docker said: conflict: image is being used by running container 123.", "is gone already.", "2 removed, 2 kept. Images share parts, so up to 1.5 GB was freed."} {
+		if !strings.Contains(outcome.Output, line) {
+			t.Errorf("no %q in:\n%s", line, outcome.Output)
+		}
+	}
+	e2, _, _ := withDocker(t, "read-only")
+	if res := ask(t, e2, ops.DockerImagesRemove, `{"ids":["`+id("a")+`"]}`, nil); res.OK || res.Code != ops.CodeRefused {
+		t.Errorf("with read-only: %+v", res)
+	}
+}
+
 func TestDockerProjectUpdate(t *testing.T) {
 	e, fake, ran := withDocker(t, "manage")
 	update := func(image, digest string) ops.Result {
@@ -302,11 +365,34 @@ func TestDockerProjectUpdate(t *testing.T) {
 		t.Fatalf("it ran %v", *ran)
 	}
 
-	res := update("nginx:1.27", dockertest.DigestNew)
-	var outcome ops.Outcome
-	json.Unmarshal(res.Data, &outcome)
+	// Compose is content, and the container is not well afterwards: that
+	// is not "updated".
+	e.Settle = time.Millisecond
 	file := filepath.Join(fake.Dir, "compose.yaml")
 	start := "compose --ansi never --progress plain --project-name demo --project-directory " + fake.Dir + " --file " + file
+	var outcome ops.Outcome
+	for _, test := range []struct{ state, status, want string }{
+		{"running", "", "demo-web-1 fails its health check"},
+		{"restarting", "Restarting (1) 2 seconds ago", "demo-web-1 keeps restarting"},
+		{"exited", "Exited (127) 5 seconds ago", "demo-web-1 stopped with an error: Exited (127)"},
+	} {
+		fake.SetState(dockertest.IDWeb, test.state, test.status)
+		*ran = nil
+		res := update("nginx:1.27", dockertest.DigestNew)
+		json.Unmarshal(res.Data, &outcome)
+		if res.OK || res.Code != ops.CodeFailed || !strings.Contains(res.Error, test.want) || len(*ran) != 2 || !strings.Contains(outcome.Output, "ran up\n\nAfter") {
+			t.Errorf("status %q: %+v", test.status, res)
+		}
+	}
+	// A container that did its work and ended is fine, and so is one that is up.
+	fake.SetState(dockertest.IDWeb, "exited", "Exited (0) 5 seconds ago")
+	if res := update("nginx:1.27", dockertest.DigestNew); !res.OK {
+		t.Errorf("ended without an error: %+v", res)
+	}
+	fake.SetState(dockertest.IDWeb, "running", "Up 19 seconds (health: starting)")
+	*ran = nil
+	res := update("nginx:1.27", dockertest.DigestNew)
+	json.Unmarshal(res.Data, &outcome)
 	if !res.OK || len(*ran) != 2 || (*ran)[0] != start+" pull -- web" || (*ran)[1] != start+" up --detach -- web" || outcome.Output != "ran pull\nran up\n" {
 		t.Errorf("got %+v, ran %q", res, *ran)
 	}

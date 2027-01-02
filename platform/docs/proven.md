@@ -3,7 +3,7 @@
 <!-- This page is written from proof.yaml by "go test ./docs -run Proven -update". Change that file, not this page. -->
 
 IBRAMENU changes real servers, so this page says plainly how far each feature has been tried.
-It is the only place in the guide that does. Of the 64 features below, **16 are proven on the
+It is the only place in the guide that does. Of the 72 features below, **16 are proven on the
 newest release, 3.0.0-preview.2**, and 16 more were proven on an older one and not tried again since.
 
 - **Checked with every change** is what runs by itself before anything is merged. "Tests with
@@ -65,6 +65,11 @@ foot of the page: that is how a row changes.
 | [Reboot or shut down through the agent, on a server that is not a Proxmox guest](linux-servers.md#reboot-shut-down-and-start-a-server) | Tests with stand-ins | Not tried. | No |
 | [The link between a server and its Proxmox guest is remembered, and a change is asked about](linux-servers.md#which-guest-a-server-is) | Tests with stand-ins | Not tried. | No |
 | [A patch run looks at the server's containers before and after](linux-servers.md) | Tests with stand-ins | Not tried. | No |
+| [A change that got lost ends after a minute](linux-servers.md#install-updates-and-restart-a-service) | Tests with stand-ins | Not tried. | No |
+| [Two machines with one server's key are noticed, and changes wait](linux-servers.md#a-clone-or-a-restored-copy-of-a-server) | Tests with stand-ins | Not tried. | No |
+| [Updates are installed outside the agent's service, and an interrupted install can be finished](linux-servers.md#install-updates-and-restart-a-service) | Real Docker, real systemd, tests with stand-ins | Not tried. With every pull request, an interrupted install is finished with the real package manager of Ubuntu under real systemd. | No |
+| [The commands that change what a server allows and where IBRAMENU is](linux-servers.md#change-what-a-server-allows) | Real Docker, real systemd, tests with stand-ins | Not tried. | No |
+| [Every disk of a server is shown and watched](linux-servers.md) | Tests with stand-ins | Not tried. | No |
 | [Update all agents](linux-servers.md#update-the-agent) | Real Docker, tests with stand-ins | Not tried. With every pull request, a real agent of the release before is updated in a container, with signatures of a throwaway key. | No |
 | [Replace an agent by hand](linux-servers.md#replace-an-agent-by-hand) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Add a server with Docker installed by the same command](linux-servers.md) | Tests with stand-ins | Not tried. | No |
@@ -75,6 +80,8 @@ foot of the page: that is how a row changes.
 |---|---|---|---|
 | [Compose projects, containers, logs, images, networks and volumes](docker.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Start, stop, restart and update containers](docker.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
+| [An update of a project's images fails when a container doesn't come up](docker.md) | Tests with stand-ins | Not tried. | No |
+| [Remove unused images](docker.md#remove-unused-images) | Tests with stand-ins | Not tried. | No |
 | [Install, change and remove an app from the catalogue](apps.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Take over an app that IBRAMENU 2 installed](moving-from-2.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Undo an app update](apps.md) | Real Docker, tests with stand-ins | Not tried. With every pull request, a real app is updated and the update undone with real Docker. | No |
@@ -91,6 +98,7 @@ foot of the page: that is how a row changes.
 | [Patch windows](maintenance.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [A workflow that backs up, updates the system and the apps, and checks](maintenance.md#workflows) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [App updates on a schedule, alone](maintenance.md#app-updates-on-a-schedule) | Tests with stand-ins | Not tried. | No |
+| [An alert when an app stops working](alerts.md) | Tests with stand-ins | Not tried. | No |
 | [An alert for a run that hangs](maintenance.md#when-a-run-hangs) | Tests with stand-ins | Not tried. | No |
 | [Alerts that arrive on a phone](alerts.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. Which kinds of alert were used was not said. | **Yes** |
 | [Each kind of alert against its real service (Discord, email, ntfy, Telegram, a webhook)](alerts.md) | Tests with stand-ins | Not tried. | No |

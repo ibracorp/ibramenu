@@ -925,6 +925,46 @@ test("shows how a change on a Linux server ended", async () => {
   window.history.replaceState(null, "", "/");
 });
 
+test("offers to finish an interrupted install, and no other install until then", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const managed = { ...linuxHost, limits: { system: "manage", services: "manage", docker: "off" } };
+  const fetch = serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [managed], agentPort }],
+    [200, { ...waiting, interrupted: true }],
+    [200, { jobs: [] }],
+    [202, { ...installJob, id: 9, action: "finish-install", subject: "", state: "queued" }],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  press("Updates for media");
+  expect(await screen.findByText(/An earlier install on this server was interrupted/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
+  await act(async () => {});
+  press("Finish the interrupted install");
+  await screen.findByText("Waiting for the server");
+  expect(fetch.mock.calls[4]?.[0]).toBe("/api/v1/hosts/4/updates/finish");
+  expect(screen.getAllByText(/Finish the interrupted install/).length).toBe(2);
+  expect(screen.getByRole("button", { name: "Finish the interrupted install" }).getAttribute("aria-disabled")).toBe("true");
+  window.history.replaceState(null, "", "/");
+});
+
+test("says when two machines share a server's key, and when its policy file is broken", async () => {
+  window.history.replaceState(null, "", "/linux");
+  const off = { system: "off", services: "off", docker: "off" };
+  serverAnswers(
+    [200, signedIn],
+    [200, { hosts: [{ ...linuxHost, limits: off, facts: undefined, twoMachines: true, policyProblem: "/etc/ibramenu-agent/policy.json: invalid character" }], agentPort }],
+  );
+  render(<App />);
+  await screen.findByText("Connected, agent 3.0.0");
+  expect(screen.getByText(/Two machines are using this server's key/).textContent).toContain("/usr/local/lib/ibramenu-agent/ibramenu-agent uninstall");
+  expect(screen.getByText(/This server's policy file can't be used, so everything is off: \/etc\/ibramenu-agent\/policy.json: invalid character\./).textContent).toContain(
+    "allow --replace system=read-only services=read-only docker=read-only",
+  );
+  window.history.replaceState(null, "", "/");
+});
+
 test("only lists updates for a server that allows reading", async () => {
   window.history.replaceState(null, "", "/linux");
   const reading = { ...linuxHost, limits: { system: "read-only", services: "read-only", docker: "off" } };
@@ -939,7 +979,7 @@ test("only lists updates for a server that allows reading", async () => {
   await screen.findByText("Connected, agent 3.0.0");
   press("Updates for media");
   await screen.findByText("3 updates are pending, 1 of them security updates.");
-  expect(screen.getByText(/To install updates from here, set/)).toBeTruthy();
+  expect(screen.getByText(/To install updates from here, run/).textContent).toContain("/usr/local/lib/ibramenu-agent/ibramenu-agent allow system=manage on the server, as root.");
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Refresh package lists" })).toBeNull();

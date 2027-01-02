@@ -148,7 +148,7 @@ test("a server that isn't a Proxmox guest is rebooted through its agent", async 
   render(<App />);
 
   // A server that only allows reading says how to change that.
-  expect(await screen.findByText(/To reboot it from here, set "system" to "manage" in/)).toBeTruthy();
+  expect(await screen.findByText(/To reboot it from here, run/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^(Reboot|Power for) nas/ })).toBeNull();
 
   // Shutting down a machine that IBRAMENU can't start again says so first.

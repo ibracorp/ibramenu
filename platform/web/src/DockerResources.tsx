@@ -4,6 +4,7 @@ import {
   getDockerImages,
   getDockerNetworks,
   getDockerVolumes,
+  removeImages,
   updateProject,
   type DockerImage,
   type DockerNetwork,
@@ -28,10 +29,13 @@ export function DockerResources({
   id,
   name,
   canUpdate,
+  canRemove,
   whyNot,
   busy,
   onStarted,
 }: {
+  /** Whether images that nothing uses can be removed from here. */
+  canRemove: boolean;
   id: number;
   name: string;
   /** Whether a project's images can be updated from here. If not, whyNot says why. */
@@ -43,12 +47,14 @@ export function DockerResources({
   const [shown, setShown] = useState<Shown>();
   const [problem, setProblem] = useState("");
   const [asking, setAsking] = useState("");
+  const [removing, setRemoving] = useState(false);
   const [loading, setLoading] = useState("");
 
   async function show(kind: Shown["kind"]) {
     setLoading(kind);
     setProblem("");
     setAsking("");
+    setRemoving(false);
     try {
       if (kind === "images") setShown({ kind, images: await getDockerImages(id) });
       else if (kind === "networks") setShown({ kind, networks: await getDockerNetworks(id) });
@@ -110,6 +116,10 @@ export function DockerResources({
   const volumes = volumeSort.sorted(
     shown?.kind === "volumes" ? shown.volumes.filter((volume) => matches(words, volume.name, volume.mountpoint, volume.usedBy?.join(" "))) : [],
   );
+  // An image is unused when no container was made from it, running or stopped, and no restore
+  // point goes back to it. The server checks the same again before it removes anything.
+  const unused = shown?.kind === "images" ? shown.images.filter((image) => !image.usedBy?.length && !image.keptFor) : [];
+  const unusedSize = unused.reduce((sum, image) => sum + image.size, 0);
   const none = (what: string) => <NoMatch what={what} onClear={() => setWords("")} />;
   const updates = shown?.kind === "updates" ? shown.images.filter((image) => image.state === "update") : [];
   const projects = [...new Set(updates.flatMap((image) => image.projects))].sort();
@@ -218,6 +228,44 @@ export function DockerResources({
           <p className="muted">
             {shown.images.length} images, {formatBytes(shown.images.reduce((sum, image) => sum + image.size, 0))} in total, before shared layers are counted once. Largest first.
           </p>
+          {unused.length > 0 && (
+            <div className="row">
+              <p>
+                {unused.length === 1 ? "One image isn't" : `${unused.length} images aren't`} used by any container: {formatBytes(unusedSize)}.
+              </p>
+              {canRemove && !removing && (
+                <button type="button" aria-disabled={busy} onClick={() => !busy && setRemoving(true)}>
+                  Remove unused images
+                </button>
+              )}
+            </div>
+          )}
+          {removing && (
+            <Question
+              title={`Remove ${unused.length === 1 ? "this unused image" : `these ${unused.length} unused images`} from ${name}?`}
+              warning="No container and no volume is touched. An image that something needs later is downloaded again."
+              yes="Yes, remove"
+              danger
+              onCancel={() => setRemoving(false)}
+              onYes={async () => {
+                onStarted(await removeImages(id, unused.map((image) => image.id)));
+                setRemoving(false);
+                setShown(undefined);
+              }}
+            >
+              <ul className="going">
+                {unused.slice(0, 12).map((image) => (
+                  <li key={image.id} className="wrap">
+                    {imageName(image)}, {formatBytes(image.size)}
+                  </li>
+                ))}
+                {unused.length > 12 && <li>and {unused.length - 12} more, marked "Nothing" in the list below</li>}
+              </ul>
+              <p className="muted">
+                Up to {formatBytes(unusedSize)} is freed: images share parts, and a shared part stays. An image that a container starts to use meanwhile is kept, and so is one that a restore point of an app goes back to.
+              </p>
+            </Question>
+          )}
           {search("Search images", images.length, shown.images.length)}
           {shown.images.length > 0 && images.length === 0 && none("images")}
           <div className="scroll" hidden={images.length === 0}>
@@ -238,7 +286,9 @@ export function DockerResources({
                     </th>
                     <td>{formatBytes(image.size)}</td>
                     <td>{image.created > 0 ? formatTime(image.created) : ""}</td>
-                    <td className={image.usedBy && image.usedBy.length > 0 ? "wrap" : "muted"}>{usedBy(image.usedBy)}</td>
+                    <td className={(image.usedBy && image.usedBy.length > 0) || image.keptFor ? "wrap" : "muted"}>
+                      {image.usedBy && image.usedBy.length > 0 ? usedBy(image.usedBy) : image.keptFor ? `Kept to undo an update of ${image.keptFor}` : "Nothing"}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -181,6 +181,9 @@ func (s *Service) checkHealth(ctx context.Context, sys *System, host hosts.Host,
 				sys.add(Fine, Health, "Its disk is %d%% full.", percent(facts.DiskUsed, facts.DiskTotal))
 			}
 		}
+		for _, note := range hosts.DiskNotes(*facts, fullFrom) {
+			sys.add(Attention, Health, "%s", note)
+		}
 		if facts.RebootRequired {
 			sys.add(Attention, Health, "It needs a reboot to finish earlier updates.")
 		}

@@ -100,7 +100,7 @@ func fakeHost(t *testing.T, pol *policy.Policy) *hostexec.Executor {
 		}
 	}
 	ex := &hostexec.Executor{
-		Version: "3.1.4", PolicyPath: filepath.Join(root, "policy.json"), Root: root,
+		Version: "3.1.4", PolicyPath: filepath.Join(root, "policy.json"), Root: root, Settle: time.Millisecond,
 		Run: func(context.Context, string, ...string) ([]byte, error) { return []byte("lxc\n"), nil },
 	}
 	if pol != nil {

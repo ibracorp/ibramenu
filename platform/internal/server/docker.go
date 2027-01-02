@@ -95,6 +95,20 @@ func (s *server) actOnHostProject(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// removeHostImages removes the images that the person chose from those
+// that nothing on the server uses.
+func (s *server) removeHostImages(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !readBody(w, r, &in) {
+		return
+	}
+	s.changeHost(w, r, func(id int64, user string) (any, error) {
+		return s.hosts.DockerImagesRemove(r.Context(), id, user, in.IDs)
+	})
+}
+
 // updateHostProject downloads the exact images that the person approved for
 // one Compose project, and makes its containers again from them.
 func (s *server) updateHostProject(w http.ResponseWriter, r *http.Request) {

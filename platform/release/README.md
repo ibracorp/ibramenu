@@ -115,9 +115,57 @@ Then open a pull request from `release-key` into `v3`.
   `rm release/public-key` and make the key again.
 - The halves cannot be mixed up by accident: the build refuses a file that holds a private key.
 
-The key cannot be recovered. If the note is lost, agents that are installed never update
-themselves again, and each has to be removed and added once with a new key. Keep the note in a
-password manager that is backed up.
+The key cannot be recovered. If the note is lost and there is no spare key, agents that are
+installed never update themselves again, and each has to be removed and added once with a new
+key. Keep the note in a password manager that is backed up, and make a spare.
+
+## Once: make a spare key
+
+A spare is a second release key whose public half is built into the agents beside the first.
+Agents accept a release signed with either one. If the first key is ever lost, the next release
+is simply signed with the spare, and no server has to be visited. If the first key leaks, the
+spare is already trusted everywhere, so the leaked one can be dropped one release sooner.
+
+It only helps agents that were built after it was added, so add it **before** signing the
+release you want it in. Nothing about signing changes: you keep signing with the first key.
+
+On the machine from "make the release key", in the newest code:
+
+```bash
+cd ibramenu/platform
+git checkout v3 && git pull
+go run ./cmd/ibramenu-release spare release/public-key
+```
+
+It shows one line, the **private half of the spare**, and adds the public half to
+`release/public-key` below the first key. Then:
+
+1. Keep the private line **somewhere else than the first key**. A spare in the same password
+   manager is lost or stolen together with the first. Good places: a second password manager,
+   or a printed page in a safe place at home. It starts with `PRIVATE-ibramenu-release-key:` and
+   ends in `=`.
+2. Clear the terminal and the clipboard, as for the first key.
+3. Check what will go to GitHub. This must show two key lines and a comment, and **not** the
+   word `PRIVATE`:
+
+   ```bash
+   cat release/public-key
+   ```
+
+4. Send it to GitHub and open a pull request from `spare-key` into `v3`:
+
+   ```bash
+   git switch -c spare-key &&
+     git add release/public-key &&
+     git commit -m "Add the public half of a spare release key" &&
+     git push -u origin spare-key
+   ```
+
+The pull request waits for your own approval, like every change to the release files. Merge it
+before you sign the next release: signatures are made over the agent programs, and the keys are
+part of them, so a version signed before the merge would no longer fit.
+
+The command refuses to run when the file already holds two keys.
 
 ## Each release
 
@@ -240,8 +288,17 @@ release does not change that.
   they name, or the lines were damaged on the way. Paste them again, or sign again.
 - **A version that was published is never replaced.** Its tag can't be moved or deleted. Fix the
   problem and publish the next number.
-- **The key may have leaked** (pasted somewhere, a stolen laptop with the note open): make a new
-  key, add its public half as a second line in `release/public-key`, and publish a release signed
-  with the **old** key. Agents that take it then trust both. From the release after that, sign
-  with the new key, and one release later remove the old line. Tell users, because a leaked key
+- **The key is lost** (the note is gone): if a spare key was built into the agents that people
+  run, sign the next release with the spare, exactly as always: `release/sign.sh` accepts any
+  key whose public half is in `release/public-key`. Afterwards make a new spare, and remove the
+  lost key's line one release later. Agents from before the spare was added can't take that
+  release by themselves: they are replaced once by hand, with the command in
+  [the guide](../docs/linux-servers.md#update-the-agent).
+- **The key may have leaked** (pasted somewhere, a stolen laptop with the note open): with a
+  spare key in the agents, sign the next release with the spare and remove the leaked key's line
+  in the same release, so that agents which take it stop trusting the leaked key at once. Then
+  make a new spare. Without a spare: make a new key, add its public half as a second line in
+  `release/public-key`, and publish a release signed with the **old** key. Agents that take it
+  then trust both. From the release after that, sign with the new key, and one release later
+  remove the old line. Tell users, because a leaked key
   stays good for agents that have not updated.

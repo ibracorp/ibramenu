@@ -19,13 +19,14 @@ const (
 	DockerProjectStop    = "docker-project-stop"
 	DockerProjectRestart = "docker-project-restart"
 	DockerProjectUpdate  = "docker-project-update"
+	DockerImagesRemove   = "docker-images-remove"
 )
 
 func init() {
 	for action, words := range map[string]string{
 		DockerStart: "start container", DockerStop: "stop container", DockerRestart: "restart container",
 		DockerProjectStart: "start Compose project", DockerProjectStop: "stop Compose project", DockerProjectRestart: "restart Compose project",
-		DockerProjectUpdate: "update images of Compose project",
+		DockerProjectUpdate: "update images of Compose project", DockerImagesRemove: "remove unused images",
 	} {
 		actionWords[action] = words
 	}
@@ -37,6 +38,7 @@ var (
 	errAction    = Refused{"Choose start, stop or restart."}
 	errProject   = Refused{"That isn't a valid Compose project name."}
 	errImages    = Refused{"Choose at least one image from the update check."}
+	errUnused    = Refused{"Choose at least one image from the list of unused ones."}
 )
 
 // DockerView is what a Linux server's Docker service runs.
@@ -74,7 +76,7 @@ func cleanContainer(c ops.Container) (ops.Container, bool) {
 	}
 	out := ops.Container{
 		ID: c.ID, Name: clean(c.Name, 200), Image: clean(c.Image, 300), ImageID: clean(c.ImageID, 80),
-		State: clean(c.State, 20), Status: clean(c.Status, 100), Created: c.Created,
+		State: clean(c.State, 20), Status: clean(c.Status, 100), Created: c.Created, Restarts: max(c.Restarts, 0),
 		ProjectDir: clean(c.ProjectDir, 400), ProjectFiles: clean(c.ProjectFiles, 1000), Service: clean(c.Service, 100),
 		Networks: cleanList(c.Networks, 100),
 	}
@@ -154,7 +156,7 @@ func (s *Service) DockerContainer(ctx context.Context, id int64, container strin
 	}
 	out := ops.ContainerDetail{
 		Container: summary, ExitCode: d.ExitCode, Error: clean(d.Error, 600), OOMKilled: d.OOMKilled,
-		StartedAt: clean(d.StartedAt, 40), FinishedAt: clean(d.FinishedAt, 40), Restarts: d.Restarts, RestartPolicy: clean(d.RestartPolicy, 30),
+		StartedAt: clean(d.StartedAt, 40), FinishedAt: clean(d.FinishedAt, 40), RestartPolicy: clean(d.RestartPolicy, 30),
 		FailingChecks: d.FailingChecks, HealthOutput: cleanOutput(d.HealthOutput, 1000), Privileged: d.Privileged, DockerSocket: d.DockerSocket,
 		NetworkMode: clean(d.NetworkMode, 100),
 	}
@@ -199,7 +201,7 @@ func (s *Service) DockerImages(ctx context.Context, id int64) (ops.ImageList, er
 			break
 		}
 		list.Images = append(list.Images, ops.Image{ID: clean(image.ID, 80), Tags: cleanList(image.Tags, 300), Size: max(image.Size, 0),
-			Created: image.Created, UsedBy: cleanList(image.UsedBy, 200)})
+			Created: image.Created, UsedBy: cleanList(image.UsedBy, 200), KeptFor: clean(image.KeptFor, 100)})
 	}
 	slices.SortStableFunc(list.Images, func(a, b ops.Image) int {
 		switch {
@@ -211,6 +213,25 @@ func (s *Service) DockerImages(ctx context.Context, id int64) (ops.ImageList, er
 		return 0
 	})
 	return list, nil
+}
+
+// DockerImagesRemove asks a server to remove these images, which a person
+// chose from the list of those that nothing uses. The agent looks again and
+// removes only what is still unused. Containers and volumes are never touched.
+func (s *Service) DockerImagesRemove(ctx context.Context, id int64, user string, ids []string) (Job, error) {
+	request := ops.ImagesRemoveRequest{IDs: ids}
+	if request.Validate() != nil {
+		return Job{}, errUnused
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return Job{}, err
+	}
+	subject := fmt.Sprintf("%d unused images", len(ids))
+	if len(ids) == 1 {
+		subject = "1 unused image"
+	}
+	return s.start(ctx, id, user, DockerImagesRemove, subject, ops.Request{Op: ops.DockerImagesRemove, Params: raw})
 }
 
 // DockerNetworks asks a server for its Docker networks, by name.
