@@ -169,6 +169,113 @@ func TestAGuestThatSomeoneStoppedIsNoAlert(t *testing.T) {
 	}
 }
 
+func TestAnAppThatStopsWorking(t *testing.T) {
+	f, linux, _, _ := watching(t, App)
+	linux.list = []hosts.Host{{ID: 7, Name: "web", Connected: true, Limits: &ops.Limits{Docker: "read-only"}}}
+	well := []hosts.AppHealth{{ID: "uptime-kuma", Name: "Uptime Kuma", Well: true}}
+	down := []hosts.AppHealth{{ID: "uptime-kuma", Name: "Uptime Kuma", Problem: "Its container isn't running."}}
+
+	// An app that was never seen working says nothing: it may be stopped on purpose.
+	linux.apps = down
+	f.Look(t.Context())
+	f.later(10 * time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); got != "" {
+		t.Fatalf("got %q", got)
+	}
+
+	// It works, then stops. One that is back within the wait says nothing.
+	linux.apps = well
+	f.Look(t.Context())
+	linux.apps = down
+	f.Look(t.Context())
+	f.later(time.Minute)
+	linux.apps = well
+	f.Look(t.Context())
+	f.later(10 * time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); got != "" {
+		t.Fatalf("got %q", got)
+	}
+
+	// Down for longer than the wait. A server that can't say meanwhile changes nothing.
+	linux.apps = down
+	f.Look(t.Context())
+	f.later(2 * time.Minute)
+	linux.appsErr = hosts.ErrNoLook
+	f.Look(t.Context())
+	linux.appsErr = nil
+	f.later(2 * time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); got != "problem: Uptime Kuma on web stopped working" {
+		t.Fatalf("got %q", got)
+	}
+	recent, _ := f.Recent(t.Context(), 1)
+	if got := recent[0].Lines[0]; got != "Its container isn't running." {
+		t.Errorf("got %q", got)
+	}
+	linux.appsErr = hosts.ErrNoLook
+	f.later(time.Minute)
+	f.Look(t.Context())
+	linux.appsErr, linux.apps = nil, well
+	f.later(9 * time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); !strings.HasSuffix(got, "recovered: Uptime Kuma on web works again") {
+		t.Fatalf("got %q", got)
+	}
+
+	// Stopped from IBRAMENU: nothing is said, however long it stays down.
+	if _, err := f.db.Exec(`INSERT INTO linux_jobs (host_id, host_name, user, action, request, token, state, started_at) VALUES (7, 'web', 'ada', 'docker-project-stop', '{}', 't', 'ok', ?)`,
+		f.clock.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	before := f.titles(t)
+	linux.apps = down
+	f.Look(t.Context())
+	f.later(time.Hour)
+	f.Look(t.Context())
+	if got := f.titles(t); got != before {
+		t.Fatalf("got %q", got)
+	}
+
+	// A server where Docker is off is never asked.
+	linux.list[0].Limits = &ops.Limits{Docker: "off"}
+	linux.apps = well
+	f.Look(t.Context())
+	linux.apps = down
+	f.Look(t.Context())
+	f.later(time.Hour)
+	f.Look(t.Context())
+	if got := f.titles(t); got != before {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAnotherDiskOfAServerAndItsRoomForFiles(t *testing.T) {
+	f, linux, _, _ := watching(t, Disk)
+	host := func(used, files int64) []hosts.Host {
+		return []hosts.Host{{ID: 7, Name: "media", Connected: true, Facts: &ops.SystemFacts{DiskTotal: 100 * gb, DiskUsed: 10 * gb, Disks: []ops.Disk{
+			{Mount: "/", Total: 100 * gb, Used: 10 * gb, Files: 1000, FilesUsed: files},
+			{Mount: "/srv/films", Total: 100 * gb, Used: used * gb}}}}}
+	}
+	linux.list = host(95, 990)
+	f.Look(t.Context())
+	f.later(6 * time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); got != "problem: The disk at / of media has room for only 10 more files; problem: The disk at /srv/films of media is 95% full" {
+		t.Fatalf("got %q", got)
+	}
+	linux.list = host(40, 100)
+	f.later(time.Minute)
+	f.Look(t.Context())
+	if got := f.titles(t); !strings.HasSuffix(got, "recovered: The disk at / of media has room for files again; recovered: The disk at /srv/films of media has room again") {
+		t.Fatalf("got %q", got)
+	}
+	if notes := hosts.DiskNotes(*host(95, 990)[0].Facts, 0.9); len(notes) != 2 || notes[1] != "Its disk at /srv/films is 95% full, with 5.0 GB free." {
+		t.Errorf("got %q", notes)
+	}
+}
+
 func TestADiskThatIsNearlyFull(t *testing.T) {
 	f, linux, servers, _ := watching(t, Disk)
 	host := func(used int64, connected bool) []hosts.Host {

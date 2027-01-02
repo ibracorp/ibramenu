@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -180,5 +181,60 @@ func TestAPrivateKeyIsRefusedWhereAPublicOneBelongs(t *testing.T) {
 		if trusted, err := release.Trusted(publicKeys(string(raw))); err != nil || len(trusted) == 0 {
 			t.Errorf("release/public-key does not hold a public key: %v", err)
 		}
+	}
+}
+
+// A spare key is added below the first, and agents accept a release signed
+// with either. Nothing private is written.
+func TestASpareKeyIsAddedBesideTheFirst(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "public-key")
+	if err := spareKey(file); err == nil {
+		t.Fatal("a spare was made for a project without a key")
+	}
+	first, firstPublic, err := release.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(firstPublic), 0o644); err != nil { // no line break at the end
+		t.Fatal(err)
+	}
+	if err := spareKey(file); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(file)
+	if strings.Contains(string(raw), "PRIVATE") {
+		t.Fatal("a private key was written to the file")
+	}
+	trusted, err := release.Trusted(publicKeys(string(raw)))
+	if err != nil || len(trusted) != 2 {
+		t.Fatalf("the file does not hold two public keys: %v\n%s", err, raw)
+	}
+	// The first key still signs what agents with both keys accept.
+	key, err := release.PrivateKey(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := []byte("an agent")
+	signature, err := release.Sign(key, "3.0.1", "amd64", program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := release.Verify(signature, program, trusted, "3.0.0", "amd64"); err != nil {
+		t.Errorf("signed with the first key: %v", err)
+	}
+	// And so does a key that is only second in the list.
+	if _, err := release.Verify(signature, program, []ed25519.PublicKey{trusted[1], trusted[0]}, "3.0.0", "amd64"); err != nil {
+		t.Errorf("with the keys the other way round: %v", err)
+	}
+	if _, err := release.Verify(signature, program, trusted[1:], "3.0.0", "amd64"); err == nil {
+		t.Error("the spare alone accepted what the first key signed")
+	}
+	// Never a third: a spare for the spare is a decision, not a slip.
+	if err := spareKey(file); err == nil || !strings.Contains(err.Error(), "holds 2 keys") {
+		t.Errorf("a second spare: %v", err)
+	}
+	if again, _ := os.ReadFile(file); string(again) != string(raw) {
+		t.Error("the file changed")
 	}
 }

@@ -413,6 +413,56 @@ func (m *Manager) List(ctx context.Context, pol policy.Policy) (ops.AppList, err
 	return list, nil
 }
 
+// Look says how each installed app is doing right now. An app that is
+// being changed at this moment is left out: its change reports on it.
+func (m *Manager) Look(ctx context.Context) (ops.AppLook, error) {
+	look := ops.AppLook{Apps: []ops.AppHealth{}}
+	containers, err := m.Containers(ctx)
+	if err != nil {
+		return look, err
+	}
+	changing := ""
+	if progress := m.Progress(); progress.Running {
+		changing = progress.App
+	}
+	var wait sync.WaitGroup
+	for _, id := range catalogue.IDs(m.recipes()) {
+		r, _, _, err := m.recipe(id)
+		if err != nil || id == changing {
+			continue
+		}
+		rec, err := m.load(id)
+		if err != nil || rec == nil || rec.State != ops.AppInstalled {
+			continue
+		}
+		health := ops.AppHealth{ID: id}
+		for _, c := range containers {
+			if c.Project == id {
+				health.Containers++
+				if c.Running {
+					health.Running++
+				}
+			}
+		}
+		if h := r.Health; h != nil && !h.Running && health.Containers > 0 && health.Running == health.Containers {
+			health.Address = "http://127.0.0.1:" + portValue(h.Port, readEnv(filepath.Join(m.stateDir(id), ".env"))) + h.Path
+		}
+		look.Apps = append(look.Apps, health)
+	}
+	// Each question waits up to five seconds, so they are asked together.
+	for i := range look.Apps {
+		if look.Apps[i].Address != "" {
+			wait.Add(1)
+			go func(app *ops.AppHealth) {
+				defer wait.Done()
+				app.Code = m.Answers(ctx, app.Address)
+			}(&look.Apps[i])
+		}
+	}
+	wait.Wait()
+	return look, nil
+}
+
 // portValue returns the port that a recipe's web or health part names.
 func portValue(port string, values map[string]string) string {
 	if v, ok := values[port]; ok {

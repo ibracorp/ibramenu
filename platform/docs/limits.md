@@ -31,6 +31,13 @@ checks and on real machines, is on one page: [What is proven](proven.md).
   A patch run always follows the order of the list.
 - An agent that was installed from a build of the code made before 28 December 2026 has no
   release key built in and never updates itself. Run `uninstall` on that server and add it again.
+- On a server without systemd the package manager still runs inside the agent, so a restart
+  of the agent can still interrupt an install there.
+- **Remove unused images** removes images only. Stopped containers, unused volumes, networks
+  and Docker's build cache stay, so a disk that those fill is not freed from IBRAMENU.
+- After an update of a project's images IBRAMENU looks at its containers once, 20 seconds
+  later. A container that fails later than that is not noticed, and nothing is rolled back:
+  the project keeps the new images.
 - The progress of **Update all agents** is kept in memory: after a restart of IBRAMENU the servers that were not reached yet
   are not started, and the panel is gone.
 - Traefik, SWAG and Cloudflare Tunnel have not run with a real domain.
@@ -43,8 +50,10 @@ checks and on real machines, is on one page: [What is proven](proven.md).
   A webhook sends one fixed JSON body: you can't shape it or add headers. ntfy and webhooks
   don't go through an outgoing proxy. The alert for a guest that stopped by itself needs the list of recent tasks from Proxmox to
   tell it from a guest that someone stopped: if the token can't read it, nothing is sent. A real
-  crash, a real shutdown from inside a guest and high-availability moves are untested. A disk alert covers a Linux server's root file system
-  and Proxmox storage, not other mounts or a Proxmox node's own disk. The certificate alert is
+  crash, a real shutdown from inside a guest and high-availability moves are untested. A disk alert covers the disks of a Linux server
+  itself and Proxmox storage, not network shares or a Proxmox node's own disk. The alert for an
+  app that stops working covers apps from the catalogue, not other containers, and asks the
+  app on its own server: it doesn't tell you that the app can't be reached from outside. The certificate alert is
   for IBRAMENU's own HTTPS certificate, not for the certificates of your Proxmox servers or apps.
 - IBRAMENU can't recognise its own guest when it runs in Docker with a network
   of its own inside a guest whose agent isn't added.

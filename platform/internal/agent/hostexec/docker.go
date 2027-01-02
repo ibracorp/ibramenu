@@ -214,6 +214,12 @@ func (e *Executor) docker(ctx context.Context, req ops.Request) ops.Result {
 			return invalid(err)
 		}
 		return e.dockerProjectUpdate(ctx, p)
+	case ops.DockerImagesRemove:
+		var p ops.ImagesRemoveRequest
+		if err := ops.Decode(req.Params, &p); err != nil {
+			return invalid(err)
+		}
+		return e.dockerImagesRemove(ctx, p)
 	default:
 		return refused("%s is planned and not built yet", req.Op)
 	}
@@ -362,7 +368,14 @@ func (e *Executor) dockerContainers(ctx context.Context) (ops.ContainerList, err
 			answer.Cut = true
 			break
 		}
-		answer.Containers = append(answer.Containers, c.summary())
+		summary := c.summary()
+		// The list itself has no restart count, and a container that keeps
+		// failing is "running" at most looks.
+		var detail struct{ RestartCount int }
+		if e.dockerGet(ctx, "/containers/"+c.ID+"/json", nil, &detail) == nil {
+			summary.Restarts = detail.RestartCount
+		}
+		answer.Containers = append(answer.Containers, summary)
 	}
 	var cut bool
 	answer.Containers, cut = fit(answer.Containers, func(l []ops.Container) any { return ops.ContainerList{Containers: l, Cut: true} })
@@ -439,10 +452,11 @@ func (e *Executor) dockerContainer(ctx context.Context, id string) (ops.Containe
 			State: short(raw.State.Status, 20), Status: short(raw.State.Status, 20),
 			Project: short(raw.Config.Labels[labelProject], 100), Service: short(raw.Config.Labels[labelService], 100),
 			ProjectDir: short(raw.Config.Labels[labelDir], 400), ProjectFiles: short(raw.Config.Labels[labelFiles], 1000),
+			Restarts: raw.RestartCount,
 		},
 		ExitCode: raw.State.ExitCode, Error: short(raw.State.Error, 600), OOMKilled: raw.State.OOMKilled,
-		Restarts: raw.RestartCount, RestartPolicy: short(raw.HostConfig.RestartPolicy.Name, 30),
-		Privileged: raw.HostConfig.Privileged, NetworkMode: short(raw.HostConfig.NetworkMode, 100),
+		RestartPolicy: short(raw.HostConfig.RestartPolicy.Name, 30),
+		Privileged:    raw.HostConfig.Privileged, NetworkMode: short(raw.HostConfig.NetworkMode, 100),
 	}
 	if created, err := time.Parse(time.RFC3339Nano, raw.Created); err == nil {
 		d.Created = created.Unix()
@@ -610,14 +624,29 @@ func usedBy(containers []rawContainer, pick func(rawContainer) []string) map[str
 	return used
 }
 
+// plainImage writes the name of an image the way Docker lists it, so that
+// "docker.io/library/nginx" and "nginx:latest" are one name.
+func plainImage(name string) string {
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "docker.io/"), "library/")
+	if last := name[strings.LastIndex(name, "/")+1:]; !strings.ContainsAny(last, ":@") {
+		name += ":latest"
+	}
+	return name
+}
+
 func (e *Executor) dockerImages(ctx context.Context) (ops.ImageList, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var raw []struct {
-		ID       string `json:"Id"`
-		RepoTags []string
-		Size     int64
-		Created  int64
+		ID          string `json:"Id"`
+		RepoTags    []string
+		RepoDigests []string
+		Size        int64
+		Created     int64
+	}
+	kept := map[string]string{}
+	for image, app := range e.appManager().KeptImages() {
+		kept[plainImage(image)] = app
 	}
 	if err := e.dockerGet(ctx, "/images/json", nil, &raw); err != nil {
 		return ops.ImageList{}, err
@@ -639,12 +668,91 @@ func (e *Executor) dockerImages(ctx context.Context) (ops.ImageList, error) {
 				out.Tags = append(out.Tags, short(tag, 300))
 			}
 		}
+		// Every name counts here, also one past the twenty that are shown.
+		for _, name := range append(image.RepoTags, image.RepoDigests...) {
+			if app, ok := kept[plainImage(name)]; ok {
+				out.KeptFor = app
+			}
+		}
 		answer.Images = append(answer.Images, out)
 	}
 	var cut bool
 	answer.Images, cut = fit(answer.Images, func(l []ops.Image) any { return ops.ImageList{Images: l, Cut: true} })
 	answer.Cut = answer.Cut || cut
 	return answer, nil
+}
+
+// dockerImagesRemove removes the chosen images that nothing uses. The list
+// is read again first, so an image that a container was made from since,
+// or that a restore point goes back to, stays. Nothing is forced: Docker
+// itself refuses an image that is in use.
+func (e *Executor) dockerImagesRemove(ctx context.Context, p ops.ImagesRemoveRequest) ops.Result {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	list, err := e.dockerImages(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	if list.Cut {
+		return failed(errors.New("this server has more images than one list holds, so which ones are unused can't be told for sure. Nothing was removed"))
+	}
+	known := map[string]ops.Image{}
+	for _, image := range list.Images {
+		known[image.ID] = image
+	}
+	var out bytes.Buffer
+	removed, kept, freed := 0, 0, int64(0)
+	for _, id := range p.IDs {
+		image, ok := known[id]
+		name := id[:19]
+		if len(image.Tags) > 0 {
+			name = image.Tags[0]
+		}
+		switch {
+		case !ok:
+			fmt.Fprintf(&out, "%s is gone already.\n", name)
+			continue
+		case len(image.UsedBy) > 0:
+			kept++
+			fmt.Fprintf(&out, "Kept %s: %s uses it now.\n", name, strings.Join(image.UsedBy, ", "))
+			continue
+		case image.KeptFor != "":
+			kept++
+			fmt.Fprintf(&out, "Kept %s: a restore point of %s goes back to it.\n", name, image.KeptFor)
+			continue
+		}
+		// An image with names is removed name by name, which Docker does
+		// without being forced. The last name takes the image with it.
+		targets := image.Tags
+		if len(targets) == 0 {
+			targets = []string{id}
+		}
+		var problem error
+		for _, target := range targets {
+			resp, err := e.dockerCall(ctx, http.MethodDelete, "/images/"+target, nil)
+			if err != nil {
+				problem = err
+				break
+			}
+			resp.Body.Close()
+		}
+		if problem != nil {
+			kept++
+			fmt.Fprintf(&out, "Kept %s: %s.\n", name, problem)
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		removed++
+		freed += image.Size
+		fmt.Fprintf(&out, "Removed %s.\n", name)
+	}
+	fmt.Fprintf(&out, "%d removed, %d kept. Images share parts, so up to %.1f GB was freed.\n", removed, kept, float64(freed)/(1<<30))
+	if removed == 0 && kept > 0 {
+		return failedWith(errors.New("none of the chosen images could be removed"), said(out.Bytes()))
+	}
+	return done(said(out.Bytes()))
 }
 
 func (e *Executor) dockerNetworks(ctx context.Context) (ops.NetworkList, error) {
@@ -1090,5 +1198,56 @@ func (e *Executor) dockerProjectUpdate(ctx context.Context, p ops.ProjectUpdateR
 		return failedWith(fmt.Errorf("the new images of %s are downloaded, and its containers could not all be made again: %w", p.Project, err),
 			said(out.Bytes()))
 	}
+	// Compose is content once the containers were started. Whether they
+	// stay up shows a little later.
+	wait := e.Settle
+	if wait == 0 {
+		wait = 20 * time.Second
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(wait):
+	}
+	if problems := e.unwell(ctx, p.Project, services, containers); len(problems) > 0 {
+		fmt.Fprintf(&out, "\nAfter %s:\n%s\n", wait, strings.Join(problems, "\n"))
+		return failedWith(fmt.Errorf("%s runs the new images now, and not everything came up: %s", p.Project, strings.Join(problems, "; ")),
+			said(out.Bytes()))
+	}
 	return done(said(out.Bytes()))
+}
+
+// unwell looks at the containers of the services that were just made
+// again, and says which of them did not come up: one that keeps
+// restarting, has stopped with an error, or fails its own health check.
+// before are the project's containers from before the update.
+func (e *Executor) unwell(ctx context.Context, project string, services []string, before []rawContainer) []string {
+	now, err := e.projectContainers(ctx, project)
+	if err != nil {
+		return []string{"couldn't look at the containers afterwards: " + short(err.Error(), 200)}
+	}
+	var problems []string
+	for _, c := range now {
+		if !slices.Contains(services, c.Labels[labelService]) {
+			continue
+		}
+		switch {
+		case c.State == "restarting":
+			problems = append(problems, c.name()+" keeps restarting")
+		case c.State == "dead":
+			problems = append(problems, c.name()+" is dead")
+		case c.State == "exited" && !strings.HasPrefix(c.Status, "Exited (0)"):
+			problems = append(problems, c.name()+" stopped with an error: "+short(c.Status, 60))
+		case c.health() == "unhealthy":
+			problems = append(problems, c.name()+" fails its health check")
+		case c.State == "running" && !slices.ContainsFunc(before, func(old rawContainer) bool { return old.ID == c.ID }):
+			// A container that crashes and is started again is "running"
+			// most of the time. A new one that was already restarted is
+			// in such a loop.
+			var detail struct{ RestartCount int }
+			if e.dockerGet(ctx, "/containers/"+c.ID+"/json", nil, &detail) == nil && detail.RestartCount > 0 {
+				problems = append(problems, fmt.Sprintf("%s keeps restarting (%d times so far)", c.name(), detail.RestartCount))
+			}
+		}
+	}
+	return problems
 }

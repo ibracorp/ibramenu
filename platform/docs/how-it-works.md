@@ -134,7 +134,15 @@ comment and the long number together.
   and never touches the network. It checks every request, also those from its own other half.
 - What a server allows is in `/etc/ibramenu-agent/policy.json` on that server, with one level for its
   system, its services and Docker: `off`, `read-only` or `manage`. The root half reads it for every
-  request. Nothing that IBRAMENU sends can change it. Without the file, everything is read-only.
+  request. Nothing that IBRAMENU sends can change it. Without the file, everything is read-only. Root
+  changes it with `ibramenu-agent allow`, which checks before it writes. A file that can't be
+  read allows nothing, and the agent tells IBRAMENU why.
+- With every call the agent names the changes it is working on, and a mark that it makes up each
+  time it starts. From the first, IBRAMENU ends a change that got lost. From the second, it
+  tells when two machines call with one key: a mark that comes back after another one called
+  can only mean two running agents.
+- The package manager is started as a systemd service of its own (`systemd-run`), so it outlives
+  a restart of the agent.
 - The agent only carries out operations from a fixed list in `internal/agent/ops`. So far that is
   `agent.info` (its version and what the server allows), `system.info` (a chosen set of facts
   about the system), `services.list` and `service.logs` (the latest lines of one service, at most

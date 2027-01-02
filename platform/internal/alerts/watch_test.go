@@ -13,7 +13,16 @@ import (
 	"github.com/ibracorp/ibramenu/platform/internal/schedule"
 )
 
-type fakeLinux struct{ list []hosts.Host }
+type fakeLinux struct {
+	list []hosts.Host
+	// apps is how the apps of every server are doing, and appsErr why that can't be told.
+	apps    []hosts.AppHealth
+	appsErr error
+}
+
+func (f *fakeLinux) AppsLook(context.Context, int64) ([]hosts.AppHealth, error) {
+	return f.apps, f.appsErr
+}
 
 func (f *fakeLinux) List(context.Context) ([]hosts.Host, error) { return f.list, nil }
 

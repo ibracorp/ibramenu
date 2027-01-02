@@ -84,9 +84,60 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 - **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
   other peers can connect and downloads and seeding reach full speed. Forward it on your
   router. An installed qBittorrent gets it with its next update.
+- **Every disk of a Linux server is shown and watched.** Until now IBRAMENU saw only the disk a
+  server starts from. A server's tile now lists each disk of its own, such as one for `/var` or
+  for your media, and the alert "A disk is nearly full", the scheduled check and Home cover
+  them all. A disk that has almost no room left for new files is reported too, which used to
+  look like a disk with space free on which nothing could be saved. A patch run also checks the
+  disk that holds `/var` before it installs. Network shares are left out. This needs the agent
+  of this version. [Alerts](docs/alerts.md)
+- **An alert when an app stops working.** An app from the catalogue that worked and whose
+  container has stopped, or that no longer answers, is reported after three minutes, and again
+  when it works. Until now you only heard of it from a scheduled check. An app that you just
+  changed or stopped from IBRAMENU says nothing. Places that were told about everything get the
+  new alert by themselves. It needs the agent of this version. [Alerts](docs/alerts.md)
+- **Remove unused images.** Old images pile up with every update. The list of images on a
+  server now says how many nothing uses, and one button removes them after showing exactly
+  which. Containers, volumes and the images that an app's restore point goes back to are never
+  touched. [Remove unused images](docs/docker.md#remove-unused-images)
+- **A change that got lost no longer blocks its server for 70 minutes.** If the agent or the
+  server was restarted while a change ran, or the change never arrived, the server used to
+  stay "busy" for 70 minutes, and a patch run waited with it. The agent now says which changes
+  it is working on each time it calls, so such a change ends as "Outcome unknown" about a minute
+  later and the server is free again. An agent update whose answer got lost now counts as done
+  when the new version calls. Needs the agent of this version.
+  [Install updates](docs/linux-servers.md#install-updates-and-restart-a-service)
+- **A clone of a server is noticed.** A cloned guest, or a backup restored beside the original,
+  has the same agent key as the original, so IBRAMENU saw one server and a change could land on
+  either machine. The server's tile now says "Two machines are using this server's key", no
+  change is sent to either, and the tile says how to give the copy its own identity.
+  [A clone or a restored copy](docs/linux-servers.md#a-clone-or-a-restored-copy-of-a-server)
+- **Restarting the agent no longer breaks a package install.** Updates are now installed
+  outside the agent's own service, so they carry on when the agent is restarted or replaced.
+  And when an install was interrupted all the same, **Updates** says so and offers **Finish the
+  interrupted install**, which repairs it without a shell on the server. Before, such a server
+  listed its updates as usual and every install failed.
+- **One command changes what a server allows.** `ibramenu-agent allow docker=manage`, run on the
+  server as root, replaces editing `/etc/ibramenu-agent/policy.json` by hand. It checks before it
+  writes. The pages show the command where they used to show JSON to edit. And a typing mistake
+  in that file no longer looks like "everything is off" with no reason: the server's tile says
+  that the file can't be used, and why.
+  [Change what a server allows](docs/linux-servers.md#change-what-a-server-allows)
+- **IBRAMENU can move without removing every server.** `ibramenu-agent server
+  https://NEW-ADDRESS:8443` tells a server where IBRAMENU is now. The server keeps its entry,
+  its history and its apps. [If IBRAMENU's address changes](docs/linux-servers.md#if-ibramenus-address-changes)
+- **"Updated" no longer covers a container that keeps crashing.** After an update of a
+  project's images, IBRAMENU looks at its containers 20 seconds later. If one keeps restarting,
+  has stopped with an error or fails its health check, the update is shown as failed, with the
+  container's name. [Docker](docs/docker.md)
 
 ### Fixed
 
+- **The agent's root commands follow no link in the agent's own folder.** When a server is
+  added, the command hands the agent's key and address file to the agent's unprivileged user.
+  It did so by name, so a program already running as that user could, at that moment, have put
+  a link there and been handed another file of the server. The files are now handed over
+  through the open file, and the folder last. Nothing to do on servers that are already added.
 - **A scheduled backup of IBRAMENU is read back before it is kept.** Until now nothing opened a
   backup after it was written, so a file that a full or faulty disk had damaged looked like a
   good one until the day you needed it. Each new backup is now opened with the saved password
@@ -104,7 +155,8 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 - **A patch run notices containers that don't come back.** An update of Docker restarts every
   container, and a run used to call the server healthy as long as no service had failed. It now
   notes which containers ran before the updates and stops at a server where one of them is gone,
-  not running or unhealthy two minutes later.
+  not running or unhealthy two minutes later, or has had to be started again by Docker since.
+  That last part needs the agent of this version, which counts those restarts.
   [Patch several servers in a row](docs/linux-servers.md#patch-several-servers-in-a-row)
 - **A node that can't check for updates says so.** A new Proxmox node without a subscription
   has the enterprise repository turned on, so its daily check for updates fails and its list

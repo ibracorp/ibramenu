@@ -355,6 +355,12 @@ func (s *Service) patchInstall(ctx context.Context, run PatchRun, step *PatchSte
 		return s.failPatchStep(ctx, run, step, fmt.Sprintf("Pre-update check: only %d MB free on its disk. Updates need at least %d MB.",
 			free>>20, minFreeDisk>>20))
 	}
+	// Packages are downloaded to /var and unpacked from there, and /var is
+	// a disk of its own on some servers.
+	if d, ok := facts.DiskFor("/var/cache/apt"); ok && d.Mount != "/" && d.Total-d.Used < minFreeDisk {
+		return s.failPatchStep(ctx, run, step, fmt.Sprintf("Pre-update check: only %d MB free on its disk at %s. Updates need at least %d MB.",
+			(d.Total-d.Used)>>20, d.Mount, minFreeDisk>>20))
+	}
 	// Which services had failed already is noted, so that only new failures count.
 	// Another program that installs packages right now would make the updates fail halfway.
 	waiting, err := s.Updates(ctx, step.HostID)
@@ -496,8 +502,7 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 			}
 			return s.failPatchStep(ctx, run, step, "Post-update health check: couldn't read its containers. "+personText(err))
 		}
-		var before []string
-		json.Unmarshal([]byte(step.containers), &before)
+		before := watchedFrom(step.containers)
 		ran = len(before)
 		down, starting := notBack(before, view.Containers)
 		if !view.Facts.Running || len(down) > 0 || starting {
@@ -544,29 +549,55 @@ func (s *Service) patchHealth(ctx context.Context, run PatchRun, step *PatchStep
 const maxWatched = 300
 
 // runningWell names the containers that run and are not unhealthy.
-func runningWell(containers []ops.Container) []string {
-	names := []string{}
+func runningWell(containers []ops.Container) []watched {
+	list := []watched{}
 	for _, c := range containers {
-		if c.State == "running" && c.Health != "unhealthy" && c.Name != "" && len(names) < maxWatched {
-			names = append(names, c.Name)
+		if c.State == "running" && c.Health != "unhealthy" && c.Name != "" && len(list) < maxWatched {
+			list = append(list, watched{Name: c.Name, Restarts: c.Restarts})
 		}
 	}
-	return names
+	return list
+}
+
+// watched is a container that ran well before a step's updates, and how
+// often Docker had started it again by then.
+type watched struct {
+	Name     string `json:"name"`
+	Restarts int    `json:"restarts,omitempty"`
+}
+
+// watchedFrom reads a step's saved list. A step that began before restarts
+// were counted saved the names alone.
+func watchedFrom(saved string) []watched {
+	var list []watched
+	if json.Unmarshal([]byte(saved), &list) == nil {
+		return list
+	}
+	list = nil
+	var names []string
+	json.Unmarshal([]byte(saved), &names)
+	for _, name := range names {
+		list = append(list, watched{Name: name})
+	}
+	return list
 }
 
 // notBack names the containers of before that are gone, not running or
-// unhealthy now. starting is true if one of them runs and its health check
-// has not made up its mind yet.
-func notBack(before []string, now []ops.Container) (down []string, starting bool) {
+// unhealthy now, or that Docker has had to start again since: one that
+// keeps failing is "running" between two tries. starting is true if one of
+// them runs and its health check has not made up its mind yet.
+func notBack(before []watched, now []ops.Container) (down []string, starting bool) {
 	by := map[string]ops.Container{}
 	for _, c := range now {
 		by[c.Name] = c
 	}
-	for _, name := range before {
-		c, found := by[name]
+	for _, was := range before {
+		c, found := by[was.Name]
 		switch {
 		case !found || c.State != "running" || c.Health == "unhealthy":
-			down = append(down, name)
+			down = append(down, was.Name)
+		case c.Restarts > was.Restarts:
+			down = append(down, was.Name+" (keeps restarting)")
 		case c.Health == "starting":
 			starting = true
 		}

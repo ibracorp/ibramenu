@@ -41,8 +41,8 @@ func TestRefusals(t *testing.T) {
 		{"an area that is off", `{"system":"off"}`, `{"op":"system.info"}`, ops.CodeRefused, `allows "off" for its system`},
 		{"an area that the policy leaves out", `{"docker":"manage"}`, `{"op":"system.info"}`, ops.CodeRefused, `allows "off"`},
 		{"a policy with a level that does not exist", `{"system":"root"}`, `{"op":"system.info"}`, ops.CodeRefused, "policy cannot be used"},
-		{"a policy with something unknown in it", `{"system":"manage","shell":true}`, `{"op":"agent.info"}`, ops.CodeRefused, "policy cannot be used"},
-		{"a policy that is not JSON", `system=manage`, `{"op":"agent.info"}`, ops.CodeRefused, "policy cannot be used"},
+		{"a policy with something unknown in it", `{"system":"manage","shell":true}`, `{"op":"services.list"}`, ops.CodeRefused, "policy cannot be used"},
+		{"a policy that is not JSON", `system=manage`, `{"op":"docker.info"}`, ops.CodeRefused, "policy cannot be used"},
 		{"parameters where none are taken", "", `{"op":"system.info","params":{"path":"/etc/shadow"}}`, ops.CodeInvalid, "takes no parameters"},
 	} {
 		e, ran := executor(t, test.policy)
@@ -95,8 +95,14 @@ func TestAStrictPolicyMustBelongToRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res := e.Do(t.Context(), ops.Request{Op: ops.AgentInfo})
+	res := e.Do(t.Context(), ops.Request{Op: ops.SystemInfo})
 	if res.OK || res.Code != ops.CodeRefused || !strings.Contains(res.Error, "must belong to root") {
+		t.Errorf("got %+v", res)
+	}
+	// The agent says why, and that it allows nothing.
+	var facts ops.AgentFacts
+	res = e.Do(t.Context(), ops.Request{Op: ops.AgentInfo})
+	if !res.OK || json.Unmarshal(res.Data, &facts) != nil || facts.Limits.System != "off" || !strings.Contains(facts.PolicyProblem, "must belong to root") {
 		t.Errorf("got %+v", res)
 	}
 }
@@ -273,7 +279,7 @@ func TestInstallOnlyWhatWasApproved(t *testing.T) {
 		t.Fatalf("got %+v", res)
 	}
 	// The new package is not named: it comes along with what needs it.
-	want := "apt-get install --yes --quiet --only-upgrade --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- nginx=1.22.1-9+deb12u1 libssl3=3.0.15-1~deb12u1"
+	want := "apt-get install --yes --quiet --only-upgrade --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 -- nginx=1.22.1-9+deb12u1 libssl3=3.0.15-1~deb12u1"
 	if len(*ran) != 2 || (*ran)[1] != want {
 		t.Errorf("it ran %q", *ran)
 	}
@@ -500,6 +506,49 @@ func TestSystemInfoReportsHardwareAddresses(t *testing.T) {
 	}
 }
 
+func TestSystemInfoReportsEveryDiskOfItsOwn(t *testing.T) {
+	e, _ := executor(t, `{"system":"read-only"}`)
+	for _, dir := range []string{"proc", "var", "srv/my films", "mnt/share", "var/lib/docker/overlay2/x", "home"} {
+		if err := os.MkdirAll(filepath.Join(e.Root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mounts := `/dev/sda2 / ext4 rw 0 0
+proc /proc proc rw 0 0
+tmpfs /run tmpfs rw 0 0
+/dev/sda3 /var xfs rw 0 0
+/dev/sdb1 /srv/my\040films ext4 rw 0 0
+/dev/sdb1 /home ext4 rw 0 0
+nas:/films /mnt/share nfs4 rw 0 0
+overlay /var/lib/docker/overlay2/x overlay rw 0 0
+/dev/sdc1 /gone ext4 rw 0 0
+`
+	if err := os.WriteFile(filepath.Join(e.Root, "proc/mounts"), []byte(mounts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := e.Do(t.Context(), ops.Request{Op: ops.SystemInfo})
+	var facts ops.SystemFacts
+	if err := json.Unmarshal(res.Data, &facts); err != nil || !res.OK {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	var places []string
+	for _, d := range facts.Disks {
+		places = append(places, d.Mount+" "+d.Type)
+		if d.Total <= 0 || d.Used < 0 || d.Used > d.Total {
+			t.Errorf("%s: %d of %d", d.Mount, d.Used, d.Total)
+		}
+	}
+	if want := []string{"/ ext4", "/var xfs", "/srv/my films ext4"}; !slices.Equal(places, want) {
+		t.Errorf("got %q, want %q", places, want)
+	}
+	if d, ok := facts.DiskFor("/var/cache/apt"); !ok || d.Mount != "/var" {
+		t.Errorf("the disk of /var/cache/apt: %+v", d)
+	}
+	if d, ok := facts.DiskFor("/variable"); !ok || d.Mount != "/" {
+		t.Errorf("the disk of /variable: %+v", d)
+	}
+}
+
 func TestRebootAndShutDown(t *testing.T) {
 	for _, test := range []struct{ action, runs, says string }{
 		{"reboot", "systemctl reboot", "reboots"},
@@ -546,4 +595,127 @@ func TestRebootAndShutDown(t *testing.T) {
 		}
 	}
 
+}
+
+// A typing mistake in the policy file must not look like "everything is
+// off" with no reason: the agent still says what it is and what is wrong.
+func TestABrokenPolicyIsReported(t *testing.T) {
+	for _, policy := range []string{`{"system":"manage" "docker":"manage"}`, `{"system":"root"}`, `{"system":"manage","shell":true}`} {
+		e, ran := executor(t, policy)
+		res := do(t, e, ops.AgentInfo, "")
+		var facts ops.AgentFacts
+		if !res.OK || json.Unmarshal(res.Data, &facts) != nil {
+			t.Fatalf("%s: got %+v", policy, res)
+		}
+		if facts.Version != "1.2.3" || facts.Limits != (ops.Limits{System: "off", Services: "off", Docker: "off"}) ||
+			!strings.Contains(facts.PolicyProblem, "policy.json") {
+			t.Errorf("%s: facts %+v", policy, facts)
+		}
+		// Everything else stays refused.
+		if res := do(t, e, ops.SystemInfo, ""); res.OK || res.Code != ops.CodeRefused {
+			t.Errorf("%s: system.info got %+v", policy, res)
+		}
+		if len(*ran) != 0 {
+			t.Errorf("it ran %v", *ran)
+		}
+	}
+	e, _ := executor(t, manage)
+	var facts ops.AgentFacts
+	if res := do(t, e, ops.AgentInfo, ""); !res.OK || json.Unmarshal(res.Data, &facts) != nil || facts.PolicyProblem != "" {
+		t.Errorf("a good policy: %+v", res)
+	}
+}
+
+// interrupt leaves what dpkg leaves when it is stopped halfway.
+func interrupt(t *testing.T, e *Executor) string {
+	t.Helper()
+	dir := filepath.Join(e.Root, "var/lib/dpkg/updates")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "0001"), []byte("Package: nginx\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "0001")
+}
+
+func TestAnInterruptedInstallIsReportedAndRefused(t *testing.T) {
+	e, ran := executor(t, manage)
+	withApt(e, ran, "")
+	var list ops.UpdateList
+	if res := do(t, e, ops.UpdatesList, ""); !res.OK || json.Unmarshal(res.Data, &list) != nil || list.Interrupted {
+		t.Fatalf("before: %+v", res)
+	}
+	interrupt(t, e)
+	if res := do(t, e, ops.UpdatesList, ""); !res.OK || json.Unmarshal(res.Data, &list) != nil || !list.Interrupted {
+		t.Fatalf("after: %+v", res)
+	}
+	*ran = nil
+	res := do(t, e, ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`)
+	if res.OK || res.Code != ops.CodeRefused || !strings.Contains(res.Error, "Finish the interrupted install") {
+		t.Errorf("install: %+v", res)
+	}
+	for _, line := range *ran {
+		if !strings.HasPrefix(line, "apt-get --simulate") {
+			t.Errorf("it ran %q", line)
+		}
+	}
+}
+
+func TestFinishAnInterruptedInstall(t *testing.T) {
+	e, ran := executor(t, manage)
+	withApt(e, ran, "")
+	journal := interrupt(t, e)
+	var apart []string
+	e.RunApart = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		line := strings.Join(append([]string{name}, args...), " ")
+		apart = append(apart, line)
+		if name == "dpkg" {
+			os.Remove(journal)
+		}
+		return []byte("ran " + name + "\n"), nil
+	}
+	res := do(t, e, ops.UpdatesRepair, "")
+	var outcome ops.Outcome
+	if !res.OK || json.Unmarshal(res.Data, &outcome) != nil || !strings.Contains(outcome.Output, "ran dpkg\nran apt-get\nThe interrupted install is finished.") {
+		t.Fatalf("got %+v", res)
+	}
+	want := []string{
+		"dpkg --configure -a --force-confdef --force-confold",
+		"apt-get install --fix-broken --yes --quiet --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120",
+	}
+	if !slices.Equal(apart, want) {
+		t.Errorf("it ran %q", apart)
+	}
+	// It needs "manage", takes no parameters, and says so when it didn't help.
+	if res := do(t, e, ops.UpdatesRepair, `{"force":true}`); res.OK || res.Code != ops.CodeInvalid {
+		t.Errorf("with parameters: %+v", res)
+	}
+	interrupt(t, e)
+	e.RunApart = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
+	if res := do(t, e, ops.UpdatesRepair, ""); res.OK || res.Code != ops.CodeFailed {
+		t.Errorf("still interrupted: %+v", res)
+	}
+	readOnly, _ := executor(t, "")
+	if res := do(t, readOnly, ops.UpdatesRepair, ""); res.OK || res.Code != ops.CodeRefused {
+		t.Errorf("read-only: %+v", res)
+	}
+}
+
+// The package manager runs apart from the agent's service, so that a
+// restart of the agent doesn't stop it halfway.
+func TestInstallsRunApart(t *testing.T) {
+	e, ran := executor(t, manage)
+	withApt(e, ran, "")
+	var apart []string
+	e.RunApart = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		apart = append(apart, name+" "+args[0])
+		return []byte("done\n"), nil
+	}
+	if res := do(t, e, ops.UpdatesInstall, `{"packages":[{"name":"nginx","version":"1.22.1-9+deb12u1"}]}`); !res.OK {
+		t.Fatalf("got %+v", res)
+	}
+	if !slices.Equal(apart, []string{"apt-get install"}) || len(*ran) != 1 {
+		t.Errorf("apart %q, inside %q", apart, *ran)
+	}
 }

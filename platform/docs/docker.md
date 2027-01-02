@@ -36,8 +36,28 @@ With `"docker": "manage"` in the server's policy file you can also:
   up --detach` for the services that use those images, with the project's own folder and files.
   Volumes and folders are kept. If the Compose file changed since the containers were made, those
   changes take effect too. This needs the Compose plugin on the server and the Compose file where
-  it was. A container without a Compose project is not updated from here.
+  it was. A container without a Compose project is not updated from here. Twenty seconds after
+  the containers were made again, the server looks at them: if one keeps restarting, has stopped
+  with an error or fails its health check, the update is shown as failed and names it. Nothing
+  is rolled back.
 
 Nothing is deleted from here: no container, image, volume or network. Every change is asked
 before it is done, listed under "Latest changes" and written to the audit log. Docker without
 root rights and Podman use another socket and are not supported yet.
+
+## Remove unused images
+
+Every update of an image leaves the old one on the server, and over months they fill its disk.
+**Images** says how many images no container uses and how much room they take. With
+`"docker": "manage"`, **Remove unused images** lists exactly which ones would go and asks
+before anything happens.
+
+- An image is unused when no container was made from it, whether that container runs or is
+  stopped, and when no restore point of an app goes back to it.
+- Only images are removed. No container, no volume and no folder is touched.
+- The server looks again at the moment it removes them. An image that something started to use
+  meanwhile stays, and the result names each image that was removed or kept, and why.
+- An image that is needed later is downloaded again. One that you built on the server yourself
+  can't be downloaded, so check the list for those.
+- The room that is freed can be less than the list adds up to, because images share parts and
+  a shared part stays while another image needs it.

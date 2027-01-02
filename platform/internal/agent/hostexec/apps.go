@@ -104,6 +104,15 @@ func (e *Executor) appOps(ctx context.Context, req ops.Request, pol policy.Polic
 			return failed(err)
 		}
 		return done(list)
+	case ops.AppsLook:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		look, err := m.Look(ctx)
+		if err != nil {
+			return failed(err)
+		}
+		return done(look)
 	case ops.AppsProgress:
 		if err := ops.NoParams(req.Params); err != nil {
 			return invalid(err)

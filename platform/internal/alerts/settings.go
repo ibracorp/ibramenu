@@ -157,6 +157,7 @@ var pages = map[string]string{
 	Disk: "/", Version: "/", Summary: "/",
 	Certificate: "/alerts", "test": "/alerts",
 	SignIn: "/activity",
+	App:    "/apps",
 }
 
 // linkFor returns the address of the page that says more about an alert of

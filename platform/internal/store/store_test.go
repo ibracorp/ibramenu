@@ -456,7 +456,7 @@ func TestADatabaseOfPreview2IsUpdated(t *testing.T) {
 		t.Fatalf("the database is at update %d (error %v), want 23 as preview 2 left it", version, err)
 	}
 	kept := []string{
-		"SELECT * FROM linux_hosts ORDER BY id",
+		"SELECT id, name, key_pin, enrolled_at, enrolled_by, last_seen, agent_version, limits, facts, facts_at, facts_problem, agent_note, enrol_code FROM linux_hosts ORDER BY id",
 		"SELECT * FROM proxmox_connections ORDER BY id",
 		"SELECT * FROM pbs_connections ORDER BY id",
 		// Everything about a schedule but its servers, whether it is on and its next time.
@@ -632,7 +632,8 @@ func TestUpdate25AddsPasswordGuessingToPlacesThatHearEverything(t *testing.T) {
 	}
 	defer db.Close()
 	got := texts(t, db, "SELECT name, events FROM alert_channels ORDER BY name")
-	want := []string{"all|backup,linux,proxmox,guest,disk,check,patch,certificate,version,summary,signin", "one|summary", "some|backup,linux"}
+	// Update 26 adds the alert for an app that stops working in the same way.
+	want := []string{"all|backup,linux,proxmox,guest,disk,check,patch,certificate,version,summary,signin,app", "one|summary", "some|backup,linux"}
 	if !slices.Equal(got, want) {
 		t.Errorf("alert places:\n got %q\nwant %q", got, want)
 	}

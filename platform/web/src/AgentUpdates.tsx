@@ -1,3 +1,4 @@
+import { AllowCommand } from "./Allow";
 import { useRef, useState } from "react";
 import { useCan } from "./Role";
 import { stopAgentUpdates, updateAllAgents, type AgentRun, type AgentStep, type Host } from "./api";
@@ -44,8 +45,8 @@ function why(reason: "offline" | "policy" | "by-hand") {
   if (reason === "policy") {
     return (
       <>
-        Set <code>"system"</code> to <code>"manage"</code> in{" "}
-        <code>/etc/ibramenu-agent/policy.json</code> on it, as root, or replace the agent by hand.
+        Set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on it, as root, or replace the agent by hand. From this
+        version on, <AllowCommand change="system=manage" /> does the same.
       </>
     );
   }

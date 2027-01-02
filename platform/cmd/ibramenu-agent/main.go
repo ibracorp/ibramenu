@@ -16,6 +16,10 @@
 //	                     [--app-access A,B] [--app-folders /x,/y]
 //	ibramenu-agent run        the service: both halves
 //	ibramenu-agent status     what this host allows, and its server
+//	ibramenu-agent allow docker=manage [system=… services=… app-access=… app-folders=…]
+//	                          changes what this host allows
+//	ibramenu-agent server https://NEW-ADDRESS:8443
+//	                          IBRAMENU has moved: where this host finds it now
 //	ibramenu-agent uninstall  removes the agent and everything it made on this host
 //	ibramenu-agent op         one request on standard input, answered on standard output
 //	ibramenu-agent version
@@ -69,7 +73,7 @@ const (
 	socketPath = runDir + "/helper.sock"
 	libDir     = "/usr/local/lib/ibramenu-agent"
 	unitPath   = "/etc/systemd/system/ibramenu-agent.service"
-	usage      = "use: ibramenu-agent enrol | run | status | uninstall | op | version | licences"
+	usage      = "use: ibramenu-agent enrol | run | status | allow | server | uninstall | op | version | licences"
 )
 
 func main() {
@@ -90,6 +94,10 @@ func main() {
 		runLink()
 	case "status":
 		status()
+	case "allow":
+		allow(os.Args[2:])
+	case "server":
+		moveServer(os.Args[2:])
 	case "op":
 		runOp()
 	case "uninstall":
@@ -104,7 +112,7 @@ func main() {
 }
 
 func executor() *hostexec.Executor {
-	return &hostexec.Executor{Version: version, PolicyPath: policy.Path, StrictPolicy: true, Run: hostexec.RunCommand}
+	return &hostexec.Executor{Version: version, PolicyPath: policy.Path, StrictPolicy: true, Run: hostexec.RunCommand, RunApart: hostexec.RunApart}
 }
 
 func agentIDs() (uid, gid uint32) {
@@ -185,10 +193,12 @@ func enrol(args []string) {
 		log.Fatalf("could not enrol: %v", err)
 	}
 	raw, _ := json.Marshal(serverInfo{URL: address, Pin: *pin})
-	must(os.WriteFile(serverPath, raw, 0o600))
-	for _, p := range []string{stateDir, keyPath, serverPath} {
-		must(os.Chown(p, int(uid), int(gid)))
-	}
+	// Root never follows a link in this folder, and hands the folder over
+	// last: once it belongs to the agent's user, that user decides what
+	// its names point at.
+	must(trust.WriteOwned(serverPath, raw, int(uid), int(gid)))
+	must(trust.GiveFile(keyPath, int(uid), int(gid)))
+	must(os.Lchown(stateDir, int(uid), int(gid)))
 
 	// The policy is written once, from what the person at this host typed.
 	// An existing policy is never replaced.
@@ -217,14 +227,112 @@ func printLimits() {
 		}
 		fmt.Printf("Catalogue apps may use folders in %s, and may have this extra access: %s.\n", strings.Join(pol.Folders(), ", "), access)
 	}
-	fmt.Printf("Only root on this host can change that, in %s.\n", policy.Path)
+	fmt.Printf("Only root on this host can change that, for example with: %s allow docker=manage\n", libDir+"/ibramenu-agent")
+}
+
+// ---- allow: change what this host allows ----
+
+// allow changes the policy file for the person at this host, so that
+// nobody has to edit JSON by hand, where one missing comma turns
+// everything off. The agent reads the file again at its next call.
+func allow(args []string) {
+	fs := flag.NewFlagSet("allow", flag.ExitOnError)
+	replace := fs.Bool("replace", false, "write a new policy instead of changing the one that is there")
+	fs.Usage = func() {
+		fmt.Fprintf(os.Stderr, `use: ibramenu-agent allow [--replace] system=LEVEL services=LEVEL docker=LEVEL
+       LEVEL is off, read-only or manage. Name only what you want to change.
+       app-access=docker-socket,host-network   extra access that catalogue apps may have (empty: none)
+       app-folders=/mnt,/srv                   folders that apps may use (empty: the usual ones)
+       app-access+=host-network                adds to a list instead of replacing it
+`)
+	}
+	fs.Parse(args)
+	needRoot()
+	pol, err := policy.Load(policy.Path, true)
+	switch {
+	case *replace:
+		// Nothing is carried over, so every area must be named.
+		pol = policy.Policy{}
+	case err != nil:
+		log.Fatalf("The policy on this host can't be used, so there is nothing to change: %v\nTo write a new one, name all three areas, for example:\n  %s allow --replace system=read-only services=read-only docker=read-only", err, libDir+"/ibramenu-agent")
+	}
+	pol, err = policy.Change(pol, fs.Args())
+	if err != nil {
+		log.Fatalf("Nothing was changed: %v", err)
+	}
+	must(os.MkdirAll(filepath.Dir(policy.Path), 0o755))
+	must(policy.Replace(policy.Path, pol))
+	printLimits()
+	fmt.Println("IBRAMENU shows the change within a minute.")
+}
+
+// ---- server: IBRAMENU has a new address ----
+
+// moveServer saves a new address for the IBRAMENU server that this host
+// is enrolled with. The key that the server must show stays the one that
+// was pinned when this host was added, so this can't hand the host to
+// another server: at a wrong address the agent simply finds nobody it trusts.
+func moveServer(args []string) {
+	fs := flag.NewFlagSet("server", flag.ExitOnError)
+	force := fs.Bool("force", false, "save the address even if IBRAMENU can't be reached there right now")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "use: ibramenu-agent server [--force] https://NEW-ADDRESS:8443")
+	}
+	fs.Parse(args)
+	needRoot()
+	if fs.NArg() != 1 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	raw, err := trust.ReadPlain(serverPath)
+	if err != nil {
+		log.Fatal("This host isn't enrolled with a server yet. Add it from IBRAMENU first.")
+	}
+	var info serverInfo
+	must(json.Unmarshal(raw, &info))
+	address, err := link.CheckServer(fs.Arg(0))
+	must(err)
+	if address == info.URL {
+		fmt.Printf("This host already calls %s.\n", address)
+		return
+	}
+	key, err := trust.LoadKey(keyPath)
+	must(err)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := link.Reach(ctx, address, info.Pin, key); err != nil {
+		if !*force {
+			log.Fatalf("Nothing was changed: %v\nCheck the address and the port of IBRAMENU's agent port (8443 unless you changed it). If IBRAMENU isn't running there yet, add --force.", err)
+		}
+		fmt.Printf("Note: %v\n", err)
+	}
+	was := info.URL
+	info.URL = address
+	raw, _ = json.Marshal(info)
+	// The folder belongs to the agent's user, so root follows no link
+	// there: see trust.WriteOwned.
+	uid, gid := agentIDs()
+	must(trust.WriteOwned(serverPath, raw, int(uid), int(gid)))
+	fmt.Printf("This host now calls %s instead of %s.\n", address, was)
+	// The network half reads the address when it starts.
+	if _, err := os.Stat("/run/systemd/system"); err == nil {
+		cmd := exec.Command("systemctl", "try-restart", "ibramenu-agent.service")
+		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Printf("The agent couldn't be restarted: %v %s\nRestart it yourself: systemctl restart ibramenu-agent\n", err, out)
+			return
+		}
+		fmt.Println("The agent was restarted. The server is back in IBRAMENU within a minute.")
+		return
+	}
+	fmt.Println("Restart the agent so that it uses the new address.")
 }
 
 func status() {
 	fmt.Printf("ibramenu-agent %s\n", version)
 	printLimits()
 	// Only root and the agent's user can read which server it is.
-	if raw, err := os.ReadFile(serverPath); err == nil {
+	if raw, err := trust.ReadPlain(serverPath); err == nil {
 		var info serverInfo
 		if json.Unmarshal(raw, &info) == nil {
 			fmt.Printf("Server: %s (key %s)\n", info.URL, info.Pin)

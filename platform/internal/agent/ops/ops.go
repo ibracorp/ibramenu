@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 )
 
 // Area is a part of a host that has a limit of its own.
@@ -102,6 +103,8 @@ const (
 	UpdatesList    = "updates.list"
 	UpdatesRefresh = "updates.refresh"
 	UpdatesInstall = "updates.install"
+	// UpdatesRepair finishes a package install that was interrupted.
+	UpdatesRepair  = "updates.repair"
 	ServiceRestart = "service.restart"
 	// SystemPower reboots the host or shuts it down.
 	SystemPower = "system.power"
@@ -129,6 +132,7 @@ var Catalogue = map[string]Spec{
 	// Fetching the package lists writes to the host and uses its network.
 	UpdatesRefresh: {Area: System, Min: Manage},
 	UpdatesInstall: {Area: System, Min: Manage},
+	UpdatesRepair:  {Area: System, Min: Manage},
 	ServiceRestart: {Area: Services, Min: Manage},
 	SystemPower:    {Area: System, Min: Manage},
 }
@@ -139,6 +143,9 @@ type AgentFacts struct {
 	Limits  Limits `json:"limits"`
 	// Note says how the agent's last update of itself went, if it went wrong.
 	Note string `json:"note,omitempty"`
+	// PolicyProblem says why the host's policy file can't be used. The
+	// limits are then all "off".
+	PolicyProblem string `json:"policyProblem,omitempty"`
 }
 
 // SystemFacts is the answer to system.info: a chosen set of facts, not
@@ -165,6 +172,39 @@ type SystemFacts struct {
 	// MACs are the hardware addresses of the host's network interfaces, in
 	// small letters. IBRAMENU finds the Proxmox guest that the host is by them.
 	MACs []string `json:"macs,omitempty"`
+	// Disks are the host's own file systems, the root file system first.
+	// Agents before 3.0.0-preview.3 report none.
+	Disks []Disk `json:"disks,omitempty"`
+}
+
+// Disk is one file system on a disk of the host itself. Network shares and
+// the file systems that the kernel makes up are left out.
+type Disk struct {
+	Mount string `json:"mount"` // where it is, such as "/" or "/var"
+	Type  string `json:"type"`  // "ext4", "xfs", "zfs"
+	Total int64  `json:"total"` // bytes
+	Used  int64  `json:"used"`
+	// Files is how many files it has room for in all, and FilesUsed how
+	// many of those exist. Both are 0 where the file system has no such limit.
+	Files     int64 `json:"files,omitempty"`
+	FilesUsed int64 `json:"filesUsed,omitempty"`
+}
+
+// MaxDisks is the most file systems that a host reports.
+const MaxDisks = 16
+
+// DiskFor returns the reported file system that holds path, and false for
+// a host that reported none.
+func (f SystemFacts) DiskFor(path string) (Disk, bool) {
+	var best Disk
+	found := false
+	for _, d := range f.Disks {
+		inside := d.Mount == "/" || path == d.Mount || strings.HasPrefix(path, d.Mount+"/")
+		if inside && (!found || len(d.Mount) > len(best.Mount)) {
+			best, found = d, true
+		}
+	}
+	return best, found
 }
 
 var macRE = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
@@ -244,6 +284,9 @@ type UpdateList struct {
 	// Busy is true while another program on the host uses the package
 	// manager, so that updates cannot be installed right now.
 	Busy bool `json:"busy,omitempty"`
+	// Interrupted is true if an earlier install was stopped halfway. The
+	// package manager then refuses every install until that one is finished.
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 // Package is one package at one exact version.

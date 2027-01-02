@@ -527,6 +527,8 @@ export interface SystemFacts {
   /** Bytes, of the root file system. */
   diskTotal: number;
   diskUsed: number;
+  /** The server's own file systems, "/" first. Older agents report none. */
+  disks?: { mount: string; type: string; total: number; used: number; files?: number; filesUsed?: number }[];
   rebootRequired: boolean;
 }
 
@@ -547,6 +549,10 @@ export interface Host {
   facts?: SystemFacts;
   /** Why the facts could not be read. */
   problem?: string;
+  /** Why the server's policy file can't be used, in the agent's words. Its limits are then all "off". */
+  policyProblem?: string;
+  /** True while two running machines call with this server's key, such as a guest and its clone. No change is sent then. */
+  twoMachines?: boolean;
   /** The Proxmox guest that this server is, if a connected Proxmox server has it. */
   guest?: GuestRef;
   /**
@@ -713,6 +719,8 @@ export interface UpdateList {
   listsAt?: number;
   /** True while another program on the server uses the package manager. */
   busy?: boolean;
+  /** True if an earlier install was stopped halfway, which blocks every install until it is finished. */
+  interrupted?: boolean;
 }
 
 /** Asks the server's agent now. Nothing changes on the server. */
@@ -728,6 +736,7 @@ export interface HostJob {
   action:
     | "install-updates"
     | "refresh-lists"
+    | "finish-install"
     | "restart-service"
     | "update-agent"
     | "reboot"
@@ -739,6 +748,7 @@ export interface HostJob {
     | "docker-project-stop"
     | "docker-project-restart"
     | "docker-project-update"
+    | "docker-images-remove"
     | "app-install"
     | "app-update"
     | "app-adopt"
@@ -761,6 +771,9 @@ export const getHostJobs = async (id: number, signal?: AbortSignal) =>
   (await send<{ jobs: HostJob[] }>("GET", `/hosts/${id}/jobs`, undefined, signal)).jobs;
 
 export const fetchPackageLists = (id: number) => send<HostJob>("POST", `/hosts/${id}/updates/fetch`, {});
+
+/** Finishes an install that was stopped halfway. It removes nothing and brings no newer version. */
+export const finishInstall = (id: number) => send<HostJob>("POST", `/hosts/${id}/updates/finish`, {});
 
 /** Installs exactly these versions. The server installs nothing if one is no longer on offer. */
 export const installUpdates = (id: number, packages: { name: string; version: string }[]) =>
@@ -879,6 +892,8 @@ export interface DockerImage {
   size: number;
   created: number;
   usedBy?: string[];
+  /** The app whose restore point goes back to this image. Such an image is never removed. */
+  keptFor?: string;
 }
 
 export interface DockerNetwork {
@@ -944,6 +959,9 @@ export const actOnProject = (id: number, project: string, action: ContainerActio
  * Downloads exactly these images and makes the project's containers again
  * from them. The server changes nothing if a registry has something else by then.
  */
+/** Removes images that nothing uses. The server looks again and keeps what is in use by then. */
+export const removeImages = (id: number, ids: string[]) => send<HostJob>("POST", `/hosts/${id}/docker/images/remove`, { ids });
+
 export const updateProject = (id: number, project: string, images: { image: string; digest: string }[]) =>
   send<HostJob>("POST", `/hosts/${id}/docker/projects/${encodeURIComponent(project)}/update`, { images });
 
@@ -1633,7 +1651,7 @@ export async function serverIsUp() {
 }
 
 /** What an alert channel can be told about. */
-export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "certificate" | "signin" | "version" | "summary";
+export type AlertEvent = "backup" | "linux" | "proxmox" | "guest" | "disk" | "check" | "patch" | "app" | "certificate" | "signin" | "version" | "summary";
 
 /** How email is sent. The password is never part of an answer. */
 export interface EmailSettings {

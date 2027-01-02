@@ -1,3 +1,4 @@
+import { AllowCommand, agentProgram } from "./Allow";
 import { noteAddress, numberAt, parts, useArrival } from "./address";
 import { PageHead } from "./PageHead";
 import { PageLink } from "./PageLink";
@@ -145,6 +146,9 @@ function HostCard({
   const agentJobs = useHostJobs(host.id, () => void onRemoved());
   const power = usePower(host, can.operate, agentJobs, onRemoved);
   const diskFull = !!facts && facts.diskTotal > 0 && facts.diskUsed / facts.diskTotal >= 0.9;
+  // The root file system has its own line, from facts that every agent sends.
+  const otherDisks = (facts?.disks ?? []).filter((disk) => disk.mount !== "/" && disk.total > 0);
+  const fewFiles = (facts?.disks ?? []).filter((disk) => !!disk.files && (disk.filesUsed ?? 0) / disk.files >= 0.9);
   // While a reboot runs and just after it, the server's last report is from before it.
   const needsReboot = !!facts?.rebootRequired && !power.rebooting;
   // The server works out whether a newer agent is at hand, and how this server gets it.
@@ -192,6 +196,18 @@ function HostCard({
         </p>
       )}
       {host.agentNote && <p className="bad">{host.agentNote}</p>}
+      {host.twoMachines && (
+        <p className="bad">
+          Two machines are using this server's key, such as a clone or a backup restored beside the original. Changes are paused, because they could land on
+          either. On the copy, run <code className="wrap">{agentProgram} uninstall</code> as root, then add it as a server of its own. This clears a few minutes after.
+        </p>
+      )}
+      {host.policyProblem && (
+        <p className="bad">
+          This server's policy file can't be used, so everything is off: {host.policyProblem}. Fix the file on the server, or write a new one as root with{" "}
+          <AllowCommand change="--replace system=read-only services=read-only docker=read-only" />.
+        </p>
+      )}
       {newer && (
         <p>
           Agent {newer.version} available.{" "}
@@ -207,7 +223,8 @@ function HostCard({
             )
           ) : (
             <span className="muted">
-              To update from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root.
+              To update from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root. From this version on,{" "}
+              <AllowCommand change="system=manage" /> does the same.
             </span>
           )}
         </p>
@@ -221,10 +238,13 @@ function HostCard({
           <dl className="facts">
             <Tile name="Memory" value={formatUse(facts.memoryUsed, facts.memoryTotal)} part={facts.memoryTotal > 0 ? facts.memoryUsed / facts.memoryTotal : undefined} />
             <Tile name="Disk" value={formatUse(facts.diskUsed, facts.diskTotal)} part={facts.diskTotal > 0 ? facts.diskUsed / facts.diskTotal : undefined} />
+            {otherDisks.map((disk) => (
+              <Tile key={disk.mount} name={`Disk at ${disk.mount}`} value={formatUse(disk.used, disk.total)} part={disk.used / disk.total} />
+            ))}
             <Tile name="Load" value={`${facts.load1.toFixed(2)} on ${facts.cpus} ${facts.cpus === 1 ? "CPU" : "CPUs"}`} />
             <Tile name="Uptime" value={formatUptime(facts.uptimeSeconds) || "Just started"} />
           </dl>
-          {(needsReboot || diskFull) && (
+          {(needsReboot || diskFull || otherDisks.some((disk) => disk.used / disk.total >= 0.9) || fewFiles.length > 0) && (
             <p className="notes needs-reboot">
               {needsReboot && (
                 <span className="note bad" title="An installed update needs a reboot to take effect.">
@@ -232,6 +252,18 @@ function HostCard({
                 </span>
               )}
               {diskFull && <span className="note bad">Disk {formatPart(facts.diskUsed / facts.diskTotal)} full</span>}
+              {otherDisks
+                .filter((disk) => disk.used / disk.total >= 0.9)
+                .map((disk) => (
+                  <span key={disk.mount} className="note bad">
+                    Disk at {disk.mount} {formatPart(disk.used / disk.total)} full
+                  </span>
+                ))}
+              {fewFiles.map((disk) => (
+                <span key={disk.mount} className="note bad" title="A disk has room for a set number of files. When they run out, new files fail even with space free.">
+                  Disk at {disk.mount} is almost out of room for files
+                </span>
+              ))}
               {needsReboot && power.actions.includes("reboot") && (
                 <button type="button" aria-label={`Reboot now: ${host.name}`} aria-disabled={power.busy} onClick={() => power.ask("reboot")}>
                   Reboot now
@@ -241,9 +273,13 @@ function HostCard({
           )}
           {needsReboot && can.operate && host.connected && !power.actions.includes("reboot") && (
             <p className="muted">
-              {host.guest
-                ? "To reboot it from here, turn on actions for its Proxmox server."
-                : 'To reboot it from here, set "system" to "manage" in /etc/ibramenu-agent/policy.json on that server, as root.'}
+              {host.guest ? (
+                "To reboot it from here, turn on actions for its Proxmox server."
+              ) : (
+                <>
+                  To reboot it from here, run <AllowCommand change="system=manage" /> on that server, as root.
+                </>
+              )}
             </p>
           )}
         </>
@@ -292,7 +328,7 @@ function HostCard({
           {limits && (
             <p className="muted">
               Access: system {levelWords[limits.system]}, services {levelWords[limits.services]}, Docker{" "}
-              {levelWords[limits.docker]}. Set on the server, in <code>/etc/ibramenu-agent/policy.json</code>.
+              {levelWords[limits.docker]}. Set on the server, as root, for example with <AllowCommand change="docker=manage" />.
             </p>
           )}
         </details>
@@ -422,7 +458,12 @@ function InstallDocker({ port, manages }: { port: AgentPort; manages: boolean })
       </div>
       <p className="muted">
         If the server reaches this IBRAMENU under another address, replace {new URL(address).hostname} in the command.
-        {manages ? "" : " To install apps from here afterwards, also set \"docker\" to \"manage\" in /etc/ibramenu-agent/policy.json on the server."}
+        {!manages && (
+          <>
+            {" "}
+            To install apps from here afterwards, also run <AllowCommand change="docker=manage" /> on the server, as root.
+          </>
+        )}
       </p>
     </div>
   );

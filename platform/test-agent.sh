@@ -237,7 +237,11 @@ out="$(op "$debian" '{"op":"updates.install","params":{"packages":[{"name":"ibra
 if [ "$(jq -r .code <<<"$out")" = refused ] && [ "$(version ibramenu-demo)" = 1.0 ]; then
     pass "and its agent refuses it too, whoever asks"; else fail "the agent refuses on a read-only server" "$out"; fi
 
-docker exec "$debian" sh -c 'echo "{\"system\":\"manage\",\"services\":\"manage\",\"docker\":\"off\"}" >/etc/ibramenu-agent/policy.json'
+refuse "the command that changes a limit is for root only" as_user "$debian" ibramenu-agent $agent allow system=manage
+refuse "it refuses a level that doesn't exist, and changes nothing" docker exec "$debian" $agent allow system=root
+out="$(docker exec "$debian" $agent allow system=manage services=manage docker=off 2>&1)"
+if grep -q "system manage, services manage, Docker off" <<<"$out" && [ "$(docker exec "$debian" stat -c '%U %a' /etc/ibramenu-agent/policy.json)" = "root 644" ]; then
+    pass "root changes the limits with one command, without editing the file"; else fail "ibramenu-agent allow" "$out"; fi
 if wait_for "$debian" '.connected and .limits.system == "manage"' 40; then pass "root on the server allows changes, and IBRAMENU sees it"; else fail "the new limit shows" "$(host "$debian")"; fi
 install '[{"name":"ibramenu-demo","version":"9.9"}]' >/dev/null
 out="$(job_ends)"
@@ -526,9 +530,20 @@ if wait_for "$ubuntu" '.connected and .limits.system == "off"' 40; then pass "IB
 check "with services off on the server, IBRAMENU is refused its services" \
     sh -c "curl -s --noproxy 127.0.0.1 -b '$work/cookies' http://127.0.0.1:$web_port/api/v1/hosts/$(host "$ubuntu" | jq .id)/services | grep -q 'The server refused: this host allows'"
 docker exec "$ubuntu" sh -c 'chmod 666 /etc/ibramenu-agent/policy.json'
-out="$(op "$ubuntu" '{"op":"agent.info"}')"
+out="$(op "$ubuntu" '{"op":"services.list"}')"
 if [ "$(jq -r .code <<<"$out")" = refused ]; then pass "a policy that others than root can change allows nothing"; else fail "an unsafe policy file" "$out"; fi
 docker exec "$ubuntu" sh -c 'chmod 644 /etc/ibramenu-agent/policy.json'
+
+# A typing mistake in the file used to look like "everything is off", with no reason.
+docker exec "$ubuntu" sh -c 'echo "{\"system\":\"manage\" \"services\":\"manage\"}" >/etc/ibramenu-agent/policy.json'
+if wait_for "$ubuntu" '.connected and .limits.services == "off" and ((.policyProblem // "") | test("policy.json"))' 40; then
+    pass "a typing mistake in the policy file is shown with its reason, and allows nothing"; else fail "a broken policy file" "$(host "$ubuntu")"; fi
+out="$(docker exec "$ubuntu" $agent allow docker=manage 2>&1)"
+if grep -q "allow --replace" <<<"$out" && docker exec "$ubuntu" grep -q '"manage" "services"' /etc/ibramenu-agent/policy.json; then
+    pass "the command doesn't build on a broken file, and says how to write a new one"; else fail "allow on a broken file" "$out"; fi
+check "a new policy replaces the broken one" docker exec "$ubuntu" $agent allow --replace system=off services=off docker=off
+if wait_for "$ubuntu" '.connected and (.policyProblem // "") == "" and .limits.system == "off"' 40; then
+    pass "and the note clears by itself"; else fail "the note about the policy file clears" "$(host "$ubuntu")"; fi
 
 section "10. Strangers on the agent port"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
@@ -558,7 +573,25 @@ check "IBRAMENU has the same key after a restart" [ "$(api GET hosts | jq -r .ag
 before="$(date +%s)"
 if wait_for "$debian" ".connected and .lastSeen >= $before" 40; then pass "the agents find IBRAMENU again after it restarts"; else fail "agents reconnect after a restart" "$(host "$debian")"; fi
 
-section "12. Removing a server"
+section "12. IBRAMENU moves to another address"
+ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")"
+refuse "the command that changes IBRAMENU's address is for root only" as_user "$ubuntu" ibramenu-agent $agent server "https://$ip:8443"
+out="$(docker exec "$ubuntu" $agent server "https://$ip:9" 2>&1)"
+if grep -q "Nothing was changed" <<<"$out" && docker exec "$ubuntu" grep -q "$server:8443" /var/lib/ibramenu-agent/server.json; then
+    pass "an address where IBRAMENU doesn't answer is not saved"; else fail "a wrong new address" "$out"; fi
+out="$(docker exec "$ubuntu" $agent server "https://$ip:8443" 2>&1)"
+if grep -q "now calls https://$ip:8443" <<<"$out" && [ "$(docker exec "$ubuntu" stat -c '%U %a' /var/lib/ibramenu-agent/server.json)" = "ibramenu-agent 600" ]; then
+    pass "the new address is saved, and the file stays the agent's own"; else fail "ibramenu-agent server" "$out"; fi
+# No systemd here: the root half starts the network half again, which reads the address.
+docker exec -e agent=$agent "$ubuntu" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -qx "$agent link "; then kill -9 ${p#/proc/}; fi; done'
+# It says "connected" once its first call has ended, which takes up to 25 seconds when there is no work.
+before="$(date +%s)"
+for _ in $(seq 160); do docker exec "$ubuntu" grep -q "connected to https://$ip:8443" /var/log/agent.log && break; sleep 0.25; done
+if docker exec "$ubuntu" grep -q "connected to https://$ip:8443" /var/log/agent.log && wait_for "$ubuntu" ".connected and .lastSeen >= $before" 40 &&
+    [ "$(api GET hosts | jq '.hosts | length')" = 2 ]; then
+    pass "the same server is back at the new address, with nothing removed or added"; else fail "the server at the new address" "$(docker exec "$ubuntu" tail -5 /var/log/agent.log)"; fi
+
+section "13. Removing a server"
 id="$(host "$debian" | jq .id)"
 api DELETE "hosts/$id" >/dev/null
 check "the server is gone from the list" [ -z "$(host "$debian")" ]

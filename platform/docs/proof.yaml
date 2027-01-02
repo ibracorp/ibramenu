@@ -154,6 +154,26 @@ areas:
         guide: linux-servers.md
         checks: [tests]
         real: {result: none}
+      - name: A change that got lost ends after a minute
+        guide: linux-servers.md#install-updates-and-restart-a-service
+        checks: [tests]
+        real: {result: none}
+      - name: Two machines with one server's key are noticed, and changes wait
+        guide: linux-servers.md#a-clone-or-a-restored-copy-of-a-server
+        checks: [tests]
+        real: {result: none}
+      - name: Updates are installed outside the agent's service, and an interrupted install can be finished
+        guide: linux-servers.md#install-updates-and-restart-a-service
+        checks: [tests, docker, systemd]
+        real: {result: none, note: "With every pull request, an interrupted install is finished with the real package manager of Ubuntu under real systemd."}
+      - name: The commands that change what a server allows and where IBRAMENU is
+        guide: linux-servers.md#change-what-a-server-allows
+        checks: [tests, docker, systemd]
+        real: {result: none}
+      - name: Every disk of a server is shown and watched
+        guide: linux-servers.md
+        checks: [tests]
+        real: {result: none}
       - name: Update all agents
         guide: linux-servers.md#update-the-agent
         checks: [tests, docker]
@@ -177,6 +197,14 @@ areas:
         guide: docker.md
         checks: [tests]
         real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: An update of a project's images fails when a container doesn't come up
+        guide: docker.md
+        checks: [tests]
+        real: {result: none}
+      - name: Remove unused images
+        guide: docker.md#remove-unused-images
+        checks: [tests]
+        real: {result: none}
       - name: Install, change and remove an app from the catalogue
         guide: apps.md
         checks: [tests, docker]
@@ -222,6 +250,10 @@ areas:
         real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: App updates on a schedule, alone
         guide: maintenance.md#app-updates-on-a-schedule
+        checks: [tests]
+        real: {result: none}
+      - name: An alert when an app stops working
+        guide: alerts.md
         checks: [tests]
         real: {result: none}
       - name: An alert for a run that hangs

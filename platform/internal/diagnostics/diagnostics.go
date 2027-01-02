@@ -50,10 +50,10 @@ var words = set(
 	// Actions on Proxmox guests.
 	"start", "shutdown", "reboot", "stop", "snapshot", "rollback", "delete-snapshot", "backup", "restore",
 	// Actions on Linux servers.
-	hosts.InstallUpdates, hosts.RefreshLists, hosts.RestartService, hosts.UpdateAgent, hosts.Reboot, hosts.ShutDown,
+	hosts.InstallUpdates, hosts.RefreshLists, hosts.FinishInstall, hosts.RestartService, hosts.UpdateAgent, hosts.Reboot, hosts.ShutDown,
 	hosts.AppInstall, hosts.AppUpdate, hosts.AppAdopt, hosts.AppRemove, hosts.AppRemoveData, hosts.AppUndo, hosts.AppPointGone, hosts.AppSetInstall,
 	hosts.DockerStart, hosts.DockerStop, hosts.DockerRestart,
-	hosts.DockerProjectStart, hosts.DockerProjectStop, hosts.DockerProjectRestart, hosts.DockerProjectUpdate,
+	hosts.DockerProjectStart, hosts.DockerProjectStop, hosts.DockerProjectRestart, hosts.DockerProjectUpdate, hosts.DockerImagesRemove,
 	// Maintenance and alerts.
 	"check", "patch", "workflow", "discord", "email", "ntfy", "telegram", "webhook",
 	// Guests and the steps that create one.

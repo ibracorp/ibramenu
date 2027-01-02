@@ -1,6 +1,7 @@
+import { AllowCommand } from "./Allow";
 import { useCallback, useEffect, useState } from "react";
 import { useCan } from "./Role";
-import { fetchPackageLists, getUpdates, installUpdates, type Update, type UpdateList } from "./api";
+import { fetchPackageLists, finishInstall, getUpdates, installUpdates, type Update, type UpdateList } from "./api";
 import { HostJobList, useHostJobs } from "./HostJobs";
 import { formatTime } from "./format";
 import { fewRows, matches, NoMatch, SortHeading, TableTools, useSort, useTableTools } from "./TableTools";
@@ -106,6 +107,18 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
               </span>
             </p>
           )}
+          {list.interrupted && (
+            <div className="interrupted">
+              <p className="bad">
+                An earlier install on this server was interrupted, so nothing can be installed until it's finished. Finishing it sets up what was already unpacked. It removes nothing and brings no newer versions.
+              </p>
+              {canManage && (
+                <button type="button" aria-disabled={busy || sending} onClick={() => !busy && !sending && void change(() => finishInstall(id))}>
+                  Finish the interrupted install
+                </button>
+              )}
+            </div>
+          )}
           {list.busy && (
             <p className="bad">The package manager is busy on this server. Updates will wait for it.</p>
           )}
@@ -178,7 +191,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
           )}
           {!allowed && can.operate && (
             <p className="muted">
-              System access is read-only on this server. To install updates from here, set <code>"system"</code> to <code>"manage"</code> in <code>/etc/ibramenu-agent/policy.json</code> on the server.
+              System access is read-only on this server. To install updates from here, run <AllowCommand change="system=manage" /> on the server, as root.
             </p>
           )}
           <div className="row">
@@ -190,7 +203,7 @@ export function UpdatesPanel({ id, name, canManage: allowed }: { id: number; nam
                 Refresh package lists
               </button>
             )}
-            {canManage && chosen.length > 0 && (
+            {canManage && chosen.length > 0 && !list.interrupted && (
               // The button stays while its question is open, so that the keyboard can come back to it.
               <button type="button" aria-disabled={busy || sending || asking} onClick={() => !busy && !sending && setAsking(true)}>
                 Install {chosen.length} {chosen.length === 1 ? "update" : "updates"}

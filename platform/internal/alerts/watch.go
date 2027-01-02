@@ -30,6 +30,7 @@ const (
 // LinuxServers is what the watcher needs from the Linux servers.
 type LinuxServers interface {
 	List(ctx context.Context) ([]hosts.Host, error)
+	AppsLook(ctx context.Context, id int64) ([]hosts.AppHealth, error)
 }
 
 // ProxmoxServers is what the watcher needs from the Proxmox connections.
@@ -98,6 +99,14 @@ func (s *Service) Look(ctx context.Context) {
 		// A guest that stops while nobody listens is not sent later.
 		s.mu.Lock()
 		clear(s.running)
+		s.mu.Unlock()
+	}
+	if err == nil && wanted[App] {
+		err = s.lookApps(ctx)
+	} else if err == nil {
+		// An app that stops while nobody listens is not sent later.
+		s.mu.Lock()
+		clear(s.working)
 		s.mu.Unlock()
 	}
 	if err == nil && wanted[Certificate] {

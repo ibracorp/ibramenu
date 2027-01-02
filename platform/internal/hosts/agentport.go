@@ -144,9 +144,13 @@ func (s *Service) known(next func(http.ResponseWriter, *http.Request, int64)) ht
 // alive, which version it is, and what its server allows.
 func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 	var in struct {
-		Version string
-		Limits  ops.Limits
-		Note    string
+		Version       string
+		Limits        ops.Limits
+		Note          string
+		PolicyProblem string
+		// Running is nil for an agent from before it reported its changes.
+		Running *[]string
+		Machine string
 	}
 	if !read(w, r, &in) {
 		return
@@ -163,14 +167,48 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 	if in.Note != "" {
 		in.Note = cut(strings.Join(strings.Fields(cleanOutput(in.Note, 2000)), " "), 400)
 	}
+	if in.PolicyProblem != "" {
+		in.PolicyProblem = cleanLine(in.PolicyProblem, 400)
+	}
 	now := s.now()
 	var factsAt int64
-	err := s.db.QueryRowContext(r.Context(),
-		"UPDATE linux_hosts SET last_seen = ?, agent_version = ?, limits = ?, agent_note = ? WHERE id = ? RETURNING facts_at",
-		now.Unix(), in.Version, string(limits), in.Note, id).Scan(&factsAt)
-	if err != nil {
+	var before, marks string
+	var clashAt int64
+	// The version and the marks are read and written in one go, so that
+	// two machines that call at the same moment can't both miss each other.
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err == nil {
+		defer tx.Rollback()
+		err = tx.QueryRowContext(r.Context(), "SELECT agent_version, machine_marks, clash_at FROM linux_hosts WHERE id = ?", id).Scan(&before, &marks, &clashAt)
+	}
+	if err == nil {
+		var clash bool
+		if marks, clash = noteMark(marks, in.Machine, now); clash {
+			clashAt = now.Unix()
+		}
+		err = tx.QueryRowContext(r.Context(),
+			`UPDATE linux_hosts SET last_seen = ?, agent_version = ?, limits = ?, agent_note = ?, policy_problem = ?, machine_marks = ?, clash_at = ?
+			WHERE id = ? RETURNING facts_at`,
+			now.Unix(), in.Version, string(limits), in.Note, in.PolicyProblem, marks, clashAt, id).Scan(&factsAt)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if errors.Is(err, sql.ErrNoRows) {
 		refuse(w, http.StatusUnauthorized, errUnknown) // removed a moment ago
 		return
+	}
+	if r.Context().Err() != nil {
+		return // the agent has gone
+	}
+	if err != nil {
+		slog.Error("an agent's call could not be saved", "error", err)
+		refuse(w, http.StatusServiceUnavailable, errors.New("the server could not save this call"))
+		return
+	}
+	clashing := clashes(clashAt, now)
+	if !clashing {
+		s.endLost(r.Context(), id, in.Running, before, in.Version)
 	}
 
 	wake := make(chan struct{}, 1)
@@ -202,9 +240,13 @@ func (s *Service) poll(w http.ResponseWriter, r *http.Request, id int64) {
 		var next *request
 		s.mu.Unlock()
 		// A change that a person asked for comes first, then their questions.
-		job, err := s.nextJob(r.Context(), id)
-		if err != nil {
-			slog.Error("the jobs of a Linux server could not be read", "error", err)
+		// While two machines share this key, neither gets a change: nobody
+		// could say which of them it would land on.
+		var job *request
+		if !clashing {
+			if job, err = s.nextJob(r.Context(), id); err != nil {
+				slog.Error("the jobs of a Linux server could not be read", "error", err)
+			}
 		}
 		if job != nil {
 			answer(w, http.StatusOK, map[string]any{"id": job.id, "request": job.req})
@@ -300,6 +342,7 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 			parsed.Virtualization = cleanName(parsed.Virtualization)
 		}
 		parsed.MACs = slices.DeleteFunc(parsed.MACs, func(mac string) bool { return !ops.ValidMAC(mac) })
+		parsed.Disks = cleanDisks(parsed.Disks)
 		if len(parsed.MACs) > ops.MaxMACs {
 			parsed.MACs = parsed.MACs[:ops.MaxMACs]
 		}
@@ -320,4 +363,21 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// cleanDisks keeps what an agent may say about its file systems: a short
+// list of places with sizes that make sense.
+func cleanDisks(disks []ops.Disk) []ops.Disk {
+	var out []ops.Disk
+	for _, d := range disks {
+		mount := clean(d.Mount, 200)
+		if len(out) == ops.MaxDisks || !strings.HasPrefix(mount, "/") || d.Total <= 0 || d.Used < 0 || d.Used > d.Total {
+			continue
+		}
+		if d.Files <= 0 || d.FilesUsed < 0 || d.FilesUsed > d.Files {
+			d.Files, d.FilesUsed = 0, 0
+		}
+		out = append(out, ops.Disk{Mount: mount, Type: clean(d.Type, 20), Total: d.Total, Used: d.Used, Files: d.Files, FilesUsed: d.FilesUsed})
+	}
+	return out
 }
