@@ -95,6 +95,12 @@ test("finds an app, shows what it needs, checks it on the server and installs it
   // The form starts with what the server would use, and only a change is sent.
   expect(((await panel.findByLabelText("Address people use to reach this server")) as HTMLInputElement).value).toBe("192.0.2.10");
   expect(panel.queryByRole("button", { name: "Install Sonarr on media" })).toBeNull(); // not before it is checked
+  // A port that can't be one is caught in the form, before the server is asked.
+  fireEvent.change(panel.getByLabelText("Web interface port"), { target: { value: "89x" } });
+  press("Check on media");
+  expect(panel.getByRole("alert").textContent).toBe("Enter a port from 1 to 65535.");
+  expect(document.activeElement).toBe(panel.getByLabelText("Web interface port"));
+  expect(sent(fetch, "/hosts/4/apps/sonarr/plan").at(-1)).toEqual({ mode: "install", values: {} });
   fireEvent.change(panel.getByLabelText("Web interface port"), { target: { value: "8990" } });
   press("Check on media");
   await panel.findByText("Docker Compose 2.40 is installed.");
@@ -106,6 +112,41 @@ test("finds an app, shows what it needs, checks it on the server and installs it
   // The install names the recipe that was shown.
   expect(sent(fetch, "/hosts/4/apps/sonarr/apply")).toEqual([{ mode: "install", recipe: "a".repeat(64), values: { WEB_PORT: "8990" } }]);
 });
+
+test("brings the tile of a newly installed app into view", async () => {
+  const answers: Record<string, [number, object]> = {
+    ...base("manage"),
+    "POST /hosts/4/apps/sonarr/plan": [200, plan(usual)],
+    "POST /hosts/4/apps/sonarr/apply": [202, { ...job, action: "app-install", subject: "Sonarr" }],
+  };
+  serverAt(answers);
+  const shown = vi.fn();
+  vi.stubGlobal("scrollTo", vi.fn());
+  const before = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    shown(this.textContent);
+  };
+  try {
+    await openApps();
+    press("Install Sonarr");
+    await screen.findByRole("group", { name: "Install Sonarr" });
+    press("Check on media");
+    fireEvent.click(await screen.findByRole("button", { name: "Install Sonarr on media" }));
+    await screen.findByText("Waiting for the server");
+    shown.mockClear();
+    // The server finishes, and the app is on its list.
+    answers["GET /hosts/4/jobs"] = [200, { jobs: [{ ...job, action: "app-install", subject: "Sonarr", state: "ok", finishedAt: 1_800_000_060 }] }];
+    answers["GET /hosts/4/apps"] = [
+      200,
+      { apps: [{ id: "sonarr", name: "Sonarr", state: "installed", folder: "/opt/appdata/sonarr", containers: 1, running: 1 }], outdated: [], access: [], folders: ["/mnt"] },
+    ];
+    const tile = (await screen.findByText("/opt/appdata/sonarr", {}, { timeout: 4500 })).closest("li");
+    await vi.waitFor(() => expect(shown).toHaveBeenCalledWith(tile?.textContent));
+    expect(tile?.className).toBe("target");
+  } finally {
+    HTMLElement.prototype.scrollIntoView = before;
+  }
+}, 8000);
 
 test("offers to request an app, with the search as its name when nothing matches", async () => {
   serverAt(base("manage"));
@@ -160,7 +201,7 @@ test("removing keeps the data unless it is chosen, and deleting asks for the pas
   });
   await openApps();
   press("Remove Sonarr");
-  const ask = within(await screen.findByRole("form", { name: "Remove Sonarr" }));
+  const ask = within(await screen.findByRole("group", { name: "Remove Sonarr" }));
   expect(ask.getByRole("button", { name: "Remove Sonarr, keep its data" })).toBeTruthy();
   expect(ask.queryByLabelText("Confirm with your password")).toBeNull();
   fireEvent.click(ask.getByLabelText("Also delete its data"));
@@ -277,7 +318,7 @@ test("undoes an update from a restore point, after the password", async () => {
   await openApps();
   expect(screen.getByText(/2 restore points/)).toBeTruthy();
   press("Undo update of Sonarr");
-  const ask = within(await screen.findByRole("form", { name: "Undo update of Sonarr" }));
+  const ask = within(await screen.findByRole("group", { name: "Undo update of Sonarr" }));
   // The newest is chosen, and it says what is lost.
   const newest = ask.getByLabelText(/linuxserver\/sonarr:4.0.19, saved before the update on .* with a copy of the data \(1\.2 GiB\)/) as HTMLInputElement;
   expect(newest.checked).toBe(true);
@@ -299,7 +340,7 @@ test("deletes a restore point, only with the password", async () => {
   await openApps();
   expect(screen.getByText(/1 restore point$/)).toBeTruthy();
   press("Undo update of Sonarr");
-  const ask = within(await screen.findByRole("form", { name: "Undo update of Sonarr" }));
+  const ask = within(await screen.findByRole("group", { name: "Undo update of Sonarr" }));
   fireEvent.click(ask.getByRole("button", { name: "Delete this restore point" }));
   expect(ask.getByRole("alert").textContent).toBe("Enter your password to delete a restore point.");
   fireEvent.change(ask.getByLabelText("Confirm with your password"), { target: { value: "secret words" } });
@@ -335,10 +376,13 @@ test("installs a bundle of apps in one go, without the ones this server can't ta
   });
   await openApps();
   press("Install several apps");
-  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  const form = within(await screen.findByRole("group", { name: "Install several apps" }));
   // Dozzle needs access to Docker, which this server doesn't allow apps.
   expect((form.getByLabelText(/Dozzle/) as HTMLInputElement).disabled).toBe(true);
-  expect(form.getByRole("button", { name: "Install 0 apps" }).getAttribute("aria-disabled")).toBe("true");
+  // Nothing is ticked yet, and the box says so instead of asking the server.
+  fireEvent.click(form.getByRole("button", { name: "Install 0 apps" }));
+  expect((await form.findByRole("alert")).textContent).toBe("Tick at least one app, or pick a bundle.");
+  expect(sent(fetch, "/hosts/4/app-sets")).toEqual([]);
   fireEvent.click(form.getByRole("button", { name: /Media server/ }));
   expect(form.getByRole("button", { name: /Media server/ }).textContent).toContain("Sonarr, Radarr");
   expect(form.getByText(/Together these apps recommend about 512 MiB of memory/)).toBeTruthy();
@@ -348,7 +392,7 @@ test("installs a bundle of apps in one go, without the ones this server can't ta
   expect(panel.getByRole("heading").textContent).toBe("Installing: 0 of 2 apps done");
   expect(panel.getByRole("button", { name: "Stop after this app" })).toBeTruthy();
   expect(sent(fetch, "/hosts/4/app-sets")).toEqual([{ apps: [{ id: "radarr", recipe: "c".repeat(64) }, { id: "sonarr", recipe: "a".repeat(64) }] }]);
-  expect(screen.queryByRole("form", { name: "Install several apps" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Install several apps" })).toBeNull();
 });
 
 test("says which apps of a set were installed, which weren't and why, and offers them again", async () => {
@@ -378,7 +422,7 @@ test("says which apps of a set were installed, which weren't and why, and offers
   expect(panel.queryByRole("button", { name: "Stop after this app" })).toBeNull();
 
   fireEvent.click(panel.getByRole("button", { name: "Choose the missing apps again" }));
-  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  const form = within(await screen.findByRole("group", { name: "Install several apps" }));
   expect((form.getByLabelText(/Radarr/) as HTMLInputElement).checked).toBe(true);
   // What is on the server already can't be chosen again.
   expect((form.getByLabelText(/Sonarr/) as HTMLInputElement).disabled).toBe(true);
@@ -521,7 +565,7 @@ test("before several apps are installed, says who can reach them and which ones 
   });
   await openApps();
   press("Install several apps");
-  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  const form = within(await screen.findByRole("group", { name: "Install several apps" }));
   expect(form.queryByRole("note", { name: "Who can reach this" })).toBeNull(); // nothing is ticked yet
   fireEvent.click(form.getByRole("button", { name: /Media server/ }));
   fireEvent.click(form.getByLabelText(/Ollama/));
@@ -554,7 +598,7 @@ test("a set's form says so when it couldn't read the server's address, and each 
   expect(panel.queryByText("The first person to open Radarr sets it up.")).toBeNull(); // it wasn't installed
 
   fireEvent.click(panel.getByRole("button", { name: "Choose the missing apps again" }));
-  const form = within(await screen.findByRole("form", { name: "Install several apps" }));
+  const form = within(await screen.findByRole("group", { name: "Install several apps" }));
   fireEvent.click(form.getByLabelText(/Ollama/));
   // The check of Ollama has no answer here, as when the server doesn't answer.
   const note = await form.findByRole("note", { name: "Who can reach this" });
