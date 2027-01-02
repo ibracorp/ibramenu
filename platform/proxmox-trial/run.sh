@@ -41,9 +41,10 @@ started=$SECONDS
 last=$SECONDS
 echo "| Step | Took | Result |" >>"$summary"
 echo "|---|---|---|" >>"$summary"
-took() { local s=$((SECONDS - last)); last=$SECONDS; printf '%dm %02ds' $((s / 60)) $((s % 60)); }
-pass() { checks=$((checks + 1)); local t; t="$(took)"; echo "  ok    $1  ($t)"; echo "| $1 | $t | ok |" >>"$summary"; }
-fail() { checks=$((checks + 1)); fails=$((fails + 1)); local t; t="$(took)"; echo "  FAIL  $1  ($t)"; [ -z "${2:-}" ] || echo "$2" | tail -30 | sed 's/^/        /'; echo "| $1 | $t | **failed** |" >>"$summary"; }
+# took sets "spent" to the time since the step before.
+took() { local s=$((SECONDS - last)); last=$SECONDS; spent="$(printf '%dm %02ds' $((s / 60)) $((s % 60)))"; }
+pass() { checks=$((checks + 1)); took; echo "  ok    $1  ($spent)"; echo "| $1 | $spent | ok |" >>"$summary"; }
+fail() { checks=$((checks + 1)); fails=$((fails + 1)); took; echo "  FAIL  $1  ($spent)"; [ -z "${2:-}" ] || echo "$2" | tail -30 | sed 's/^/        /'; echo "| $1 | $spent | **failed** |" >>"$summary"; }
 stop() { fail "$1" "${2:-}"; finish; }
 finish() {
     local s=$((SECONDS - started))

@@ -55,7 +55,7 @@ areas:
       - name: Restore a backup as a new guest
         guide: proxmox.md
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: Resize a guest
         guide: proxmox.md
         checks: [tests]
@@ -67,11 +67,11 @@ areas:
       - name: Tags, and links into the Proxmox web interface
         guide: proxmox.md
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: Pending updates of Proxmox itself
         guide: proxmox.md#pending-updates-of-proxmox-itself
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: A backup job that is turned off is shown as no cover
         guide: proxmox.md
         checks: [tests]
@@ -106,7 +106,7 @@ areas:
       - name: A new virtual machine with Docker and a bundle of apps
         guide: create.md#install-apps-on-the-new-server
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
 
   - name: Linux servers
     features:
@@ -121,7 +121,7 @@ areas:
       - name: Reboot a server that is a Proxmox guest, from Home
         guide: linux-servers.md#reboot-shut-down-and-start-a-server
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: Reboot or shut down through the agent, on a server that is not a Proxmox guest
         guide: linux-servers.md#reboot-shut-down-and-start-a-server
         checks: [tests]
@@ -133,7 +133,7 @@ areas:
       - name: Replace an agent by hand
         guide: linux-servers.md#replace-an-agent-by-hand
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: Add a server with Docker installed by the same command
         guide: linux-servers.md
         checks: [tests]
@@ -187,15 +187,19 @@ areas:
       - name: A workflow that backs up, updates the system and the apps, and checks
         guide: maintenance.md#workflows
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: App updates on a schedule, alone
         guide: maintenance.md#app-updates-on-a-schedule
         checks: [tests]
         real: {result: none}
-      - name: Alerts to Discord, email, ntfy, Telegram and a webhook
+      - name: Alerts that arrive on a phone
         guide: alerts.md
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01, note: "Alerts were received on a phone. Which of the five kinds were used was not said."}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "Which kinds of alert were used was not said."}
+      - name: Each kind of alert against its real service (Discord, email, ntfy, Telegram, a webhook)
+        guide: alerts.md
+        checks: [tests]
+        real: {result: none}
 
   - name: IBRAMENU itself
     features:
@@ -227,18 +231,22 @@ areas:
         guide: people.md#people-and-roles
         checks: [tests]
         real: {result: none}
-      - name: Back up and restore IBRAMENU, by hand and on a schedule
+      - name: Back up IBRAMENU to its backup folder
         guide: backup.md
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01, note: "A scheduled backup made by hand only. Restoring was not part of it."}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01, note: "With Back up now. A backup at its scheduled time was not waited for."}
+      - name: Restore IBRAMENU from a backup
+        guide: backup.md
+        checks: [tests]
+        real: {result: none}
       - name: Home, with what needs attention
         guide: first-setup.md
         checks: [tests, browsers]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: Install to a phone's home screen
         guide: first-setup.md#install-it-on-your-phone
         checks: [browsers]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: Reach IBRAMENU away from home
         guide: away-from-home.md
         checks: []
@@ -246,7 +254,7 @@ areas:
       - name: The diagnostics file holds nothing private
         guide: troubleshooting.md#the-diagnostics-file
         checks: [tests]
-        real: {result: run, version: 3.0.0-preview.2, date: 2027-01-01}
+        real: {result: worked, version: 3.0.0-preview.2, date: 2027-01-01}
       - name: The public demo
         guide: public-demo.md
         checks: [tests, docker, browsers]

@@ -3,7 +3,7 @@
 <!-- This page is written from proof.yaml by "go test ./docs -run Proven -update". Change that file, not this page. -->
 
 IBRAMENU changes real servers, so this page says plainly how far each feature has been tried.
-It is the only place in the guide that does. Of the 52 features below, **4 are proven on the
+It is the only place in the guide that does. Of the 54 features below, **16 are proven on the
 newest release, 3.0.0-preview.2**, and 16 more were proven on an older one and not tried again since.
 
 - **Checked with every change** is what runs by itself before anything is merged. "Tests with
@@ -31,11 +31,11 @@ foot of the page: that is how a row changes.
 | [Start, shut down, restart and stop a guest](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Take, roll back to and delete a snapshot](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Back up a guest](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
-| [Restore a backup as a new guest](proxmox.md) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [Restore a backup as a new guest](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Resize a guest](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. On an Ubuntu container. The line that says what the guest has afterwards was added after that and has not been looked at there. | **Yes** |
 | [Download a container template](create.md) | Tests with stand-ins | A fault was found on 3.0.0-preview.2, 1 January 2027 and fixed. The fix has not been tried there. A template for another kind of processor was offered, and one that is neither Debian nor Ubuntu could be set up. | No |
-| [Tags, and links into the Proxmox web interface](proxmox.md) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
-| [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [Tags, and links into the Proxmox web interface](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
+| [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [A backup job that is turned off is shown as no cover](proxmox.md) | Tests with stand-ins | Not tried. | No |
 | [The guest that IBRAMENU itself runs in is marked and protected](proxmox.md) | Tests with stand-ins | Not tried. | No |
 | [Alert for a guest that stopped by itself](alerts.md) | Tests with stand-ins | Not tried. | No |
@@ -48,7 +48,7 @@ foot of the page: that is how a row changes.
 |---|---|---|---|
 | [A container or a virtual machine from a template, set up as a managed server](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [A console password for a new container](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
-| [A new virtual machine with Docker and a bundle of apps](create.md#install-apps-on-the-new-server) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [A new virtual machine with Docker and a bundle of apps](create.md#install-apps-on-the-new-server) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 
 ## Linux servers
 
@@ -56,10 +56,10 @@ foot of the page: that is how a row changes.
 |---|---|---|---|
 | [Add a server, and see its system, services and logs](linux-servers.md) | Real Docker, real systemd, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Install updates, and patch runs that stop at a failed health check](linux-servers.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
-| [Reboot a server that is a Proxmox guest, from Home](linux-servers.md#reboot-shut-down-and-start-a-server) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [Reboot a server that is a Proxmox guest, from Home](linux-servers.md#reboot-shut-down-and-start-a-server) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Reboot or shut down through the agent, on a server that is not a Proxmox guest](linux-servers.md#reboot-shut-down-and-start-a-server) | Tests with stand-ins | Not tried. | No |
 | [Update all agents](linux-servers.md#update-the-agent) | Real Docker, tests with stand-ins | Not tried. With every pull request, a real agent of the release before is updated in a container, with signatures of a throwaway key. | No |
-| [Replace an agent by hand](linux-servers.md#replace-an-agent-by-hand) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [Replace an agent by hand](linux-servers.md#replace-an-agent-by-hand) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Add a server with Docker installed by the same command](linux-servers.md) | Tests with stand-ins | Not tried. | No |
 
 ## Docker and apps
@@ -81,9 +81,10 @@ foot of the page: that is how a row changes.
 |---|---|---|---|
 | [Scheduled checks with a report](maintenance.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [Patch windows](maintenance.md) | Real Docker, tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
-| [A workflow that backs up, updates the system and the apps, and checks](maintenance.md#workflows) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [A workflow that backs up, updates the system and the apps, and checks](maintenance.md#workflows) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [App updates on a schedule, alone](maintenance.md#app-updates-on-a-schedule) | Tests with stand-ins | Not tried. | No |
-| [Alerts to Discord, email, ntfy, Telegram and a webhook](alerts.md) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. Alerts were received on a phone. Which of the five kinds were used was not said. | No |
+| [Alerts that arrive on a phone](alerts.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. Which kinds of alert were used was not said. | **Yes** |
+| [Each kind of alert against its real service (Discord, email, ntfy, Telegram, a webhook)](alerts.md) | Tests with stand-ins | Not tried. | No |
 
 ## IBRAMENU itself
 
@@ -96,10 +97,11 @@ foot of the page: that is how a row changes.
 | [HTTPS with the certificate that IBRAMENU makes](https.md) | Real Docker, tests with stand-ins | Not tried. | No |
 | [Sign-in with two-factor codes](people.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [People with roles](people.md#people-and-roles) | Tests with stand-ins | Not tried. | No |
-| [Back up and restore IBRAMENU, by hand and on a schedule](backup.md) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. A scheduled backup made by hand only. Restoring was not part of it. | No |
-| [Home, with what needs attention](first-setup.md) | Real browser engines, tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
-| [Install to a phone's home screen](first-setup.md#install-it-on-your-phone) | Real browser engines | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [Back up IBRAMENU to its backup folder](backup.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. With Back up now. A backup at its scheduled time was not waited for. | **Yes** |
+| [Restore IBRAMENU from a backup](backup.md) | Tests with stand-ins | Not tried. | No |
+| [Home, with what needs attention](first-setup.md) | Real browser engines, tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
+| [Install to a phone's home screen](first-setup.md#install-it-on-your-phone) | Real browser engines | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Reach IBRAMENU away from home](away-from-home.md) | Nothing | Not tried. | No |
-| [The diagnostics file holds nothing private](troubleshooting.md#the-diagnostics-file) | Tests with stand-ins | Gone through on 3.0.0-preview.2, 1 January 2027. No fault was reported, and nobody wrote down that it passed. | No |
+| [The diagnostics file holds nothing private](troubleshooting.md#the-diagnostics-file) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [The public demo](public-demo.md) | Real Docker, real browser engines, tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. It is online. | **Yes** |
 | [ARM servers](install.md) | Tests with stand-ins | Not tried. The programs are built for ARM with every pull request, and not run there. | No |

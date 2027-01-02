@@ -17,7 +17,12 @@ Proxmox VE in QEMU, and then:
 It prints how long each step took. The workflow **Proxmox trial** runs it when a pull request
 changes this folder, and is not one of the checks that a merge waits for.
 
+**First result, 2 January 2027:** it fits. On GitHub's standard machine (4 processors, 16 GB)
+the whole run took 6 minutes 38 seconds with Proxmox VE 9.3.1, and all 19 steps passed at the
+first try: about 2 minutes to download and prepare the installer, 2.5 minutes to install, under
+half a minute to start, and 2 minutes for IBRAMENU's part.
+
 What it is not, yet: it does not create guests through IBRAMENU's Create page, restore, resize,
-try Proxmox VE 8 or a cluster, or run `packaging/proxmox-install.sh`. Those are the next steps
-if the trial shows that a run fits into GitHub's machines. Until then nothing in
-[What is proven](../docs/proven.md) may name this as a check.
+try Proxmox VE 8 or a cluster, or run `packaging/proxmox-install.sh`. Those are the next steps,
+together with making it a check that runs every night and before a release. Until it is one,
+nothing in [What is proven](../docs/proven.md) names it as a check.
