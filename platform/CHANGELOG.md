@@ -300,6 +300,12 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   snapshot, deleting a guest that a create run made, and removing a person: each takes the
   focus when it opens, Escape answers "Cancel", an empty or wrong field says so under itself,
   and the focus goes back to the button you pressed.
+- **The Apps page asks its questions the same way, and shows you the app you just installed.**
+  Removing an app, undoing an update and installing several apps take the focus when they
+  open, Escape answers "Cancel", and the focus goes back to the button you pressed. An app's
+  settings are checked in the form, so a port that can't be one says so under its field
+  before the server is asked. When an install finishes, the page moves to the new app's tile
+  and marks it, unless you have opened another form in the meantime.
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.

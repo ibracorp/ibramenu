@@ -1,5 +1,6 @@
 import { AllowCommand } from "./Allow";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CheckedForm, Field } from "./Form";
 import { ReachNote } from "./Reach";
 import { useCan } from "./Role";
 import { applyApp, planApp, type AppMode, type AppPlan, type CatalogueApp, type CatalogueInput, type HostApp, type HostJob } from "./api";
@@ -25,6 +26,10 @@ const builtIns: CatalogueInput[] = [
 
 /** The built-in value that says which address of the server an app's ports listen on. */
 const bindName = "BIND_ADDRESS";
+
+/** A port is a whole number from 1 to 65535. */
+const portCheck = (value: string) => (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535 ? undefined : "Enter a port from 1 to 65535.");
+const numberCheck = (value: string) => (/^-?\d+$/.test(value) ? undefined : "Enter a whole number.");
 
 /** Whether an address is the server itself, which no other device can reach. */
 function isLocal(address: string): boolean {
@@ -118,6 +123,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     };
   }, [hostId, app, mode]);
 
+  const more = useRef<HTMLDetailsElement>(null);
   // The panel opens below a long list, so it is brought into view.
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -143,8 +149,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     setProblem("");
   }
 
-  async function check(event: FormEvent) {
-    event.preventDefault();
+  async function check() {
     if (busy) return;
     setBusy(true);
     setProblem("");
@@ -177,34 +182,44 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
     const id = `app-${input.name}`;
     const value = values[input.name] ?? "";
     const kept = input.type === "password" && mode !== "install";
-    return (
-      <div className="field" key={input.name}>
-        <label htmlFor={id}>{input.label}</label>
-        {input.type === "choice" || input.type === "boolean" ? (
-          <select id={id} value={value} onChange={(event) => set(input.name, event.target.value)}>
+    const hint =
+      input.help || kept ? (
+        <>
+          {input.help}
+          {kept && " Leave it empty to keep the one already saved on the server."}
+        </>
+      ) : undefined;
+    if (input.type === "choice" || input.type === "boolean") {
+      return (
+        <div className="field" key={input.name}>
+          <label htmlFor={id}>{input.label}</label>
+          <select id={id} value={value} aria-describedby={hint ? `${id}-hint` : undefined} onChange={(event) => set(input.name, event.target.value)}>
             {(input.type === "boolean" ? ["true", "false"] : (input.choices ?? [])).map((choice) => (
               <option key={choice}>{choice}</option>
             ))}
           </select>
-        ) : (
-          <input
-            id={id}
-            value={value}
-            type={input.type === "password" ? "password" : "text"}
-            inputMode={input.type === "port" || input.type === "number" ? "numeric" : undefined}
-            autoComplete="off"
-            required={input.required && !kept}
-            aria-describedby={input.help || kept ? `${id}-hint` : undefined}
-            onChange={(event) => set(input.name, event.target.value)}
-          />
-        )}
-        {(input.help || kept) && (
-          <p id={`${id}-hint`} className="muted">
-            {input.help}
-            {kept && " Leave it empty to keep the one already saved on the server."}
-          </p>
-        )}
-      </div>
+          {hint && (
+            <p id={`${id}-hint`} className="muted">
+              {hint}
+            </p>
+          )}
+        </div>
+      );
+    }
+    return (
+      <Field
+        key={input.name}
+        name={id}
+        label={input.label}
+        hint={hint}
+        value={value}
+        type={input.type === "password" ? "password" : "text"}
+        inputMode={input.type === "port" || input.type === "number" ? "numeric" : undefined}
+        autoComplete="off"
+        required={Boolean(input.required && !kept)}
+        check={input.type === "port" ? portCheck : input.type === "number" ? numberCheck : undefined}
+        onChange={(event) => set(input.name, event.target.value)}
+      />
     );
   };
 
@@ -331,14 +346,25 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
         {app.memoryMb ? <li>Memory: about {app.memoryMb} MB</li> : null}
       </ul>
 
-      <form onSubmit={(event) => void check(event)}>
+      <CheckedForm
+        // A field that is wrong gets the keyboard, which it can't while its part of the form is folded away.
+        onSubmitCapture={() => {
+          const wrong = advanced.some((input) => {
+            const value = (values[input.name] ?? "").trim();
+            if (value === "") return Boolean(input.required) && !(input.type === "password" && mode !== "install");
+            return Boolean(input.type === "port" ? portCheck(value) : input.type === "number" ? numberCheck(value) : undefined);
+          });
+          if (wrong && more.current) more.current.open = true;
+        }}
+        onSubmit={() => void check()}
+      >
         <h4>Settings</h4>
         {can.admin ? (
           <>
             {!usual && <p role="status" className="working">Loading defaults from {hostName}…</p>}
             {basic.map(field)}
             {app.binds && bindField}
-            <details>
+            <details ref={more}>
               <summary>Advanced settings</summary>
               {advanced.map(field)}
             </details>
@@ -378,7 +404,7 @@ export function AppChange({ hostId, hostName, app, mode, current, allowed, onSta
             Close
           </button>
         </div>
-      </form>
+      </CheckedForm>
       {problem && (
         <p role="alert" className="bad">
           {problem}

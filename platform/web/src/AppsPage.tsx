@@ -1,5 +1,7 @@
 import { AllowCommand } from "./Allow";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Field } from "./Form";
+import { Question } from "./Question";
 import { PageHead } from "./PageHead";
 import { useRemembered } from "./remember";
 import { useCan } from "./Role";
@@ -208,8 +210,9 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [set, setSet] = useState<AppSet>();
-  const [installProblem, setInstallProblem] = useState("");
-  const [starting, setStarting] = useState(false);
+  // A newly installed app is brought into view once: "watch" while an install is awaited, then the app.
+  const [fresh, setFresh] = useState<string>();
+  const known = useRef<Set<string>>(undefined);
   const id = host?.id ?? 0;
   const can = useCan();
   // What the server allows, and what the person may do.
@@ -285,6 +288,26 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
   }, [busy, id]);
 
   const onServer = new Map((view?.apps ?? []).map((app) => [app.id, app]));
+  const installed = (view?.apps ?? []).filter((app) => app.state === "installed").map((app) => app.id).join(" ");
+  const list = useRef<HTMLUListElement>(null);
+  const busyElsewhere = useRef(false);
+  busyElsewhere.current = picking || chosen !== undefined;
+  useEffect(() => {
+    if (!view) return;
+    const now = new Set(installed ? installed.split(" ") : []);
+    const before = known.current;
+    known.current = now;
+    if (!before || fresh !== "watch") return;
+    const added = [...now].find((app) => !before.has(app));
+    if (added) setFresh(added);
+  }, [view, installed, fresh]);
+  // The app's tile sits above the catalogue, often off the screen, so the page goes to it.
+  useEffect(() => {
+    if (!fresh || fresh === "watch") return;
+    const tile = [...(list.current?.children ?? [])].find((item) => (item as HTMLElement).dataset.app === fresh) as HTMLElement | undefined;
+    // Not under someone who has opened another form in the meantime.
+    if (!busyElsewhere.current) tile?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [fresh]);
   const words = search.trim().toLowerCase();
   const shown = catalogue.filter(
     (app) => (!category || app.category === category) && (!words || `${app.name} ${app.summary} ${app.category}`.toLowerCase().includes(words)),
@@ -309,21 +332,13 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
       .then((address) => setReach({ host: id, address }));
   }, [picking, id, firstPicked]);
 
-  async function installSet(event: FormEvent) {
-    event.preventDefault();
-    if (starting || chosenApps.length === 0) return;
-    setStarting(true);
-    setInstallProblem("");
-    try {
-      setSet(await startAppSet(id, chosenApps.map((app) => ({ id: app.id, recipe: app.recipe }))));
-      setProgress(undefined);
-      setPicking(false);
-      setPicked([]);
-    } catch (error) {
-      setInstallProblem((error as Error).message);
-    } finally {
-      setStarting(false);
-    }
+  async function installSet() {
+    if (chosenApps.length === 0) throw new Error("Tick at least one app, or pick a bundle.");
+    setSet(await startAppSet(id, chosenApps.map((app) => ({ id: app.id, recipe: app.recipe }))));
+    setProgress(undefined);
+    setFresh("watch");
+    setPicking(false);
+    setPicked([]);
   }
 
   const choose = (app: CatalogueApp | undefined, mode: AppMode | "remove" | "undo", deleteData = false) => {
@@ -344,12 +359,12 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
           <h2>On {host.name}</h2>
           {view.apps.length === 0 && <p className="empty">No catalogue apps are installed on this server yet.</p>}
           {view.apps.length > 0 && (
-            <ul className="cards apps">
+            <ul className="cards apps" ref={list}>
               {view.apps.map((app) => {
                 const state = appState(app);
                 const steps = app.state === "installed" ? byId.get(app.id)?.firstRun : undefined;
                 return (
-                  <li key={app.id}>
+                  <li key={app.id} data-app={app.id} className={fresh === app.id ? "target" : undefined}>
                     <div className="row">
                       <strong>{app.name}</strong>
                     </div>
@@ -478,6 +493,7 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
           onStarted={(job) => {
             started(job);
             setProgress(undefined);
+            if (chosen.mode !== "update") setFresh("watch");
             setChosen(undefined);
           }}
         />
@@ -495,8 +511,13 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
         )}
       </div>
       {host && picking && (
-        <form className="confirm ask" aria-label="Install several apps" onSubmit={(event) => void installSet(event)}>
-          <h3>Install several apps on {host.name}</h3>
+        <Question
+          label="Install several apps"
+          title={`Install several apps on ${host.name}`}
+          yes={chosenApps.length === 1 ? "Install 1 app" : `Install ${chosenApps.length} apps`}
+          onYes={installSet}
+          onCancel={() => setPicking(false)}
+        >
           <p>
             Pick a bundle or tick the apps you want. They're installed one after the other with their default settings, which you can change afterwards. If one fails, the
             others still go ahead. An app that needs settings from you, or access this server doesn't allow, is installed on its own below.
@@ -509,20 +530,7 @@ function ServerApps({ host, catalogue, bundles, search, category, filter }: Serv
             </p>
           )}
           {chosenApps.length > 0 && reach?.host === id && <ReachNote address={reach.address} hostName={host.name} apps={chosenApps} />}
-          {installProblem && (
-            <p role="alert" className="bad">
-              {installProblem}
-            </p>
-          )}
-          <div className="row">
-            <button type="submit" className="main" aria-disabled={starting || chosenApps.length === 0}>
-              {starting ? "Working…" : chosenApps.length === 1 ? "Install 1 app" : `Install ${chosenApps.length} apps`}
-            </button>
-            <button type="button" onClick={() => setPicking(false)}>
-              Cancel
-            </button>
-          </div>
-        </form>
+        </Question>
       )}
       {filter}
       {shown.length === 0 && (
@@ -694,32 +702,23 @@ interface RemoveProps {
 /** Asks before an app is removed, and separately before its data is deleted. */
 function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: RemoveProps) {
   const [deleteData, setDeleteData] = useState(false);
-  const [password, setPassword] = useState("");
-  const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function remove(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setProblem("");
-    try {
-      onStarted(await removeApp(hostId, app.id, deleteData, deleteData ? password : undefined));
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
-    <form className="confirm ask" aria-label={`Remove ${app.name}`} onSubmit={(event) => void remove(event)}>
-      <h3>
-        Remove {app.name} from {hostName}?
-      </h3>
-      <p>
-        Its containers are removed. Data and passwords stay in <code className="wrap">{folder}</code>, so installing it again brings it back as it was.
-      </p>
+    <Question
+      label={`Remove ${app.name}`}
+      title={`Remove ${app.name} from ${hostName}?`}
+      warning={
+        <>
+          Its containers are removed. Data and passwords stay in <code className="wrap">{folder}</code>, so installing it again brings it back as it was.
+        </>
+      }
+      yes={deleteData ? `Remove ${app.name} and delete its data` : `Remove ${app.name}, keep its data`}
+      danger
+      onYes={async (values) => {
+        onStarted(await removeApp(hostId, app.id, deleteData, deleteData ? String(values.get("remove-password") ?? "") : undefined));
+      }}
+      onCancel={onClose}
+    >
       <p>
         <label>
           <input type="checkbox" checked={deleteData} onChange={(event) => setDeleteData(event.target.checked)} /> Also delete its data
@@ -730,26 +729,10 @@ function RemoveApp({ hostId, hostName, app, folder, onStarted, onClose }: Remove
           <p className="bad">
             This deletes <code className="wrap">{folder}</code>, the app's Docker volumes and its restore points permanently. Folders you pointed the app at, such as a media library, aren't touched.
           </p>
-          <div className="field">
-            <label htmlFor="remove-password">Confirm with your password</label>
-            <input id="remove-password" type="password" className="short" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-          </div>
+          <Field name="remove-password" label="Confirm with your password" type="password" className="short" autoComplete="current-password" />
         </>
       )}
-      {problem && (
-        <p role="alert" className="bad">
-          {problem}
-        </p>
-      )}
-      <div className="row">
-        <button type="submit" className="danger" aria-disabled={busy}>
-          {deleteData ? `Remove ${app.name} and delete its data` : `Remove ${app.name}, keep its data`}
-        </button>
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </Question>
   );
 }
 
@@ -765,20 +748,37 @@ interface UndoProps {
 /** Asks before an app is put back to a restore point, and lets old restore points be deleted. */
 function UndoApp({ hostId, hostName, app, points, onStarted, onClose }: UndoProps) {
   const [pointId, setPointId] = useState(points[0]?.id ?? "");
-  const [password, setPassword] = useState("");
+  // What went wrong with deleting a restore point, which is not the question's own answer.
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const can = useCan();
   // The list is read again now and then, and a restore point can be gone by then.
   const point = points.find((one) => one.id === pointId) ?? points[0];
+  const label = `Undo update of ${app.name}`;
 
-  async function run(event: FormEvent, what: "undo" | "delete") {
-    event.preventDefault();
+  if (!point) {
+    return (
+      <div className="confirm ask" role="group" aria-label={label}>
+        <p>{app.name} has no restore points any more.</p>
+        <div className="row">
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  async function deletePoint(password: string) {
     if (busy || !point) return;
+    if (!password) {
+      setProblem("Enter your password to delete a restore point.");
+      return;
+    }
     setBusy(true);
     setProblem("");
     try {
-      onStarted(await (what === "undo" ? undoApp(hostId, app.id, point.id, password) : removeAppPoint(hostId, app.id, point.id, password)));
+      onStarted(await removeAppPoint(hostId, app.id, point.id, password));
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
@@ -787,62 +787,59 @@ function UndoApp({ hostId, hostName, app, points, onStarted, onClose }: UndoProp
   }
 
   return (
-    <form className="confirm ask" aria-label={`Undo update of ${app.name}`} onSubmit={(event) => void run(event, "undo")}>
-      <h3>
-        Undo the update of {app.name} on {hostName}?
-      </h3>
-      {!point && <p>This app has no restore points any more.</p>}
-      {point && (
+    <Question
+      label={label}
+      title={`Undo the update of ${app.name} on ${hostName}?`}
+      warning={
         <>
-          <p>
-            {app.name} goes back to a restore point: the version and settings it had then{point.data ? ", and its data as it was then" : ""}. The app is stopped while that
-            happens, then started again.
-          </p>
-          <fieldset>
-            <legend>Go back to</legend>
-            {points.map((one) => (
-              <label className="choice" key={one.id}>
-                <input type="radio" name="restore-point" checked={one.id === point.id} onChange={() => setPointId(one.id)} /> <span className="wrap">{pointWords(one)}</span>
-              </label>
-            ))}
-          </fieldset>
-          {point.data ? (
-            <p className="bad">
-              Everything {app.name} has saved since then is replaced by the copy. What it has now is saved as a new restore point first, so you can undo this too. Folders
-              you pointed the app at, such as a media library, aren't touched.
-            </p>
-          ) : (
-            <p className="bad">
-              This restore point has no copy of the data, so the data stays as it is now. If the newer version has changed it, the older version may not start with it.
-            </p>
-          )}
-          <div className="field">
-            <label htmlFor="undo-password">Confirm with your password</label>
-            <input id="undo-password" type="password" className="short" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-          </div>
+          {app.name} goes back to a restore point: the version and settings it had then{point.data ? ", and its data as it was then" : ""}. The app is stopped while that
+          happens, then started again.
         </>
+      }
+      yes={`Undo the update of ${app.name}`}
+      onYes={async (values) => {
+        setProblem("");
+        onStarted(await undoApp(hostId, app.id, point.id, String(values.get("undo-password") ?? "")));
+      }}
+      onCancel={onClose}
+    >
+      <fieldset>
+        <legend>Go back to</legend>
+        {points.map((one) => (
+          <label className="choice" key={one.id}>
+            <input type="radio" name="restore-point" checked={one.id === point.id} onChange={() => setPointId(one.id)} /> <span className="wrap">{pointWords(one)}</span>
+          </label>
+        ))}
+      </fieldset>
+      {point.data ? (
+        <p className="bad">
+          Everything {app.name} has saved since then is replaced by the copy. What it has now is saved as a new restore point first, so you can undo this too. Folders you
+          pointed the app at, such as a media library, aren't touched.
+        </p>
+      ) : (
+        <p className="bad">
+          This restore point has no copy of the data, so the data stays as it is now. If the newer version has changed it, the older version may not start with it.
+        </p>
+      )}
+      <Field name="undo-password" label="Confirm with your password" type="password" className="short" autoComplete="current-password" />
+      <p className="muted">The two newest restore points of each app are kept on {hostName}, readable only by root. Deleting one frees its space and doesn't touch the app.</p>
+      {can.admin && (
+        <div className="row">
+          <button
+            type="button"
+            className="danger"
+            aria-disabled={busy}
+            onClick={(event) => void deletePoint(String(new FormData(event.currentTarget.form ?? undefined).get("undo-password") ?? ""))}
+          >
+            Delete this restore point
+          </button>
+        </div>
       )}
       {problem && (
         <p role="alert" className="bad">
           {problem}
         </p>
       )}
-      <div className="row">
-        {point && (
-          <button type="submit" className="main" aria-disabled={busy}>
-            {busy ? "Working…" : `Undo the update of ${app.name}`}
-          </button>
-        )}
-        {point && can.admin && (
-          <button type="button" className="danger" aria-disabled={busy} onClick={(event) => (password ? void run(event, "delete") : setProblem("Enter your password to delete a restore point."))}>
-            Delete this restore point
-          </button>
-        )}
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-      <p className="muted">The two newest restore points of each app are kept on {hostName}, readable only by root. Deleting one frees its space and doesn't touch the app.</p>
-    </form>
+    </Question>
   );
 }
