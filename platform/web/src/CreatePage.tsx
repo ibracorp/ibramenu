@@ -32,7 +32,6 @@ import { formatBytes, formatTime } from "./format";
 import { agentAddress } from "./LinuxPage";
 import { PageLink } from "./PageLink";
 import { TemplateDownload } from "./TemplateDownload";
-import { Question } from "./Question";
 
 const checkEvery = 2_000; // milliseconds, while a run is under way
 
