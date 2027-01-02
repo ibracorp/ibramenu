@@ -31,6 +31,9 @@ type Fake struct {
 	Remote map[string]string
 	// State is the state of each container.
 	State map[string]string
+	// WebStatus is what the list says about the web container. Empty
+	// means up and unhealthy.
+	WebStatus string
 	// TTY makes the containers have a terminal, so that logs come as plain text.
 	TTY bool
 	// Dir is the folder of the Compose project, and Socket is where to ask.
@@ -54,9 +57,13 @@ func (f *Fake) list() []map[string]any {
 	networks := func(name string) map[string]any {
 		return map[string]any{"Networks": map[string]any{name: map[string]any{"IPAddress": "172.20.0.2"}}}
 	}
+	webStatus := f.WebStatus
+	if webStatus == "" {
+		webStatus = "Up 3 hours (unhealthy)"
+	}
 	return []map[string]any{
 		{"Id": IDWeb, "Names": []string{"/demo-web-1"}, "Image": "nginx:1.27", "ImageID": "sha256:web", "Created": 200,
-			"State": f.State[IDWeb], "Status": "Up 3 hours (unhealthy)", "Labels": with("web"), "NetworkSettings": networks("demo_default"),
+			"State": f.State[IDWeb], "Status": webStatus, "Labels": with("web"), "NetworkSettings": networks("demo_default"),
 			"Ports":  []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}, {"PrivatePort": 443, "Type": "tcp"}},
 			"Mounts": []map[string]any{{"Type": "volume", "Name": "demo_data"}}},
 		{"Id": IDDB, "Names": []string{"/demo-db-1"}, "Image": "postgres:17", "ImageID": "sha256:db", "Created": 100,
@@ -206,4 +213,13 @@ func (f *Fake) StateOf(id string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.State[id]
+}
+
+// SetState changes the state of a container, and what the list says about
+// the web container.
+func (f *Fake) SetState(id, state, webStatus string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.State[id] = state
+	f.WebStatus = webStatus
 }

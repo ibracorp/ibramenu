@@ -186,6 +186,12 @@ func (m *machine) Do(req ops.Request) ops.Result {
 		m.listsAt = time.Now()
 		return done(ops.Outcome{Output: "Hit:1 http://deb.debian.org/debian trixie InRelease\nHit:2 http://deb.debian.org/debian trixie-updates InRelease\n" +
 			"Hit:3 http://security.debian.org/debian-security trixie-security InRelease\nReading package lists...\n", RebootRequired: m.reboot})
+	case ops.UpdatesRepair:
+		if err := ops.NoParams(req.Params); err != nil {
+			return invalid(err)
+		}
+		m.wait(2 * time.Second)
+		return done(ops.Outcome{Output: "No install was interrupted on this server, so there was nothing to finish.\n", RebootRequired: m.reboot})
 	case ops.UpdatesInstall:
 		var p ops.InstallRequest
 		if err := ops.Decode(req.Params, &p); err != nil {

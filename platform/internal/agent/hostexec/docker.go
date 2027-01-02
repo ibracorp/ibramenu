@@ -1090,5 +1090,56 @@ func (e *Executor) dockerProjectUpdate(ctx context.Context, p ops.ProjectUpdateR
 		return failedWith(fmt.Errorf("the new images of %s are downloaded, and its containers could not all be made again: %w", p.Project, err),
 			said(out.Bytes()))
 	}
+	// Compose is content once the containers were started. Whether they
+	// stay up shows a little later.
+	wait := e.Settle
+	if wait == 0 {
+		wait = 20 * time.Second
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(wait):
+	}
+	if problems := e.unwell(ctx, p.Project, services, containers); len(problems) > 0 {
+		fmt.Fprintf(&out, "\nAfter %s:\n%s\n", wait, strings.Join(problems, "\n"))
+		return failedWith(fmt.Errorf("%s runs the new images now, and not everything came up: %s", p.Project, strings.Join(problems, "; ")),
+			said(out.Bytes()))
+	}
 	return done(said(out.Bytes()))
+}
+
+// unwell looks at the containers of the services that were just made
+// again, and says which of them did not come up: one that keeps
+// restarting, has stopped with an error, or fails its own health check.
+// before are the project's containers from before the update.
+func (e *Executor) unwell(ctx context.Context, project string, services []string, before []rawContainer) []string {
+	now, err := e.projectContainers(ctx, project)
+	if err != nil {
+		return []string{"couldn't look at the containers afterwards: " + short(err.Error(), 200)}
+	}
+	var problems []string
+	for _, c := range now {
+		if !slices.Contains(services, c.Labels[labelService]) {
+			continue
+		}
+		switch {
+		case c.State == "restarting":
+			problems = append(problems, c.name()+" keeps restarting")
+		case c.State == "dead":
+			problems = append(problems, c.name()+" is dead")
+		case c.State == "exited" && !strings.HasPrefix(c.Status, "Exited (0)"):
+			problems = append(problems, c.name()+" stopped with an error: "+short(c.Status, 60))
+		case c.health() == "unhealthy":
+			problems = append(problems, c.name()+" fails its health check")
+		case c.State == "running" && !slices.ContainsFunc(before, func(old rawContainer) bool { return old.ID == c.ID }):
+			// A container that crashes and is started again is "running"
+			// most of the time. A new one that was already restarted is
+			// in such a loop.
+			var detail struct{ RestartCount int }
+			if e.dockerGet(ctx, "/containers/"+c.ID+"/json", nil, &detail) == nil && detail.RestartCount > 0 {
+				problems = append(problems, fmt.Sprintf("%s keeps restarting (%d times so far)", c.name(), detail.RestartCount))
+			}
+		}
+	}
+	return problems
 }

@@ -120,6 +120,15 @@ func Download(ctx context.Context, server, serverPin string, key ed25519.Private
 	return raw, nil
 }
 
+// Reach reports whether an IBRAMENU server that holds the pinned key
+// answers at this address. Nothing is sent but a request for the installer.
+func Reach(ctx context.Context, server, serverPin string, key ed25519.PrivateKey) error {
+	if _, err := Download(ctx, server, serverPin, key, "/agent/v1/install.sh", 1<<20); err != nil {
+		return fmt.Errorf("IBRAMENU didn't answer at %s with the key that this host trusts: %w", server, err)
+	}
+	return nil
+}
+
 // Link calls the server for work.
 type Link struct {
 	Server    string // such as https://ibramenu.example:8443

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibracorp/ibramenu/platform/internal/agent/hostexec/dockertest"
 	"github.com/ibracorp/ibramenu/platform/internal/agent/ops"
@@ -302,11 +303,34 @@ func TestDockerProjectUpdate(t *testing.T) {
 		t.Fatalf("it ran %v", *ran)
 	}
 
-	res := update("nginx:1.27", dockertest.DigestNew)
-	var outcome ops.Outcome
-	json.Unmarshal(res.Data, &outcome)
+	// Compose is content, and the container is not well afterwards: that
+	// is not "updated".
+	e.Settle = time.Millisecond
 	file := filepath.Join(fake.Dir, "compose.yaml")
 	start := "compose --ansi never --progress plain --project-name demo --project-directory " + fake.Dir + " --file " + file
+	var outcome ops.Outcome
+	for _, test := range []struct{ state, status, want string }{
+		{"running", "", "demo-web-1 fails its health check"},
+		{"restarting", "Restarting (1) 2 seconds ago", "demo-web-1 keeps restarting"},
+		{"exited", "Exited (127) 5 seconds ago", "demo-web-1 stopped with an error: Exited (127)"},
+	} {
+		fake.SetState(dockertest.IDWeb, test.state, test.status)
+		*ran = nil
+		res := update("nginx:1.27", dockertest.DigestNew)
+		json.Unmarshal(res.Data, &outcome)
+		if res.OK || res.Code != ops.CodeFailed || !strings.Contains(res.Error, test.want) || len(*ran) != 2 || !strings.Contains(outcome.Output, "ran up\n\nAfter") {
+			t.Errorf("status %q: %+v", test.status, res)
+		}
+	}
+	// A container that did its work and ended is fine, and so is one that is up.
+	fake.SetState(dockertest.IDWeb, "exited", "Exited (0) 5 seconds ago")
+	if res := update("nginx:1.27", dockertest.DigestNew); !res.OK {
+		t.Errorf("ended without an error: %+v", res)
+	}
+	fake.SetState(dockertest.IDWeb, "running", "Up 19 seconds (health: starting)")
+	*ran = nil
+	res := update("nginx:1.27", dockertest.DigestNew)
+	json.Unmarshal(res.Data, &outcome)
 	if !res.OK || len(*ran) != 2 || (*ran)[0] != start+" pull -- web" || (*ran)[1] != start+" up --detach -- web" || outcome.Output != "ran pull\nran up\n" {
 		t.Errorf("got %+v, ran %q", res, *ran)
 	}

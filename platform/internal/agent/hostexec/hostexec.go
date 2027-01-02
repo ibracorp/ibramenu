@@ -55,6 +55,10 @@ type Executor struct {
 	Apps     *apps.Manager
 	appsOnce sync.Once
 
+	// Settle is how long the containers of a project get after an update
+	// of their images before they are looked at. Zero means 20 seconds.
+	Settle time.Duration
+
 	// Later runs f after a while. Nil means time.AfterFunc. Tests replace it.
 	Later func(wait time.Duration, f func())
 

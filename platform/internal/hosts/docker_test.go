@@ -165,6 +165,17 @@ func TestDockerChanges(t *testing.T) {
 		t.Errorf("start the project: %+v", done)
 	}
 
+	// An update whose container is not well afterwards has failed.
+	if _, err = st.s.DockerProjectUpdate(ctx, host.ID, "ada", "demo", []ops.ApprovedImage{{Image: "nginx:1.27", Digest: dockertest.DigestNew}}); err != nil {
+		t.Fatal(err)
+	}
+	if done := st.finished(host.ID); done.State != "failed" || !strings.Contains(done.Detail, "demo-web-1 fails its health check") {
+		t.Errorf("an update that leaves an unhealthy container: %+v", done)
+	}
+	ran.mu.Lock()
+	ran.list = nil
+	ran.mu.Unlock()
+	fake.SetState(dockertest.IDWeb, "running", "Up 20 seconds")
 	job, err = st.s.DockerProjectUpdate(ctx, host.ID, "ada", "demo", []ops.ApprovedImage{{Image: "nginx:1.27", Digest: dockertest.DigestNew}})
 	if err != nil || job.Subject != "demo: nginx:1.27" {
 		t.Fatalf("update: %+v, %v", job, err)
