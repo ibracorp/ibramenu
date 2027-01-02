@@ -183,12 +183,12 @@ made-up servers, so try anything. It resets after 30 minutes.
 <td width="50%"><a href="docs/images/preview-create.webp"><img src="docs/images/preview-create.webp" alt="The form that creates a server, with Docker ticked and the Media server bundle of apps chosen"></a><br><b>Create a server with its apps.</b> From a template to a running server with Docker and a bundle of apps, in one go.</td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/images/preview-apps.webp"><img src="docs/images/preview-apps.webp" alt="The app catalogue with search, categories and install buttons"></a><br><b>Install apps.</b> Choose from 57 apps, update them on a schedule, and undo an update that went wrong.</td>
+<td width="50%"><a href="docs/images/preview-apps.webp"><img src="docs/images/preview-apps.webp" alt="The Apps page: the apps on a server with their first steps, and the catalogue with search, categories and install buttons"></a><br><b>Install apps.</b> Choose from 57 apps, update them on a schedule, and undo an update that went wrong.</td>
 <td width="50%"><a href="docs/images/preview-maintenance.webp"><img src="docs/images/preview-maintenance.webp" alt="A nightly check report that lists a failed service, pending updates and a guest without a backup"></a><br><b>Stay on top of maintenance.</b> Scheduled checks, workflows and alerts on your phone tell you what needs attention.</td>
 </tr>
 </table>
 
-<sub>Screenshots of 3.0.0-preview.2 with example data. Select one to enlarge it.</sub>
+<sub>Screenshots of 3.0.0-preview.3 with example data. Select one to enlarge it.</sub>
 
 ### Try the preview
 
