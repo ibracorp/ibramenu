@@ -1365,6 +1365,8 @@ export interface ScheduleRun {
   state: "running" | "ok" | "attention" | "failed" | "missed" | "skipped";
   detail?: string;
   attention: number;
+  /** Still running long after it should have ended. An alert was sent, and nothing was stopped. */
+  slow?: boolean;
   /** Only when one run is asked for. */
   report?: Report;
 }
@@ -1437,7 +1439,13 @@ export interface ScheduledBackups extends BackupPlan {
   sameDisk: boolean;
   /** Unix time of the next backup. Missing while it is off. */
   nextDue?: number;
-  last?: { at: number; ok: boolean; detail?: string; name?: string };
+  /**
+   * How the latest backup to the folder went. checked: it was read back and passed the checks of a
+   * restore. retryAt: when a failed planned backup is tried again.
+   */
+  last?: { at: number; ok: boolean; detail?: string; name?: string; checked?: boolean; retryAt?: number };
+  /** True when a planned backup is hours late and nothing says why. */
+  overdue?: boolean;
   copies: SavedBackup[];
 }
 
@@ -1945,6 +1953,35 @@ export interface Overview {
    * IBRAMENU was off for over an hour (from is when it last ran). Missing after three days.
    */
   interrupted?: { at: number; from?: number; restored?: boolean; ended: string[] };
+  /** What ran by itself in the last day. Missing when nothing did and IBRAMENU's own backup has nothing to say. */
+  automation?: { runs: NightRun[]; more?: number; backup?: OwnBackup };
+}
+
+/** A scheduled check, patch window or workflow that ran in the last day, is running, or didn't run. */
+export interface NightRun {
+  runId: number;
+  name: string;
+  kind: "check" | "patch" | "workflow";
+  state: ScheduleRun["state"];
+  detail?: string;
+  /** When it ended, or began if it is still running. */
+  at: number;
+  attention: number;
+  /** Still running long after it should have ended. */
+  slow?: boolean;
+  /** A person started it with Run now. */
+  byHand?: boolean;
+}
+
+/** The latest backup of IBRAMENU to its folder: made in the last day, failed, or overdue. */
+export interface OwnBackup {
+  /** Missing if no backup was ever tried. */
+  at?: number;
+  ok: boolean;
+  checked?: boolean;
+  detail?: string;
+  retryAt?: number;
+  overdue?: boolean;
 }
 
 export const getOverview = (signal?: AbortSignal) => send<Overview>("GET", "/overview", undefined, signal);

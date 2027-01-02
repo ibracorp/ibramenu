@@ -214,8 +214,10 @@ function ScheduledSection({
           {last?.ok && (
             <span className="note good">
               Last backup: {formatTime(last.at)}
+              {last.checked ? ", read back and checked" : ""}
             </span>
           )}
+          {scheduled.overdue && <span className="note bad">Overdue</span>}
           {last && !last.ok && (
             <span className="note bad">
               Last backup failed: {formatTime(last.at)}
@@ -226,6 +228,7 @@ function ScheduledSection({
       {last && !last.ok && (
         <p role="alert" className="bad">
           The last backup wasn't saved. {last.detail}
+          {last.retryAt ? ` IBRAMENU will try again at ${new Date(last.retryAt * 1000).toLocaleTimeString(undefined, { timeStyle: "short" })}.` : ""}
         </p>
       )}
       {problem && (

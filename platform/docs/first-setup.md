@@ -122,6 +122,12 @@ After you sign in, IBRAMENU opens on **Home**. It shows everything at a glance, 
 - **Needs attention:** one line for each problem, with the server it is about. A full disk, a
   server that needs a reboot, a failed service, an unhealthy container, an offline node, storage
   that is full, a guest without a backup job and a backup that failed are all listed here.
+- **Last 24 hours:** what ran by itself, so that one look in the morning says how the night
+  went. One line for each scheduled check, patch window and workflow that ran, is still running,
+  or was missed, with how it ended and a link to its report, and one for the
+  [scheduled backup of IBRAMENU itself](backup.md#scheduled-backups). A backup that failed
+  stays there until the next one works. The section is missing when nothing ran. At most six
+  schedules are listed; the Maintenance page has them all.
 - **Proxmox and backups:** one line for each Proxmox server, with its nodes, guests,
   [pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself), backup jobs,
   the next backup and the last backup that worked. A failed backup stays listed until a later

@@ -25,6 +25,20 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ### Fixed
 
+- **A scheduled backup of IBRAMENU is read back before it is kept.** Until now nothing opened a
+  backup after it was written, so a file that a full or faulty disk had damaged looked like a
+  good one until the day you needed it. Each new backup is now opened with the saved password
+  and checked the way a restore would check it. One that doesn't pass is deleted and reported as
+  failed. [Scheduled backups](docs/backup.md#scheduled-backups)
+- **A planned backup that fails is tried again the same day,** after 15 minutes and again an
+  hour later. Before, the next try was at the next planned time: with a weekly plan, a share
+  that was away for a minute cost a week. You get an alert at the first failure, and another
+  when a later try worked or when all three failed.
+- **A run that hangs no longer stops its schedule quietly.** While a workflow waited for a stuck
+  task in Proxmox, each of its next runs was skipped without a word, for up to a day. A workflow
+  that is still running after 6 hours, a patch window 2 hours after its window closed and a
+  check after an hour now send an alert, once, and show in red on Home and on the Maintenance
+  page. Nothing is stopped. [When a run hangs](docs/maintenance.md#when-a-run-hangs)
 - **A schedule can no longer change a server that nobody chose for it.** When the newest Linux
   server was removed, the next server that was added got its number, and with it a place in the
   patch windows, workflows and checks that had named the removed one. Numbers of servers,
@@ -100,6 +114,11 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 
 ### Changed
 
+- **Home shows how the night went.** A new section, "Last 24 hours", lists each scheduled check,
+  patch window and workflow that ran, is still running or was missed, with how it ended and a
+  link to its report, and the scheduled backup of IBRAMENU itself. Before, Home only named the
+  last check. A failed backup of IBRAMENU stays there until the next one works, and a planned
+  backup that is two hours late shows as overdue. [The home page](docs/first-setup.md#the-home-page)
 - Building IBRAMENU from the code now uses Node.js 26. The image and the packages are built
   with it too. Nothing changes for an installed IBRAMENU, because Node.js is only used to
   build the web interface.

@@ -56,7 +56,11 @@
   of its own inside a guest whose agent isn't added.
 - Scheduled backups of IBRAMENU itself go to a folder on its own machine, or to a disk or share
   mounted there. It does not send them anywhere by itself (no upload to cloud storage, no
-  email), and scheduled backups have only run in the tests so far, not on a real server.
+  email), and scheduled backups have only run in the tests so far, not on a real server. Reading
+  a backup back proves the file at that moment: it can't tell when a disk loses it later, or
+  when a network share answers from its memory and not from the disk. There is no button yet to
+  check an older backup or to test a password you typed.
+- A run that hangs is reported and never ended by IBRAMENU, and there is no button to end one.
 - The Backup Server page has only run against a stand-in built from Proxmox Backup Server's
   published API, not against a real backup server yet. It shows nothing about tape, sync jobs
   (apart from ones that failed) or remotes, and it is not part of the scheduled check or the
