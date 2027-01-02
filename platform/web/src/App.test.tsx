@@ -1260,6 +1260,9 @@ test("says so when the person was signed out for doing nothing, and tells the se
   expect(headersOf(0)["X-Ibramenu-Active"]).toBe("1");
   expect(headersOf(1)["X-Ibramenu-Active"]).toBeUndefined();
 
+  // The page is on the screen a moment before it starts to listen with the
+  // session's own sign-out time, so the test waits for that too.
+  await act(async () => {});
   // Six minutes later the server has ended the session.
   const later = Date.now() + 6 * 60_000;
   const clock = vi.spyOn(Date, "now").mockReturnValue(later);
