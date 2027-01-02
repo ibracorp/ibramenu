@@ -396,18 +396,27 @@ test("starts a guest at once, and asks before stopping one", async () => {
   press("Yes, stop pihole");
   expect(await screen.findByText("Running…")).toBeTruthy();
   expect(sent()).toEqual([{ route: "POST /proxmox/3/guests/201/actions", body: { action: "stop" } }]);
-  // While it runs, the guest offers no other action.
-  expect(buttons("pihole")).toEqual([]);
+  // While it runs, the row says so under its buttons, which are switched off but keep their place.
+  const row = () => screen.getByRole("rowheader", { name: "pihole" }).closest("tr") as HTMLElement;
+  expect(within(row()).getByRole("status").textContent).toBe("Stopping…");
+  expect(screen.getByRole("button", { name: "Stop pihole" }).getAttribute("aria-disabled")).toBe("true");
+  press("Restart pihole");
+  expect(screen.queryByText(/interrupted while it restarts/)).toBeNull();
 
   // Proxmox finishes it, and the next look shows the result.
   jobs = [{ ...jobs[0], state: "failed", detail: "the container is locked" }];
   expect(await screen.findByText("Failed: the container is locked", {}, { timeout: 4000 })).toBeTruthy();
-  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups"]);
+  expect(buttons("pihole")).toEqual(["Shut down", "Restart", "Stop", "Snapshots", "Backups", "×"]);
+  // The failure is in the guest's own row, where the person pressed, until they dismiss it.
+  expect(within(row()).getByRole("alert").textContent).toBe("Couldn't stop it: the container is locked");
+  expect(screen.getByRole("button", { name: "Stop pihole" }).getAttribute("aria-disabled")).toBe("false");
+  fireEvent.click(within(row()).getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("alert")).toBeNull();
 
   // Starting needs no second click. A refusal of the server is shown.
   answer = [409, { error: "Another action for this guest is still running." }];
   press("Start windows-test");
-  expect((await screen.findByRole("alert")).textContent).toBe("Another action for this guest is still running.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't start it: Another action for this guest is still running.");
   expect(sent().at(-1)).toEqual({ route: "POST /proxmox/3/guests/101/actions", body: { action: "start" } });
 });
 
