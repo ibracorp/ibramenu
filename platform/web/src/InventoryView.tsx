@@ -2,6 +2,7 @@ import { noteAddress, numberAt, parts } from "./address";
 import { PageLink } from "./PageLink";
 import { because, Outcome, outcomeOf, type OutcomeState, type OutcomeWords } from "./Outcome";
 import { Question } from "./Question";
+import { useNarrow } from "./phoneTables";
 import { useCan } from "./Role";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -121,6 +122,9 @@ export function InventoryView({
   canCreate = false,
 }: InventoryProps) {
   const can = useCan();
+  const narrow = useNarrow();
+  // The guests whose card shows everything on a phone: there a card starts as two lines.
+  const [more, setMore] = useState<ReadonlySet<number>>(new Set());
   const [inventory, setInventory] = useState<Inventory>();
   const [problem, setProblem] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -388,31 +392,8 @@ export function InventoryView({
     return `${all.filter((guest) => guest.status === "running").length} of ${all.length}`;
   };
 
-  return (
+  const hostsPart = (
     <>
-      {/* The last inventory stays visible when a refresh fails. */}
-      {problem && <p className="bad">This may be out of date. {problem}</p>}
-      <dl className="tiles">
-        <Tile
-          name="Nodes online"
-          value={`${nodes.filter((node) => node.online).length} of ${nodes.length}`}
-        />
-        <Tile name="Virtual machines running" value={count("vm")} />
-        <Tile name="Containers running" value={count("container")} />
-      </dl>
-
-      <h3>Needs attention</h3>
-      {attention.length === 0 ? (
-        <p className="muted">Nothing needs attention.</p>
-      ) : (
-        <ul className="attention">
-          {attention.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      )}
-
-      {/* Two short tables share a row where the screen is wide enough. */}
       <div className="beside">
         <div>
           <Table
@@ -472,7 +453,10 @@ export function InventoryView({
       </div>
 
       <ProxmoxUsage id={id} guests={guests} />
-
+    </>
+  );
+  const guestsPart = (
+    <>
       <div className="opened" ref={opened}>
         {asking && (
           <Question
@@ -550,6 +534,7 @@ export function InventoryView({
 
       <Table
         title="Virtual machines and containers"
+        className="guests"
         columns={[
           "ID",
           "Name",
@@ -636,9 +621,16 @@ export function InventoryView({
             <tr
               key={guest.id}
               ref={guest.id === named ? namedRow : undefined}
-              className={guest.id === named ? "target" : undefined}
+              className={
+                [
+                  guest.id === named ? "target" : "",
+                  more.has(guest.id) || panel?.guest === guest.id ? "more" : "",
+                ]
+                  .join(" ")
+                  .trim() || undefined
+              }
             >
-              <td>
+              <td className="lesser">
                 {address ? (
                   <a
                     className="outside"
@@ -681,7 +673,7 @@ export function InventoryView({
                   </span>
                 )}
               </th>
-              <td>
+              <td className="lesser">
                 {guest.kind === "vm" ? "VM" : "Container"}
                 {guest.hostId !== undefined && (
                   <>
@@ -694,7 +686,7 @@ export function InventoryView({
                   </>
                 )}
               </td>
-              <td>{guest.node}</td>
+              <td className="lesser">{guest.node}</td>
               <td className={running ? "good" : guest.template ? "" : "muted"}>
                 {guest.template ? "Template" : capital(guest.status)}
               </td>
@@ -702,7 +694,11 @@ export function InventoryView({
                 {running && `${formatPart(guest.cpu)} of ${cpus(guest.cpus)}`}
               </td>
               <td>{running && formatUse(guest.memory, guest.maxMemory)}</td>
-              <td className={guest.noBackup && !guest.template ? "bad" : ""}>
+              <td
+                className={
+                  guest.noBackup && !guest.template ? "bad" : "lesser"
+                }
+              >
                 {!backupProblem && backupCover(guest)}
               </td>
               {(canAct || canResize) && (
@@ -732,6 +728,22 @@ export function InventoryView({
                           </button>
                         ),
                       )}
+                      {/* Only on a phone, where the card is short until this is pressed. */}
+                      <button
+                        type="button"
+                        className="quiet more-button"
+                        aria-expanded={more.has(guest.id)}
+                        aria-label={`More about ${guest.name || guest.id}`}
+                        onClick={() =>
+                          setMore((before) => {
+                            const next = new Set(before);
+                            if (!next.delete(guest.id)) next.add(guest.id);
+                            return next;
+                          })
+                        }
+                      >
+                        {more.has(guest.id) ? "Less" : "More"}
+                      </button>
                       {!guest.template && guest.status !== "unknown" && (
                         // With Resize there are six buttons, so on a laptop these go on a second line.
                         <span
@@ -784,6 +796,49 @@ export function InventoryView({
           );
         })}
       </Table>
+    </>
+  );
+
+  return (
+    <>
+      {/* The last inventory stays visible when a refresh fails. */}
+      {problem && <p className="bad">This may be out of date. {problem}</p>}
+      <dl className="tiles">
+        <Tile
+          name="Nodes online"
+          value={`${nodes.filter((node) => node.online).length} of ${nodes.length}`}
+        />
+        <Tile name="Virtual machines running" value={count("vm")} />
+        <Tile name="Containers running" value={count("container")} />
+      </dl>
+
+      <h3>Needs attention</h3>
+      {attention.length === 0 ? (
+        <p className="muted">Nothing needs attention.</p>
+      ) : (
+        <ul className="attention">
+          {attention.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+
+      {/* Two short tables share a row where the screen is wide enough. */}
+      {narrow ? (
+        // On a phone people come for a guest: the guests are first, and the rest is folded under them.
+        <>
+          {guestsPart}
+          <details className="fold">
+            <summary>Nodes, storage and graphs</summary>
+            {hostsPart}
+          </details>
+        </>
+      ) : (
+        <>
+          {hostsPart}
+          {guestsPart}
+        </>
+      )}
 
       {(canAct || canCreate) && jobs.length > 0 && (
         <Table
@@ -946,6 +1001,8 @@ function Tile({ name, value }: { name: string; value: string }) {
 
 interface TableProps {
   title: string;
+  /** For a table that looks its own way on a phone. */
+  className?: string;
   columns: string[];
   /** Shown in place of the table when it has no rows. */
   empty: string;
@@ -960,6 +1017,7 @@ interface TableProps {
 
 function Table({
   title,
+  className,
   columns,
   empty,
   tools,
@@ -982,7 +1040,7 @@ function Table({
           {tools}
           {/* Wide tables scroll sideways on a phone, and the keyboard can reach them. */}
           <div className="scroll" tabIndex={0} role="region" aria-label={title}>
-            <table>
+            <table className={className}>
               <thead>
                 <tr>
                   {columns.map((column) =>
