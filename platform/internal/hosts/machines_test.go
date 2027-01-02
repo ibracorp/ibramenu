@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -249,6 +250,10 @@ func TestFinishAnInterruptedInstall(t *testing.T) {
 // for lost, and a restarted agent stops naming it.
 func TestARealAgentNamesItsLongChange(t *testing.T) {
 	st := newSite(t)
+	// The agent calls while the test moves the clock, so the clock is
+	// set up before the agent starts and moved without touching it again.
+	var shift atomic.Int64
+	st.s.now = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
 	hold := make(chan struct{})
 	host, _ := managedHost(t, st, managed, hold)
 	if _, err := st.s.InstallUpdates(t.Context(), host.ID, "ada", []ops.Package{{Name: "nginx", Version: "1.22.1-10"}}); err != nil {
@@ -258,7 +263,7 @@ func TestARealAgentNamesItsLongChange(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	time.Sleep(100 * time.Millisecond) // several calls
-	st.later(30 * time.Minute)
+	shift.Store(int64(30 * time.Minute))
 	time.Sleep(100 * time.Millisecond)
 	if job := st.newest(host.ID); job.State != "running" {
 		t.Fatalf("a long change was ended: %+v", job)
