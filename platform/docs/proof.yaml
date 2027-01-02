@@ -76,6 +76,18 @@ areas:
         guide: proxmox.md
         checks: [tests]
         real: {result: none}
+      - name: Stop a backup, a restore, a template download or a create run
+        guide: proxmox.md#stop-a-backup-a-restore-or-a-download
+        checks: [tests]
+        real: {result: none}
+      - name: Confirm a server's changed certificate
+        guide: proxmox.md#when-a-servers-certificate-changes
+        checks: [tests]
+        real: {result: none}
+      - name: The warning for a node that can't check for updates, and "Last backup" read from each node's history
+        guide: proxmox.md
+        checks: [tests]
+        real: {result: none}
       - name: The guest that IBRAMENU itself runs in is marked and protected
         guide: proxmox.md
         checks: [tests]
@@ -103,6 +115,14 @@ areas:
         guide: create.md
         checks: [tests]
         real: {result: worked, version: 3.0.0-preview.1, date: 2026-12-28}
+      - name: The QEMU guest agent tick box, with the agent installed during setup
+        guide: create.md
+        checks: [tests]
+        real: {result: none}
+      - name: A new virtual machine keeps its template's firewall and VLAN settings, and a restored copy does not start at boot
+        guide: create.md
+        checks: [tests]
+        real: {result: none}
       - name: A new virtual machine with Docker and a bundle of apps
         guide: create.md#install-apps-on-the-new-server
         checks: [tests]

@@ -3,6 +3,7 @@ import { getAuditLog, getHostJobHistory, getJobHistory, type AuditEntry, type Ho
 import { hostActionWords, hostStateWords } from "./HostJobs";
 import { formatTime } from "./format";
 import { actionWords, result } from "./InventoryView";
+import { StopJob } from "./StopJob";
 import { matches, TableTools, useTableTools } from "./TableTools";
 
 /** Shows every action on every server, and the audit log. */
@@ -151,7 +152,12 @@ export function ActivityPage() {
                       </td>
                       <th scope="row">{job.guestName ? `${job.guestName} (${job.guestId})` : job.guestId || "No guest"}</th>
                       <td>{job.user}</td>
-                      <td className={job.state === "ok" || job.state === "running" ? "" : "bad wrap"}>{result(job)}</td>
+                      <td className={job.state === "ok" ? "" : job.state === "running" || job.state === "stopped" ? "wrap" : "bad wrap"}>
+                        {result(job)}
+                        {job.connectionId !== undefined && (
+                          <StopJob id={job.connectionId} job={job} onAsked={(now) => setJobs((before) => before?.map((one) => (one.id === now.id ? now : one)))} />
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

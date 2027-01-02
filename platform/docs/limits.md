@@ -18,8 +18,8 @@ checks and on real machines, is on one page: [What is proven](proven.md).
   [What is proven](proven.md) for clusters, a node that is off and ARM servers.
 - Downloading a container template offers Proxmox's own list only, not a file from another address, and it can't remove a template.
 - When it creates a guest, it does not make templates for virtual
-  machines (the page shows the commands), sets no password (SSH key only; `pct enter` for a
-  container), one network card, IPv4 only, and no pools. Apps are added afterwards, on the Apps
+  machines (the page shows the commands), one network card, IPv4 only, and no pools. A password
+  is only set if you enter a console password. Apps are added afterwards, on the Apps
   page. Create runs are not on the Activity page yet, but they are in the audit log.
 - On Linux servers it installs updates, alone or as a patch run over several servers, restarts
   services, and [reboots or shuts down a server](linux-servers.md#reboot-shut-down-and-start-a-server).
@@ -79,6 +79,8 @@ checks and on real machines, is on one page: [What is proven](proven.md).
 - [Installing on Proxmox with one command](install.md#on-proxmox-with-one-command) needs a
   release with a package, so it works from `3.0.0-preview.2` on. It is made for Proxmox VE 9
   and one node's own storage and network: no VLAN, no IPv6 address, no arm64.
+- Whether root can sign in over SSH with a container's console password depends on the template
+  and was not checked template by template.
 - IBRAMENU shows [pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself)
   and can't install them, it
   can't tell which of them are security updates, and on Proxmox VE older than 9.2.31 it can't see

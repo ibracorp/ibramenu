@@ -217,6 +217,7 @@ func TestProxmoxAndBackups(t *testing.T) {
 		{ID: 7, Kind: schedule.Check, State: "attention", ScheduleName: "Morning check", FinishedAt: 77, Attention: 3},
 	}
 	s := New(&fakeLinux{}, servers, checks)
+	s.now = func() time.Time { return time.Unix(60, 0) }
 	overview, err := s.Read(t.Context())
 	if err != nil {
 		t.Fatal(err)

@@ -51,6 +51,40 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 - **Refused requests can no longer fill the audit log.** Past 20 refused requests of one account
   in ten minutes, one line says that more follow.
 
+### New
+
+- **Stop what runs too long.** A create run has a Stop button while it is under way, and a
+  running backup, restore or template download has one under "Latest actions" and on the
+  Activity page. Each asks first. A stopped create run keeps what was finished, and you can go
+  on from the stopped step, keep the guest or have it removed. Proxmox clears away a half-made
+  backup file or a half-restored guest. [Create](docs/create.md), [Proxmox](docs/proxmox.md#stop-a-backup-a-restore-or-a-download)
+- **QEMU guest agent for new virtual machines.** A tick box on the Create form, on unless you
+  turn it off. IBRAMENU turns the setting on in Proxmox and, when it sets the server up, installs
+  the agent too. Proxmox then shows the machine's addresses, shuts it down cleanly and pauses its
+  disks for a backup. A machine with an address from DHCP is still asked for once, unless its
+  template already brings the agent. [Create](docs/create.md)
+- **A console password for a new container**, optional, like a virtual machine's. It is root's
+  password on the container's console in Proxmox. [Create](docs/create.md)
+- **Confirm a new certificate where the server is listed.** Proxmox renews its own certificate
+  from time to time, and until now the only way on was to remove the server and add it again,
+  which lost its tokens and settings. An administrator now compares the new fingerprint and
+  confirms it with their password, on the Proxmox page and on the Backup Server page.
+  [Proxmox](docs/proxmox.md#when-a-servers-certificate-changes)
+
+- **Choose where an app can be opened from.** An app's port used to be open on every address
+  its server has. The form of each app now has **Where it can be opened from**: every address,
+  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
+  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
+  on the same server, choose the server itself. You can change it later under **Change**.
+  Several apps installed in one go still start on every address.
+  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
+- **First steps stay with the app.** What to do straight after installing, such as a starting
+  password to change, is now on each installed app's tile under **First steps**, not only on
+  the install form.
+- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
+  other peers can connect and downloads and seeding reach full speed. Forward it on your
+  router. An installed qBittorrent gets it with its next update.
+
 ### Fixed
 
 - **A scheduled backup of IBRAMENU is read back before it is kept.** Until now nothing opened a
@@ -72,6 +106,22 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
   notes which containers ran before the updates and stops at a server where one of them is gone,
   not running or unhealthy two minutes later.
   [Patch several servers in a row](docs/linux-servers.md#patch-several-servers-in-a-row)
+- **A node that can't check for updates says so.** A new Proxmox node without a subscription
+  has the enterprise repository turned on, so its daily check for updates fails and its list
+  stays empty. Home showed that as "0 pending updates". It now says that the node can't check,
+  why, and where in Proxmox to change it, and a scheduled check marks it as needing attention.
+  [Proxmox](docs/proxmox.md#a-node-that-cant-check-for-updates)
+- **"Last backup" no longer forgets last night's backup.** It was read from a list in which
+  Proxmox keeps only the 25 newest finished tasks of each node, of every kind, so on a busy day
+  a backup looked days old, or missing. It is now read from each node's own history, eight days
+  back. A failed backup is reported on Home for three days.
+- **A new virtual machine keeps its template's firewall and VLAN settings.** The network card of
+  the copy was written anew with only its model and network, which dropped the template's
+  firewall switch, VLAN tag and MTU. Only the network changes now, and the form says what is kept.
+- **A restored copy no longer starts by itself at the node's next reboot.** Proxmox gives a
+  restored guest every setting of the original, "Start at boot" included, so after a reboot both
+  ran side by side with the same name and, if static, the same address. IBRAMENU turns "Start at
+  boot" off for the copy and says so. [Proxmox](docs/proxmox.md#start-stop-snapshot-and-back-up-guests)
 - **A schedule can no longer change a server that nobody chose for it.** When the newest Linux
   server was removed, the next server that was added got its number, and with it a place in the
   patch windows, workflows and checks that had named the removed one. Numbers of servers,
@@ -144,22 +194,6 @@ words a user would understand. See [Work on IBRAMENU](docs/develop.md).
 - **Finished messages no longer show a loading ring.** "Your password has been changed", "Test
   sent", the result of a resize and other messages about something that was over had a ring
   beside them that turned for ever, as if IBRAMENU were still working.
-
-### New
-
-- **Choose where an app can be opened from.** An app's port used to be open on every address
-  its server has. The form of each app now has **Where it can be opened from**: every address,
-  one of the server's addresses, or only the server itself. On a rented server with Tailscale,
-  choose the Tailscale address and the app is gone from the public one. Behind a reverse proxy
-  on the same server, choose the server itself. You can change it later under **Change**.
-  Several apps installed in one go still start on every address.
-  [Keep an app to one address](docs/apps.md#keep-an-app-to-one-address)
-- **First steps stay with the app.** What to do straight after installing, such as a starting
-  password to change, is now on each installed app's tile under **First steps**, not only on
-  the install form.
-- **qBittorrent opens a port for incoming connections**, 6881 unless you choose another, so
-  other peers can connect and downloads and seeding reach full speed. Forward it on your
-  router. An installed qBittorrent gets it with its next update.
 
 ### Changed
 

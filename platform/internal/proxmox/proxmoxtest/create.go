@@ -368,7 +368,13 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 		config := maps.Clone(s.Configs[from])
 		delete(config, "template")
 		config["name"], config["description"], config["lock"] = task.Parameters["name"], task.Parameters["description"], "clone"
-		config["net0"] = "virtio=" + mac(id) + ",bridge=vmbr0"
+		// As Proxmox does: the card keeps its settings and gets an address of its own.
+		card, _ := config["net0"].(string)
+		model, rest, _ := strings.Cut(card, ",")
+		if model, _, _ = strings.Cut(model, "="); model == "" {
+			model, rest = "virtio", "bridge=vmbr0"
+		}
+		config["net0"] = model + "=" + mac(id) + "," + rest
 		config["scsi0"] = fmt.Sprintf("%s:%d/vm-%d-disk-0.qcow2,size=8G", task.Parameters["storage"], id, id)
 		s.Configs[id] = config
 		resources, _ := s.Resources.([]map[string]any)
@@ -379,7 +385,7 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 	// The right that each setting of a virtual machine needs.
 	settings := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory", "net0": "VM.Config.Network",
 		"ipconfig0": "VM.Config.Network", "nameserver": "VM.Config.Network", "ciuser": "VM.Config.Cloudinit", "cipassword": "VM.Config.Cloudinit", "sshkeys": "VM.Config.Cloudinit",
-		"onboot": "VM.Config.Options"}
+		"onboot": "VM.Config.Options", "agent": "VM.Config.Options"}
 	mux.HandleFunc("POST "+guest+"/config", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))
 		r.ParseForm()
@@ -407,7 +413,7 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 		id, _ := strconv.Atoi(r.PathValue("id"))
 		r.ParseForm()
 		for name := range r.PostForm {
-			right, known := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory"}[name]
+			right, known := map[string]string{"cores": "VM.Config.CPU", "memory": "VM.Config.Memory", "onboot": "VM.Config.Options"}[name]
 			if !known {
 				decline(w, "Parameter verification failed. ("+name+")")
 				return
@@ -423,8 +429,11 @@ func (s *Server) addCreate(mux *http.ServeMux, token func(http.ResponseWriter, *
 			decline(w, "Configuration file does not exist")
 			return
 		}
-		s.settings = append(s.settings, Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: "set", GuestID: id,
-			Parameters: map[string]string{"cores": r.PostFormValue("cores"), "memory": r.PostFormValue("memory")}})
+		asked := map[string]string{"cores": r.PostFormValue("cores"), "memory": r.PostFormValue("memory")}
+		if r.PostForm.Has("onboot") {
+			asked["onboot"] = r.PostFormValue("onboot")
+		}
+		s.settings = append(s.settings, Task{Node: r.PathValue("node"), Kind: r.PathValue("kind"), Action: "set", GuestID: id, Parameters: asked})
 		values := map[string]any{}
 		for name := range r.PostForm {
 			values[name] = r.PostFormValue(name)

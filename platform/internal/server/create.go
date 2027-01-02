@@ -161,6 +161,22 @@ func (s *server) retryCreateRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+// stopCreateRun ends the work on a run at the step it is at. Nothing is
+// removed: the run then waits for the person, like one that failed.
+func (s *server) stopCreateRun(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, provision.ErrNotFound)
+		return
+	}
+	run, err := s.create.Stop(r.Context(), id, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
 // removeCreateRun deletes the guest that a failed run created. That cannot
 // be undone, so it needs the password again and the name of the guest.
 func (s *server) removeCreateRun(w http.ResponseWriter, r *http.Request) {

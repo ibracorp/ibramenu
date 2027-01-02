@@ -407,3 +407,106 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusAccepted, job)
 }
+
+// stopProxmoxJob asks Proxmox to stop a backup, a restore or a template
+// download that is running. Whoever may start one may stop it: an operator
+// a backup, an administrator the other two. The audit log is written in the
+// proxmox package.
+func (s *server) stopProxmoxJob(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	jobID, err := strconv.ParseInt(r.PathValue("job"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNoJob)
+		return
+	}
+	job, err := s.proxmox.JobByID(r.Context(), jobID)
+	if err == nil && job.ConnectionID != id {
+		err = proxmox.ErrNoJob
+	}
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if job.Action != "backup" && !s.adminOnly(w, r, "stop a restore or a download") {
+		return
+	}
+	job, err = s.proxmox.StopJob(r.Context(), jobID, signedInUser(r).Name)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+// proxmoxCertificate says which certificate a connected server shows now.
+// Nothing is sent to that server.
+func (s *server) proxmoxCertificate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	seen, err := s.proxmox.SeenCertificate(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, seen)
+}
+
+// confirmProxmoxCertificate accepts the certificate that a connected server
+// shows now. From then on the saved tokens go to a server with that
+// certificate, so it needs the password again.
+func (s *server) confirmProxmoxCertificate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, r, proxmox.ErrNotFound)
+		return
+	}
+	var in struct{ Fingerprint, Password string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !s.passwordAgain(w, r, in.Password, "Proxmox connection "+strconv.FormatInt(id, 10)) {
+		return
+	}
+	const action = "confirm a new certificate"
+	connection, err := s.proxmox.ConfirmCertificate(r.Context(), id, in.Fingerprint)
+	if err != nil {
+		result := "failed"
+		if proxmox.ForPerson(err) {
+			result = "failed: " + err.Error()
+		}
+		address, _ := s.proxmox.Address(r.Context(), id)
+		s.record(r, signedInUser(r).Name, action, address, result)
+		writeError(w, r, err)
+		return
+	}
+	pinned := "fingerprint " + connection.Fingerprint
+	if connection.Fingerprint == "" {
+		pinned = "a certificate that the system trusts"
+	}
+	s.record(r, signedInUser(r).Name, action, connection.Address, "ok: "+pinned)
+	writeJSON(w, http.StatusOK, connection)
+}
+
+// passwordAgain checks the password of whoever is signed in again, and
+// answers the request itself if the check fails. what names the thing in
+// the audit log.
+func (s *server) passwordAgain(w http.ResponseWriter, r *http.Request, password, what string) bool {
+	user := signedInUser(r)
+	err := s.auth.Confirm(r.Context(), r.RemoteAddr, user, password)
+	if err == nil {
+		return true
+	}
+	// Someone at an open browser who guesses the password leaves a trace.
+	if errors.Is(err, auth.ErrNotConfirmed) {
+		s.record(r, user.Name, "confirm with password", what, "refused: "+err.Error())
+	}
+	writeError(w, r, err)
+	return false
+}

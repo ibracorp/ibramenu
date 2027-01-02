@@ -4,6 +4,7 @@ import { because, Outcome, outcomeOf, type OutcomeState, type OutcomeWords } fro
 import { Question } from "./Question";
 import { useNarrow } from "./phoneTables";
 import { useCan } from "./Role";
+import { StopJob } from "./StopJob";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   actOnGuest,
@@ -885,11 +886,22 @@ export function InventoryView({
                   job.state === "ok"
                     ? "good"
                     : job.state === "running"
-                      ? ""
-                      : "bad wrap"
+                      ? "wrap"
+                      : job.state === "stopped"
+                        ? "wrap"
+                        : "bad wrap"
                 }
               >
                 {result(job)}
+                <StopJob
+                  id={id}
+                  job={job}
+                  onAsked={(now) =>
+                    setJobs((before) =>
+                      before.map((one) => (one.id === now.id ? now : one)),
+                    )
+                  }
+                />
               </td>
             </tr>
           ))}
@@ -1003,6 +1015,8 @@ export function result(job: Job): string {
       return job.detail ? `Done. ${job.detail}` : "Done";
     case "failed":
       return `Failed: ${job.detail}`;
+    case "stopped":
+      return job.detail ?? "Stopped.";
     default:
       return `Unknown. ${job.detail}`;
   }

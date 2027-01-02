@@ -3,7 +3,7 @@
 <!-- This page is written from proof.yaml by "go test ./docs -run Proven -update". Change that file, not this page. -->
 
 IBRAMENU changes real servers, so this page says plainly how far each feature has been tried.
-It is the only place in the guide that does. Of the 59 features below, **16 are proven on the
+It is the only place in the guide that does. Of the 64 features below, **16 are proven on the
 newest release, 3.0.0-preview.2**, and 16 more were proven on an older one and not tried again since.
 
 - **Checked with every change** is what runs by itself before anything is merged. "Tests with
@@ -37,6 +37,9 @@ foot of the page: that is how a row changes.
 | [Tags, and links into the Proxmox web interface](proxmox.md) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [Pending updates of Proxmox itself](proxmox.md#pending-updates-of-proxmox-itself) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 | [A backup job that is turned off is shown as no cover](proxmox.md) | Tests with stand-ins | Not tried. | No |
+| [Stop a backup, a restore, a template download or a create run](proxmox.md#stop-a-backup-a-restore-or-a-download) | Tests with stand-ins | Not tried. | No |
+| [Confirm a server's changed certificate](proxmox.md#when-a-servers-certificate-changes) | Tests with stand-ins | Not tried. | No |
+| [The warning for a node that can't check for updates, and "Last backup" read from each node's history](proxmox.md) | Tests with stand-ins | Not tried. | No |
 | [The guest that IBRAMENU itself runs in is marked and protected](proxmox.md) | Tests with stand-ins | Not tried. | No |
 | [Alert for a guest that stopped by itself](alerts.md) | Tests with stand-ins | Not tried. | No |
 | [Proxmox Backup Server page](backup-server.md) | Tests with stand-ins | Not tried. The stand-in is built from Proxmox Backup Server's published API. | No |
@@ -48,6 +51,8 @@ foot of the page: that is how a row changes.
 |---|---|---|---|
 | [A container or a virtual machine from a template, set up as a managed server](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
 | [A console password for a new container](create.md) | Tests with stand-ins | Worked on 3.0.0-preview.1, 28 December 2026. | On 3.0.0-preview.1 |
+| [The QEMU guest agent tick box, with the agent installed during setup](create.md) | Tests with stand-ins | Not tried. | No |
+| [A new virtual machine keeps its template's firewall and VLAN settings, and a restored copy does not start at boot](create.md) | Tests with stand-ins | Not tried. | No |
 | [A new virtual machine with Docker and a bundle of apps](create.md#install-apps-on-the-new-server) | Tests with stand-ins | Worked on 3.0.0-preview.2, 1 January 2027. | **Yes** |
 
 ## Linux servers

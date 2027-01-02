@@ -28,10 +28,11 @@ type Problem string
 func (e Problem) Error() string { return string(e) }
 
 const (
-	ErrNotFound  = Problem("That run no longer exists.")
-	ErrBusy      = Problem("Another run is already working on a guest with this ID on this server. Wait for it to finish.")
-	ErrNotFailed = Problem("This is only possible for a run that has stopped and is waiting for you.")
-	ErrConfirm   = Problem("To confirm, type the new guest's name exactly as shown.")
+	ErrNotFound    = Problem("That run no longer exists.")
+	ErrBusy        = Problem("Another run is already working on a guest with this ID on this server. Wait for it to finish.")
+	ErrNotFailed   = Problem("This is only possible for a run that has stopped and is waiting for you.")
+	ErrConfirm     = Problem("To confirm, type the new guest's name exactly as shown.")
+	ErrNotUnderWay = Problem("This run isn't in progress any more, so there's nothing to stop.")
 )
 
 // ForPerson reports whether the text of an error is meant for the person.
@@ -48,8 +49,9 @@ type Step struct {
 	Name string `json:"name"`
 	// State is "waiting", "running", "ok", "skipped", "failed", "unknown"
 	// if IBRAMENU could not find out how it ended, "asking" if the person
-	// has to do something first, or "attention" for a step that worked and
-	// found something the person should know.
+	// has to do something first, "attention" for a step that worked and
+	// found something the person should know, or "stopped" for the step at
+	// which a person stopped the run.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	// Unix times, 0 until then.
@@ -131,13 +133,13 @@ type Service struct {
 	settleWait time.Duration
 	// working holds the runs that are setting up their server right now.
 	wmu     sync.Mutex
-	working map[int64]bool
+	working map[int64]*serverWork
 	jobs    sync.WaitGroup
 }
 
 // NewService returns a Service that creates guests through proxmoxService.
 func NewService(db *sql.DB, proxmoxService *proxmox.Service) *Service {
-	return &Service{db: db, proxmox: proxmoxService, now: time.Now, shell: sshShell{}, working: map[int64]bool{},
+	return &Service{db: db, proxmox: proxmoxService, now: time.Now, shell: sshShell{}, working: map[int64]*serverWork{},
 		addressWait: 3 * time.Minute, shellWait: 5 * time.Minute, shellPause: 5 * time.Second, settleWait: 5 * time.Second}
 }
 
@@ -575,6 +577,9 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		case found.Exists:
 			return "", "Proxmox had already created it.", false, nil
 		case step.Name == "create":
+			if spec.Password, err = s.consolePassword(ctx, run, "container"); err != nil {
+				return "", "", false, err
+			}
 			upid, err = s.proxmox.CreateContainer(ctx, id, spec, proxmox.Mark(run.mark), run.setupKey())
 		default:
 			upid, err = s.proxmox.CloneVM(ctx, id, spec, proxmox.Mark(run.mark))
@@ -609,17 +614,8 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		note, err = s.setUp(ctx, run, step)
 		return "", note, false, err
 	case "configure":
-		if spec.HasPassword {
-			var sealed []byte
-			if err := s.db.QueryRowContext(ctx, "SELECT console_password FROM create_runs WHERE id = ?", run.ID).Scan(&sealed); err != nil {
-				return "", "", false, err
-			}
-			if len(sealed) == 0 || s.box == nil {
-				return "", "", false, Problem("The console password of this run is gone, so the machine cannot be given it any more. Keep the machine and set a password in Proxmox, under Cloud-Init, or remove it and start again.")
-			}
-			if spec.Password, err = s.box.Open(sealed, passwordPurpose); err != nil {
-				return "", "", false, err
-			}
+		if spec.Password, err = s.consolePassword(ctx, run, "machine"); err != nil {
+			return "", "", false, err
 		}
 		upid, err = s.proxmox.ConfigureVM(ctx, id, spec, run.setupKey())
 	case "resize":
@@ -641,6 +637,76 @@ func (s *Service) take(ctx context.Context, run Run, step Step) (upid, note stri
 		err = fmt.Errorf("unknown step %q", step.Name)
 	}
 	return upid, "", false, err
+}
+
+// consolePassword reads the console password of a run for the step that
+// hands it to Proxmox. It is "" for a run without one. what is "machine" or
+// "container".
+func (s *Service) consolePassword(ctx context.Context, run Run, what string) (string, error) {
+	if !run.spec.HasPassword {
+		return "", nil
+	}
+	var sealed []byte
+	if err := s.db.QueryRowContext(ctx, "SELECT console_password FROM create_runs WHERE id = ?", run.ID).Scan(&sealed); err != nil {
+		return "", err
+	}
+	if len(sealed) == 0 || s.box == nil {
+		where := "under Cloud-Init"
+		if what == "container" {
+			where = "from the node's shell, with pct enter and passwd"
+		}
+		return "", Problem("The console password of this run is gone, so the " + what + " cannot be given it any more. Keep the " + what + " and set a password in Proxmox, " + where + ", or remove it and start again.")
+	}
+	return s.box.Open(sealed, passwordPurpose)
+}
+
+// Stop ends the work on a run at the step it is at, because a person asked.
+// What Proxmox is doing for that step is stopped as well, and so is a
+// sign-in to the new server. Nothing is undone: the run then waits like one
+// that failed, and the person can try the step again, keep the guest as it
+// is, or have it removed.
+func (s *Service) Stop(ctx context.Context, id int64, user string) (Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run, err := s.run(ctx, id)
+	if err != nil {
+		return Run{}, err
+	}
+	// Taking a guest away again is short, and half of it helps nobody.
+	if run.State != "running" {
+		return Run{}, ErrNotUnderWay
+	}
+	at := slices.IndexFunc(run.Steps, func(step Step) bool { return !step.removes() && !step.done() })
+	if at < 0 {
+		return Run{}, ErrNotUnderWay // the next look ends it
+	}
+	step := run.Steps[at]
+	detail := "Stopped by " + user + ", before this step began."
+	switch {
+	case step.State == "running" && step.upid != "":
+		if err := s.proxmox.StopTask(ctx, run.ConnectionID, run.Node, step.upid); err != nil {
+			s.audit(ctx, user, "stop a create run", run.target(), "failed: "+proxmox.Explain(err))
+			return Run{}, err
+		}
+		detail = "Stopped by " + user + ". Proxmox was told to stop what it was doing for this step, and clears away what it had half made."
+	case step.State == "running":
+		s.wmu.Lock()
+		if work := s.working[run.ID]; work != nil {
+			work.stopped = true
+			work.cancel()
+		}
+		s.wmu.Unlock()
+		detail = "Stopped by " + user + ", in the middle of this step on the new server. What it had begun there may be half done."
+	case step.Name == "apps" && run.appSet != 0:
+		detail = "Stopped by " + user + ". The apps that were already being installed carry on: the Apps page shows them."
+	case step.StartedAt != 0:
+		detail = "Stopped by " + user + ", while this step was waiting."
+	}
+	if err := s.stop(ctx, run, step, "stopped", "failed", detail); err != nil {
+		return Run{}, err
+	}
+	s.audit(ctx, user, "stop a create run", run.target(), "ok: at step "+step.Name)
+	return s.run(ctx, id)
 }
 
 // follow asks Proxmox how the task of a step is doing.
